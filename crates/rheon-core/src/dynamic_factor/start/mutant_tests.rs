@@ -1,7 +1,7 @@
 //! The start against its definitions: the buffer and its schedule, each
 //! series' weighted moments, the span check, the principal components, the
 //! E-step against the conditioning of one joint Gaussian, the smoother's gain
-//! and the test that accepts a fit.
+//! and the conditions a fit passes.
 
 #![allow(clippy::needless_range_loop)]
 
@@ -77,7 +77,7 @@ fn the_first_try_wants_more_rows_than_one_equation_has_parameters() {
 #[test]
 fn the_buffer_keeps_the_last_rows_and_their_sums() {
     let s = Shape::new(2, 1, 1, true);
-    let mut start = Start::new();
+    let mut start = Start::new(&s);
     let mut held: Vec<(f64, f64, bool, Vec<f64>)> = Vec::new();
     let (mut sw, mut sw2) = (0.0, 0.0);
     for i in 0..9 {
@@ -115,21 +115,21 @@ fn the_buffer_keeps_the_last_rows_and_their_sums() {
 fn a_try_is_due_at_kish_and_then_at_each_doubling() {
     let s = Shape::new(2, 1, 1, true);
     assert_eq!(min_kish(&s), 3.0);
-    let mut start = Start::new();
+    let mut start = Start::new(&s);
     let y = [1.0, 2.0];
     for i in 1..=3 {
         assert!(!start.push(&s, &y, 1.0, 1.0, 100), "row {i}");
     }
     assert!(start.push(&s, &y, 1.0, 1.0, 100), "Kish 4 passes 3");
     assert!(start.attempt(&s).is_none(), "a constant panel");
-    assert_eq!((start.tries, start.next_try), (1, 8));
+    assert_eq!(start.next_try, 8);
     assert_eq!(start.held, Held::NotIdentified);
     for i in 5..=7 {
         assert!(!start.push(&s, &y, 1.0, 1.0, 100), "row {i}");
     }
     assert!(start.push(&s, &y, 1.0, 1.0, 100), "row 8");
     // Weights whose squares are nothing have no Kish count.
-    let mut tiny = Start::new();
+    let mut tiny = Start::new(&s);
     for i in 0..5 {
         assert!(!tiny.push(&s, &y, 1e-162, 1.0, 100), "row {i}");
     }
@@ -227,10 +227,11 @@ fn the_moments_are_of_each_series_observed_rows() {
     assert!(moments(&s, &constant, &[1.0, 1.0]).is_none(), "no spread");
 }
 
-/// The null is each series normal at its weighted mean and variance,
-/// independent of the rest.
+/// Dividing each series by its standard deviation adds `Σ ω_t ln sd_i` over
+/// the values observed to the log-likelihood: the density of `y_i / sd_i` is
+/// `sd_i` times that of `y_i`.
 #[test]
-fn the_null_is_independent_normals() {
+fn the_units_are_what_standardizing_adds_to_the_likelihood() {
     let s = Shape::new(3, 1, 1, true);
     let omega = [0.5, 2.0, 1.25, 3.0];
     let ys = [
@@ -241,22 +242,18 @@ fn the_null_is_independent_normals() {
     ];
     let rows: Vec<(f64, f64, bool, Vec<f64>)> =
         ys.iter().map(|y| (1.0, 1.0, false, y.to_vec())).collect();
-    let (means, sds) = ([0.5, 0.25, -0.5], [1.5, 0.75, 2.0]);
+    let sds = [1.5, 0.75, 2.0];
     let mut want = 0.0;
     for (t, y) in ys.iter().enumerate() {
         for i in 0..3 {
             if !y[i].is_nan() {
-                want +=
-                    omega[t] * oracle::gaussian_log_density(&[sds[i] * sds[i]], &[y[i] - means[i]]);
+                let standardized = oracle::gaussian_log_density(&[1.0], &[y[i] / sds[i]]);
+                let own = oracle::gaussian_log_density(&[sds[i] * sds[i]], &[y[i]]);
+                want += omega[t] * (standardized - own);
             }
         }
     }
-    close(
-        null_loglik(&s, &flat(&rows), &omega, &means, &sds),
-        want,
-        1e-12,
-        "null",
-    );
+    close(units(&s, &flat(&rows), &omega, &sds), want, 1e-12, "units");
 }
 
 /// The buffer spans every series when its standardized Gram is definite: a
@@ -854,7 +851,7 @@ fn the_holds_before_the_em() {
     let run = |ys: &[[f64; 3]], w: f64| {
         let rows: Vec<(f64, f64, bool, Vec<f64>)> =
             ys.iter().map(|y| (w, 1.0, false, y.to_vec())).collect();
-        fit(&s, &flat(&rows), 1, MIN_RESIDUAL_DOF)
+        fit(&s, &flat(&rows), MIN_RESIDUAL_DOF)
             .map(|_| ())
             .unwrap_err()
     };
@@ -874,7 +871,7 @@ fn the_holds_before_the_em() {
     for row in &mut weighed[1..4] {
         row.0 = 1.0;
     }
-    let held = fit(&s, &flat(&weighed), 1, MIN_RESIDUAL_DOF).map(|_| ());
+    let held = fit(&s, &flat(&weighed), MIN_RESIDUAL_DOF).map(|_| ());
     assert_eq!(held.unwrap_err(), Held::NotIdentified);
     assert_eq!(
         run(&[[1.0, 1.0, 1.0], [2.0, 2.0, 1.0]], 1.0),
@@ -890,7 +887,7 @@ fn the_holds_before_the_em() {
         .iter()
         .map(|y| (1.0, 1.0, false, y.to_vec()))
         .collect();
-    let held = fit(&s, &flat(&rows), 1, MIN_RESIDUAL_DOF).map(|_| ());
+    let held = fit(&s, &flat(&rows), MIN_RESIDUAL_DOF).map(|_| ());
     assert_eq!(held.unwrap_err(), Held::FittedExactly);
 }
 
@@ -902,72 +899,12 @@ fn a_fit_must_leave_every_variance_more_than_the_floor() {
     let rows = panel(4, 90, 23, 0.7);
     let omega = omega_of(&rows);
     let data = flat(&rows);
-    let acc = fit(&s, &data, 1, MIN_RESIDUAL_DOF).ok().unwrap();
+    let acc = fit(&s, &data, MIN_RESIDUAL_DOF).ok().unwrap();
     let kish = omega.iter().sum::<f64>() / omega.iter().map(|w| w * w).sum::<f64>();
     let least = acc.stats.least_dof() * kish;
     assert!(least > 4.0);
-    assert!(fit(&s, &data, 1, least * (1.0 - 1e-12)).is_ok());
-    assert_eq!(
-        fit(&s, &data, 1, least).map(|_| ()),
-        Err(Held::FittedExactly)
-    );
-}
-
-/// The fit is taken at the level `0.001 / (j (j + 1))` of its `j`-th try
-/// against independent series, on `χ²` with `n r − r(r−1)/2 + r² p`
-/// degrees of freedom: the test's statistic is twice the gain in weighted log
-/// likelihood at Kish's count.
-#[test]
-fn the_fit_is_tested_at_its_tries_share_of_the_level() {
-    for (n, r, p, seed, noise, len) in [
-        (3usize, 1usize, 2usize, 4u64, 1.5, 75usize),
-        (4, 2, 1, 9, 1.6, 40),
-        (4, 2, 2, 9, 1.6, 35),
-    ] {
-        check_level(n, r, p, seed, noise, len);
-    }
-}
-
-fn check_level(n: usize, r: usize, p: usize, seed: u64, noise: f64, start: usize) {
-    let s = Shape::new(n, r, p, true);
-    // Rows enough to converge, the factors weak enough that the p-value is
-    // within reach of a later try's level.
-    let mut len = start;
-    let (rows, acc) = loop {
-        let rows = panel(n, len, seed, noise);
-        if let Ok(acc) = fit(&s, &flat(&rows), 1, MIN_RESIDUAL_DOF) {
-            break (rows, acc);
-        }
-        len += 5;
-        assert!(len < 400, "no accepted panel");
-    };
-    let omega = omega_of(&rows);
-    let j = joint(&s, &acc.params, &rows);
-    let ll = j.weighted_log_likelihood(&omega);
-    let (means, sds) = moments(&s, &flat(&rows), &omega).unwrap();
-    let ll0 = null_loglik(&s, &flat(&rows), &omega, &means, &sds);
-    let kish = omega.iter().sum::<f64>() / omega.iter().map(|w| w * w).sum::<f64>();
-    let stat = 2.0 * (ll - ll0) * kish;
-    let df = (n * r) as f64 - (r * (r - 1)) as f64 / 2.0 + (r * r * p) as f64;
-    let pvalue = crate::special::chi2_sf(stat, df);
-    // The last try whose level still takes it.
-    let mut j_ok = 1u32;
-    while 0.001 / (f64::from(j_ok + 1) * f64::from(j_ok + 2)) >= pvalue {
-        j_ok += 1;
-        assert!(
-            j_ok < 1_000_000,
-            "the p-value {pvalue:e} is too small to test"
-        );
-    }
-    // Late enough that the levels of two tries are close.
-    assert!(j_ok > 20, "j {j_ok}");
-    let data = flat(&rows);
-    assert!(fit(&s, &data, j_ok, MIN_RESIDUAL_DOF).is_ok(), "j {j_ok}");
-    assert_eq!(
-        fit(&s, &data, j_ok + 1, MIN_RESIDUAL_DOF).map(|_| ()),
-        Err(Held::NotIdentified),
-        "j {j_ok} + 1, p {pvalue:e}"
-    );
+    assert!(fit(&s, &data, least * (1.0 - 1e-12)).is_ok());
+    assert_eq!(fit(&s, &data, least).map(|_| ()), Err(Held::FittedExactly));
 }
 
 /// The rows are standardized before their Gram: series of any scale span, one
@@ -1118,6 +1055,6 @@ fn the_same_rows_give_the_same_start() {
     };
     let first = || bits(&pca_start(&s, &data, &omega, &means, &sds).unwrap());
     assert_eq!(first(), first());
-    let accepted = || bits(&fit(&s, &data, 1, MIN_RESIDUAL_DOF).ok().unwrap().params);
+    let accepted = || bits(&fit(&s, &data, MIN_RESIDUAL_DOF).ok().unwrap().params);
     assert_eq!(accepted(), accepted());
 }

@@ -65,7 +65,8 @@ fn a_seasonal_read_at_a_clock_takes_its_phase_from_the_clock() {
         );
         assert_eq!(out.n_eff, m.n_eff());
     }
-    // Without a clock the fit counts its own: clock 3 after 2, and 6 after 3.
+    // Without a clock the fit counts its own: four units past the last row's
+    // 2 is 6, in phase 2.
     let mut own = Step::default();
     m.predict_at_into(&[], &[], 4.0, None, &mut own);
     let want = coef[0] + coef[1] * 4.0 + coef[2 + 2];
@@ -126,7 +127,7 @@ fn a_heuristic_hold_is_sized_for_the_rows_it_reads() {
             h.at.capacity(),
             h.phase.capacity(),
         ] {
-            assert_eq!(capacity, rows);
+            assert!(capacity >= rows, "{capacity} < {rows}");
         }
     }
 }

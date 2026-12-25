@@ -270,9 +270,11 @@ impl CheckCfg {
         );
         // `quantile` absorbs its coverage the same way: its indicators' CUSUM
         // (task 232 (6)) read a spread of 0.75 at its memory and 0.49-0.56
-        // at four times it, the shares' 0.71 and 0.45, and over the share
-        // 1.06 and 1.10-1.24. `sgd`'s quantile loss keeps the gradient fits'
-        // plain sum: over the share it read 0.98-1.51.
+        // at four times it, the shares' 0.71 and 0.45. What its band's
+        // smoothing leaves unabsorbed is added as a row is read
+        // ([`read_robust`]): over both 1.00-1.04 and 1.00-1.06 (PLAN 889),
+        // 1.18-1.28 at four times without it. `sgd`'s quantile loss keeps
+        // the gradient fits' plain sum: over the share it read 0.98-1.51.
         let quantile_fit = matches!(spec.model, ModelKind::Quantile { .. });
         if (least_squares || quantile_fit) && spec.fit_intercept {
             cfg.cusum_absorber = Some((window, h_fit));
@@ -294,6 +296,32 @@ impl CheckCfg {
     }
 }
 
+/// What the checks read of a robust fit as a row is scored, per target, into
+/// `out`; `false`, and nothing read, where they read nothing.
+///
+/// - Of a `huber` fit, its cut, which its M-estimator's sandwich scores the
+///   row at (review 584, M10-3); NaN where it has no scale yet.
+/// - Of a `quantile` fit, how much its band's smoothing leaves of its
+///   indicators' level ([`rheon_core::Robust::band_smoothing`]), which the
+///   CUSUM's null share reads (PLAN 889).
+pub fn read_robust(spec: &Spec, model: &crate::AnyModel, out: &mut Vec<f64>) -> bool {
+    let crate::AnyModel::Robust(m) = model else {
+        return false;
+    };
+    out.clear();
+    let targets = 0..spec.m();
+    match spec.model {
+        ModelKind::Huber { .. } if spec.emit_robust_se => {
+            out.extend(targets.map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
+        }
+        ModelKind::Quantile { .. } if spec.emit_breaks => {
+            out.extend(targets.map(|j| m.band_smoothing(j)));
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// One row as the diagnostics read it, per slot of the instance.
 pub struct RowView<'a> {
     /// Each slot's prediction: under an embargo, at a release, the one the
@@ -301,9 +329,8 @@ pub struct RowView<'a> {
     pub preds: &'a [f64],
     /// Each slot's residual, NaN where there is none.
     pub resid: &'a [f64],
-    /// A `huber` fit's cut per target as the row was scored (NaN where it
-    /// has no scale yet): its M-estimator's sandwich scores the row at it.
-    pub huber_cut: Option<&'a [f64]>,
+    /// What [`read_robust`] read of a robust fit, per target.
+    pub of_robust: Option<&'a [f64]>,
     /// Each slot's error inflation for the row's features, where the model
     /// reads one (`ewridge`, `rls`, `kalman`); `None` stands in 1.
     pub inflation: Option<&'a [f64]>,
@@ -982,6 +1009,12 @@ impl Checks {
                 let share = cfg.cusum_absorber.map_or(1.0, |(window, h_fit)| {
                     rheon_core::cusum_null_at(window, h_fit, cfg.h_breaks, x)
                 });
+                let share = match row.of_robust.and_then(|v| v.get(slot / nc)) {
+                    Some(&left) if cfg.quantile.is_some() => {
+                        rheon_core::cusum_null_smoothed(share, left)
+                    }
+                    _ => share,
+                };
                 let sq_share = rheon_core::cusum_sq_null_at(cfg.h_breaks, x, b.scale_lead(x));
                 put(v + 1, slot, b.cusum(share));
                 put(v + 2, slot, b.cusum_sq(sq_share));
@@ -1664,7 +1697,7 @@ impl Checks {
                 // its raw residual let one draw of a heavy tail (|e| of 57
                 // among 20,000 rows of t(2) noise) carry a slope's error 48%
                 // above the M-estimator's.
-                match row.huber_cut {
+                match row.of_robust.filter(|_| !s.is_quantile()) {
                     // The bread's weight `ψ'` is read from the row's
                     // residual, so a row with none, or none yet scored with
                     // a cut, folds nothing.
@@ -1737,7 +1770,7 @@ mod tests {
         RowView {
             preds: &[],
             resid: &[],
-            huber_cut: None,
+            of_robust: None,
             inflation: None,
             gram_h: None,
             gram_g_inv_x: None,
@@ -1807,7 +1840,7 @@ mod tests {
                 let view = RowView {
                     preds: &preds,
                     resid,
-                    huber_cut: cut,
+                    of_robust: cut,
                     inflation: None,
                     gram_h: None,
                     gram_g_inv_x: None,

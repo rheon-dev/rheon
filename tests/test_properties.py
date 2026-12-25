@@ -390,7 +390,9 @@ def warmed_streams(
 #: learned reaches a row per coefficient: under decay, ``k`` rows read a hair
 #: under ``k``, so the fourth warm row of three coefficients is not yet
 #: fitted.
-WARMED_UNTIL_SCORED = frozenset({"sarima", "glm", "ewridge", "ar", "vector_ar", "tobit"})
+WARMED_UNTIL_SCORED = frozenset(
+    {"sarima", "glm", "ewridge", "ar", "vector_ar", "tobit", "quantile"}
+)
 #: The rows past a warm-up's first prediction it keeps, so the drawn rows
 #: after it follow a start already stepping.
 PAST_THE_FIRST = 5
@@ -850,7 +852,8 @@ SWITCHES: dict[str, dict] = {
     # filter, so the switch adds a second (`SECOND_TARGET`).
     "share_p": {"targets": ["y0", "y1"], "share_p": True},
     "revert": {"revert_half_life": 30.0},
-    "quantile_eps": {"quantile_eps": 0.5},
+    # Past the width the rows call for on this stream, about one scale.
+    "quantile_eps": {"quantile_eps": 2.0},
     "l1_ratio": {"l1_ratio": 0.5},
     "select_half_life": {"select_half_life": 5.0},
     "trend off": {"trend": False},

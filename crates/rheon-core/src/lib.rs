@@ -241,8 +241,8 @@ pub use bocpd::{
     Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, BocpdPriorLevel, neg_binomial_hazard,
 };
 pub use breaks::{
-    Breaks, TwinFit, chi2_as_normal, cusum_null, cusum_null_at, cusum_null_window,
-    cusum_sq_null_at, factor_width, slow_factor, wald_on_chi2,
+    Breaks, TwinFit, chi2_as_normal, cusum_null, cusum_null_at, cusum_null_smoothed,
+    cusum_null_window, cusum_sq_null_at, factor_width, slow_factor, wald_on_chi2,
 };
 pub use calibration::{
     CLOCK_COVERAGE_HAC_ENTRY_BYTES, CLOCK_COVERAGE_HAC_FIXED_BYTES, CLOCK_HAC_ENTRY_BYTES,
@@ -434,7 +434,8 @@ pub use marglag::marginal_lag_bytes;
 pub(crate) use marglag::{LagMoments, MarginalLags, PairMix, TargetLag};
 pub use model::{
     CoefVariance, DAMAGED, Extra, INPUT_BOUND, ModelState, OnlineModel, Reason, State, StateError,
-    Step, WEIGHT_FLOOR, all_usable, check_schema, usable, usable_clock, usable_weight,
+    Step, WEIGHT_FLOOR, WindowGrowth, all_usable, check_schema, usable, usable_clock,
+    usable_weight,
 };
 pub use normalized_conformal::{
     DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS, LeafIntervalKind, NORMALIZED_CONFORMAL_ENTRY_BYTES,

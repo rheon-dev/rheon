@@ -803,6 +803,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 885. **A row learned late steps the conformal interval by its own weight, and counts by its age in `glm`'s gate sums and the Tweedie's row counts**
 - [x] 886. **A bounded `ewridge` fit under `prior_from` reads the noise gate as the same fit without bounds does**
 - [x] 903. **`sgt_regressor` and `sgt_classifier` count rows by Kish's size, cost a split in the leaf's own variance and start the regressor's root at its rows' mean, so a factor on the weights or the target changes no split; a split must beat the leaf's own step at `delta` over the cuts scored, on bins that outlast that step, by a variance right whatever a weight says of the noise and again with its two sides taken as of one law**
+- [x] 889. **`quantile` serves the level its rows' residuals call for, on least-squares rows and Newton rows alike, in a band that holds the rows its fit needs**
 - [x] 904. **`multinomial` and `ordinal` withhold a whole row for one class not placed**
 - [x] 890. **A row learned late enters the warm-ups of `pa`, `sgd` and `ftrl`, `sgd`'s level, `kmeans`'s slow variance, Page-Hinkley's mean, `lasso`'s selection error, and a wrapper's members and calibration at its own weight and age**
 - [x] 898. **The selection scores age a late row at `selection_half_life`**
@@ -833,7 +834,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
 - [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
 - [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
-- [x] 1039. **The mean weight that sizes a ridge, a prior or a step could stay at an old scale** -- a step past the half is read as the quotient; a prior that hid its rows in `rls`'s or `krls`'s factor starts the model again, whole. Three kept states move, which waits on the word of the user (rule 5). The finer test is 1096.
+- [x] 1039. **The mean weight that sizes a ridge, a prior or a step could stay at an old scale** -- a step past the half is read as the quotient; a prior that hid its rows in `rls`'s or `krls`'s factor starts the model again, whole. Three kept states move, which waits on the word of the user (rule 5). The finer test is 1107.
 - [x] 1027. **`garch`'s projection onto its parameters' region can stop at a point that is not the nearest**
 - [x] 1028. **`kalman` under the log or logit link stops for good once its index is past the clip**
 - [x] 1029. **`kalman` under `standardize` starts a late nonlinear target's level at 0**
@@ -851,3 +852,10 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1044. **`hmm` accepts a `covariance_prior` that is not positive semidefinite, and panics on one with no features**: the second is refused, as with features; the first is 999's, done on its own branch
 - [x] 1050. **`OpenEwCov::moments` overflows on legal shards, and `div_rn` can walk millions of doubles**: numerators and denominators are whole numbers of any size (`shard_merge/whole.rs`), and the first guess is within four doubles; the Rust `shard_merge` alone reaches it, no Python call
 - [x] 1068. **A `tdigest` with a short half-life saves a state it refuses**: the last of a digest's `compression + 1` places takes the rest, `class_metrics`' two digests with it, and a state 2.2.0 saved past the bound is cut to it as it loads
+- [x] 982. **The trees' perceptron leaf overshoots by the square of a wild target**
+- [x] 998. **A late row grows a window's snapshot and `window_budget` does not count it** -- counted as it comes; `held` stays out of the state
+- [x] 1040. **`ew_class` withholds after 540 half-lives without a label** -- under `diag` it still does (1061)
+- [x] 1019. **`ewridge`'s bounded fit depends on history where features are collinear** -- it starts from the last fit only where that is forgotten; the cost is 1067
+- [x] 961. **`dynamic_factor`'s start accepts independent series far more often than its test promises** -- each fit now goes on trial over the rows after it, and an e-process at `0.001` against each series' own Student predictive starts the model; the level is exact for normal series that are independent over the rows
+- [x] 1071. **`dynamic_factor`'s `stationary` stops on the largest entry alone** -- the doubling now settles when every variance has, each on its own scale; a third factor beside one of variance 1e20 read 2.998 for 5.263
+- [x] 1073. **`dynamic_factor`'s `step_decay` is off by up to a third where `f * f` underflows** -- Kish's count is formed from `f * (f * sq)`

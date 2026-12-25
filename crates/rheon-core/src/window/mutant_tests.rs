@@ -19,10 +19,10 @@ fn ring(window: f64, bytes: usize, n: usize) -> (Snapshots<Bytes>, f64) {
 fn a_shadow_counts_the_bytes_and_snapshots_of_its_ring() {
     assert_eq!(Bytes(7).footprint(), 7);
     let (r, clock) = ring(10.0, 7, 3);
-    let mut shadow = WindowShadow::new(clock, &r, || Bytes(9));
+    let mut shadow = WindowShadow::new(clock, &r, 9);
     assert_eq!((shadow.bytes(), shadow.snapshots()), (21, 3));
     shadow.learn(1.0, None);
-    assert_eq!((shadow.bytes(), shadow.snapshots()), (28, 4));
+    assert_eq!((shadow.bytes(), shadow.snapshots()), (30, 4));
 }
 
 #[test]

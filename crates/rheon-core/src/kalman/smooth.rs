@@ -1649,3 +1649,5 @@ thread_local! {
     /// The gains this thread checked for an indefinite discount step.
     static REPAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+#[cfg(test)]
+mod dd_tests;

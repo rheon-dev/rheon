@@ -291,3 +291,33 @@ fn a_start_gate_is_not_told() {
         assert!(told(model, extra).is_empty(), "{model}");
     }
 }
+
+/// `quantile` is withheld until its rows' Kish size carries its
+/// coefficients, `(23 + √(529 − 48))/2 = 22.47` rows at eleven of them, and
+/// `(1 + λ)/(1 − λ)` reaches that at a half-life of 7.78: said below it, and
+/// not above, nor where a clock or a weight column could give more rows.
+#[test]
+fn a_quantile_half_life_either_side_of_the_need() {
+    let at = |h: &str, more: &str| {
+        let extra = format!(r#", "half_life": {h}{more}"#);
+        let mut s = spec(r#"{"type": "quantile", "quantile": 0.9}"#, 10, &extra);
+        s.check().unwrap();
+        assert!(unreachable_gate_notices(&s).is_empty());
+        super::gate_reach::unreachable_quantile_notices(&s)
+    };
+    assert_eq!(
+        at("7.77", ""),
+        [
+            "every prediction stays withheld (withheld_reason \"not_identified\"): half_life 7.77 \
+             keeps the rows' effective number (Kish's size) below 22.5, and the model's 11 \
+             coefficients need 22.5. Increase half_life above 7.79, or use fewer features, as \
+             https://github.com/rheon-dev/rheon/blob/main/docs/DIAGNOSTICS.md#is-it-ready \
+             explains."
+        ]
+    );
+    assert!(at("7.8", "").is_empty());
+    assert!(at("\"inf\"", "").is_empty());
+    assert_eq!(at("[4, 6, 50]", "").len(), 2);
+    assert!(at("7.77", r#", "clock": "t", "gap_cap": 100"#).is_empty());
+    assert!(at("7.77", r#", "weight": "w""#).is_empty());
+}

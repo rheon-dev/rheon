@@ -789,6 +789,15 @@ impl AnyModel {
         dispatch!(self, m => m.window_could_refuse(rows))
     }
 
+    /// [`OnlineModel::window_could_outgrow`].
+    pub fn window_could_outgrow(
+        &self,
+        rows: usize,
+        growth: rheon_core::WindowGrowth,
+    ) -> Option<usize> {
+        dispatch!(self, m => m.window_could_outgrow(rows, growth))
+    }
+
     /// The default schedule in an explicit cadence's first period
     /// ([`OnlineModel::set_first_period_by_share`]).
     pub fn set_first_period_by_share(&mut self, on: bool) {
@@ -1295,7 +1304,8 @@ impl AnyModel {
         match self {
             AnyModel::EwRidge(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
             AnyModel::Rls(m) => copy(m.coefficients().get(j), dst),
-            AnyModel::Robust(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
+            // As the next row is served: `quantile`'s level in its intercept.
+            AnyModel::Robust(m) => m.served_row_into(j, dst),
             // Flattened to (target x path point) rows, as `coefficients`.
             AnyModel::Lasso(m) => copy(
                 m.coefficients()
@@ -1326,7 +1336,14 @@ impl AnyModel {
                 .coefficients()
                 .map(|b| b.iter().flat_map(|per_t| per_t.iter().cloned()).collect()),
             AnyModel::Kalman(m) => Some(m.coefficients()),
-            AnyModel::Robust(m) => m.coefficients().map(|b| b.to_vec()),
+            // As the next row is served: `quantile`'s level in its intercept.
+            AnyModel::Robust(m) => m.coefficients().map(|b| {
+                let mut rows = b.to_vec();
+                for (slot, row) in rows.iter_mut().enumerate() {
+                    m.served_row_into(slot, row);
+                }
+                rows
+            }),
             AnyModel::Ftrl(m) => Some(m.coefficients()),
             // ew_cov has no coefficients: its outputs are the statistics.
             AnyModel::EwCov(_) => None,

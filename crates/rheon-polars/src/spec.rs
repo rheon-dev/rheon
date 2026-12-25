@@ -69,6 +69,8 @@ mod amrules;
 mod anomaly;
 mod arf;
 mod bandit;
+#[cfg(test)]
+mod bt_floor_tests;
 mod decay_defaults;
 mod dependence;
 mod dynamic_factor;
