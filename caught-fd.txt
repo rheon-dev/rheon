@@ -1,0 +1,40 @@
+crates/rheon-core/src/bocpd.rs:2533:17: delete field pred from struct crate::Step expression in <impl crate::OnlineModel for Bocpd>::predict_with
+crates/rheon-core/src/bocpd.rs:2534:17: delete field n_eff from struct crate::Step expression in <impl crate::OnlineModel for Bocpd>::predict_with
+crates/rheon-core/src/bocpd.rs:2542:13: delete field pred from struct crate::Step expression in <impl crate::OnlineModel for Bocpd>::predict_with
+crates/rheon-core/src/bocpd.rs:2543:13: delete field n_eff from struct crate::Step expression in <impl crate::OnlineModel for Bocpd>::predict_with
+crates/rheon-core/src/breaks.rs:222:13: delete field lags from struct Self expression in Breaks::with_lags
+crates/rheon-core/src/breaks.rs:234:13: delete field clock from struct Self expression in Breaks::with_clock
+crates/rheon-core/src/dcc.rs:302:13: delete field n_targets from struct GarchCfg expression in DccCfg::margin_cfg
+crates/rheon-core/src/dcc.rs:303:13: delete field horizons from struct GarchCfg expression in DccCfg::margin_cfg
+crates/rheon-core/src/dcc.rs:304:13: delete field min_weight from struct GarchCfg expression in DccCfg::margin_cfg
+crates/rheon-core/src/dcc.rs:305:13: delete field max_state_bytes from struct GarchCfg expression in DccCfg::margin_cfg
+crates/rheon-core/src/huber_refit.rs:629:13: delete field resid from struct Self expression in RefitBuf::keeping_resid
+crates/rheon-core/src/huber_refit.rs:639:13: delete field signed from struct Self expression in RefitBuf::keeping_signed_resid
+crates/rheon-core/src/sgt.rs:503:13: delete field g_mean from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:504:13: delete field g_mean2 from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:505:13: delete field g_var2 from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:506:13: delete field gh_cov2 from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:1483:33: delete field up from struct GradHessStats expression in SgtTreeParams::asked
+crates/rheon-core/src/sgt.rs:1483:37: delete field down from struct GradHessStats expression in SgtTreeParams::asked
+crates/rheon-core/src/warmup.rs:206:13: delete field terms from struct Self expression in Warmup::unwritten_bytes
+crates/rheon-core/src/bocpd/span.rs:180:21: delete field max_state_bytes from struct super::BocpdCfgExtras expression in Bocpd::set_cap
+crates/rheon-core/src/ensemble/bagging.rs:109:13: delete field n_classes from struct Self expression in OnlineBaggingClassifierCfg::adwin
+crates/rheon-core/src/ensemble/bagging.rs:110:13: delete field method from struct Self expression in OnlineBaggingClassifierCfg::adwin
+crates/rheon-core/src/ensemble/bagging.rs:119:13: delete field n_classes from struct Self expression in OnlineBaggingClassifierCfg::leveraging
+crates/rheon-core/src/ensemble/bagging.rs:120:13: delete field method from struct Self expression in OnlineBaggingClassifierCfg::leveraging
+crates/rheon-core/src/ensemble/bagging.rs:121:13: delete field lambda_value from struct Self expression in OnlineBaggingClassifierCfg::leveraging
+crates/rheon-core/src/ensemble/bagging.rs:999:13: delete field n_targets from struct Self expression in OnlineBaggingRegressorCfg::adwin
+crates/rheon-core/src/ensemble/bagging.rs:1000:13: delete field method from struct Self expression in OnlineBaggingRegressorCfg::adwin
+crates/rheon-core/src/ensemble/bagging.rs:1008:13: delete field n_targets from struct Self expression in OnlineBaggingRegressorCfg::leveraging
+crates/rheon-core/src/ensemble/bagging.rs:1009:13: delete field method from struct Self expression in OnlineBaggingRegressorCfg::leveraging
+crates/rheon-core/src/ensemble/bagging.rs:1010:13: delete field lambda_value from struct Self expression in OnlineBaggingRegressorCfg::leveraging
+crates/rheon-core/src/ensemble/boosting.rs:121:13: delete field n_classes from struct Self expression in OnlineBoostingClassifierCfg::adwin
+crates/rheon-core/src/ensemble/boosting.rs:122:13: delete field method from struct Self expression in OnlineBoostingClassifierCfg::adwin
+crates/rheon-core/src/ensemble/boosting.rs:131:13: delete field n_classes from struct Self expression in OnlineBoostingClassifierCfg::bole
+crates/rheon-core/src/ensemble/boosting.rs:132:13: delete field method from struct Self expression in OnlineBoostingClassifierCfg::bole
+crates/rheon-core/src/ensemble/boosting.rs:133:13: delete field adwin_delta from struct Self expression in OnlineBoostingClassifierCfg::bole
+crates/rheon-core/src/ensemble/krls_member.rs:78:9: delete field scale_precision from struct KrlsCfg expression in lower_atoms
+crates/rheon-core/src/robust/quantile_level.rs:624:13: delete field centre from struct Self expression in LevelStore::rebuild
+crates/rheon-core/src/robust/quantile_level.rs:652:13: delete field sketch from struct Self expression in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:653:13: delete field per_row from struct Self expression in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:654:13: delete field top from struct Self expression in LevelStore::of
