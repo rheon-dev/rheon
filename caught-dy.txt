@@ -229,3 +229,8 @@ crates/rheon-core/src/stats/signed/level.rs:308:72: replace - with / in Side32::
 crates/rheon-core/src/stats/signed/level.rs:320:86: replace + with - in Side32::room_for
 crates/rheon-core/src/stats/signed/level.rs:320:48: replace - with + in Side32::room_for
 crates/rheon-core/src/stats/signed/level.rs:320:48: replace - with / in Side32::room_for
+crates/rheon-core/src/stats/signed/level.rs:294:15: replace < with <= in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:297:35: replace * with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:319:9: replace Side32::room_for with ()
+crates/rheon-core/src/stats/signed/level.rs:320:86: replace + with * in Side32::room_for
+crates/rheon-core/src/stats/signed/level.rs:321:20: replace && with || in Side32::room_for
