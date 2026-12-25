@@ -500,4 +500,28 @@ mod tests {
         assert_eq!(group_cap_bound(Some(f64::NAN)), None);
         assert_eq!(group_cap_bound(Some(1024.0)), Some(1024));
     }
+
+    /// Without a cap written, a state the settings size is held to the
+    /// larger of the group's default and the kind's own default settings.
+    #[test]
+    fn a_settings_cap_is_the_one_written_or_the_larger_default() {
+        assert_eq!(settings_cap(Some(7), 1 << 30), 7);
+        assert_eq!(settings_cap(None, 5), DEFAULT_STATE_BYTES);
+        assert_eq!(settings_cap(None, 1 << 30), 1 << 30);
+    }
+
+    /// A place moves to another clock where the move can be made, and stays,
+    /// saying so, where it cannot; a place with no stamp has nothing to move.
+    #[test]
+    fn a_place_is_rebased_only_where_the_move_can_be_made() {
+        let mut p = Place::default();
+        assert!(p.rebase(|_| None));
+        p.hand(Stamp::Ns(5));
+        p.step(1.0);
+        assert_eq!(p.last(), Some(Stamp::Ns(5)));
+        assert!(!p.rebase(|_| None));
+        assert_eq!(p.last(), Some(Stamp::Ns(5)));
+        assert!(p.rebase(|_| Some(Stamp::Ns(9))));
+        assert_eq!(p.last(), Some(Stamp::Ns(9)));
+    }
 }

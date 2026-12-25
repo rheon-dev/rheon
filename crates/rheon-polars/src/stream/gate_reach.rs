@@ -457,3 +457,7 @@ impl JoinOr for Vec<String> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "gate_reach/cd_tests.rs"]
+mod cd_tests;

@@ -489,6 +489,12 @@ impl HmmCfg {
                 );
             }
         }
+        // The rest is `covariance_prior` and `covariance_weight`, refused above
+        // beside a target, where there may be no features to divide a
+        // matrix's size by.
+        if ex.switching.is_some() {
+            return;
+        }
         let has_cp = ex.covariance_prior.is_some() || ex.covariance_weight.is_some();
         if has_cp {
             if self.prior_rows.is_some() {

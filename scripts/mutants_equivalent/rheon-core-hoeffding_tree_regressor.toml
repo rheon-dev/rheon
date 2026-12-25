@@ -407,3 +407,103 @@ mutation = "replace > with >="
 line_has = "                            && a.radius > 0.0"
 why = """this check runs only where `a.radius != 0.0`, so `>= 0.0` and `> 0.0` \
 agree on every radius it sees"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/drift.rs"
+function = "RegTree::watch_step"
+mutation = "replace < with <="
+line_has = "verdict = race.add(r_alt < r_main, w, w2, alt_cfg.switch_significance);"
+why = "The line runs only where `r_alt != r_main`. There `<` and `<=` agree, a NaN error included, which makes both false."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::learn_leaf"
+mutation = "replace && with ||"
+line_has = "|| (update_conformal && self.leaf_conformal.is_some())"
+why = "The mutant also calls `update_leaf_extras` where a leaf has no model and no sketch and one of the two holds without the other. There it writes nothing: each of its blocks asks for a model, a sketch, or both of the two."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {"
+why = "A tree that fails this count fails the walk below too. The walk asks every branch and leaf to be reached once, from the root or from an alternate that hangs outside any other, with one watch a node; full binary subtrees reached so hold `branches + 1 + alternates` leaves. With no leaf both operands are true, so the line itself still refuses."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "kish_t2"
+mutation = "replace > with >="
+line_has = "if !(l.n > 0.0 && r.n > 0.0 && lw2 > 0.0 && rw2 > 0.0) {"
+columns = [14]
+why = """a side of `n = 0` with squared weights above 0 has a Kish count `n (n / w2)` of 0, which `nl > 0.0` below refuses with the same `None`; one without them is refused here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "kish_t2"
+mutation = "replace > with >="
+line_has = "if !(l.n > 0.0 && r.n > 0.0 && lw2 > 0.0 && rw2 > 0.0) {"
+columns = [27]
+why = """a side of `n = 0` with squared weights above 0 has a Kish count `n (n / w2)` of 0, which `nr > 0.0` below refuses with the same `None`; one without them is refused here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w_obs < leaf.last_split_attempt {"
+why = """Where the two are equal, the line assigns the value already there; both are sums of weights, never -0.0."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w2_obs < leaf.last_split_attempt_w2 {"
+why = """Where the two are equal, the line assigns the value already there; both are sums of squared weights, never -0.0."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with true"
+line_has = "Some(obs) if !obs.is_empty() => {"
+why = """The observers are those `obs[0]` was read from on entry, above: a failed attempt merges their slots and drops none of them, so the guard is always true here."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::attempt_split"
+mutation = "replace && with ||"
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = """The line only sets the flag that resets `kish_guard`, and no reset made here is ever read. Where the attempt fails, `check_kish_split` arms the guard again, which starts by clearing it; where it splits, the leaf is replaced. Without the pre-prune the guard is never consulted."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::attempt_split"
+mutation = "replace == with !="
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = """The line only sets the flag that resets `kish_guard`, and no reset made here is ever read. Where the attempt fails, `check_kish_split` arms the guard again, which starts by clearing it; where it splits, the leaf is replaced. Without the pre-prune the guard is never consulted."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::attempt_split"
+mutation = "replace < with <="
+line_has = "&& (next_depth as usize) < max_d"
+why = """The mutant also sizes radii for children born at `max_depth`. `RegLeaf::new` keeps none for a leaf that deep, so they are dropped."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::step_row_into"
+mutation = "replace > with >="
+line_has = "tree.target_weight >= self.cfg.min_weight && tree.target_weight > 0.0;"
+why = """A tree whose target weight is 0 has learned no row, so its one leaf holds none, and `predict_leaf` returns NaN for such a leaf: the value the line's false branch pushes."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::restore"
+mutation = "replace < with <="
+line_has = "if s.schema_version < 74 {"
+why = """The two differ at schema 74 alone, which no release carried and `SCHEMA_VERSION` has passed: `check_schema` refuses it before this line."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::restore"
+mutation = "replace * with /"
+line_has = "(w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)"
+why = """Every schema that reaches here (before 73, the only loadable ones below 74) had `seed_w2` set each slot's `w2` to its weight just above, and `total_w_w2` adds both over the same slots in the same order, so `w2_obs / w_obs` is exactly 1."""

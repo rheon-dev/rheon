@@ -1455,6 +1455,9 @@ impl OnlineModel for Krls {
             ModelState::Krls(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("krls", m.cfg.validate())?;
+                if let Some(sc) = m.scale.as_deref_mut() {
+                    sc.cut_loaded();
+                }
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "krls",
@@ -1495,6 +1498,9 @@ impl OnlineModel for Krls {
     }
 }
 
+#[cfg(test)]
+#[path = "krls/late_row_tests.rs"]
+mod late_row_tests;
 #[cfg(test)]
 #[path = "krls/mutant_tests.rs"]
 mod mutant_tests;

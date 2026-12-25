@@ -393,6 +393,7 @@ fn lattice_resolution_handles_positive_families_with_mass_at_floc() {
 
 #[test]
 fn lattice_resolution_works_on_heavy_and_skewed_families_including_coarse_t4() {
+    super::assert_nig_quadrature();
     // Coarse tick = 2.0 on Student's t(4), scale 1.5, loc 0.5: heavy ties at 0.0!
     {
         let h = 2.0;
