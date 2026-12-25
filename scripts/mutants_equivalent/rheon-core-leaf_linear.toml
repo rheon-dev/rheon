@@ -218,3 +218,12 @@ why = """at a scale of 0 every tracker built here answers no offset (its \
 multiplier times a scale is read only above 0, and it holds no radius kept from \
 an older file), so the intervals are NaN either way, and the step scores the \
 row against no radius either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "let alpha = if reach > y_sd {"
+why = """at `reach = y_sd` the cut is `alpha * (y_sd / y_sd)`, and `y_sd` is \
+finite and above 0 where the line runs, so the quotient is 1 exactly and the \
+step is the uncut one"""

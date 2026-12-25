@@ -690,3 +690,7 @@ mod tests {
 
 #[cfg(test)]
 mod mutant_tests;
+
+#[cfg(test)]
+#[path = "diag/means_lo_tests.rs"]
+mod means_lo_tests;
