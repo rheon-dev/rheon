@@ -677,7 +677,8 @@ class TestRegressionShift:
     """`y + z . c`: the fit moves by `c`, exactly where theory says it does,
     and by the closed form of its start where the model starts from zero.
 
-    - A ridge (`ewridge`, `rls`) shrinks toward its prior, so the shifted
+    - Least squares (`rls` at its default) has no prior, and moves by `c`.
+    - A ridge (`ewridge`, `rls` with a `delta`) shrinks toward its prior, so the shifted
       problem with the prior shifted by `c` is the original one moved by `c`:
       `(S + R) b' = S b_y + S c + R (p + c)` gives `b' = b + c`.
     - A quantile regression is regression-equivariant (Koenker and Bassett
@@ -709,7 +710,14 @@ class TestRegressionShift:
 
     @pytest.mark.parametrize(
         "model",
-        ["ewridge", "ewridge_standardized", "rls", "quantile_median", "quantile_tail"],
+        [
+            "ewridge",
+            "ewridge_standardized",
+            "rls",
+            "rls_prior",
+            "quantile_median",
+            "quantile_tail",
+        ],
     )
     def test_the_fit_moves_by_the_shift(self, model):
         x, y = stream(2, N_FULL)
@@ -725,10 +733,12 @@ class TestRegressionShift:
                 rp.spec.ewridge("m", standardize=True, **_COMMON),
                 rp.spec.ewridge("m", standardize=True, coef_prior=prior, **_COMMON),
             ),
+            # Least squares, with no prior to shift.
+            "rls": (rp.spec.rls("m", **_COMMON), rp.spec.rls("m", **_COMMON)),
             # `rls`'s prior penalizes the intercept too, so it shifts as well.
-            "rls": (
-                rp.spec.rls("m", **_COMMON),
-                rp.spec.rls("m", coef_prior=[list(SHIFT)], **_COMMON),
+            "rls_prior": (
+                rp.spec.rls("m", delta=1.0, **_COMMON),
+                rp.spec.rls("m", delta=1.0, coef_prior=[list(SHIFT)], **_COMMON),
             ),
             "quantile_median": (
                 rp.spec.quantile("m", quantile=0.5, ridge=0.0, **_COMMON),

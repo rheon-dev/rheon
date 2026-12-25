@@ -179,7 +179,8 @@ def test_the_defaults_task_195_decided_are_what_the_bank_resolves():
     it), `pa`'s `c` is 1 in the target's units, `sgd` and `pa`
     standardize, `bocpd`'s `nu`
     is the smallest integer giving each predictive's variance a mean, and
-    `rls`'s prior strength is `delta`."""
+    `rls`'s prior strength is `delta`, 0 unless given (PLAN 906) and one row
+    under a `coef_prior`."""
     kw = {"targets": ["y"], "features": ["x0", "x1", "x2"], "half_life": 50.0}
     assert resolved(rp.spec.huber("m", **kw))["model"]["loss"] == {"huber": {"delta": 1.345}}
     sgd = resolved(rp.spec.sgd("m", **kw, loss="huber"))["model"]
@@ -193,7 +194,9 @@ def test_the_defaults_task_195_decided_are_what_the_bank_resolves():
     given = resolved(rp.spec.sgd("m", **kw, loss="epsilon_insensitive", eps=0.1))["model"]
     assert given["loss"] == {"epsilon_insensitive": {"eps": 0.1}}
     assert resolved(rp.spec.pa("m", **kw, eps=0.1))["model"]["eps"] == 0.1
-    assert resolved(rp.spec.rls("m", **kw))["model"]["delta"] == 1.0
+    assert resolved(rp.spec.rls("m", **kw))["model"]["delta"] == 0.0
+    prior = rp.spec.rls("m", **kw, coef_prior=[[0.0, 1.0, 2.0, 3.0]])
+    assert resolved(prior)["model"]["delta"] == 1.0
     feats = {"features": kw["features"]}
     for emission, nu in (
         ({"covariance_type": "diag"}, 3.0),
