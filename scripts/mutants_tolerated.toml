@@ -3066,15 +3066,15 @@ function = "nb_identity_root"
 mutation = "replace < with <="
 line_has = "&& scaled_ratio(&[eta, 1.0 + ay], &[c]) < 1e-20"
 kind = "rounding"
-why = "nb identity, eta 1.5, c 1.5e20, y 3.337610787760801e-292, alpha 0.8061529386136941: 3.337610787760803e-292 as written, y in the mutant; two ulps"
+why = "nb identity, eta 1.5, c 1.5e20, y 3.337610787760801e-292, alpha 0.8061529386136941: 3.337610787760803e-292 as written, y in the mutant; two ulps at a normal `y/eta`; at a subnormal `y/eta` the original is off by the known fault, the mutant is not"
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "nb_identity_root"
 mutation = "replace < with <="
 line_has = "if in_cancel && t < 0.25 * eh {"
-kind = "rounding"
-why = "nb identity, eta 1, c 0.9375, y 2.225073858507202e-292, alpha 1: 0.25 as written, 0.2500000000000001 in the mutant; 1.0e-15 at most seen"
+kind = "below-error"
+why = "the two forms round `f` apart at `t = eh/4` alone: nb identity, eta 32, c 56.000981071370994, y 1.1428931815822616, alpha 0.12500306584803436: 8.0 as written, 8.000184389117983 in the mutant; 2.3e-5 at most, a triple root's own rounding (that row), 7e-14 elsewhere"
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -5089,3 +5089,45 @@ mutation = "replace || with &&"
 line_has = "if sg <= 0.0 || !sg.is_finite() {"
 kind = "rounding"
 why = """a finite factor has finite singular values, and at `sg = 0` the direction adds nothing to the factor itself; `s` is 1 in place of 0 there, which with pinned slots also multiplies their coupling to it, a 0 to rounding: the two part in last bits (in the second reading's port, 1786 of 2000 such cases)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace && with ||"
+line_has = "if eh > 0.0 && disc > 0.0 {"
+kind = "below-error"
+why = "the same root over another bracket, and near a triple root the two stop apart: gamma identity, eta 0.032077338061006155, c 3.4298520569335804e-4, y 0.0035641486734451304: 0.010692521426747448 as written, 0.010692446020335386 in the mutant (exact 0.0106925365521); 7.1e-6 at most in 1e6 rows, a triple root's own rounding"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "let disc = eh * eh - 3.0 * ch;\n    if eh > 0.0 && disc > 0.0 {"
+columns = [25]
+kind = "below-error"
+why = "the same root over another bracket, and near a triple root the two stop apart: gamma identity, eta 0.032077338061006155, c 3.4298520569335804e-4, y 0.0035641486734451304: 0.010692521426747448 as written, 0.010692446020335386 in the mutant (exact 0.0106925365521); 7.1e-6 at most in 1e6 rows, a triple root's own rounding"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with +"
+line_has = "let (r2, _) = solve_bracket(df, d2f, t_infl, 0.75 * eh);"
+kind = "below-error"
+why = "ig identity, eta 0.12012511146796095, c 4.3335261310271434e-4, y 0.030031277866990235: 0.060062555321960386 as written, 0.06006285385374164 in the mutant (exact 0.0600623729429); 7.1e-6 at most, near a triple root, 8e-16 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if disc > 0.0 && qa > 0.0 {"
+columns = [13]
+kind = "below-error"
+why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 2.0e-5 at most, a triple root's rounding, 1e-15 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace && with ||"
+line_has = "if disc > 0.0 && qa > 0.0 {"
+kind = "below-error"
+why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 2.0e-5 at most, a triple root's rounding, 1e-15 elsewhere"

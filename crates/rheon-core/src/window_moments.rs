@@ -876,4 +876,51 @@ mod tests {
             }
         }
     }
+
+    /// A summary's correlation of `a > b` reads `M_ab`, `M_aa` and `M_bb`
+    /// from the packed lower triangle that follows `n`, `α` and `o`.
+    #[test]
+    fn a_summary_reads_its_correlation_from_its_packed_co_moments() {
+        let layout = Layout::new(3);
+        // `M`, row by row of its lower triangle.
+        let m = [4.0, 2.0, 9.0, -3.0, 5.0, 25.0];
+        let mut s = vec![100.0; 1 + 2 * 3];
+        s.extend(m);
+        assert_eq!(layout.corr(&s, 1, 0), 2.0 / (4.0_f64 * 9.0).sqrt());
+        assert_eq!(layout.corr(&s, 2, 0), -3.0 / (4.0_f64 * 25.0).sqrt());
+        assert_eq!(layout.corr(&s, 2, 1), 5.0 / (9.0_f64 * 25.0).sqrt());
+    }
+
+    /// The correlation is the cross sum over the root of the product of the
+    /// sums of squares, taken as one root where the product is a normal
+    /// double (1/√4, not 1/√2/√2, which rounds below it) and as two where it
+    /// overflows or leaves the normal range; NaN where either sum is not a
+    /// finite number above 0.
+    #[test]
+    fn a_pair_correlation_is_taken_at_any_scale() {
+        assert_eq!(pair_corr(2.0, 4.0, 16.0), 0.25);
+        assert_eq!(pair_corr(1.0, 2.0, 2.0), 0.5);
+        for (ab, ss, want) in [
+            (5e199, 1e200, 0.5),
+            (5e-201, 1e-200, 0.5),
+            (5e-161, 1e-160, 0.5),
+        ] {
+            let got = pair_corr(ab, ss, ss);
+            assert!((got - want).abs() < 1e-15, "{ss}: {got}");
+        }
+        // Sums of unlike size, so that one root is not read for the other.
+        let apart = pair_corr(2.0, 4e200, 16e200);
+        assert!((apart - 2.5e-201).abs() < 1e-213, "{apart}");
+        for (aa, bb) in [
+            (0.0, 4.0),
+            (4.0, 0.0),
+            (f64::INFINITY, 4.0),
+            (4.0, f64::INFINITY),
+            (-4.0, 4.0),
+            (4.0, -4.0),
+            (f64::NAN, 4.0),
+        ] {
+            assert!(pair_corr(1.0, aa, bb).is_nan(), "{aa} {bb}");
+        }
+    }
 }
