@@ -466,3 +466,6 @@ impl GlmCfg {
         no.finish()
     }
 }
+
+#[cfg(test)]
+mod settings_tests;

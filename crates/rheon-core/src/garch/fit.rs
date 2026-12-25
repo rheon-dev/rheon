@@ -106,6 +106,15 @@ pub(super) fn figarch_set(floor: f64) -> HalfSpaces {
     }
 }
 
+/// Whether `θ`, its `ω`, `d` and `β` in their ranges, is in [`figarch_set`]
+/// where the weights' signs turn on it: `φ ≥ 0`, `2φ + d ≤ 1` and `β ≤ φ +
+/// d`, each to the `10⁻¹²` a projection leaves.
+fn figarch_held(theta: &[f64]) -> bool {
+    let (phi, d, beta) = (theta[1], theta[2], theta[3]);
+    let out = (-phi).max(2.0 * phi + d - 1.0).max(beta - phi - d);
+    out <= 1e-12
+}
+
 /// The variance-targeted GARCH(1,1)'s free `(α, β)`: `α, β ≥ 0`, `α + β ≤ 1
 /// − 10⁻⁴`.
 pub(super) fn ab_set() -> HalfSpaces {
@@ -512,9 +521,24 @@ fn figarch_likelihood_eval(
     }
     // weights, and the tail sums past each lag the buffer reaches
     let mut wts = vec![[0.0; 4]; m + 2];
-    // A weight rounding leaves a hair below 0 is 0, as the filter reads it.
+    // At a point the set holds every weight is at least 0, so one below it is
+    // the rounding of 0 and is read as 0, as the filter reads it, where the
+    // largest square makes it a part of a variance, which is `ω` at least.
+    // Under `10⁻¹⁰` of that it moves the likelihood by less than the
+    // decrement a fit stops at (`10⁻⁶` nats) over the rows a buffer holds,
+    // and stays as it is: a fit on the face `β = φ + d` keeps its bits. The
+    // slopes beside it stay too: they are the one-sided ones into the set.
+    // Off the set a weight is truly below 0 and stays: `optim::curvature`
+    // probes there, and needs the function its slopes are of.
+    let largest = rows.iter().fold(bc, |v, r| v.max(r[0] * r[0]));
+    let held = figarch_held(theta);
     figarch_weights(theta, m, grad, |j, lam, lp, ld, lb| {
-        wts[j] = [lam.max(0.0), lp, ld, lb];
+        let lam = if held && -lam * largest > 1e-10 * theta[0] {
+            0.0
+        } else {
+            lam
+        };
+        wts[j] = [lam, lp, ld, lb];
     });
     let mut tail = vec![[0.0; 4]; m + 2];
     for j in (1..=m).rev() {
@@ -841,10 +865,63 @@ pub(super) fn fisher_se(h: &[f64], p: usize, scale: f64, idx: usize) -> f64 {
 
 /// The asymptotic standard error of FIGARCH's `d` (index 2 of `(ω, φ, d,
 /// β)`) from the start's expected Gaussian Fisher information `h` (4 × 4,
-/// row-major) at Kish's scale `scale = Σw / Σw²`: `√((scale · H)⁻¹₂₂)`.
+/// row-major) at Kish's scale `scale = Σw / Σw²`: `√((scale · H)⁻¹₂₂)`
+/// where the rows tell the four apart (their pivots clear
+/// [`PIVOT_FLOOR`], [`collinear`]).
+///
+/// At `φ = β = ψ` the polynomials `1 − φL` and `1 − βL` cancel: the
+/// variance's slopes satisfy `∂β = ω/(1 − ψ) ∂ω − ∂φ`, and `H` is singular
+/// in a direction of `(ω, φ, β)` alone. `H⁻¹₂₂` is
+///
+/// ```text
+/// 1 / (H₂₂ − bᵀ N⁻¹ b),   N = H over (ω, φ, β),   b = H₂ over them
+/// ```
+///
+/// the reciprocal of the information in `d` that the other three do not
+/// carry, which such a direction has no part in: `b` is in `N`'s range, and
+/// any three slopes that span it give the same number. So with a pivot at or
+/// under the floor the three are eliminated largest pivot first, each in its
+/// own unit, a direction at or under the floor is left out, and `d`'s error
+/// is what remains to it, `∞` where that is at or under the floor as well.
+///
+/// Near `φ = β` the direction can hold a little of `d`. With `p` its pivot,
+/// its coupling to `d` is at most `√(p r)`, `r` what remains to `d`, so a
+/// step of `δ` along it, in `β` say, moves `d` by at most `√(p H₃₃/(r H₂₂))
+/// δ`. `φ` and `β` stay in `[0, 1)`: under the floor that is of the order of
+/// `10⁻⁵`, where the whole inverse lets the step go to `∞`. An exact
+/// cancellation leaves a pivot of the rounding's, whose sign once decided
+/// between this error and `∞`.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn figarch_d_se(h: &[f64], scale: f64) -> f64 {
-    fisher_se(h, 4, scale, 2)
+    let Some(mut c) = unit_diagonal(h, 4, 4) else {
+        return f64::INFINITY;
+    };
+    if pivots_clear(&c, 4, PIVOT_FLOOR) {
+        return fisher_se(h, 4, scale, 2);
+    }
+    let mut left = vec![0, 1, 3];
+    while let Some((at, &i)) = left
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| c[**i * 5] > PIVOT_FLOOR)
+        .max_by(|a, b| c[a.1 * 5].total_cmp(&c[b.1 * 5]))
+    {
+        let pivot = c[i * 5];
+        left.swap_remove(at);
+        let row: [f64; 4] = std::array::from_fn(|j| c[i * 4 + j]);
+        for &a in left.iter().chain(&[2]) {
+            for &b in left.iter().chain(&[2]) {
+                c[a * 4 + b] -= row[a] * row[b] / pivot;
+            }
+        }
+    }
+    let own = c[10];
+    let se = (1.0 / (own * (h[10] * scale))).sqrt();
+    if own > PIVOT_FLOOR && se > 0.0 && se.is_finite() {
+        se
+    } else {
+        f64::INFINITY
+    }
 }
 
 /// Whether FIGARCH's `d` is identified by the start: its asymptotic
@@ -1167,15 +1244,13 @@ pub(super) fn identified(vol: GarchVol, q: usize, lr: f64, j: u32) -> bool {
 /// rows); the floor sits five orders above that.
 pub(super) const PIVOT_FLOOR: f64 = 1e-10;
 
-/// Whether the start's information in its first `k` parameters, `h` of
-/// `p × p` (row-major), scaled to a unit diagonal, fails the relative pivot
-/// rule at [`PIVOT_FLOOR`], or has a diagonal entry that is not positive.
-/// Each parameter is read in its own unit, so the units of the returns and
-/// of each input decide nothing.
-pub(super) fn collinear(h: &[f64], p: usize, k: usize) -> bool {
+/// `h`'s leading `k × k` block (of `p × p`, row-major) scaled to a unit
+/// diagonal, each parameter read in its own unit; `None` where a diagonal
+/// entry is not positive and finite.
+fn unit_diagonal(h: &[f64], p: usize, k: usize) -> Option<Vec<f64>> {
     let d: Vec<f64> = (0..k).map(|i| h[i * p + i]).collect();
     if !d.iter().all(|v| *v > 0.0 && v.is_finite()) {
-        return true;
+        return None;
     }
     let mut c = vec![0.0; k * k];
     for i in 0..k {
@@ -1191,7 +1266,16 @@ pub(super) fn collinear(h: &[f64], p: usize, k: usize) -> bool {
             c[i * k + j] = h[i * p + j] / unit;
         }
     }
-    !pivots_clear(&c, k, PIVOT_FLOOR)
+    Some(c)
+}
+
+/// Whether the start's information in its first `k` parameters, `h` of
+/// `p × p` (row-major), scaled to a unit diagonal, fails the relative pivot
+/// rule at [`PIVOT_FLOOR`], or has a diagonal entry that is not positive.
+/// Each parameter is read in its own unit, so the units of the returns and
+/// of each input decide nothing.
+pub(super) fn collinear(h: &[f64], p: usize, k: usize) -> bool {
+    unit_diagonal(h, p, k).is_none_or(|c| !pivots_clear(&c, k, PIVOT_FLOOR))
 }
 
 /// `Σw / Σw²` over the buffer: the factor that takes its weighted
@@ -1571,13 +1655,11 @@ pub(super) fn fit(
                     && se_beta <= PARAM_SE_CUT
                     && om.is_finite()
                     && om > 0.0
-                    && se_om.is_finite()
                     && (on_floor || se_om <= ADAPTIVE_MEAN_REV_REL_SE_CUT * om)
             } else {
                 figarch_d_identified(se_d)
                     && om.is_finite()
                     && om > 0.0
-                    && se_om.is_finite()
                     && (on_floor || se_om <= OMEGA_REL_SE_CUT * om)
             };
             Some(got)
@@ -1726,3 +1808,15 @@ mod tests_o;
 #[cfg(test)]
 #[path = "start_units_tests.rs"]
 mod start_units_tests;
+
+#[cfg(test)]
+#[path = "start_d_tests.rs"]
+mod start_d_tests;
+
+#[cfg(test)]
+#[path = "start_probe_tests.rs"]
+mod start_probe_tests;
+
+#[cfg(test)]
+#[path = "unit_diagonal_tests.rs"]
+mod unit_diagonal_tests;

@@ -7,9 +7,9 @@
 //! on the weights changes nothing ([`crate::sgt`], "Units").
 //!
 //! **Portability and contracts.** Sigmoid and softmax probabilities call
-//! pure-Rust `libm::exp` because they compute per-row gradients and Hessians
-//! that accumulate across rows and decide discrete tree splits and leaf
-//! updates; probabilities, tree structures, and saved states are bit-identical
+//! pure-Rust `libm::exp`, and a certain row's margin `libm::log`, because
+//! they compute per-row gradients and Hessians that accumulate across rows
+//! and decide discrete tree splits and leaf updates; probabilities, tree structures, and saved states are bit-identical
 //! across macOS, Linux, and Windows. A zero-weight row predicts out-of-sample
 //! and leaves all tree state untouched.
 
@@ -20,8 +20,8 @@ use crate::model::{
     ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_schema, usable,
 };
 use crate::sgt::{
-    DEFAULT_MAX_DEPTH, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve, sgt_tree_struct_bytes,
-    validate_sgt_common,
+    DEFAULT_MAX_DEPTH, RowHessian, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve,
+    sgt_tree_struct_bytes, validate_sgt_common,
 };
 
 /// Packed model-level header bytes (`w_sum`, `labeled_weight`, settings).
@@ -107,9 +107,10 @@ impl SgtClassifierCfg {
 
     /// Minimum bytes needed for one active root leaf per logit tree.
     pub fn min_state_bytes(&self) -> u64 {
-        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0).saturating_add(
-            sgt_obs_reserve(self.n_features, self.max_bins, self.n_classes > 2),
-        );
+        let per_tree =
+            sgt_tree_struct_bytes(self.n_features, 1, 0, self.n_classes > 2).saturating_add(
+                sgt_obs_reserve(self.n_features, self.max_bins, self.n_classes > 2),
+            );
         SGT_CLF_HEADER_BYTES.saturating_add(per_tree.saturating_mul(self.n_trees() as u64))
     }
 
@@ -218,6 +219,26 @@ fn softmax_into(logits: &[f64], probs: &mut [f64]) {
     }
 }
 
+/// The margin of class `c`, `z_c - ln sum_{k != c} exp(z_k)`, which its softmax
+/// probability `pc` is the sigmoid of. From `pc` while that and its complement
+/// have their digits; else from the scores, the class left out of the others'
+/// sum before the exponentials, since taken off after it would leave no digit.
+pub(super) fn margin(logits: &[f64], c: usize, pc: f64) -> f64 {
+    if (1e-300..=0.9).contains(&pc) {
+        return libm::log(pc / (1.0 - pc));
+    }
+    let others = || logits.iter().enumerate().filter(|(k, _)| *k != c);
+    let top = others().fold(f64::NEG_INFINITY, |m, (_, &z)| m.max(z));
+    let sum: f64 = others().map(|(_, z)| libm::exp(z - top)).sum();
+    (logits[c] - top) - libm::log(sum)
+}
+
+/// A row's score by each tree, and its class probabilities.
+struct Scores {
+    logits: Vec<f64>,
+    probs: Vec<f64>,
+}
+
 /// Stochastic Gradient Tree online classifier (Gouk, Pfahringer and Frank 2019).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SgtClassifier {
@@ -293,7 +314,7 @@ impl SgtClassifier {
     /// Current packed state bytes across all logit trees and active QO bins.
     pub fn state_bytes(&self) -> u64 {
         let tb = self.trees.iter().fold(0u64, |acc, t| {
-            acc.saturating_add(t.state_bytes(self.cfg.n_features))
+            acc.saturating_add(t.state_bytes(self.cfg.tree_params()))
         });
         SGT_CLF_HEADER_BYTES.saturating_add(tb)
     }
@@ -395,22 +416,23 @@ impl SgtClassifier {
         Some(u)
     }
 
-    fn compute_probs(&self, x: &[f64], probs: &mut [f64]) {
+    /// Each tree's score of the row, and each class's probability.
+    fn scores(&self, x: &[f64]) -> Scores {
         let p = self.cfg.tree_params();
+        let logits: Vec<f64> = self.trees.iter().map(|t| t.predict_raw(x, p)).collect();
+        let mut probs = vec![0.0; self.cfg.n_classes];
         if self.cfg.n_classes == 2 {
-            let p1 = sigmoid(self.trees[0].predict_raw(x, p));
+            let p1 = sigmoid(logits[0]);
             probs[0] = 1.0 - p1;
             probs[1] = p1;
         } else {
-            let mut logits = vec![0.0; self.cfg.n_classes];
-            for (dst, tree) in logits.iter_mut().zip(&self.trees) {
-                *dst = tree.predict_raw(x, p);
-            }
-            softmax_into(&logits, probs);
+            softmax_into(&logits, &mut probs);
         }
+        Scores { logits, probs }
     }
 
-    fn score_into(&self, x: &[f64], out: &mut Step, probs_out: Option<&mut Vec<f64>>) {
+    /// The row's outputs into `out`, and the scores they are of.
+    fn score_into(&self, x: &[f64], out: &mut Step) -> Scores {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
         out.extra = None;
@@ -419,11 +441,8 @@ impl SgtClassifier {
         out.target_n_eff.push(self.labeled_weight);
         out.pred.clear();
 
-        let mut probs = vec![0.0; nc];
-        self.compute_probs(x, &mut probs);
-        if let Some(po) = probs_out {
-            *po = probs.clone();
-        }
+        let scores = self.scores(x);
+        let probs = &scores.probs;
 
         if self.labeled_weight <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);
@@ -433,12 +452,12 @@ impl SgtClassifier {
                 Reason::WarmRows
             });
             out.share_weights();
-            return;
+            return scores;
         }
         if self.labeled_weight < self.cfg.min_weight {
             out.pred.resize(1 + nc, f64::NAN);
             out.share_weights();
-            return;
+            return scores;
         }
 
         let mut best = 0usize;
@@ -449,8 +468,9 @@ impl SgtClassifier {
         }
         out.pred.resize(1 + nc, 0.0);
         out.pred[0] = best as f64;
-        out.pred[1..].copy_from_slice(&probs);
+        out.pred[1..].copy_from_slice(probs);
         out.share_weights();
+        scores
     }
 
     fn write_refused(&self, out: &mut Step) {
@@ -470,7 +490,7 @@ impl SgtClassifier {
             self.write_refused(out);
             return;
         }
-        self.score_into(x, out, None);
+        self.score_into(x, out);
     }
 
     /// Out-of-sample prediction followed by exact log-loss / softmax
@@ -494,8 +514,7 @@ impl SgtClassifier {
             self.write_refused(out);
             return;
         }
-        let mut probs = Vec::new();
-        self.score_into(x, out, Some(&mut probs));
+        let Scores { logits, probs } = self.score_into(x, out);
         if weight < f64::MIN_POSITIVE {
             return;
         }
@@ -507,16 +526,17 @@ impl SgtClassifier {
 
         let p = self.cfg.tree_params();
         let budget = self.cfg.per_tree_budget();
+        let lambda = p.lambda_value;
         if self.cfg.n_classes == 2 {
             let p1 = probs[1];
             let g = p1 - (c as f64);
             let h = p1 * (1.0 - p1);
-            self.trees[0].update_with_grad_hess(x, g, h, weight, p, budget);
+            self.trees[0].update_with_grad_hess(x, g, h.into(), weight, p, budget);
         } else {
             for (ci, tree) in self.trees.iter_mut().enumerate() {
                 let pc = probs[ci];
                 let g = pc - if ci == c { 1.0 } else { 0.0 };
-                let h = pc * (1.0 - pc);
+                let h = RowHessian::of_class(pc, || margin(&logits, ci, pc), lambda);
                 tree.update_with_grad_hess(x, g, h, weight, p, budget);
             }
         }

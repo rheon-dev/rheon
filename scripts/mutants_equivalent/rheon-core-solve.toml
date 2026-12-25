@@ -1,18 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
-function = "factorize"
-mutation = "delete match arm Ordering::Less"
-line_has = "Ordering::Less => 0.0,"
-why = """the arm puts zeros above the diagonal; without it the matrix's own \
-upper entries sit there. faer's lower Cholesky (`cholesky_in_place`, \
-through `ldlt::factor`'s kernels, its triangular solves and triangular \
-products) computes every entry on or below the diagonal from entries on \
-or below it, and what it writes above the diagonal feeds only entries \
-above it; `factorize` zeroes the strict upper triangle after. The factor, \
-and whether faer accepts it, are the same"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/solve.rs"
 function = "SpdFactor::congruent"
 mutation = "replace > with >="
 line_has = "if !self.can_move() || e.len() != k || !e.iter().all(|x| *x > 0.0 && x.is_finite()) {"

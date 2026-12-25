@@ -909,7 +909,7 @@ SECOND_TARGET = pl.col("y0").reverse().alias("y1")
 
 
 def _takes(model: str, extra: dict, switch: dict) -> bool:
-    """Whether the builder takes ``switch`` for ``model``: probed, so each
+    """Whether a new bank takes ``switch`` for ``model``: probed, so each
     model draws only the switches it accepts and no case is a refusal. A
     switch that builds the plain spec again is not taken: ``standardize=True``
     on a model that standardizes by default ran the plain spec under another
@@ -921,6 +921,7 @@ def _takes(model: str, extra: dict, switch: dict) -> bool:
         return False
     try:
         spec = build(model, extra, **switch)
+        rp.ModelBank([spec], threads=1)
     except (TypeError, ValueError):
         return False
     return not switch or spec != build(model, extra)

@@ -258,3 +258,7 @@ impl Stream {
             .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "window_prepass_tests.rs"]
+mod tests;

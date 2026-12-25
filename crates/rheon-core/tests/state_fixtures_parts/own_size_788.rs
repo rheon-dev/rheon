@@ -69,8 +69,15 @@ fn same_fields(tag: &str) -> &'static [&'static str] {
 }
 
 /// The largest move of a prediction from its frozen continuation, against
-/// `1 + |frozen|`, just above each model's measured largest.
-fn bound(tag: &str) -> f64 {
+/// `1 + |frozen|`, just above each model's measured largest. Three states
+/// whose rows all weigh under the rounding of 1 had a mean that never moved,
+/// and learn again (rule 5's hundred-and-thirteenth exception).
+fn bound(tag: &str, what: &str) -> f64 {
+    match what {
+        "v72/sgd_tiny_weights" | "v75/sgd_tiny_weights" => return 0.28,
+        "v75/rls_tiny_weights" => return 1.04e-2,
+        _ => {}
+    }
     match tag {
         "Pa" => 0.1,
         "Ftrl" => 0.15,
@@ -98,7 +105,7 @@ pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, current: &Fi
             "{what}: {key} is the current fixture's"
         );
     }
-    let limit = bound(tag);
+    let limit = bound(tag, what);
     let (mut moved, mut largest) = (0, 0.0f64);
     for (i, (row, frozen)) in f.rows().iter().zip(f.outs()).enumerate() {
         let got = m.step(row);

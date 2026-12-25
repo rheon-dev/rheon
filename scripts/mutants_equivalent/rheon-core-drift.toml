@@ -1,11 +1,4 @@
 [[equivalent]]
-file = "crates/rheon-core/src/drift.rs"
-function = "PageHinkley::update"
-mutation = "replace < with <="
-line_has = "if self.cum < self.min_cum {"
-why = """at `cum == min_cum` the mutant stores the same value; the two could differ only in the sign of a zero, and `cum` is never −0.0: it starts (and resets) at +0.0, and a round-to-nearest sum is −0.0 only when both terms are"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/drift/adwin.rs"
 function = "Adwin::detect"
 mutation = "replace > with >="
@@ -13,33 +6,6 @@ line_has = "if self.width > 0.0 {"
 why = """a cut is found only at a split whose older part holds a bucket, `n0 >= 1` \
 rows, and `n0 <= width`, so `width >= 1` wherever the line runs: `> 0` and \
 `>= 0` agree"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/drift/adwin.rs"
-function = "Adwin::update"
-mutation = "replace > with >="
-line_has = "while self.width > self.max_width as f64 && held > 0 {"
-columns = [58]
-why = """`held` counts the buckets left, and the loop drops one a pass: the \
-width is 0 once the last is dropped, and 0 is not above `max_width >= 1`, so \
-the loop has stopped before `held` is 0 and `held > 0` and `held >= 0` agree \
-wherever the line runs"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/drift/adwin.rs"
-function = "Adwin::update"
-mutation = "replace -= with +="
-line_has = "held -= 1;"
-why = """`held` is a bound that turns a loop that drops nothing from endless into \
-a failure; the loop ends by its width test before the bound is reached, so \
-changing how the bound counts down changes no input's result"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/drift/adwin.rs"
-function = "Adwin::update"
-mutation = "replace -= with /="
-line_has = "held -= 1;"
-why = """as above: a bound never reached, so no input's result changes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/drift/adwin.rs"
@@ -278,3 +244,12 @@ mutation = "replace > with >="
 line_has = "if self.n > self.warm_start && self.errors > self.warm_start && self.k > 1.0 {"
 columns = [19, 80]
 why = """on the rows' count: `errors <= n`, so `errors > warm_start`, the next operand, already puts `n` past it. On `k > 1`: at `k == 1` `sq` is `d (d - mean) = 0` and `var` is `0 / 0`, which every comparison refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift.rs"
+function = "PageHinkley::step"
+mutation = "replace < with <="
+line_has = "if self.cum < self.min_cum {"
+why = """at `cum == min_cum` the mutant stores the same value; the two could differ \
+only in the sign of a zero, and `cum` is never −0.0: it starts (and resets) \
+at +0.0, and a round-to-nearest sum is −0.0 only when both terms are"""

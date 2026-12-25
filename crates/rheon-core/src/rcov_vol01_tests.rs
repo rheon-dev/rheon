@@ -510,13 +510,13 @@ fn rvl02_stride_refusal_and_two_scale_small_sample_factor() {
 
     // Automatic bandwidth refuses iv_stride <= noise_stride naming both.
     for (ns, is) in [(1, 1), (5, 5), (10, 4)] {
-        let err = RcovCfg {
+        let cfg = RcovCfg {
             noise_stride: ns,
             iv_stride: is,
             ..base.clone()
-        }
-        .validate()
-        .unwrap_err();
+        };
+        assert!(cfg.validate().is_ok(), "({ns}, {is}): a saved state loads");
+        let err = cfg.refuse_unusable().unwrap_err();
         assert!(
             err.contains("iv_stride") && err.contains("noise_stride"),
             "({ns}, {is}): expected refusal naming both strides, got: {err}"
@@ -530,7 +530,7 @@ fn rvl02_stride_refusal_and_two_scale_small_sample_factor() {
             iv_stride: 1,
             ..base.clone()
         }
-        .validate()
+        .refuse_unusable()
         .is_ok()
     );
     for kind in [RcovKind::Plain, RcovKind::Preavg] {
@@ -541,7 +541,7 @@ fn rvl02_stride_refusal_and_two_scale_small_sample_factor() {
                 iv_stride: 1,
                 ..base.clone()
             }
-            .validate()
+            .refuse_unusable()
             .is_ok()
         );
     }

@@ -1447,7 +1447,7 @@ impl Hmm {
     /// One forward-backward pass over the held rows at the parameters:
     /// each regime's expected statistic into `stats` (`K*D`), the expected
     /// transitions into `trans` (`K*K`), and the log-likelihood. `None` where
-    /// a row has no density under any regime.
+    /// a row has no density under any regime in reach.
     pub(super) fn sw_forward_backward(
         &self,
         held: &[HeldRow<'_>],
@@ -1480,25 +1480,34 @@ impl Hmm {
                     log_normal(r.y, mu, var[l])
                 })
                 .collect();
-            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            if !top.is_finite() {
-                return None;
-            }
-            for l in 0..k {
-                f[t * k + l] = (logf[l] - top).exp();
-            }
-            let mut z = 0.0;
-            for l in 0..k {
-                let s: f64 = prev
+            // `p̃ₗ = Σᵢ αᵢ Πᵢₗ`, and the densities scaled about the largest
+            // among the regimes in reach. One out of reach has no part in the
+            // row, and a scale it set left every other 0 once it was over 745
+            // nats likelier, and the start's fit was given up.
+            let row = &mut alpha[t * k..(t + 1) * k];
+            for (l, o) in row.iter_mut().enumerate() {
+                *o = prev
                     .iter()
                     .enumerate()
                     .map(|(i, p)| p * work.pi[i * k + l])
                     .sum();
-                alpha[t * k + l] = s * f[t * k + l];
-                z += alpha[t * k + l];
             }
-            // Also refuses a NaN.
-            if z.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            let top = (logf.iter().zip(row.iter()))
+                .filter(|(_, p)| **p > 0.0)
+                .map(|(v, _)| *v)
+                .fold(f64::NEG_INFINITY, f64::max);
+            if !top.is_finite() {
+                return None;
+            }
+            let mut z = 0.0;
+            for (l, o) in row.iter_mut().enumerate() {
+                f[t * k + l] = if *o > 0.0 { (logf[l] - top).exp() } else { 0.0 };
+                *o *= f[t * k + l];
+                z += *o;
+            }
+            // The regime that sets the scale has a density of 1 at a chance
+            // above 0, so only a NaN is refused here.
+            if z.is_nan() {
                 return None;
             }
             ll += top + z.ln();
@@ -1568,3 +1577,5 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "switching/ae_tests.rs"]
 mod ae_tests;
+#[cfg(test)]
+mod tests_reach;

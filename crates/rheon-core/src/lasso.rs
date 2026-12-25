@@ -1119,9 +1119,9 @@ impl Lasso {
     /// empty window -- no scored row of this target inside it -- is `None`,
     /// and the choice stands: the whole-history errors it used to fall back
     /// on are the rows the window has dropped (review 2026-09-25).
-    /// `this_row` says whether the row the step is on, whose error the
-    /// selection has folded in and the accumulators have yet to learn, is
-    /// one of the target's rows of positive weight.
+    /// `this_row` says whether the selection has folded in an error of the
+    /// target on the row the step is on, which the accumulators have yet to
+    /// learn.
     ///
     /// The live errors are lent, not copied: the choice reads them once for
     /// an argmin, and a copy was an allocation per target per row (task
@@ -1974,10 +1974,10 @@ impl OnlineModel for Lasso {
             }
             _ => weight,
         };
-        // The window cut at this row's stamp, and a due solve run, before
-        // the row is read (PLAN 688), unless the caller holds it.
-        if !std::mem::take(&mut self.settle_held.0) {
-            self.settle_for_step(d_clock);
+        // Unless the caller holds it, the window is cut at this row
+        // (PLAN 688), and `step_into`'s sizes are read again.
+        if !std::mem::take(&mut self.settle_held.0) && self.settle_for_step(d_clock) {
+            self.targets_kish(&mut out.target_kish);
         }
         let m = self.cfg.n_targets;
         let np = self.cfg.n_lambdas();
@@ -2151,7 +2151,7 @@ impl OnlineModel for Lasso {
             // choice left standing from the last scored row read errors the
             // window had since dropped (PLAN task 95). Without a window only
             // the common age moved, and the choice is the one it was.
-            if let Some(err) = self.window_sel_err(j, y[j].is_some() && weight > 0.0) {
+            if let Some(err) = self.window_sel_err(j, scored.is_some()) {
                 let out = |li: usize| scored.is_some_and(|yj| !fine(yj, row[li]));
                 let mut best: Option<usize> = None;
                 for li in (0..np).filter(|&li| !out(li)) {
@@ -3999,11 +3999,13 @@ mod tests {
     /// row of weight without the target, and no test told). The second
     /// target is scored on sixty rows at a weight of `1e-150`, then absent
     /// for 1,400: its selection weight sticks a few subnormal steps above 0,
-    /// and the window holds none of its rows. A row with the target at
-    /// weight 0, and one without it at weight 1, fold no error of it, so the
-    /// choice stands, 0.0 (the lighter penalty, which the errors favour).
-    /// Told of either row, the window read its errors from the stuck
-    /// weights, `[0, 0]`, a tie, and chose the first penalty, 0.05.
+    /// and the window holds none of its rows. The last of the sixty is the
+    /// fit's own prediction at penalty 0.05, so it alone favours 0.05 where
+    /// the sixty together favour 0. Three rows that fold no error of it must
+    /// leave the choice at 0.05: one with the target at weight 0, one
+    /// without it at weight 1, and one with it at weight 1 on which it is
+    /// not predicted yet, its first row back. Told of any of them, the
+    /// window read the dropped rows' errors and chose 0.
     #[test]
     fn a_row_that_folds_no_error_leaves_an_empty_selection_window_empty() {
         let mut c = cfg(2, 2, vec![0.05, 0.0]);
@@ -4019,7 +4021,10 @@ mod tests {
             (x, y0, y1)
         };
         for i in 0..60 {
-            let (x, y0, y1) = row(&mut s);
+            let (x, y0, mut y1) = row(&mut s);
+            if i == 59 {
+                y1 = m.predict_with(&x, None, false).pred[2];
+            }
             m.step(
                 &x,
                 &[Some(y0), Some(y1)],
@@ -4031,7 +4036,8 @@ mod tests {
             let (x, y0, _) = row(&mut s);
             m.step(&x, &[Some(y0), None], 1.0, 1.0);
         }
-        assert_eq!(m.lam_selected()[1], 0.0, "the fixture: the choice before");
+        assert_eq!(m.lam_selected()[1], 0.05, "the fixture: the choice before");
+        assert!(m.sel_err[1][1] < m.sel_err[1][0], "the fixture: the errors");
         assert!(
             m.sel_w[1] > 0.0 && m.sel_w[1] < 1e-320,
             "the fixture: {:e}",
@@ -4039,14 +4045,17 @@ mod tests {
         );
         let (x, y0, y1) = row(&mut s);
         m.step(&x, &[Some(y0), Some(y1)], 1.0, 0.0);
-        assert_eq!(m.lam_selected()[1], 0.0, "the target at weight 0");
+        assert_eq!(m.lam_selected()[1], 0.05, "the target at weight 0");
         let (x, y0, _) = row(&mut s);
         m.step(&x, &[Some(y0), None], 1.0, 1.0);
         assert_eq!(
             m.lam_selected()[1],
-            0.0,
+            0.05,
             "a row of weight without the target"
         );
+        let (x, y0, y1) = row(&mut s);
+        m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
+        assert_eq!(m.lam_selected()[1], 0.05, "the target's first row back");
     }
 
     /// A window with no scored row of a target keeps the lambda that target
@@ -5847,3 +5856,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lasso/bytes_tests.rs"]
+mod bytes_tests;

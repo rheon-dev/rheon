@@ -99,3 +99,19 @@ fn a_late_rows_age_reaches_the_squared_decay_sum() {
     m.step(&[0.4], &[Some(1.0)], 1.0, 2.0);
     assert_eq!(m.w_d2, 62.5);
 }
+
+/// Of two classes with the same probability to the bit, the prediction is the
+/// first: thresholds and slope of 0 at a feature of 0 put a half on each.
+#[test]
+fn a_tie_takes_the_first_class() {
+    let mut m = Ordinal::new(OrdinalCfg {
+        n_classes: 2,
+        max_se: f64::INFINITY,
+        ..OrdinalCfg::default()
+    })
+    .unwrap();
+    m.start.installed = true;
+    let mut pred = Vec::new();
+    assert!(m.read(&[0.0], 0.0, &mut pred, &mut Work::default()));
+    assert_eq!(pred, [0.0, 0.5, 0.5]);
+}

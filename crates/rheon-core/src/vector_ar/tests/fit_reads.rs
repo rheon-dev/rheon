@@ -616,10 +616,10 @@ fn each_criterion_is_its_penalty_where_the_order_is_eligible() {
             let ok = n - m >= k;
             let aicc_ok = ok && n - m - k - 1.0 > 0.0;
             for (ic, want) in [
-                (VectorArSelect::Aic, ok.then(|| 2.0 * free / n)),
+                (VectorArSelect::Aic, ok.then_some(2.0 * free / n)),
                 (
                     VectorArSelect::Aicc,
-                    aicc_ok.then(|| {
+                    aicc_ok.then_some({
                         2.0 * free / n + 2.0 * total * (m + k + 1.0) / (n * (n - m - k - 1.0))
                     }),
                 ),

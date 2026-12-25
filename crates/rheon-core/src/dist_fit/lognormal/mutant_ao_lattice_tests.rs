@@ -185,41 +185,41 @@ fn a_bin_whose_slope_overflows_is_refused() {
     assert!(m.eval(2.0, &[mu, 0.0]).is_some());
 }
 
-/// Where the mass runs past the 80th bin, the information is the bins' sum to
-/// there and then eight bins each three times as far out, each scored by the
-/// continuous score at its geometric middle.
+/// Where the mass runs past the 80th bin above the mode's, the information is
+/// the bins' sum to there and the integral of the score's outer product over
+/// the law beyond, which with `u = (ln x - mu) / s` is of a normal's moments.
 #[test]
-fn a_heavy_tail_past_the_summed_bins_is_summed_in_widening_ones() {
+fn a_heavy_tail_past_the_summed_bins_is_integrated() {
     for (floc, h, mu, s) in [(3.0, 0.1, 0.0, 2.0), (1.0, 0.2, 1.0, 1.5)] {
         let m = LognormalLattice { floc, h };
         let got = m.info(&[mu, f64::ln(s)]).expect("information");
-        let mut want = [0.0f64; 3];
-        let mut add = |p: f64, g: [f64; 2]| {
-            want[0] += p * g[0] * g[0];
-            want[1] += p * g[0] * g[1];
-            want[2] += p * g[1] * g[1];
-        };
-        for k in 0..=80 {
+        let last = (f64::exp(mu - s * s) / h).round() as i32 + 80;
+        // From `u` up: `E[(u/s)²]`, `E[(u/s)(u² - 1)]` and `E[(u² - 1)²]`.
+        let u = (f64::ln((f64::from(last) + 0.5) * h) - mu) / s;
+        let (above, d) = (
+            phi(-u),
+            f64::exp(-0.5 * u * u) / f64::sqrt(2.0 * std::f64::consts::PI),
+        );
+        let mut want = [
+            (u * d + above) / (s * s),
+            (u * u + 1.0) * d / s,
+            (u * u * u + u) * d + 2.0 * above,
+        ];
+        for k in 0..=last {
             let y = floc + f64::from(k) * h;
             let a = (y - 0.5 * h - floc).max(0.0);
             let b = y + 0.5 * h - floc;
             let (_, g) = binned(y, floc, h, mu, f64::ln(s));
-            add(bin(a, b, mu, s), g);
-        }
-        let mut near = 80.5 * h;
-        for _ in 0..8 {
-            let far = 3.0 * near;
-            let u = (libm::log(libm::sqrt(near * far)) - mu) / s;
-            let p = bin(near, far, mu, s);
-            if p > 1e-12 {
-                add(p, [u / s, u * u - 1.0]);
-            }
-            near = far;
+            let p = bin(a, b, mu, s);
+            want[0] += p * g[0] * g[0];
+            want[1] += p * g[0] * g[1];
+            want[2] += p * g[1] * g[1];
         }
         for i in 0..3 {
+            let d = (got[i] - want[i]).abs() / (want[0] + want[2]);
             assert!(
-                (got[i] - want[i]).abs() <= 1e-6 * (want[0] + want[2]),
-                "floc {floc} h {h} mu {mu} s {s} [{i}]: {} {}",
+                d <= 1e-8,
+                "floc {floc} h {h} mu {mu} s {s} [{i}]: {d:e} {} {}",
                 got[i],
                 want[i]
             );

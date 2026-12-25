@@ -310,8 +310,8 @@ fn a_blocks_steps_are_held_by_the_root() {
         m.step(row, &[Some(y)], 1.0, w);
         let now = held(&m);
         assert_eq!(was.factor, now.factor, "no solve");
-        for j in 0..k {
-            let want = lam * was.score[j] + kappa * s * xt[j];
+        for (j, xt) in xt.iter().enumerate().take(k) {
+            let want = lam * was.score[j] + kappa * s * xt;
             assert!(
                 (now.score[j] - want).abs() <= 1e-9 * (1.0 + want.abs()),
                 "row {i} coef {j}: {} against {want}",
