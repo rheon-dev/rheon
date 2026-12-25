@@ -1,80 +1,17 @@
 crates/rheon-core/src/ordinal.rs:557:5: replace default_ordinal_max_se -> f64 with 1.0
 crates/rheon-core/src/ordinal.rs:1138:28: replace > with >= in Ordinal::read
-crates/rheon-core/src/ordinal.rs:1536:33: replace += with -= in Ordinal::step_fit
-crates/rheon-core/src/ordinal.rs:1536:33: replace += with *= in Ordinal::step_fit
 crates/rheon-core/src/ordinal.rs:1569:51: replace || with && in Ordinal::dead
 crates/rheon-core/src/ordinal.rs:1718:25: replace > with == in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1681:40: replace > with < in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1718:25: replace > with < in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1680:52: replace > with >= in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1681:40: replace > with >= in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1718:25: replace > with >= in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1721:30: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1736:13: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1737:25: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1740:30: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1771:21: replace && with || in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1772:35: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1777:20: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1778:36: replace && with || in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1717:21: replace || with && in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1770:17: replace || with && in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1772:25: replace || with && in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1773:42: replace || with && in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1721:12: delete ! in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1730:33: delete ! in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1749:12: delete ! in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1777:12: delete ! in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1805:16: delete ! in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1730:30: replace &= with |= in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1750:33: replace += with -= in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1750:33: replace += with *= in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1765:33: replace <= with > in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1799:47: replace * with + in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1799:47: replace * with / in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1819:9: replace Ordinal::install with ()
-crates/rheon-core/src/ordinal.rs:1831:9: replace Ordinal::reach_room with ()
-crates/rheon-core/src/ordinal.rs:1831:12: delete ! in Ordinal::reach_room
-crates/rheon-core/src/ordinal.rs:1889:26: replace * with + in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1903:27: replace * with + in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1889:26: replace * with / in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1903:27: replace * with / in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1875:19: replace <= with > in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1880:26: replace - with + in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1880:26: replace - with / in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1883:16: delete ! in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1901:16: replace += with -= in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1901:16: replace += with *= in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1893:22: replace == with != in Ordinal::slide
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![], vec![])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![], vec![0.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![], vec![1.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![], vec![-1.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![0.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![1.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![-1.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![0.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![1.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![-1.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![0.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![1.0])
-crates/rheon-core/src/ordinal.rs:1913:9: replace Ordinal::info_at -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![-1.0])
-crates/rheon-core/src/ordinal.rs:1924:69: replace + with - in Ordinal::info_at
-crates/rheon-core/src/ordinal.rs:1924:69: replace + with * in Ordinal::info_at
-crates/rheon-core/src/ordinal.rs:1939:47: replace + with - in Ordinal::replay
-crates/rheon-core/src/ordinal.rs:1939:54: replace + with - in Ordinal::replay
-crates/rheon-core/src/ordinal.rs:1939:47: replace + with * in Ordinal::replay
-crates/rheon-core/src/ordinal.rs:1939:54: replace + with * in Ordinal::replay
-crates/rheon-core/src/ordinal.rs:1939:58: replace * with + in Ordinal::replay
-crates/rheon-core/src/ordinal.rs:1939:58: replace * with / in Ordinal::replay
-crates/rheon-core/src/ordinal.rs:1940:50: replace / with % in Ordinal::replay
-crates/rheon-core/src/ordinal.rs:1940:50: replace / with * in Ordinal::replay
 crates/rheon-core/src/ordinal.rs:1946:9: replace Ordinal::settled_rules -> bool with true
-crates/rheon-core/src/ordinal.rs:1946:9: replace Ordinal::settled_rules -> bool with false
-crates/rheon-core/src/ordinal.rs:1949:12: delete ! in Ordinal::settled_rules
 crates/rheon-core/src/ordinal.rs:1955:12: delete ! in Ordinal::settled_rules
 crates/rheon-core/src/ordinal.rs:1960:59: replace > with == in Ordinal::settled_rules
 crates/rheon-core/src/ordinal.rs:1965:42: replace > with == in Ordinal::settled_rules

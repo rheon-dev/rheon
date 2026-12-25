@@ -601,3 +601,12 @@ why = """a threshold that is not finite, or not above the one before it, leaves 
 class with no probability at any finite predictor (`ln p` is -inf or NaN), which \
 the last line reads, and a predictor that is not finite returns `true` on the \
 way there: the early return only saves the work"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::try_start"
+mutation = "replace > with >="
+line_has = "let plateau = doubling && self.start.tried > 0 && self.plateaued();"
+why = """at `tried == 0` `plateaued` is false: `decay_tried` and `decay_mid` are the \
+same number there (1 from a new start, both rescaled alike), so `kept_mid` is \
+`kept`, never at least `kept^0.65` for a `kept` the plateau takes"""
