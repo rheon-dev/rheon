@@ -53,6 +53,22 @@ fn the_guards_safeguards_reach_the_root_in_their_passes() {
             7.363961663672608e-300,
             22,
         ),
+        // A pass or a false position that lands on an end of the bracket is
+        // not taken.
+        (
+            2.5,
+            16.885196849638362,
+            19.16028907418161,
+            8.168742622976445,
+            12,
+        ),
+        (
+            500.0,
+            0.9422855292361518,
+            581.4964979385473,
+            1.5894477141004647e-11,
+            22,
+        ),
     ] {
         let (d, passes) = guard_root(eta, wq, p, ln_y);
         let want = bisect(eta, wq, ln_y, p);
