@@ -192,3 +192,5 @@ crates/rheon-core/src/holt.rs:1002:63: replace * with / in <impl OnlineModel for
 crates/rheon-core/src/holt.rs:1002:54: replace + with - in <impl OnlineModel for Holt>::step_row_into
 crates/rheon-core/src/holt.rs:1002:54: replace + with * in <impl OnlineModel for Holt>::step_row_into
 crates/rheon-core/src/holt.rs:1002:46: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:670:35: replace > with >= in Holt::mark_slopes_by_rows
+crates/rheon-core/src/holt.rs:697:21: replace match guard h.is_infinite() with true in Holt::put_slopes_on_the_clock
