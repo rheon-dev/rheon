@@ -5,14 +5,9 @@ crates/rheon-core/src/garch/guard.rs:99:18: replace - with + in cut
 crates/rheon-core/src/garch/guard.rs:99:18: replace - with / in cut
 crates/rheon-core/src/garch/guard.rs:100:27: replace * with / in cut
 crates/rheon-core/src/garch/guard.rs:100:33: replace + with * in cut
-crates/rheon-core/src/garch/guard.rs:120:19: replace > with < in cut
-crates/rheon-core/src/garch/optim.rs:119:5: replace curvature -> Option<Vec<f64>> with Some(vec![])
 crates/rheon-core/src/garch/optim.rs:125:15: replace += with -= in curvature
 crates/rheon-core/src/garch/optim.rs:126:15: replace -= with += in curvature
-crates/rheon-core/src/garch/optim.rs:126:15: replace -= with /= in curvature
 crates/rheon-core/src/garch/optim.rs:128:31: replace && with || in curvature
-crates/rheon-core/src/garch/optim.rs:137:41: replace + with - in curvature
-crates/rheon-core/src/garch/optim.rs:137:51: replace + with - in curvature
 crates/rheon-core/src/garch/optim.rs:139:17: replace * with / in curvature
 crates/rheon-core/src/garch/optim.rs:151:5: replace metric_newton -> Option<Vec<f64>> with None
 crates/rheon-core/src/garch/optim.rs:151:5: replace metric_newton -> Option<Vec<f64>> with Some(vec![])
@@ -46,8 +41,6 @@ crates/rheon-core/src/garch/optim.rs:190:53: replace * with + in face_newton
 crates/rheon-core/src/garch/optim.rs:190:53: replace * with / in face_newton
 crates/rheon-core/src/garch/optim.rs:197:56: replace * with + in face_newton
 crates/rheon-core/src/garch/optim.rs:197:56: replace * with / in face_newton
-crates/rheon-core/src/garch/optim.rs:213:5: replace directions -> Vec<Vec<f64>> with vec![]
-crates/rheon-core/src/garch/optim.rs:213:5: replace directions -> Vec<Vec<f64>> with vec![vec![0.0]]
 crates/rheon-core/src/garch/optim.rs:219:18: replace += with *= in directions
 crates/rheon-core/src/garch/optim.rs:220:25: replace && with || in directions
 crates/rheon-core/src/garch/optim.rs:220:62: replace >= with < in directions

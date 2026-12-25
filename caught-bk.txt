@@ -17,3 +17,10 @@ crates/rheon-core/src/garch/guard.rs:96:76: replace * with / in cut
 crates/rheon-core/src/garch/guard.rs:96:81: replace - with / in cut
 crates/rheon-core/src/garch/guard.rs:99:23: replace > with == in cut
 crates/rheon-core/src/garch/guard.rs:99:23: replace > with < in cut
+crates/rheon-core/src/garch/guard.rs:120:19: replace > with < in cut
+crates/rheon-core/src/garch/optim.rs:119:5: replace curvature -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/garch/optim.rs:126:15: replace -= with /= in curvature
+crates/rheon-core/src/garch/optim.rs:137:41: replace + with - in curvature
+crates/rheon-core/src/garch/optim.rs:137:51: replace + with - in curvature
+crates/rheon-core/src/garch/optim.rs:213:5: replace directions -> Vec<Vec<f64>> with vec![]
+crates/rheon-core/src/garch/optim.rs:213:5: replace directions -> Vec<Vec<f64>> with vec![vec![0.0]]
