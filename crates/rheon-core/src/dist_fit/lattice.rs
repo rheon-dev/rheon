@@ -18,7 +18,8 @@
 //! underflow. Expected Fisher information `I_h(θ) = Σ_k P_k g_k g_kᵀ` is
 //! phase-averaged over two half-shifted grids for real-line families (keeping
 //! `I_h` smooth in `loc` and invariant to grid offset) and anchored at `floc`
-//! for positive families, short-circuiting to the continuous information when
+//! for positive families, summed from the mode's bin outwards where the law
+//! is not within the first bins above `floc`, short-circuiting to the continuous information when
 //! `h < 0.15 · scale`.
 //!
 //! **Math library.** Calls `libm` alongside [`super`] because the start
@@ -480,70 +481,165 @@ pub(super) fn phase_avg_info<const N: usize, const P: usize>(
     total.iter().all(|v| v.is_finite()).then_some(total)
 }
 
-/// Lattice expected Fisher information `I_h(θ)` for a positive family anchored
-/// at `floc`: bins `y_k = floc + k h` (`k = 0, 1, …`), with bin `0` spanning
-/// `[floc, floc + h/2]`. Short-circuits to `cont_info` when
-/// `h < FINE_RATIO * scale_hint`.
-pub(super) fn positive_lattice_info<const N: usize, const P: usize>(
+/// Where a positive law's mass lies, for the sum over its bins: its mode, and
+/// its shape in `v = ln(y − floc)`.
+pub(super) struct Shape {
+    /// The mode's offset `y − floc`, 0 where the density falls from `floc`.
+    pub(super) mode: f64,
+    /// The `v` above which the law ends within a few `width`s.
+    pub(super) bulk: f64,
+    /// The length in `v` over which the density turns near `bulk`.
+    pub(super) width: f64,
+    /// The same far below `bulk`, where the density is a power of `y − floc`:
+    /// at least `width`.
+    pub(super) left: f64,
+}
+
+/// Bins the sum of [`positive_lattice_info`] takes on each side of the mode's.
+const SIDE_BINS: usize = 80;
+/// A bin adds nothing where it is under this share of each diagonal entry.
+/// The two scores of a narrow gamma are correlated to `1/2a` of 1, 5e-7 at the
+/// largest shape, so the determinant keeps the digits past it.
+const NO_SHARE: f64 = 1e-12;
+
+/// Whether the outer product `add` of a bin or panel adds nothing to `acc`.
+fn adds_nothing(add: [f64; 2], acc: [f64; 2]) -> bool {
+    add[0] <= NO_SHARE * acc[0] && add[1] <= NO_SHARE * acc[1]
+}
+
+/// Lattice expected Fisher information `I_h(θ)`, packed `[00, 01, 11]`, for a
+/// positive family anchored at `floc`: bins `y_k = floc + k h` (`k = 0, 1,
+/// …`), with bin `0` spanning `[floc, floc + h/2]`. Short-circuits to
+/// `cont_info` when `h < FINE_RATIO * scale_hint`. `cont_score` is the log
+/// density and its score at an offset `y − floc`.
+///
+/// Where the first 81 bins hold the law but for `1e-7`, they are summed from
+/// `floc` up. A law whose level is far above its spread, or that is far wider
+/// than a bin, is summed from its mode's bin outwards ([`walk_from_mode`]).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn positive_lattice_info(
     floc: f64,
     scale_hint: f64,
     h: f64,
-    cont_info: [f64; P],
-    eval_bin: impl Fn(f64) -> Option<(f64, [f64; N])>,
+    cont_info: [f64; 3],
+    shape: &Shape,
+    eval_bin: impl Fn(f64) -> Option<(f64, [f64; 2])>,
     cdf_sf: impl Fn(f64) -> (f64, f64),
-    cont_score: impl Fn(f64) -> Option<[f64; N]>,
-) -> Option<[f64; P]> {
+    cont_score: impl Fn(f64) -> Option<(f64, [f64; 2])>,
+) -> Option<[f64; 3]> {
     if !(h > 0.0 && scale_hint > 0.0 && scale_hint.is_finite()) {
         return None;
     }
     if h < FINE_RATIO * scale_hint {
         return cont_info.iter().all(|v| v.is_finite()).then_some(cont_info);
     }
-    let mut acc = [0.0f64; P];
     let max_k: usize = 80;
-    let mut last_edge = floc;
-    let mut seen_mode = false;
-    let mut prev_p = 0.0;
-    for k in 0..=max_k {
-        let y = floc + (k as f64) * h;
-        last_edge = y + 0.5 * h;
-        if let Some((ll, g)) = eval_bin(y) {
-            let p = libm::exp(ll);
-            if p > 0.0 && p.is_finite() {
-                add_outer_packed(&mut acc, p, &g);
-            }
-            if p < prev_p && prev_p > 1e-4 {
-                seen_mode = true;
-            }
-            prev_p = p;
-            if seen_mode && p < 1e-8 {
-                let (_, s) = cdf_sf(last_edge);
-                if s < 1e-7 {
+    let edge = floc + (max_k as f64) * h + 0.5 * h;
+    let acc = if cdf_sf(edge).1 <= 1e-7 {
+        let mut acc = [0.0f64; 3];
+        let mut seen_mode = false;
+        let mut prev_p = 0.0;
+        for k in 0..=max_k {
+            let y = floc + (k as f64) * h;
+            if let Some((ll, g)) = eval_bin(y) {
+                let p = libm::exp(ll);
+                if p > 0.0 && p.is_finite() {
+                    add_outer_packed(&mut acc, p, &g);
+                }
+                if p < prev_p && prev_p > 1e-4 {
+                    seen_mode = true;
+                }
+                prev_p = p;
+                if seen_mode && p < 1e-8 && cdf_sf(y + 0.5 * h).1 < 1e-7 {
                     break;
                 }
             }
         }
-    }
-    let (_, rem) = cdf_sf(last_edge);
-    if rem > 1e-7 {
-        let mut r0 = (last_edge - floc).max(h);
-        for _ in 0..8 {
-            let r1 = r0 * 3.0;
-            let (fa, sa) = cdf_sf(floc + r0);
-            let (fb, sb) = cdf_sf(floc + r1);
-            let pm = interval_prob(fa, sa, fb, sb);
-            if pm > 1e-12 {
-                let xm = floc + libm::sqrt(r0 * r1);
-                if let Some(g) = cont_score(xm)
-                    && g.iter().all(|v| v.is_finite())
-                {
-                    add_outer_packed(&mut acc, pm, &g);
-                }
+        acc
+    } else {
+        walk_from_mode(floc, h, shape, eval_bin, cont_score)
+    };
+    acc.iter().all(|v| v.is_finite()).then_some(acc)
+}
+
+/// `Σ_k P_k g_k g_kᵀ` from the mode's bin outwards, each way until a bin adds
+/// nothing to either diagonal entry ([`NO_SHARE`]) or [`SIDE_BINS`] are taken.
+///
+/// What is left past them is the integral of the continuous score's outer
+/// product ([`past_edge`]). The difference is each bin's covariance of the
+/// score, `P_k Var[s | k]`, of order `(h / x)²/12` of the bin's share at an
+/// offset `x`; a side is left unfinished only where the law reaches 80 bins,
+/// so where `h / x` is under 1/80 or the mass left is a tail 12 spreads out.
+fn walk_from_mode(
+    floc: f64,
+    h: f64,
+    shape: &Shape,
+    eval_bin: impl Fn(f64) -> Option<(f64, [f64; 2])>,
+    cont_score: impl Fn(f64) -> Option<(f64, [f64; 2])>,
+) -> [f64; 3] {
+    let mut acc = [0.0f64; 3];
+    // The bin's two diagonal terms, 0 where it has no probability in doubles.
+    let take = |k: f64, acc: &mut [f64; 3]| -> [f64; 2] {
+        let Some((ll, g)) = eval_bin(floc + k * h) else {
+            return [0.0; 2];
+        };
+        let p = libm::exp(ll);
+        add_outer_packed(acc, p, &g);
+        [p * g[0] * g[0], p * g[1] * g[1]]
+    };
+    let mode = libm::round(shape.mode / h);
+    take(mode, &mut acc);
+    for dir in [-1.0, 1.0] {
+        let mut k = mode;
+        let mut whole = false;
+        for _ in 0..SIDE_BINS {
+            k += dir;
+            // Below the bin at `floc` there is none.
+            whole = k < 0.0 || adds_nothing(take(k, &mut acc), [acc[0], acc[2]]);
+            if whole {
+                break;
             }
-            r0 = r1;
+        }
+        if !whole {
+            past_edge((k + 0.5 * dir) * h, dir, shape, &cont_score, &mut acc);
         }
     }
-    acc.iter().all(|v| v.is_finite()).then_some(acc)
+    acc
+}
+
+/// Adds `∫ s sᵀ f` over the law past the offset `edge` on the side `dir`: in
+/// `v = ln(y − floc)`, by 8-point Gauss–Legendre panels one `width` long about
+/// the bulk and longer below it, half the way there and at most `left`, until
+/// a panel adds nothing. On the right that is read past the bulk alone, since
+/// the density rises up to it.
+fn past_edge(
+    edge: f64,
+    dir: f64,
+    shape: &Shape,
+    cont_score: impl Fn(f64) -> Option<(f64, [f64; 2])>,
+    acc: &mut [f64; 3],
+) {
+    let mut v = libm::log(edge);
+    loop {
+        let panel = (0.5 * (shape.bulk - v)).min(shape.left).max(shape.width);
+        let (half, before) = (0.5 * panel, *acc);
+        let mid = v + dir * half;
+        for (node, weight) in GL8 {
+            for at in [mid - half * node, mid + half * node] {
+                if let Some((lf, g)) = cont_score(libm::exp(at)) {
+                    add_outer_packed(acc, half * weight * libm::exp(lf + at), &g);
+                }
+            }
+        }
+        let next = v + dir * panel;
+        let added = [acc[0] - before[0], acc[2] - before[2]];
+        let rises = dir > 0.0 && v < shape.bulk;
+        // A panel too short to move `v`, or a NaN, ends it as well.
+        if (!rises && adds_nothing(added, [acc[0], acc[2]])) || next == v || !next.is_finite() {
+            return;
+        }
+        v = next;
+    }
 }
 
 /// Normal family under lattice `resolution = h > 0`, fitted in
@@ -630,3 +726,6 @@ impl Family2 for NormalLattice {
         theta.iter().all(|v| v.is_finite())
     }
 }
+
+#[cfg(test)]
+mod tests;

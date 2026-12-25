@@ -1617,6 +1617,30 @@ functions or window operators, outside the `Moves:` grammar.
   counts so from its next row; what it missed is not made good.
   Moves: `hmm.*`, where a transition is exactly 0.
 
+- **`dist_fit` serves positive data rounded to a step far below its level.**
+  With a `resolution`, the `lognormal`, `gamma` and `weibull` families judge
+  and step a fit by the information a rounded row holds, a sum over the bins.
+  The sum took the first 81 bins above `floc` and scored all the rest as eight
+  wide ones. Where the law lay past them its entries were wrong by factors of
+  10 to 1e6 and more. On 4,000 normal rows of mean 100 and standard deviation 1
+  rounded to 1, `lognormal` and `gamma` served nothing (`not_converged`), and
+  `weibull` stayed at its first fit through a shift of 3 standard deviations.
+  - The sum now starts at the bin of the law's mode and walks both ways until a
+    bin adds nothing, or 80 on a side. What is left is integrated without
+    rounding. Against every bin summed in 40 digits, from a level of 1 to
+    10,000 standard deviations and a step of 0.16 to 10, the largest error of
+    an entry is under 2e-5. Where the first 81 bins hold the law, the sum is
+    the former one to the bit.
+  - A step of about ten standard deviations also gave the `gamma` family a wrong
+    score for the bin that holds the law, from too few nodes. It has more now.
+  - On the streams above every family serves from row 58 to 90, and follows the
+    shift to scipy's fit of the same weighted rows.
+  - *Saved states* load as before. One that served nothing for this reason
+    serves within the rows a new fit takes, and one held at an old fit moves on.
+    A fit started now can differ from a former one by about 1e-8 of itself where
+    the start tried a wide law on its way.
+  Moves: `dist_fit.*` with a `resolution`, in these three families.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a

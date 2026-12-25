@@ -30,7 +30,7 @@
 
 use super::fit2::{Family2, Packed2, Theta2};
 use super::lattice::{
-    GL8, HALF_LN_TAU, interval_log_prob, interval_prob, mid_pit, positive_lattice_info,
+    GL8, HALF_LN_TAU, Shape, interval_log_prob, interval_prob, mid_pit, positive_lattice_info,
     prob_well_conditioned,
 };
 use super::start::Start;
@@ -303,7 +303,10 @@ fn gamma_positive_bin_gl(a: f64, za: f64, zb: f64) -> Option<(f64, f64, f64)> {
         return None;
     }
     let width = ub - ua;
-    let panels = (libm::ceil(width / 0.5) as usize).clamp(1, 16);
+    // A panel spans at most 1/2, and 4 of the law's spreads `1/√a` in `u`: one
+    // over a step of ten spreads read a narrow law at two or three nodes.
+    let spreads = width * libm::sqrt(a);
+    let panels = (libm::ceil((width / 0.5).max(spreads / 4.0)) as usize).clamp(1, 16);
     let step = width / panels as f64;
     let lg = ln_gamma(a);
     let psi = digamma(a);
@@ -452,15 +455,19 @@ impl Family2 for GammaLattice {
             scale_hint,
             self.h,
             cont,
+            &Shape {
+                mode: scale * (a - 1.0).max(0.0),
+                bulk: ln_s + libm::log(a.max(1.0)),
+                width: (1.0 / libm::sqrt(a)).min(1.0),
+                left: (1.0 / a).max((1.0 / libm::sqrt(a)).min(1.0)),
+            },
             |y| self.eval(y, theta),
             |x| cdf_sf(x - self.floc, scale, a),
-            |x| {
-                let d = x - self.floc;
-                if d <= 0.0 || d.is_nan() {
-                    return None;
-                }
+            |d| {
                 let z = d / scale;
-                Some([z - a, a * (libm::log(z) - digamma(a))])
+                let g = [z - a, a * (libm::log(z) - digamma(a))];
+                Some((log_density(d, scale, a), g))
+                    .filter(|(lf, g)| lf.is_finite() && g.iter().all(|v| v.is_finite()))
             },
         )
     }
