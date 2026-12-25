@@ -4363,9 +4363,8 @@ fixtures under the MAD and four schema-76 bank fixtures were regenerated, and
 `quantile_raw`, whose store keeps the features' means, is new; no `v61..v75`
 file was touched.
 
-**Awaiting the user, not granted, and so without a number** (PLAN 1053, `garch`'s projection onto its limits; tier (b),
-a correction of a computed value). No check is relaxed for it:
-`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes` fails on macOS until it is granted or refused.
+A hundred-and-fourteenth, **granted by the user, 2026-12-25** (PLAN 1053, `garch`'s projection onto its limits; tier (b),
+a correction of a computed value).
 A step that would leave the limits goes to the nearest point inside them in the metric of the fit's information. Where
 the sweeps that find it do not settle, it is solved for exactly, and 2.2.0's exact solve could return another point, one
 outside the limits included: it excused a multiplier against the largest, which is of another unit, and took sets of
@@ -4386,8 +4385,9 @@ one. With PLAN 1027's stop, which sends more steps to the exact solve, 223 reach
 of it: between the two exact solves under its stop the most is 4.1e-8, 6.8e-8 and 1.5e-7.
 The alternative: keep 2.2.0's solve for old states, behind a mark in the file. They would keep points outside the
 limits, where the variance need not be positive nor the process stationary.
-*The relaxation asked for*: four frozen files, `v72/garch_started`, `v72/garch_skewt`, `v75/garch_started` and
-`v75/garch_skewt`, held to tier (a), saved bytes that load back the same, in place of the current fixture's bytes. Each
+*The relaxation*: four frozen files, `v72/garch_started`, `v72/garch_skewt`, `v75/garch_started` and
+`v75/garch_skewt`, held to tier (a), saved bytes that load back the same, in place of the current fixture's bytes, which they are but for `theta`
+(`crates/rheon-core/tests/state_fixtures_parts/garch_projection.rs`). Each
 loads, saves bytes that load back the same, and continues to the bit over its own 16 frozen rows; but neither case's
 fit has been accepted by then, so every prediction of those rows is null and `weight_sum` is the one number compared.
 The two current fixtures of the same cases, regenerated on macOS arm64 at the final code, differ from the kept ones in
