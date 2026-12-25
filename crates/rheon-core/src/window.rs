@@ -2755,6 +2755,9 @@ mod late_growth_tests;
 #[cfg(test)]
 #[path = "window/mutant_tests.rs"]
 mod mutant_tests;
+#[cfg(test)]
+#[path = "window/shadow_tests.rs"]
+mod shadow_tests;
 
 #[cfg(test)]
 mod tests {
