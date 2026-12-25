@@ -1,3 +1,0 @@
-crates/rheon-polars/src/stream/label_delay.rs:1060:9: replace Stream::held_clock -> f64 with -1.0
-crates/rheon-polars/src/stream/label_delay.rs:1060:9: replace Stream::held_clock -> f64 with 0.0
-crates/rheon-polars/src/stream/label_delay.rs:1060:9: replace Stream::held_clock -> f64 with 1.0
