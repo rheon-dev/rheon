@@ -1,102 +1,20 @@
-crates/rheon-core/src/glm.rs:3863:5: replace variance_power -> f64 with -1.0
-crates/rheon-core/src/glm.rs:3864:9: delete match arm GlmFamily::Poisson in variance_power
-crates/rheon-core/src/glm.rs:3865:9: delete match arm GlmFamily::Gamma in variance_power
 crates/rheon-core/src/glm.rs:3867:9: delete match arm GlmFamily::NegativeBinomial in variance_power
-crates/rheon-core/src/glm.rs:3897:5: replace row_variance -> f64 with 0.0
-crates/rheon-core/src/glm.rs:3897:5: replace row_variance -> f64 with 1.0
-crates/rheon-core/src/glm.rs:3897:5: replace row_variance -> f64 with -1.0
-crates/rheon-core/src/glm.rs:3897:21: replace - with + in row_variance
-crates/rheon-core/src/glm.rs:3908:29: replace - with + in row_variance
-crates/rheon-core/src/glm.rs:3897:21: replace - with / in row_variance
-crates/rheon-core/src/glm.rs:3908:29: replace - with / in row_variance
-crates/rheon-core/src/glm.rs:3897:25: replace * with + in row_variance
-crates/rheon-core/src/glm.rs:3906:61: replace * with + in row_variance
-crates/rheon-core/src/glm.rs:3906:57: replace * with + in row_variance
-crates/rheon-core/src/glm.rs:3908:45: replace * with + in row_variance
-crates/rheon-core/src/glm.rs:3911:17: replace * with + in row_variance
-crates/rheon-core/src/glm.rs:3897:25: replace * with / in row_variance
-crates/rheon-core/src/glm.rs:3906:61: replace * with / in row_variance
-crates/rheon-core/src/glm.rs:3906:57: replace * with / in row_variance
-crates/rheon-core/src/glm.rs:3908:45: replace * with / in row_variance
-crates/rheon-core/src/glm.rs:3911:17: replace * with / in row_variance
-crates/rheon-core/src/glm.rs:3899:32: replace != with == in row_variance
-crates/rheon-core/src/glm.rs:3906:33: replace == with != in row_variance
-crates/rheon-core/src/glm.rs:3908:21: replace / with % in row_variance
-crates/rheon-core/src/glm.rs:3908:36: replace / with % in row_variance
-crates/rheon-core/src/glm.rs:3908:21: replace / with * in row_variance
-crates/rheon-core/src/glm.rs:3908:36: replace / with * in row_variance
-crates/rheon-core/src/glm.rs:3911:29: replace < with == in row_variance
-crates/rheon-core/src/glm.rs:3911:29: replace < with > in row_variance
 crates/rheon-core/src/glm.rs:3911:29: replace < with <= in row_variance
-crates/rheon-core/src/glm.rs:4038:9: replace Target::exact -> Option<f64> with None
-crates/rheon-core/src/glm.rs:4038:9: replace Target::exact -> Option<f64> with Some(0.0)
-crates/rheon-core/src/glm.rs:4038:9: replace Target::exact -> Option<f64> with Some(1.0)
-crates/rheon-core/src/glm.rs:4038:9: replace Target::exact -> Option<f64> with Some(-1.0)
 crates/rheon-core/src/glm.rs:4038:28: replace || with && in Target::exact
 crates/rheon-core/src/glm.rs:4044:30: replace || with && in Target::exact
-crates/rheon-core/src/glm.rs:4038:38: replace <= with > in Target::exact
-crates/rheon-core/src/glm.rs:4044:38: replace <= with > in Target::exact
-crates/rheon-core/src/glm.rs:4047:32: replace <= with > in Target::exact
 crates/rheon-core/src/glm.rs:4041:19: replace > with == in Target::exact
 crates/rheon-core/src/glm.rs:4041:19: replace > with < in Target::exact
 crates/rheon-core/src/glm.rs:4041:19: replace > with >= in Target::exact
 crates/rheon-core/src/glm.rs:4044:45: replace - with + in Target::exact
-crates/rheon-core/src/glm.rs:4051:27: replace - with + in Target::exact
-crates/rheon-core/src/glm.rs:4044:45: replace - with / in Target::exact
-crates/rheon-core/src/glm.rs:4051:27: replace - with / in Target::exact
 crates/rheon-core/src/glm.rs:4044:55: replace / with % in Target::exact
-crates/rheon-core/src/glm.rs:4051:20: replace / with % in Target::exact
 crates/rheon-core/src/glm.rs:4044:55: replace / with * in Target::exact
-crates/rheon-core/src/glm.rs:4051:20: replace / with * in Target::exact
-crates/rheon-core/src/glm.rs:4047:25: replace + with - in Target::exact
-crates/rheon-core/src/glm.rs:4047:25: replace + with * in Target::exact
-crates/rheon-core/src/glm.rs:4051:31: replace * with + in Target::exact
-crates/rheon-core/src/glm.rs:4052:42: replace * with + in Target::exact
-crates/rheon-core/src/glm.rs:4051:31: replace * with / in Target::exact
-crates/rheon-core/src/glm.rs:4052:42: replace * with / in Target::exact
-crates/rheon-core/src/glm.rs:4089:5: replace guard_root -> (f64, u32) with (0.0, 0)
-crates/rheon-core/src/glm.rs:4089:5: replace guard_root -> (f64, u32) with (0.0, 1)
-crates/rheon-core/src/glm.rs:4089:5: replace guard_root -> (f64, u32) with (1.0, 0)
-crates/rheon-core/src/glm.rs:4089:5: replace guard_root -> (f64, u32) with (1.0, 1)
-crates/rheon-core/src/glm.rs:4089:5: replace guard_root -> (f64, u32) with (-1.0, 0)
-crates/rheon-core/src/glm.rs:4089:5: replace guard_root -> (f64, u32) with (-1.0, 1)
-crates/rheon-core/src/glm.rs:4089:20: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4093:19: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4096:30: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4098:12: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4113:48: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4113:26: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4113:38: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4114:22: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4120:69: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4120:45: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4120:38: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4120:28: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4120:52: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4123:24: replace - with + in guard_root
 crates/rheon-core/src/glm.rs:4137:28: replace - with + in guard_root
 crates/rheon-core/src/glm.rs:4137:41: replace - with + in guard_root
 crates/rheon-core/src/glm.rs:4137:55: replace - with + in guard_root
 crates/rheon-core/src/glm.rs:4144:34: replace - with + in guard_root
-crates/rheon-core/src/glm.rs:4089:20: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4093:19: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4096:30: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4098:12: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4113:48: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4113:26: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4113:38: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4114:22: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4120:69: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4120:45: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4120:38: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4120:28: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4120:52: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4123:24: replace - with / in guard_root
 crates/rheon-core/src/glm.rs:4137:28: replace - with / in guard_root
 crates/rheon-core/src/glm.rs:4137:41: replace - with / in guard_root
 crates/rheon-core/src/glm.rs:4137:55: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4144:34: replace - with / in guard_root
-crates/rheon-core/src/glm.rs:4090:8: delete ! in guard_root
 crates/rheon-core/src/glm.rs:4135:12: delete ! in guard_root
 crates/rheon-core/src/glm.rs:4145:12: delete ! in guard_root
 crates/rheon-core/src/glm.rs:4090:19: replace && with || in guard_root
