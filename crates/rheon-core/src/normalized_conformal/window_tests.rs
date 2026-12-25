@@ -1,10 +1,24 @@
-//! The shortest calibration window a coverage takes: against the condition it
-//! is defined by, in integers, and against what the calibrator serves.
+//! The shortest calibration window a coverage takes: against the condition the
+//! calibrator serves by, against the coverage as written, in integers, and
+//! against the calibrator itself.
 
 use super::NormalizedConformal;
 
 fn need(coverage: f64) -> usize {
     NormalizedConformal::min_window_for_coverage(coverage).unwrap()
+}
+
+/// `need`'s window serves `coverage` and one a row shorter does not, by the
+/// condition itself in doubles.
+fn serves_from(coverage: f64) -> usize {
+    let w = need(coverage);
+    let n = w as f64;
+    assert!(coverage * (n + 1.0) <= n, "{coverage:e}: {w} is short");
+    assert!(
+        w == 1 || coverage * n > n - 1.0,
+        "{coverage:e}: {w} is long"
+    );
+    w
 }
 
 /// The first `w` with `p (w + 1) <= whole w`, for the coverage `p / whole`.
@@ -21,7 +35,7 @@ fn is_first(p: u64, whole: u64, w: usize) {
 #[test]
 fn a_decimal_coverage_takes_its_own_window() {
     for p in 1..10_000u64 {
-        is_first(p, 10_000, need(p as f64 / 1e4));
+        is_first(p, 10_000, serves_from(p as f64 / 1e4));
     }
     let mut s = 7u64;
     for _ in 0..20_000 {
@@ -30,7 +44,7 @@ fn a_decimal_coverage_takes_its_own_window() {
             .wrapping_add(1_442_695_040_888_963_407);
         let whole = 10u64.pow(5 + (s >> 40) as u32 % 3);
         let p = whole - 1 - (s >> 8) % 10u64.pow(1 + (s >> 50) as u32 % 5);
-        is_first(p, whole, need(p as f64 / whole as f64));
+        is_first(p, whole, serves_from(p as f64 / whole as f64));
     }
 }
 
@@ -42,27 +56,54 @@ fn the_coverage_a_window_just_identifies_takes_that_window() {
     let last = (1usize << 26) - 1;
     for w in (1..20_000).chain((0..2000).map(|i| last - 1 - i * 33_333)) {
         let rows = w as f64;
-        assert_eq!(need(rows / (rows + 1.0)), w);
-        assert_eq!(need(1.0 - 1.0 / (rows + 1.0)), w, "1 - 1/{}", w + 1);
+        assert_eq!(serves_from(rows / (rows + 1.0)), w);
+        assert_eq!(serves_from(1.0 - 1.0 / (rows + 1.0)), w, "1 - 1/{}", w + 1);
         assert!(need((rows / (rows + 1.0)) + 4.0 * f64::EPSILON) > w);
     }
 }
 
-/// Past `2^26` rows the window is the double's own, in its bits, and at once:
-/// a step a row over the rounding was a row short at `1 - 1e-8`, 9,537 at
-/// `1 - 1e-10`, and from `1 - 1e-12` on did not end in any useful time.
+/// Past `2^26` rows, where several windows' coverages share a double, the rule
+/// is the same, and the answer comes at once: found a row at a time it took
+/// 9,537 steps at `1 - 1e-10`, and at `1 - 1e-12` did not end in any useful
+/// time. The windows 2.2.0 answered are the ones answered here.
 #[test]
-fn a_coverage_very_near_one_takes_what_its_double_does() {
-    assert_eq!(need(1.0 - 1e-8), 99_999_999);
+fn a_coverage_very_near_one_takes_what_serves_it() {
+    assert_eq!(serves_from(1.0 - 1e-8), 99_999_998);
+    assert_eq!(serves_from(1.0 - 1e-9), 999_999_968);
+    assert_eq!(serves_from(1.0 - 1e-10), 9_999_989_635);
     let one = 1u64 << 53;
-    // The last coverages under 1, and then ones 1% further from it each.
+    // The last coverages under 1, and then ones 1% further from it each, down
+    // to one half, and the doubles beside each power of two.
     let mut below = 1u64;
-    while below < one >> 27 {
-        let m = one - below;
-        is_first(m, one, need(m as f64 / one as f64));
+    while below < one / 2 {
+        serves_from((one - below) as f64 / one as f64);
         below += 1 + below / 100;
     }
-    assert_eq!(need(1.0f64.next_down()) as u64, one - 1);
+    for e in 1..53 {
+        for below in (1u64 << e).saturating_sub(3)..=(1 << e) + 3 {
+            if below > 0 && below < one {
+                serves_from((one - below) as f64 / one as f64);
+            }
+        }
+    }
+    assert_eq!(serves_from(1.0f64.next_down()), 1 << 52);
+}
+
+/// Random coverages of every size of window serve from theirs.
+#[test]
+fn any_coverage_serves_from_its_window() {
+    let mut s = 11u64;
+    for i in 0..200_000u32 {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let u = ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+        serves_from(u);
+        let near = 1.0 - u * 0.5f64.powi((i % 50) as i32);
+        if near < 1.0 {
+            serves_from(near);
+        }
+    }
 }
 
 /// The ends: half and under take one row, the next double over half two, and
@@ -72,7 +113,7 @@ fn the_ends_of_the_range() {
     for coverage in [f64::MIN_POSITIVE, 5e-324, 1e-9, 0.3, 0.5] {
         assert_eq!(need(coverage), 1, "{coverage}");
     }
-    assert_eq!(need(0.5 + 4.0 * f64::EPSILON), 2);
+    assert_eq!(serves_from(0.5 + 4.0 * f64::EPSILON), 2);
     for coverage in [
         0.0,
         -0.0,

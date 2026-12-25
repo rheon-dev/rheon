@@ -222,23 +222,29 @@ impl NormalizedConformal {
         Self::reserve_bytes(self.entries.len())
     }
 
-    /// Smallest calibration window `w >= 1` that satisfies the finite-sample
-    /// conformal validity condition `coverage * (w + 1) <= w`.
+    /// Smallest calibration window `n >= 1` that identifies `coverage`: the
+    /// least from which [`Self::quantile`] serves, `coverage * (n + 1) <= n`
+    /// in doubles.
     ///
-    /// That is `ceil(c / (1 - c))`, formed in integers from the double's bits:
-    /// above one half `c = m / 2^53`, so it is `ceil(m / (2^53 - m))`, whatever
-    /// the coverage. The double nearest `w / (w + 1)` may be a hair above it
-    /// (0.9 is), and read to its last bit would take a row more than the
-    /// coverage written, so a window one shorter is taken where
-    /// [`Self::quantile`] serves from it: below `2^26` rows, where no two
-    /// fractions `w / (w + 1)` share a double. Past that several do, and the
-    /// window is the one the double itself needs.
+    /// It is formed in integers, whatever the coverage. Above one half a
+    /// double is `c = m / 2^53`, `m` whole; let `d = 2^53 - m`. In exact
+    /// numbers the condition is `n >= m / d`. The product rounded to nearest is
+    /// at most `n`, for `n` in `[2^e, 2^(e + 1))`, up to half a step over it,
+    ///
+    /// ```text
+    /// m (n + 1) <= n 2^53 + 2^e,   that is   n >= (m - 2^e) / d
+    /// ```
+    ///
+    /// (a tie goes to the even double, which every `n` under `2^52` is; the one
+    /// coverage with an answer past it, the last double under 1, ties at none).
+    /// So 0.9, whose double lies a hair over it, takes 9 rows and
+    /// not 10. The half step is at most half the exact answer, so the least
+    /// `n` lies in that answer's range `[2^e, 2^(e + 1))` or the one below.
     ///
     /// Returns `None` if `coverage` is not strictly inside `(0, 1)` or the
     /// required window overflows `usize`.
     pub fn min_window_for_coverage(coverage: f64) -> Option<usize> {
         const ONE: u64 = 1 << f64::MANTISSA_DIGITS;
-        const TOLD_APART: u64 = 1 << 26;
         if !(coverage > 0.0 && coverage < 1.0) {
             return None;
         }
@@ -247,9 +253,18 @@ impl NormalizedConformal {
         }
         // Exact: a double above one half is a whole number of `2^-53`.
         let m = (coverage * ONE as f64) as u64;
-        let w = m.div_ceil(ONE - m);
-        let shorter = w > 1 && w < TOLD_APART && coverage * w as f64 <= (w - 1) as f64;
-        usize::try_from(w - u64::from(shorter)).ok()
+        let d = ONE - m;
+        let exact = m.div_ceil(d);
+        let top = exact.ilog2();
+        let mut least = exact;
+        for e in top.saturating_sub(1)..=top {
+            let from = 1u64 << e;
+            let n = from.max((m - from).div_ceil(d));
+            if n < 2 * from {
+                least = least.min(n);
+            }
+        }
+        usize::try_from(least).ok()
     }
 
     /// Record one finite non-negative normalized conformity score
