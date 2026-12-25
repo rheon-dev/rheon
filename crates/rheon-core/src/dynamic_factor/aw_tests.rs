@@ -1,0 +1,380 @@
+//! The settings' bytes and bounds, and what the model reports of itself: the
+//! filtered state and parameters, against the textbook Kalman filter on the
+//! full innovation covariance (faer's LU) and against hand-counted values.
+
+use super::*;
+use crate::oracle;
+
+/// A one-factor, one-lag model of three series at given parameters.
+fn given() -> DynamicFactorParams {
+    DynamicFactorParams {
+        loadings: vec![0.9, -0.6, 0.4],
+        intercepts: vec![0.3, -1.0, 2.0],
+        variances: vec![0.5, 0.8, 0.3],
+        transition: vec![0.7],
+    }
+}
+
+fn cfg(n: usize, r: usize, p: usize, intercept: bool) -> DynamicFactorCfg {
+    DynamicFactorCfg {
+        n_targets: n,
+        factors: r,
+        factor_order: p,
+        fit_intercept: intercept,
+        params: None,
+        smooth_lag: None,
+        decay: Decay::Lam(1.0),
+        min_weight: 0.0,
+        max_state_bytes: None,
+    }
+}
+
+fn given_model() -> DynamicFactor {
+    DynamicFactor::new(DynamicFactorCfg {
+        params: Some(given()),
+        ..cfg(3, 1, 1, true)
+    })
+    .unwrap()
+}
+
+fn rows(n: usize) -> Vec<Vec<f64>> {
+    let mut u = 11u64;
+    let mut next = move || {
+        u = u
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((u >> 11) as f64 + 0.5) / (1u64 << 53) as f64 * 4.0 - 2.0
+    };
+    (0..n).map(|_| (0..3).map(|_| next()).collect()).collect()
+}
+
+/// The textbook filter of [`given`] on the state `[f_t, f_{t−1}]`, from the
+/// stationary covariance, one observed row of all three series at a time:
+/// `(a, P)` after each, and the predictions before each.
+fn textbook(ys: &[Vec<f64>]) -> Vec<(Vec<f64>, Vec<f64>, Vec<f64>)> {
+    let prm = given();
+    let phi = prm.transition[0];
+    let var = 1.0 / (1.0 - phi * phi);
+    let (mut a, mut p) = (vec![0.0, 0.0], vec![var, phi * var, phi * var, var]);
+    let t = [phi, 0.0, 1.0, 0.0];
+    let mul = |x: &[f64], y: &[f64], n: usize, k: usize, m: usize| -> Vec<f64> {
+        (0..n * m)
+            .map(|at| {
+                (0..k)
+                    .map(|l| x[(at / m) * k + l] * y[l * m + at % m])
+                    .sum()
+            })
+            .collect()
+    };
+    let tt = [t[0], t[2], t[1], t[3]];
+    let z: Vec<f64> = prm.loadings.iter().flat_map(|&l| [l, 0.0]).collect();
+    let zt: Vec<f64> = (0..6).map(|at| z[(at % 3) * 2 + at / 3]).collect();
+    ys.iter()
+        .map(|y| {
+            let ap = mul(&t, &a, 2, 2, 1);
+            let mut pp = mul(&mul(&t, &p, 2, 2, 2), &tt, 2, 2, 2);
+            pp[0] += 1.0;
+            let pred: Vec<f64> = (0..3)
+                .map(|i| prm.intercepts[i] + prm.loadings[i] * ap[0])
+                .collect();
+            let v: Vec<f64> = y.iter().zip(&pred).map(|(a, b)| a - b).collect();
+            let zp = mul(&z, &pp, 3, 2, 2);
+            let mut f = mul(&zp, &zt, 3, 2, 3);
+            for i in 0..3 {
+                f[i * 3 + i] += prm.variances[i];
+            }
+            // Kᵀ = F⁻¹ Z P⁻.
+            let kt = oracle::solve_columns(&f, &zp, 2);
+            let k: Vec<f64> = (0..6).map(|at| kt[(at % 3) * 2 + at / 3]).collect();
+            a = ap
+                .iter()
+                .zip(mul(&k, &v, 2, 3, 1))
+                .map(|(x, d)| x + d)
+                .collect();
+            p = pp
+                .iter()
+                .zip(mul(&k, &zp, 2, 3, 2))
+                .map(|(x, d)| x - d)
+                .collect();
+            (a.clone(), p.clone(), pred)
+        })
+        .collect()
+}
+
+fn near(got: &[f64], want: &[f64], tol: f64, what: &str) {
+    assert_eq!(got.len(), want.len(), "{what}: {got:?} {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!(
+            (g - w).abs() <= tol * (1.0 + w.abs()),
+            "{what}: {got:?} {want:?}"
+        );
+    }
+}
+
+fn opt(y: &[f64]) -> Vec<Option<f64>> {
+    y.iter().map(|&v| Some(v)).collect()
+}
+
+/// `filtered` is the textbook filter's mean and covariance after each row,
+/// and `fit` the parameters the filter runs at.
+#[test]
+fn the_filtered_pair_and_the_fit_are_the_textbook_filters() {
+    let mut m = given_model();
+    let ys = rows(20);
+    let want = textbook(&ys);
+    for (y, (a, p, pred)) in ys.iter().zip(&want) {
+        let out = m.step(&[], &opt(y), 1.0, 1.0);
+        near(&out.pred[..3], pred, 1e-12, "predictions");
+        let (ga, gp) = m.filtered();
+        near(ga, a, 1e-12, "mean");
+        near(gp, p, 1e-12, "covariance");
+    }
+    let fit = m.fit().expect("given parameters");
+    let g = given();
+    assert_eq!(fit.lam, g.loadings);
+    assert_eq!(fit.mu, g.intercepts);
+    assert_eq!(fit.s2, g.variances);
+    assert_eq!(fit.tr, g.transition);
+    assert!(
+        DynamicFactor::new(cfg(3, 1, 1, true))
+            .unwrap()
+            .fit()
+            .is_none()
+    );
+}
+
+/// The flat vector is `n r` loadings, `n` intercepts with an intercept, `n`
+/// variances and `r² p` transition entries, in that order.
+#[test]
+fn the_flat_parameters_are_counted_and_split_in_statsmodels_order() {
+    let (n, r, p) = (5, 2, 3);
+    for (intercept, len) in [(true, 32), (false, 27)] {
+        assert_eq!(DynamicFactorParams::flat_len(n, r, p, intercept), len);
+        let flat: Vec<f64> = (0..len).map(|v| v as f64).collect();
+        let prm = DynamicFactorParams::from_flat(&flat, n, r, p, intercept).unwrap();
+        let part = |from: usize, k: usize| flat[from..from + k].to_vec();
+        let icpt = if intercept { n } else { 0 };
+        assert_eq!(prm.loadings, part(0, n * r));
+        assert_eq!(prm.intercepts, part(n * r, icpt));
+        assert_eq!(prm.variances, part(n * r + icpt, n));
+        assert_eq!(prm.transition, part(n * r + icpt + n, r * r * p));
+        assert!(DynamicFactorParams::from_flat(&flat[1..], n, r, p, intercept).is_none());
+    }
+}
+
+/// A given parameter that is not a number is refused as such, whichever of
+/// the loadings, intercepts or transition holds it.
+#[test]
+fn a_parameter_that_is_not_finite_is_refused_wherever_it_is() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        let edits: [fn(&mut DynamicFactorParams, f64); 3] = [
+            |p, v| p.loadings[1] = v,
+            |p, v| p.intercepts[2] = v,
+            |p, v| p.transition[0] = v,
+        ];
+        for edit in edits {
+            let mut prm = given();
+            edit(&mut prm, bad);
+            let e = DynamicFactor::new(DynamicFactorCfg {
+                params: Some(prm),
+                ..cfg(3, 1, 1, true)
+            })
+            .unwrap_err();
+            assert!(e.contains("must be finite numbers"), "{bad}: {e}");
+        }
+    }
+}
+
+/// The settings are taken at the fewest bytes they need and refused one
+/// short: the state the settings fix and, where the parameters are
+/// estimated, the rows of the start's first try (`max(q + 1, r p + 1) + 1 =
+/// 5` here, three values and a weight, a decay and a break flag each).
+#[test]
+fn the_cap_holds_the_fixed_state_and_the_first_trys_rows_to_the_byte() {
+    let c = cfg(3, 2, 1, true);
+    let fixed = c.fixed_bytes().unwrap();
+    let buffer = 5 * (3 + 3) * 8;
+    let mut at = c.clone();
+    at.max_state_bytes = Some(fixed + buffer);
+    DynamicFactor::new(at.clone()).unwrap();
+    at.max_state_bytes = Some(fixed + buffer - 1);
+    let e = DynamicFactor::new(at).unwrap_err();
+    assert!(e.contains("start's buffer"), "{e}");
+    assert!(
+        e.contains(&format!("at least {buffer} more for the 5 rows")),
+        "{e}"
+    );
+    // At given parameters there is no start and no buffer.
+    let mut given_cfg = DynamicFactorCfg {
+        params: Some(given()),
+        ..cfg(3, 1, 1, true)
+    };
+    let fixed = given_cfg.fixed_bytes().unwrap();
+    given_cfg.max_state_bytes = Some(fixed);
+    DynamicFactor::new(given_cfg.clone()).unwrap();
+    given_cfg.max_state_bytes = Some(fixed - 1);
+    let e = DynamicFactor::new(given_cfg).unwrap_err();
+    assert!(e.contains(&format!("takes {fixed} bytes past")), "{e}");
+    assert!(!e.contains("buffer"), "{e}");
+}
+
+/// The buffer holds as many rows as the cap leaves after the fixed state:
+/// series that share nothing never start, and the buffer stops growing
+/// there.
+#[test]
+fn the_start_buffers_as_many_rows_as_the_cap_leaves_room_for() {
+    let mut c = cfg(3, 1, 1, true);
+    let fixed = c.fixed_bytes().unwrap();
+    let mut probe = DynamicFactor::new(c.clone()).unwrap();
+    let ys = rows(100);
+    probe.step(&[], &opt(&ys[0]), 1.0, 1.0);
+    let row = probe.state_bytes() - fixed;
+    assert!(row > 0);
+    let room = 40;
+    c.max_state_bytes = Some(fixed + room * row + row - 1);
+    assert_eq!(c.buffer_rows() as u64, room);
+    let mut m = DynamicFactor::new(c).unwrap();
+    for y in &ys {
+        m.step(&[], &opt(y), 1.0, 1.0);
+        assert!(!m.started(), "independent series");
+    }
+    assert_eq!(m.state_bytes(), fixed + room * row);
+}
+
+/// A long step while the start buffers is kept whole: the row holds the
+/// clock's decay since the last one, not one held back for statistics that
+/// are not yet there.
+#[test]
+fn a_long_step_while_the_start_buffers_is_kept_whole() {
+    let mut c = cfg(3, 1, 1, true);
+    c.decay = Decay::Halflife(1.0);
+    let mut m = DynamicFactor::new(c).unwrap();
+    let ys = rows(2);
+    m.step(&[], &opt(&ys[0]), 1.0, 1.0);
+    m.step(&[], &opt(&ys[1]), 100.0, 1.0);
+    let held = &m.start.as_ref().unwrap().rows;
+    let width = held.len() / 2;
+    let f = held[width + 1];
+    assert!((f / (-100.0f64).exp2() - 1.0).abs() < 1e-12, "{f}");
+}
+
+/// A two-factor model of three series: `coefficients` reads each series'
+/// intercept, its two loadings and its variance, and NaN before the start is
+/// accepted.
+#[test]
+fn coefficients_are_each_series_intercept_loadings_and_variance() {
+    let prm = DynamicFactorParams {
+        loadings: vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+        intercepts: vec![7.0, 8.0, 9.0],
+        variances: vec![0.5, 0.25, 0.125],
+        transition: vec![0.5, 0.0, 0.0, 0.5],
+    };
+    let m = DynamicFactor::new(DynamicFactorCfg {
+        params: Some(prm),
+        ..cfg(3, 2, 1, true)
+    })
+    .unwrap();
+    assert_eq!(
+        m.coefficients(),
+        vec![
+            vec![7.0, 1.0, 2.0, 0.5],
+            vec![8.0, 3.0, 4.0, 0.25],
+            vec![9.0, 5.0, 6.0, 0.125],
+        ]
+    );
+    let waiting = DynamicFactor::new(cfg(3, 2, 1, true)).unwrap();
+    let c = waiting.coefficients();
+    assert_eq!(c.len(), 3);
+    assert!(
+        c.iter()
+            .all(|s| s.len() == 4 && s.iter().all(|v| v.is_nan()))
+    );
+}
+
+/// A given-parameter model withholds each series' prediction until its
+/// weight before the row reaches `min_weight`, the factors until the shared
+/// one does; a read carries the weight it was made at.
+#[test]
+fn predictions_and_factors_wait_for_the_weight_the_floor_asks() {
+    let mut m = DynamicFactor::new(DynamicFactorCfg {
+        params: Some(given()),
+        min_weight: 3.5,
+        ..cfg(3, 1, 1, true)
+    })
+    .unwrap();
+    let ys = rows(6);
+    for (i, y) in ys.iter().enumerate() {
+        let read = m.predict_with(&[], &opt(y), 1.0);
+        let out = m.step(&[], &opt(y), 1.0, 1.0);
+        assert_eq!((read.n_eff, out.n_eff), (i as f64, i as f64), "row {i}");
+        let held = i < 4;
+        for k in 0..4 {
+            assert_eq!(out.pred[k].is_nan(), held, "row {i}, slot {k}");
+            assert_eq!(read.pred[k].is_nan(), held, "row {i}, slot {k}");
+        }
+    }
+    // The floor a bank reads at moves neither way past the weight it holds.
+    let y = opt(&ys[0]);
+    let n_eff = m.n_eff();
+    let at = m.predict_with_floor(&[], &y, 1.0, n_eff);
+    assert!(at.pred.iter().all(|v| v.is_finite()), "{:?}", at.pred);
+    let over = m.predict_with_floor(&[], &y, 1.0, n_eff.next_up());
+    assert!(over.pred.iter().all(|v| v.is_nan()), "{:?}", over.pred);
+}
+
+/// Three series sharing one persistent factor, so that the start is accepted.
+fn common_factor_rows(n: usize) -> Vec<Vec<f64>> {
+    let mut u = 5u64;
+    let mut normal = move || {
+        u += 1;
+        crate::philox::normal(crate::philox::philox4x64([u, 0, 0, 0], [3, 9])[0])
+    };
+    let mut f = 0.0;
+    (0..n)
+        .map(|_| {
+            f = 0.8 * f + normal();
+            [1.0, -0.8, 0.6]
+                .iter()
+                .map(|l| l * f + 0.3 * normal())
+                .collect()
+        })
+        .collect()
+}
+
+/// A row of weight 0 after a long clock step ages the weights as the next row
+/// will find them: the floor is read against the aged weight, the shared one
+/// and each series' own.
+#[test]
+fn a_floor_is_read_against_the_weight_as_the_clock_has_aged_it() {
+    let mut c = cfg(3, 1, 1, true);
+    c.decay = Decay::Halflife(200.0);
+    let mut m = DynamicFactor::new(c).unwrap();
+    let ys = common_factor_rows(400);
+    for y in &ys {
+        m.step(&[], &opt(y), 1.0, 1.0);
+    }
+    assert!(m.started(), "the start is accepted on a common factor");
+    m.step(&[], &opt(&ys[0]), 100.0, 0.0);
+    // Half-life 200: a step of 100 keeps `2^-1/2` of the weight.
+    let (fresh, aged) = (m.w, m.n_eff());
+    assert!(
+        (aged / fresh - 0.5f64.sqrt()).abs() < 0.01,
+        "{aged} {fresh}"
+    );
+    let y = opt(&ys[1]);
+    let at = m.predict_with_floor(&[], &y, 1.0, aged.next_down());
+    assert!(at.pred.iter().all(|v| v.is_finite()), "{:?}", at.pred);
+    let over = m.predict_with_floor(&[], &y, 1.0, aged.next_up());
+    assert!(over.pred.iter().all(|v| v.is_nan()), "{:?}", over.pred);
+}
+
+/// Two series are the fewest a common factor can be shared by: they are
+/// taken, and fewer are refused for that.
+#[test]
+fn two_series_are_the_fewest_taken() {
+    DynamicFactor::new(cfg(2, 1, 1, true)).unwrap();
+    for n in [0, 1] {
+        let e = DynamicFactor::new(cfg(n, 1, 1, true)).unwrap_err();
+        assert!(e.contains("at least 2 series"), "{n}: {e}");
+    }
+}

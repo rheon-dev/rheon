@@ -1,0 +1,9 @@
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor.rs"
+function = "DynamicFactor::step_decay"
+mutation = "replace || with &&"
+line_has = "if self.start.is_some() || self.cfg.params.is_some() {"
+why = """with `&&` the early return is never taken (a start is `None` at given \
+parameters), and `Stats::step_decay` returns `lam` unchanged in both cases \
+it skipped: while the start buffers the statistics are empty (`sq = 0`), and \
+at given parameters no decay is allowed, so `lam == 1`"""
