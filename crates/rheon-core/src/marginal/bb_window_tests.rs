@@ -260,16 +260,18 @@ fn rows_held_for_a_flush_are_learned_before_the_window_empties() {
 /// the window.
 #[test]
 fn a_missed_or_weightless_row_leaves_the_windows_kish_size() {
-    let width = 1000.0;
+    let width = 10.0;
     let mut m = model(Some(width), f64::INFINITY);
-    let mut held: Vec<f64> = Vec::new();
-    for i in 0..30 {
+    let mut held: Vec<(f64, f64)> = Vec::new();
+    for i in 0..40 {
         let (x, y) = row(i);
         let present = i % 4 != 2;
-        let w = if i % 5 == 3 {
-            0.0
-        } else {
-            1.0 + (i % 2) as f64
+        // The first row is far heavier than the rest, so their squares are
+        // carried in the low part of the sum it dominates.
+        let w = match i {
+            0 => 1e9,
+            i if i % 5 == 3 => 0.0,
+            i => 1.0 + (i % 2) as f64,
         };
         m.stamp_next(Stamp::from(i as f64));
         m.step(
@@ -279,14 +281,19 @@ fn a_missed_or_weightless_row_leaves_the_windows_kish_size() {
             w,
         );
         if present && w > 0.0 {
-            held.push(w);
+            held.push((i as f64, w));
         }
-        if held.is_empty() {
+        let inside: Vec<f64> = held
+            .iter()
+            .filter(|&&(t, _)| i as f64 - t < width)
+            .map(|&(_, w)| w)
+            .collect();
+        if inside.is_empty() {
             continue;
         }
         let (sum, sq) = (
-            held.iter().sum::<f64>(),
-            held.iter().map(|w| w * w).sum::<f64>(),
+            inside.iter().sum::<f64>(),
+            inside.iter().map(|w| w * w).sum::<f64>(),
         );
         let want = sum * sum / sq;
         let got = m.target_kish(0);
@@ -320,4 +327,129 @@ fn a_sharded_window_of_coarse_snapshots_that_empties_is_the_one_stepped_whole() 
         rmp_serde::to_vec_named(&whole.state()).unwrap(),
         rmp_serde::to_vec_named(&split.state()).unwrap()
     );
+}
+
+/// The bytes the ring holds: a snapshot's for each row, and none without a
+/// window.
+#[test]
+fn the_windows_bytes_are_its_snapshots() {
+    let mut m = model(Some(1000.0), 20.0);
+    feed(&mut m, 0, 0.0, 0.0);
+    let one = m.window_bytes();
+    assert!(one > 1);
+    for i in 1..6 {
+        feed(&mut m, i, i as f64, 1.0);
+    }
+    assert_eq!(m.window_bytes(), 6 * one);
+    assert_eq!(model(None, 20.0).window_bytes(), 0);
+}
+
+/// A saved undecayed window keeps each target's squared weights' low parts,
+/// its own and its snapshots', and loads; one whose low parts are of another
+/// length, not finite, or beside none, is refused.
+#[test]
+fn a_saved_windows_low_parts_are_checked_each_alone() {
+    let saved = || {
+        let mut m = model(Some(100.0), f64::INFINITY);
+        for i in 0..8 {
+            feed(&mut m, i, i as f64, if i == 0 { 0.0 } else { 1.0 });
+        }
+        m
+    };
+    let m = saved();
+    assert!(!m.qt_lo.is_empty());
+    let refused = |m: &Marginal| Marginal::restore(&m.state()).is_err();
+    assert!(!refused(&m), "a whole state loads");
+    type Edit<'a> = (&'a str, &'a dyn Fn(&mut Marginal));
+    let broken: [Edit; 2] = [
+        ("another length", &|m| m.qt_lo.push(0.0)),
+        ("not finite", &|m| m.qt_lo[0] = f64::NAN),
+    ];
+    for (what, edit) in broken {
+        let mut m = saved();
+        edit(&mut m);
+        assert!(refused(&m), "{what}");
+    }
+}
+
+/// Without a span of the clock a saved state holds no first stamp, no
+/// refusal and no warning: any one of them is damage.
+#[test]
+fn a_saved_state_without_a_span_keeps_no_span_record() {
+    let mut c = cfg(None, 20.0);
+    c.bins = Some(Box::new(crate::BinCfg {
+        n_bins: 4,
+        edges: None,
+        rule: crate::BinRule::Quantile,
+        warm_rows: 100,
+        stat: crate::BinStat::Mean,
+        refit_rows: 0,
+        mad_anchor: true,
+        budget_mib: None,
+        warm_clock: None,
+        refit_clock: None,
+    }));
+    let saved = || {
+        let mut m = Marginal::new(c.clone()).unwrap();
+        for i in 0..5 {
+            let (x, y) = row(i);
+            m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        m
+    };
+    let refused = |m: &Marginal| Marginal::restore(&m.state()).is_err();
+    assert!(!refused(&saved()));
+    type Edit<'a> = (&'a str, &'a dyn Fn(&mut Binned));
+    let broken: [Edit; 3] = [
+        ("a first stamp", &|b| b.first = Some(Stamp::from(1.0))),
+        ("a refusal", &|b| b.over = Some(1)),
+        ("a warning", &|b| b.warned = true),
+    ];
+    for (what, edit) in broken {
+        let mut m = saved();
+        edit(m.bins.as_mut().unwrap());
+        assert!(refused(&m), "{what}");
+    }
+}
+
+/// Under a thinning budget, rows that left the window across a gap are gone
+/// before the ring is thinned: the sharded window is the whole one.
+#[test]
+fn a_sharded_window_under_a_budget_is_the_one_stepped_whole() {
+    let shards = Shards {
+        count: 2,
+        run: &run_in_order,
+    };
+    // A budget of `k` snapshots' bytes, against gaps that leave some or all
+    // of the window behind.
+    let one = {
+        let mut m = model(Some(10.0), 20.0);
+        feed(&mut m, 0, 0.0, 0.0);
+        m.window_bytes() as f64 / (1024.0 * 1024.0)
+    };
+    for k in 3..13 {
+        for gap in [3.0, 5.0, 7.0, 9.0] {
+            let (mut whole, mut split) = (model(Some(10.0), 20.0), model(Some(10.0), 20.0));
+            for m in [&mut whole, &mut split] {
+                m.set_window_budget(Some(crate::WindowBudget::Thin(one * f64::from(k))));
+            }
+            for i in 0..60 {
+                let (x, y) = row(i);
+                let d = match i {
+                    0 => 0.0,
+                    i if i % 13 == 0 => gap,
+                    _ => 1.0,
+                };
+                let a = OnlineModel::step(&mut whole, &x, &[Some(y)], d, 1.0);
+                let b = split.step_sharded(&x, &[Some(y)], d, 1.0, &shards);
+                assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits(), "{k} {gap} row {i}");
+            }
+            split.flush(&shards);
+            assert_eq!(
+                rmp_serde::to_vec_named(&whole.state()).unwrap(),
+                rmp_serde::to_vec_named(&split.state()).unwrap(),
+                "{k} {gap}"
+            );
+        }
+    }
 }

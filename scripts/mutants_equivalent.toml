@@ -5007,3 +5007,20 @@ mutation = "replace * with /"
 line_has = "*lo *= lam * lam;"
 why = """`qt_lo` is kept only without a decay (`keep_square_lo`), where `lam` is 1, so `lam / lam` and \
 `lam * lam` are both 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal/settle.rs"
+function = "Marginal::settle_at"
+mutation = "replace > with >="
+line_has = "if win.snaps.moves_at(now) && self.defer.n > 0 {"
+why = """with no row held the mutant calls `flush`, which then learns nothing and only clears the held-row \
+buffers, which are not state"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal/settle.rs"
+function = "Marginal::n_eff_at"
+mutation = "replace match guard old.w_sum != 0.0 with true"
+line_has = "Some((f, old)) if old.w_sum != 0.0 => empty_or("
+why = """at `old.w_sum == 0` the mutant reads `empty_or(w − f·0, w) = empty_or(w, w)`, which is `w` for a \
+weight above 0 (not within `EMPTY_FRACTION` of itself) and 0 for a weight of 0: what the other arm \
+gives"""
