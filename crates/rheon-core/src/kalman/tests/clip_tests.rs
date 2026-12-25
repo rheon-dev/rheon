@@ -282,20 +282,43 @@ fn a_first_observation_past_the_clip_leaves_the_level_open() {
         (KalmanFamily::Gamma, 1e-14, true),
         (KalmanFamily::Gamma, 1.01 / top, false),
     ] {
-        for filter in [KalmanFilter::Ekf, KalmanFilter::Ukf] {
+        for (filter, standardize) in [
+            (KalmanFilter::Ekf, false),
+            (KalmanFilter::Ukf, false),
+            (KalmanFilter::Ekf, true),
+            (KalmanFilter::Ukf, true),
+        ] {
             let obs = KalmanObs {
                 link: KalmanLink::Log,
                 ..obs(family, filter)
             };
-            let mut m = Kalman::new(cfg(&obs, false)).unwrap();
+            let mut m = Kalman::new(cfg(&obs, standardize)).unwrap();
             m.step(&[0.0], &[Some(y)], 0.0, 1.0);
-            assert_eq!(m.level_open(0), waits, "{family:?} {filter:?} {y}");
+            assert_eq!(
+                m.level_open(0),
+                waits,
+                "{family:?} {filter:?} {standardize} {y}"
+            );
             if waits {
                 m.step(&[0.0], &[Some(5.0)], 1.0, 1.0);
                 assert!(!m.level_open(0));
                 let p = m.predict(&[0.0], 0.0).pred[0];
-                assert!((2.0..15.0).contains(&p), "{family:?} {filter:?} {y}: {p}");
+                assert!(
+                    (2.0..15.0).contains(&p),
+                    "{family:?} {filter:?} {standardize} {y}: {p}"
+                );
             }
         }
     }
+}
+
+/// A step past the clip is held to it, tried there once, and halved from the
+/// prior as any other: a count of 50 from an index of −2 proposes one of 45.
+#[test]
+fn a_step_held_to_the_clip_is_halved_back_inside() {
+    let obs = obs(KalmanFamily::Poisson, KalmanFilter::Ekf);
+    let (e, _) = one(&obs, -2.0, 1.0, 50.0, 1.0);
+    let want = searched(KalmanFamily::Poisson, -2.0, 1.0, 50.0, 1.0);
+    assert!((e - want).abs() < 1e-9, "{e} for {want}");
+    assert!((3.0..4.0).contains(&want), "{want}");
 }

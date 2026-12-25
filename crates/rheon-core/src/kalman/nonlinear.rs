@@ -1364,17 +1364,23 @@ const MAX_NEWTON_STEPS: usize = 100;
 
 /// One row's posterior in its index: the prior `N(η, v)` and the target `y`
 /// at `weight` and scale `φ` ([`Kalman::iterated_step`]).
-struct RowPosterior<'a> {
-    obs: &'a KalmanObs,
-    eta: f64,
-    v: f64,
-    y: f64,
-    weight: f64,
-    phi: f64,
+pub(super) struct RowPosterior<'a> {
+    pub(super) obs: &'a KalmanObs,
+    pub(super) eta: f64,
+    pub(super) v: f64,
+    pub(super) y: f64,
+    pub(super) weight: f64,
+    pub(super) phi: f64,
 }
 
-/// Where a row's posterior has its mode: `δ` from the prior's index and the
-/// mean there.
+#[cfg(test)]
+thread_local! {
+    /// The rows whose mode was bracketed ([`RowPosterior::bracketed`]).
+    pub(super) static BRACKETS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Where a row's posterior has its mode, the minimum of `f` downhill of the
+/// prior: `δ` from the prior's index and the mean there.
 struct RowMode {
     delta: f64,
     mu: f64,
@@ -1533,7 +1539,9 @@ impl RowPosterior<'_> {
         }
         if !settled {
             (delta, mu, flat) = self.bracketed(delta, mu)?;
-            f = self.at(delta)?.1;
+            if past {
+                f = self.at(delta)?.1;
+            }
         }
         if past && f >= stay {
             return Some(RowMode {
@@ -1547,8 +1555,14 @@ impl RowPosterior<'_> {
 
     /// The minimum of `f` downhill of `δ`, whose mean is `μ`, by bracketing
     /// and bisecting the sign change of `f'`, which its prior's term makes
-    /// sure of: `(δ, μ, flat)`, at the clip where `f` falls all the way to it.
-    fn bracketed(&self, delta: f64, mu: f64) -> Option<(f64, f64, bool)> {
+    /// sure of: `(δ, μ, flat)`. `f` can fall all the way to the clip, whose
+    /// far side is flat, or, on a link with a domain of its own, so near the
+    /// domain's edge that the index cannot show the sign change: the last
+    /// index inside is the mode then, to the index's rounding, with the
+    /// row's own curvature.
+    pub(super) fn bracketed(&self, delta: f64, mu: f64) -> Option<(f64, f64, bool)> {
+        #[cfg(test)]
+        BRACKETS.with(|c| c.set(c.get() + 1));
         let (lo, hi) = self.obs.clip();
         let eta = self.eta;
         let slope = |d: f64| -> Option<(f64, f64)> {
@@ -1557,23 +1571,29 @@ impl RowPosterior<'_> {
             (!g.is_nan()).then_some((mu, g))
         };
         let down = -self.slope(delta, mu).signum();
-        let mut near = delta;
+        let (mut near, mut mu_near) = (delta, mu);
         let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());
         let mut far;
         loop {
-            far = (eta + near + down * width).clamp(lo, hi) - eta;
+            let to = (eta + near + down * width).clamp(lo, hi);
+            far = to - eta;
             if !self.obs.link.defined_at_zero() && eta + far <= 0.0 {
                 // Halfway to the edge of the link's domain.
                 far = 0.5 * (eta + near) - eta;
             }
-            let (mu_far, g) = slope(far)?;
+            let Some((mu_far, g)) = slope(far) else {
+                return Some((near, mu_near, false));
+            };
             if g * down >= 0.0 {
                 break;
             }
-            if far == near {
+            if to == lo || to == hi {
                 return Some((far, mu_far, true));
             }
-            near = far;
+            if far == near {
+                return Some((near, mu_near, false));
+            }
+            (near, mu_near) = (far, mu_far);
             width *= 2.0;
         }
         loop {

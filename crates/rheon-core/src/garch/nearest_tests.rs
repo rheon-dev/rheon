@@ -46,17 +46,14 @@ fn gap(y: &[f64], x: &[f64], m: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// The sweeps rested for one sweep while their increments still moved, and
-/// the point they had was taken: `β = 0.99944` at an objective of 121,982
-/// where the nearest point has `β = 0` at 121,907.
-#[test]
-fn a_rest_of_the_sweeps_is_not_taken_for_their_end() {
-    let x = [
+/// A point and a metric whose sweeps rest short of the nearest point.
+const RESTS: ([f64; 3], [f64; 9]) = (
+    [
         -4.762_720_591_601_384,
         22.776_129_888_886_985,
         -8.658_073_429_707_136,
-    ];
-    let m = [
+    ],
+    [
         0.110_201_258_076_223_02,
         0.053_424_055_338_989_79,
         8.361_043_295_842_492,
@@ -66,13 +63,52 @@ fn a_rest_of_the_sweeps_is_not_taken_for_their_end() {
         8.361_043_295_842_492,
         3.599_487_635_202_197_4,
         1_635.916_385_720_848_7,
-    ];
+    ],
+);
+
+/// The sweeps rested for one sweep while their increments still moved, and
+/// the point they had was taken: `β = 0.99944` at an objective of 121,982
+/// where the nearest point has `β = 0` at 121,907.
+#[test]
+fn a_rest_of_the_sweeps_is_not_taken_for_their_end() {
+    let (x, m) = RESTS;
     let y = set().project_metric(&x, &m).unwrap();
     let want = [FLOOR, 0.0, 0.0];
     assert!((objective(&want, &x, &m) - 121_907.48).abs() < 0.01);
     for (a, b) in y.iter().zip(&want) {
         assert!((a - b).abs() < 1e-9, "{y:?}");
     }
+}
+
+/// Which points are solved exactly after their sweeps: the one whose sweeps
+/// rest short, and none whose sweeps end on a face or a corner of the set.
+#[test]
+fn only_sweeps_that_rest_short_are_solved_again() {
+    let eye = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let skew = [4.0, 1.0, 0.5, 1.0, 3.0, 0.2, 0.5, 0.2, 2.0];
+    let again = |f: &dyn Fn() -> Vec<f64>| {
+        PROJECTED.with(|c| c.set((0, 0)));
+        let y = f();
+        assert!(inside(&y), "{y:?}");
+        PROJECTED.with(std::cell::Cell::get)
+    };
+    for x in [
+        [1.0, 0.5, 0.6],
+        [1.0, -0.3, 0.6],
+        [-1.0, -1.0, 0.4],
+        [1e8, 0.2, 0.95],
+        [0.5, 3.0, -2.0],
+    ] {
+        assert_eq!(again(&|| set().project(&x)), (1, 0), "{x:?}");
+        for m in [&eye, &skew] {
+            let y = || set().project_metric(&x, m).unwrap();
+            assert_eq!(again(&y), (1, 0), "{x:?}");
+        }
+    }
+    let y = || set().project(&[1.0, 0.5, 0.4]);
+    assert_eq!(again(&y), (0, 0), "inside");
+    let y = || set().project_metric(&RESTS.0, &RESTS.1).unwrap();
+    assert_eq!(again(&y), (1, 1));
 }
 
 /// Far points under ill-conditioned metrics, and near ones: every projection

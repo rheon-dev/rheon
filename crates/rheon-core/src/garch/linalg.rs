@@ -344,17 +344,7 @@ impl HalfSpaces {
         let eye: Vec<f64> = (0..n * n)
             .map(|e| f64::from(u8::from(e / n == e % n)))
             .collect();
-        let z = self.project_exact(x, &eye);
-        #[cfg(test)]
-        if let Some(z) = &z {
-            let d = y
-                .iter()
-                .zip(z)
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0, f64::max);
-            println!("TMP plain n {} off {d:e} x {x:?} y {y:?} z {z:?}", self.n);
-        }
-        z.unwrap_or(y)
+        self.project_exact(x, &eye).unwrap_or(y)
     }
 
     /// Dykstra's sweeps from `x` and the cleanup [`Self::project`]
@@ -363,8 +353,8 @@ impl HalfSpaces {
     /// optimality conditions. At a stop the point plus the
     /// increments is `x`, and each increment is its constraint's normal
     /// times a multiplier of the right sign, so of the optimality conditions
-    /// one is left to hold: a constraint with an increment is met with
-    /// equality, to `10⁻¹²` of its size.
+    /// one is left to hold: no constraint with an increment has slack, past
+    /// `10⁻¹²` of its size. That none is broken is the cleanup's part.
     /// `scaled`: the stop is `10⁻¹⁴` of each coordinate's own size (at
     /// least 1), as [`Self::project`] reads it; otherwise `10⁻¹⁴` itself, as
     /// [`Self::project_metric`] reads its coordinates, in the metric's units.
@@ -398,12 +388,8 @@ impl HalfSpaces {
                 let size = if scaled { a.abs().max(1.0) } else { 1.0 };
                 (a - b).abs() < 1e-14 * size
             });
-            #[cfg(test)]
-            if still && !self.complementary(&y, &inc) {
-                println!("TMP rested");
-            }
             if still {
-                nearest = self.complementary(&y, &inc);
+                nearest = self.complementary(&y, &inc, scaled);
                 break;
             }
         }
@@ -424,9 +410,13 @@ impl HalfSpaces {
     }
 
     /// Whether each constraint with an increment in `inc` past the others'
-    /// rounding (`10⁻¹²` of the largest) is met with equality at `y`, to
-    /// `10⁻¹²` of its size there: [`Self::dykstra`]'s stop.
-    fn complementary(&self, y: &[f64], inc: &[f64]) -> bool {
+    /// rounding (`10⁻¹²` of the largest) has no slack at `y`:
+    /// [`Self::dykstra`]'s stop. Slack is judged past `10⁻¹²` of the
+    /// constraint's size there and, where the stop reads each coordinate on
+    /// its own size (`scaled`), of a hundred of the moves the stop allows: a
+    /// bound at 0 has no size of its own. One broken by rounding passes, and
+    /// the cleanup moves it back.
+    fn complementary(&self, y: &[f64], inc: &[f64], scaled: bool) -> bool {
         let n = self.n;
         let size = |v: &[f64]| v.iter().fold(0.0f64, |t, a| t.max(a.abs()));
         let top = size(inc);
@@ -438,7 +428,7 @@ impl HalfSpaces {
                 .row(i)
                 .iter()
                 .zip(y)
-                .map(|(a, y)| (a * y).abs())
+                .map(|(a, y)| (a * if scaled { y.abs().max(1.0) } else { *y }).abs())
                 .sum::<f64>()
                 + self.b[i].abs();
             self.slack(i, y) <= 1e-12 * reach.max(top)
@@ -496,17 +486,7 @@ impl HalfSpaces {
         if nearest && finite {
             return Some(y);
         }
-        let e = self.project_exact(x, m);
-        #[cfg(test)]
-        if let Some(z) = &e {
-            let d = y
-                .iter()
-                .zip(z)
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0, f64::max);
-            println!("TMP metric n {} off {d:e} x {x:?} y {y:?} z {z:?}", self.n);
-        }
-        e.or_else(|| finite.then_some(y))
+        self.project_exact(x, m).or_else(|| finite.then_some(y))
     }
 
     /// The projection in the metric `M` by its optimality conditions: each

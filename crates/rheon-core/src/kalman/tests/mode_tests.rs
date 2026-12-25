@@ -1,10 +1,16 @@
 //! The iterated step ends at a minimum of the row's objective whatever its
 //! passes: it is the posterior's mode, or the update is no update.
 
+use super::nonlinear::{BRACKETS, RowPosterior};
 use super::*;
 use crate::family::ETA_CLIP;
 
 fn step_from(obs: &KalmanObs, eta: f64, v: f64, y: f64, w: f64) -> f64 {
+    posterior(obs, eta, v, y, w).0
+}
+
+/// The index and its variance after one row, from `N(eta, v)`.
+fn posterior(obs: &KalmanObs, eta: f64, v: f64, y: f64, w: f64) -> (f64, f64) {
     let cfg = KalmanCfg {
         n_features: 1,
         n_targets: 1,
@@ -40,7 +46,7 @@ fn step_from(obs: &KalmanObs, eta: f64, v: f64, y: f64, w: f64) -> f64 {
     m.p[0][0] = v;
     m.wj[0] = 1.0;
     m.step(&[0.0], &[Some(y)], 0.0, w);
-    m.beta[0][0]
+    (m.beta[0][0], m.p[0][0])
 }
 
 fn tweedie(power: f64, link: KalmanLink, phi: f64) -> KalmanObs {
@@ -184,4 +190,197 @@ fn every_step_ends_at_a_minimum() {
         }
     }
     assert!(off.is_empty(), "{off:?}");
+}
+
+/// The rows bracketed while `f` runs.
+fn brackets(f: impl FnOnce()) -> usize {
+    BRACKETS.with(|c| c.set(0));
+    f();
+    BRACKETS.with(std::cell::Cell::get)
+}
+
+/// No step lowers the objective in its own digits, short of the mode by more
+/// than the index's rounding: the mode at 60 digits is found from the slope.
+/// A row whose steps converge is not bracketed.
+#[test]
+fn a_row_whose_objective_runs_out_of_digits_ends_at_the_mode() {
+    let obs = KalmanObs {
+        family: KalmanFamily::Poisson,
+        link: KalmanLink::Log,
+        filter: KalmanFilter::Ekf,
+        ..KalmanObs::default()
+    };
+    let eta = 3.382_332_478_490_907_2;
+    let n = brackets(|| {
+        let delta = step_from(&obs, eta, 0.014_209_895_317_881_294, 26.0, 1.0) - eta;
+        let want = -0.034_632_925_095_940_82;
+        assert!((delta / want - 1.0).abs() < 1e-12, "{delta} for {want}");
+    });
+    assert_eq!(n, 1);
+    assert_eq!(brackets(|| drop(step_from(&obs, 1.0, 0.1, 4.0, 1.0))), 0);
+}
+
+fn row(obs: &KalmanObs, eta: f64, v: f64, y: f64, weight: f64) -> RowPosterior<'_> {
+    RowPosterior {
+        obs,
+        eta,
+        v,
+        y,
+        weight,
+        phi: obs.dispersion,
+    }
+}
+
+/// The bracket alone, from the prior: upward and downward, on a link with a
+/// clip and on one with a domain, to the sign change of the slope.
+#[test]
+fn the_bracket_ends_at_the_slopes_sign_change_either_way() {
+    let inverse = KalmanObs {
+        family: KalmanFamily::Gamma,
+        link: KalmanLink::Inverse,
+        filter: KalmanFilter::Ekf,
+        ..KalmanObs::default()
+    };
+    for (obs, eta, v, y, w, up) in [
+        (
+            tweedie(2.5, KalmanLink::Log, 0.25),
+            -1.0,
+            0.13,
+            40.0,
+            25.0,
+            true,
+        ),
+        (
+            tweedie(2.5, KalmanLink::Log, 0.25),
+            5.8,
+            0.13,
+            0.2,
+            25.0,
+            false,
+        ),
+        (inverse.clone(), 0.5, 2.0, 0.1, 3.0, true),
+        // `η` less the first widths stays above 0, and then does not.
+        (inverse.clone(), 2.0, 0.5, 3.0, 3.0, false),
+        (inverse.clone(), 2.0, 50.0, 1e4, 3.0, false),
+    ] {
+        let mu = obs.mean_libm(eta).unwrap().1;
+        let (delta, at, flat) = row(&obs, eta, v, y, w).bracketed(0.0, mu).unwrap();
+        let e = eta + delta;
+        assert!(!flat && (delta > 0.0) == up, "{y}: {delta}");
+        assert_eq!(at, obs.mean_libm(e).unwrap().1);
+        let h = 1e-9 * e.abs();
+        let g = |e: f64| slope(&obs, eta, v, y, w, e);
+        assert!(g(e - h) < 0.0 && g(e + h) > 0.0, "{y}: {e}");
+    }
+}
+
+/// Where the objective falls all the way to the clip the bracket says so,
+/// and says its far side is flat; just short of it, it does not.
+#[test]
+fn the_bracket_stops_at_the_clip() {
+    let obs = KalmanObs {
+        family: KalmanFamily::Poisson,
+        link: KalmanLink::Log,
+        filter: KalmanFilter::Ekf,
+        ..KalmanObs::default()
+    };
+    let mu = 1.6f64.exp();
+    for (y, clipped) in [(1.2e13, true), (0.9e13, false)] {
+        let (delta, _, flat) = row(&obs, 1.6, 1.0, y, 1.0).bracketed(0.0, mu).unwrap();
+        assert_eq!(flat, clipped, "{y:e}");
+        assert_eq!(
+            (1.6 + delta - ETA_CLIP).abs() < 1e-12,
+            clipped,
+            "{y:e}: {delta}"
+        );
+    }
+    // Downward, on the other side.
+    let gamma = KalmanObs {
+        family: KalmanFamily::Gamma,
+        ..obs
+    };
+    let (delta, _, flat) = row(&gamma, -20.0, 40.0, 1e-40, 3.0)
+        .bracketed(0.0, (-20.0f64).exp())
+        .unwrap();
+    assert!(flat && (-20.0 + delta + ETA_CLIP).abs() < 1e-12, "{delta}");
+}
+
+/// A target 1e16 times the mean under the inverse link has its mode nearer
+/// to 0 than the index can show. It is a mode still: the row steps, to an
+/// index above 0, and teaches what its curvature there says.
+#[test]
+fn a_mode_at_the_edge_of_a_links_domain_teaches_the_row() {
+    let obs = |phi| KalmanObs {
+        family: KalmanFamily::Gamma,
+        link: KalmanLink::Inverse,
+        dispersion: phi,
+        filter: KalmanFilter::Ekf,
+        ..KalmanObs::default()
+    };
+    for (eta, v, y, w, phi) in [
+        (
+            1.740_146_846_206_829_5,
+            4.797_962_253_195_074,
+            6.661_623_755_296_755e18,
+            1.288_589_918_664_008_2,
+            0.962_865_920_148_697_7,
+        ),
+        (
+            4.260_460_959_210_743,
+            0.129_534_868_056_097_26,
+            1.792_036_180_564_088e16,
+            1.038_942_596_327_139_7,
+            0.419_475_249_072_011_67,
+        ),
+    ] {
+        let (e, p) = posterior(&obs(phi), eta, v, y, w);
+        assert!(e > 0.0 && e < 1e-14, "{y:e}: {e:e}");
+        assert!(p < 1e-6 * v, "{y:e}: {p:e} of {v}");
+    }
+}
+
+/// Priors past the clip whose search inside it needs the bracket, and ones
+/// that do not: the step ends at the least of the inside minimum and the
+/// prior's own index, read on a grid. The families whose rows can need it
+/// have a deviance that is not convex in the index.
+#[test]
+fn a_prior_past_the_clip_is_searched_by_the_bracket_too() {
+    let mut s = 23u64;
+    let mut u = move || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let (mut rows, mut kept) = (0, 0);
+    let n = brackets(|| {
+        for _ in 0..20_000 {
+            let obs = tweedie(2.5, KalmanLink::Log, (4.0 * u() - 2.0).exp());
+            let eta = ETA_CLIP + (6.0 * u() - 5.0).exp();
+            let (v, w) = ((8.0 * u() - 3.0).exp(), (6.0 * u() - 1.0).exp());
+            let y = (14.0 * u() - 8.0).exp();
+            let (e, p) = posterior(&obs, eta, v, y, w);
+            rows += 1;
+            if (e - eta).abs() < 1e-9 {
+                kept += 1;
+                assert_eq!(p, v, "eta {eta} v {v} y {y} w {w}");
+                continue;
+            }
+            assert!(
+                e <= ETA_CLIP + 1e-12 && p < v,
+                "eta {eta} v {v} y {y} w {w}: {e}"
+            );
+            let g = |e: f64| slope(&obs, eta, v, y, w, e);
+            let h = 1e-6 * (1.0 + e.abs());
+            assert!(
+                g(e - h) < 0.0 && g(e + h) > 0.0,
+                "eta {eta} v {v} y {y} w {w}: {e}"
+            );
+        }
+    });
+    println!("PAST {n} bracketed, {kept} kept of {rows}");
+    assert!(
+        n > 0 && n < rows && kept > 0 && kept < rows,
+        "{n} {kept} of {rows}"
+    );
 }

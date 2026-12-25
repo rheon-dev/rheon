@@ -769,13 +769,21 @@ impl Family {
                 };
                 let r = 2.0 - p;
                 let bend = (M::exp_m1(r * l) - r * M::exp_m1(l)) / ((1.0 - p) * r);
-                if bend > 0.0 {
-                    // `2 μ^r bend` in the logarithm: `bend` can bring the
-                    // product back inside the doubles.
-                    M::exp(std::f64::consts::LN_2 + r * M::ln(mu) + M::ln(bend))
+                let ln_bend = if !bend.is_finite() && l > 0.0 && r > 0.0 {
+                    // `e^l` is past the largest double, and `e^(r l)` can be
+                    // too: `bend` over `e^l`, where the rest is a difference
+                    // of numbers near 1.
+                    let q = p - 1.0;
+                    l + M::ln(-M::exp_m1(-q * l) - q) - M::ln(q * r)
+                } else if bend > 0.0 {
+                    M::ln(bend)
                 } else {
-                    0.0
-                }
+                    // The mean itself, to the doubles.
+                    return 0.0;
+                };
+                // `2 μ^r bend` in the logarithm: `bend` can bring the product
+                // back inside the doubles.
+                M::exp(std::f64::consts::LN_2 + r * M::ln(mu) + ln_bend)
             }
         }
     }
