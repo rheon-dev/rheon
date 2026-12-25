@@ -1,1 +1,0 @@
-crates/rheon-core/src/kalman/gate.rs:263:48: replace > with >= in Kalman::own_mean_weight
