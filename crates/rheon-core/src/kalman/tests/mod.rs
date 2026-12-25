@@ -2778,9 +2778,12 @@ mod tied;
 mod merwe_guards;
 
 mod discount;
+mod discount_plan_tests;
 mod gate;
 mod gate_survivor_tests;
 mod gram_leverage;
 mod internals;
+mod noise_drift_tests;
+mod state_readout_tests;
 // PLAN 795: a slot a re-map cannot carry is re-opened, never pinned.
 mod anchor_start;

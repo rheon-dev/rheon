@@ -14,6 +14,8 @@ use super::{MAX_BAND_OCTAVES, PRUNE, RENORM};
 
 #[cfg(test)]
 mod cost_tests;
+mod level;
+pub(crate) use level::LevelSketch;
 
 #[cfg(test)]
 thread_local! {
@@ -321,6 +323,85 @@ impl Side32 {
     }
 }
 
+/// The two halves and the zero bucket read as one line of buckets, in the
+/// order of their values.
+#[derive(Clone, Copy)]
+struct Line<'a> {
+    neg: &'a Side32,
+    pos: &'a Side32,
+    zero: f64,
+}
+
+impl Line<'_> {
+    #[inline]
+    fn weight_at(self, pos: SignedPos) -> f64 {
+        match pos {
+            SignedPos::Neg(k) => self.neg.buckets[(k - self.neg.lo) as usize],
+            SignedPos::Zero => self.zero,
+            SignedPos::Pos(k) => self.pos.buckets[(k - self.pos.lo) as usize],
+        }
+    }
+
+    #[inline]
+    fn value_at(self, pos: SignedPos) -> f64 {
+        match pos {
+            SignedPos::Neg(k) => -self.neg.out_anchor_units(representative32(k)),
+            SignedPos::Zero => 0.0,
+            SignedPos::Pos(k) => self.pos.out_anchor_units(representative32(k)),
+        }
+    }
+
+    #[inline]
+    fn next(self, pos: SignedPos) -> Option<SignedPos> {
+        match pos {
+            SignedPos::Neg(k) if k > self.neg.lo => Some(SignedPos::Neg(k - 1)),
+            SignedPos::Neg(_) => Some(SignedPos::Zero),
+            SignedPos::Zero if !self.pos.buckets.is_empty() => Some(SignedPos::Pos(self.pos.lo)),
+            SignedPos::Zero => None,
+            SignedPos::Pos(k) if k + 1 < self.pos.lo + self.pos.buckets.len() as i32 => {
+                Some(SignedPos::Pos(k + 1))
+            }
+            SignedPos::Pos(_) => None,
+        }
+    }
+
+    #[inline]
+    fn prev(self, pos: SignedPos) -> Option<SignedPos> {
+        match pos {
+            SignedPos::Neg(k) if k + 1 < self.neg.lo + self.neg.buckets.len() as i32 => {
+                Some(SignedPos::Neg(k + 1))
+            }
+            SignedPos::Neg(_) => None,
+            SignedPos::Zero if !self.neg.buckets.is_empty() => Some(SignedPos::Neg(self.neg.lo)),
+            SignedPos::Zero => None,
+            SignedPos::Pos(k) if k > self.pos.lo => Some(SignedPos::Pos(k - 1)),
+            SignedPos::Pos(_) => Some(SignedPos::Zero),
+        }
+    }
+
+    #[inline]
+    fn next_nz(self, mut pos: SignedPos) -> Option<SignedPos> {
+        while let Some(n) = self.next(pos) {
+            if self.weight_at(n) > 0.0 {
+                return Some(n);
+            }
+            pos = n;
+        }
+        None
+    }
+
+    #[inline]
+    fn prev_nz(self, mut pos: SignedPos) -> Option<SignedPos> {
+        while let Some(p) = self.prev(pos) {
+            if self.weight_at(p) > 0.0 {
+                return Some(p);
+            }
+            pos = p;
+        }
+        None
+    }
+}
+
 /// Bounded signed exponentially weighted quantile sketch (`32` bins/octave,
 /// `6`-octave band per sign half) for centered MAD residual scale
 /// `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` (50% breakdown point).
@@ -456,71 +537,42 @@ impl SignedEwQuantile {
     }
 
     #[inline]
-    fn weight_at(&self, pos: SignedPos) -> f64 {
-        match pos {
-            SignedPos::Neg(k) => self.neg.buckets[(k - self.neg.lo) as usize],
-            SignedPos::Zero => self.zero,
-            SignedPos::Pos(k) => self.pos.buckets[(k - self.pos.lo) as usize],
+    fn line(&self) -> Line<'_> {
+        Line {
+            neg: &self.neg,
+            pos: &self.pos,
+            zero: self.zero,
         }
+    }
+
+    #[inline]
+    fn weight_at(&self, pos: SignedPos) -> f64 {
+        self.line().weight_at(pos)
     }
 
     #[inline]
     fn value_at(&self, pos: SignedPos) -> f64 {
-        match pos {
-            SignedPos::Neg(k) => -self.neg.out_anchor_units(representative32(k)),
-            SignedPos::Zero => 0.0,
-            SignedPos::Pos(k) => self.pos.out_anchor_units(representative32(k)),
-        }
+        self.line().value_at(pos)
     }
 
     #[inline]
     fn next(&self, pos: SignedPos) -> Option<SignedPos> {
-        match pos {
-            SignedPos::Neg(k) if k > self.neg.lo => Some(SignedPos::Neg(k - 1)),
-            SignedPos::Neg(_) => Some(SignedPos::Zero),
-            SignedPos::Zero if !self.pos.buckets.is_empty() => Some(SignedPos::Pos(self.pos.lo)),
-            SignedPos::Zero => None,
-            SignedPos::Pos(k) if k + 1 < self.pos.lo + self.pos.buckets.len() as i32 => {
-                Some(SignedPos::Pos(k + 1))
-            }
-            SignedPos::Pos(_) => None,
-        }
+        self.line().next(pos)
     }
 
     #[inline]
     fn prev(&self, pos: SignedPos) -> Option<SignedPos> {
-        match pos {
-            SignedPos::Neg(k) if k + 1 < self.neg.lo + self.neg.buckets.len() as i32 => {
-                Some(SignedPos::Neg(k + 1))
-            }
-            SignedPos::Neg(_) => None,
-            SignedPos::Zero if !self.neg.buckets.is_empty() => Some(SignedPos::Neg(self.neg.lo)),
-            SignedPos::Zero => None,
-            SignedPos::Pos(k) if k > self.pos.lo => Some(SignedPos::Pos(k - 1)),
-            SignedPos::Pos(_) => Some(SignedPos::Zero),
-        }
+        self.line().prev(pos)
     }
 
     #[inline]
-    fn next_nz(&self, mut pos: SignedPos) -> Option<SignedPos> {
-        while let Some(n) = self.next(pos) {
-            if self.weight_at(n) > 0.0 {
-                return Some(n);
-            }
-            pos = n;
-        }
-        None
+    fn next_nz(&self, pos: SignedPos) -> Option<SignedPos> {
+        self.line().next_nz(pos)
     }
 
     #[inline]
-    fn prev_nz(&self, mut pos: SignedPos) -> Option<SignedPos> {
-        while let Some(p) = self.prev(pos) {
-            if self.weight_at(p) > 0.0 {
-                return Some(p);
-            }
-            pos = p;
-        }
-        None
+    fn prev_nz(&self, pos: SignedPos) -> Option<SignedPos> {
+        self.line().prev_nz(pos)
     }
 
     fn settle_median(&mut self, total: f64) {

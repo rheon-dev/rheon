@@ -1,0 +1,151 @@
+crates/rheon-polars/src/checks.rs:302:5: replace read_robust -> bool with true
+crates/rheon-polars/src/checks.rs:302:5: replace read_robust -> bool with false
+crates/rheon-polars/src/checks.rs:308:36: replace match guard spec.emit_robust_se with true in read_robust
+crates/rheon-polars/src/checks.rs:308:36: replace match guard spec.emit_robust_se with false in read_robust
+crates/rheon-polars/src/checks.rs:311:39: replace match guard spec.emit_breaks with true in read_robust
+crates/rheon-polars/src/checks.rs:311:39: replace match guard spec.emit_breaks with false in read_robust
+crates/rheon-polars/src/checks.rs:992:36: replace match guard cfg.quantile.is_some() with true in Checks::read
+crates/rheon-polars/src/checks.rs:992:36: replace match guard cfg.quantile.is_some() with false in Checks::read
+crates/rheon-polars/src/checks.rs:991:73: replace / with % in Checks::read
+crates/rheon-polars/src/checks.rs:991:73: replace / with * in Checks::read
+crates/rheon-polars/src/checks.rs:1673:48: delete ! in Checks::learn
+crates/rheon-polars/src/resid_window.rs:283:9: replace ResidWindow::shadow -> WindowShadow with Default::default()
+crates/rheon-polars/src/resid_window.rs:289:9: replace ResidWindow::spread_bytes -> usize with 0
+crates/rheon-polars/src/resid_window.rs:289:9: replace ResidWindow::spread_bytes -> usize with 1
+crates/rheon-polars/src/resid_window.rs:289:17: replace * with + in ResidWindow::spread_bytes
+crates/rheon-polars/src/resid_window.rs:289:17: replace * with / in ResidWindow::spread_bytes
+crates/rheon-polars/src/resid_window.rs:289:51: replace + with - in ResidWindow::spread_bytes
+crates/rheon-polars/src/resid_window.rs:289:51: replace + with * in ResidWindow::spread_bytes
+crates/rheon-polars/src/resid_window.rs:289:22: replace * with + in ResidWindow::spread_bytes
+crates/rheon-polars/src/resid_window.rs:289:22: replace * with / in ResidWindow::spread_bytes
+crates/rheon-polars/src/resid_window.rs:295:9: replace ResidWindow::could_refuse -> bool with true
+crates/rheon-polars/src/resid_window.rs:295:9: replace ResidWindow::could_refuse -> bool with false
+crates/rheon-polars/src/stream.rs:3536:47: replace || with && in run_instance
+crates/rheon-polars/src/stream.rs:4103:13: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4519:37: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4519:47: replace == with != in run_instance
+crates/rheon-polars/src/stream.rs:4520:23: replace |= with &= in run_instance
+crates/rheon-polars/src/stream.rs:4553:13: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4552:13: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4551:13: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4550:13: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4549:13: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4549:16: delete ! in run_instance
+crates/rheon-polars/src/stream.rs:4551:23: replace >= with < in run_instance
+crates/rheon-polars/src/stream.rs:4553:18: replace > with == in run_instance
+crates/rheon-polars/src/stream.rs:4553:18: replace > with < in run_instance
+crates/rheon-polars/src/stream.rs:4553:18: replace > with >= in run_instance
+crates/rheon-polars/src/stream.rs:4556:80: replace - with + in run_instance
+crates/rheon-polars/src/stream.rs:4556:80: replace - with / in run_instance
+crates/rheon-polars/src/stream.rs:4556:76: replace / with % in run_instance
+crates/rheon-polars/src/stream.rs:4556:76: replace / with * in run_instance
+crates/rheon-polars/src/stream.rs:4556:28: replace * with + in run_instance
+crates/rheon-polars/src/stream.rs:4556:28: replace * with / in run_instance
+crates/rheon-polars/src/bank/cap_prepass.rs:315:17: replace || with && in refusal
+crates/rheon-polars/src/bank/cap_prepass.rs:316:21: replace && with || in refusal
+crates/rheon-polars/src/stream/any_model.rs:798:9: replace AnyModel::window_could_outgrow -> Option<usize> with None
+crates/rheon-polars/src/stream/any_model.rs:798:9: replace AnyModel::window_could_outgrow -> Option<usize> with Some(0)
+crates/rheon-polars/src/stream/any_model.rs:798:9: replace AnyModel::window_could_outgrow -> Option<usize> with Some(1)
+crates/rheon-polars/src/stream/any_model.rs:1288:13: delete match arm AnyModel::Robust(m) in AnyModel::coefficient_row_into
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with None
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with Some(0.0)
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with Some(1.0)
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with Some(-1.0)
+crates/rheon-polars/src/stream/gate_reach.rs:140:26: replace + with - in quantile_need
+crates/rheon-polars/src/stream/gate_reach.rs:140:26: replace + with * in quantile_need
+crates/rheon-polars/src/stream/gate_reach.rs:152:5: replace unreachable_quantile_notices -> Vec<String> with vec![]
+crates/rheon-polars/src/stream/gate_reach.rs:152:5: replace unreachable_quantile_notices -> Vec<String> with vec![String::new()]
+crates/rheon-polars/src/stream/gate_reach.rs:152:5: replace unreachable_quantile_notices -> Vec<String> with vec!["xyzzy".into()]
+crates/rheon-polars/src/stream/gate_reach.rs:155:29: replace || with && in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:22: replace < with == in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:22: replace < with > in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:22: replace < with <= in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:29: replace * with + in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:29: replace * with / in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:36: replace - with + in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:36: replace - with / in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:164:34: replace + with - in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:164:34: replace + with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:37: replace / with % in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:37: replace / with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:39: delete - in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:54: replace / with % in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:54: replace / with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:47: replace - with + in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:47: replace - with / in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:62: replace + with - in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:62: replace + with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/unmet_floor.rs:447:5: replace unidentified with ()
+crates/rheon-polars/src/stream/unmet_floor.rs:447:19: replace && with || in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:13: replace > with == in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:13: replace > with < in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:13: replace > with >= in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:27: replace < with == in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:27: replace < with > in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:27: replace < with <= in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:461:5: replace unidentified_notice -> String with String::new()
+crates/rheon-polars/src/stream/unmet_floor.rs:461:5: replace unidentified_notice -> String with "xyzzy".into()
+crates/rheon-polars/src/stream/unmet_floor.rs:463:26: delete - in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:463:38: replace / with % in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:463:38: replace / with * in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:463:31: replace - with + in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:463:31: replace - with / in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:463:43: replace + with - in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:463:43: replace + with * in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:464:55: replace / with % in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:464:55: replace / with * in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:464:41: replace * with + in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:464:41: replace * with / in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:479:22: replace + with - in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:479:22: replace + with * in unidentified_notice
+crates/rheon-polars/src/stream/unmet_floor.rs:480:18: replace == with != in unidentified_notice
+crates/rheon-polars/src/stream/window_prepass.rs:51:9: replace Stream::window_prepass -> Prepass with Default::default()
+crates/rheon-polars/src/stream/window_prepass.rs:51:31: replace + with - in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:51:31: replace + with * in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:54:12: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:62:21: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:62:12: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:62:24: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:65:45: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:65:12: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:65:77: replace == with != in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:128:53: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:59: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:43: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:28: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:31: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:53: replace > with == in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:53: replace > with < in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:53: replace > with >= in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:62: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:149:45: replace || with && in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:149:16: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:149:30: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:152:39: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:152:42: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:184:9: replace Stream::growth -> WindowGrowth with Default::default()
+crates/rheon-polars/src/stream/window_prepass.rs:185:58: replace != with == in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:193:17: replace || with && in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:191:17: replace || with && in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:191:32: replace + with - in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:191:32: replace + with * in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:198:17: replace || with && in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:197:17: replace || with && in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:197:56: replace + with - in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:197:56: replace + with * in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:197:88: replace != with == in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:198:44: replace != with == in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:205:9: replace Stream::could_refuse_window -> bool with true
+crates/rheon-polars/src/stream/window_prepass.rs:205:9: replace Stream::could_refuse_window -> bool with false
+crates/rheon-polars/src/stream/window_prepass.rs:205:25: replace + with - in Stream::could_refuse_window
+crates/rheon-polars/src/stream/window_prepass.rs:205:25: replace + with * in Stream::could_refuse_window
+crates/rheon-polars/src/stream/window_prepass.rs:211:13: replace || with && in Stream::could_refuse_window
+crates/rheon-polars/src/stream/window_prepass.rs:220:9: replace Stream::keeps_window_ring -> bool with true
+crates/rheon-polars/src/stream/window_prepass.rs:220:9: replace Stream::keeps_window_ring -> bool with false
+crates/rheon-polars/src/stream/window_prepass.rs:221:13: replace || with && in Stream::keeps_window_ring
+crates/rheon-polars/src/stream/window_prepass.rs:227:9: replace Stream::rings_could_refuse -> bool with true
+crates/rheon-polars/src/stream/window_prepass.rs:227:9: replace Stream::rings_could_refuse -> bool with false
+crates/rheon-polars/src/stream/window_prepass.rs:229:13: replace || with && in Stream::rings_could_refuse
+crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![]
+crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![(Default::default(), true)]
+crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![(Default::default(), false)]

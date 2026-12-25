@@ -2,6 +2,9 @@
 //! ninety-third exception, granted by the user 2026-12-21): centered MAD
 //! residual scale via `SignedEwQuantile(32, 6)` and vanishing *conquer*
 //! bandwidth with true decayed Kish sample size.
+//! Since PLAN 889 a state under the MAD also starts the store of its served
+//! level from what it holds (the hundred-and-twelfth exception), and the bounds
+//! are its moves where they are past the ninety-third's.
 //!
 //! What is held: every kept bank loads and re-saves bytes that load back the
 //! same (tier (a)); `weight_sum`, `withheld_reason`, nullity, and every other
@@ -59,20 +62,22 @@ pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
         (75, "bank_diagnosed") => vec![
             ("quantiled", &["pred_"], 0.0022),
             ("quantiled", &["resid_"], 0.0048),
-            ("quantiled", &["coef"], 0.0007),
+            ("quantiled", &["coef"], 0.00083),
             ("quantiled", &["support_coef"], 1e-7),
+            ("quantiled", &["calibration_coverage_"], 0.019),
+            ("quantiled", &["calibration_wald_"], 0.55),
             ("quantiled", &["studentized_"], 0.034),
             ("quantiled", &["cusum_sq_"], 0.11),
             ("quantiled", &["cusum_"], 1.91),
             ("quantiled", &["break_wald_"], 0.0085),
         ],
         (72, "bank_calibration_clock_embargo") => vec![
-            ("cov_num", &["pred_"], 0.025),
-            ("cov_num", &["resid_"], 0.040),
+            ("cov_num", &["pred_"], 0.036),
+            ("cov_num", &["resid_"], 0.051),
             ("cov_num", &["coef"], 0.015),
             ("cov_num", &["support_coef"], 2e-6),
             ("cov_num", &["calibration_coverage_"], 0.028),
-            ("cov_num", &["calibration_wald_"], 0.40),
+            ("cov_num", &["calibration_wald_"], 0.71),
         ],
         (75, "bank_calibration_clock_embargo") => vec![
             ("cov_num", &["pred_"], 0.025),
@@ -84,10 +89,10 @@ pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
         ],
         (72, "bank_robust_se_types") => vec![
             ("robust_se_quantile", &["pred_"], 0.014),
-            ("robust_se_quantile", &["resid_"], 0.021),
-            ("robust_se_quantile", &["coef"], 0.014),
-            ("robust_se_quantile", &["support_coef"], 8e-7),
-            ("robust_se_quantile", &["se_coef_"], 0.0015),
+            ("robust_se_quantile", &["resid_"], 0.033),
+            ("robust_se_quantile", &["coef"], 0.022),
+            ("robust_se_quantile", &["support_coef"], 1.5e-06),
+            ("robust_se_quantile", &["se_coef_"], 0.027),
         ],
         (75, "bank_robust_se_types") => vec![
             ("robust_se_quantile", &["pred_"], 0.08),
@@ -101,26 +106,26 @@ pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
         // at 7.80e-3, 1.07e-2, 7.39e-3 and 3.10e-7. Its `se_coef_*` are held
         // to this build's own continuation (`robust_cover`).
         (72, "bank_robust_se_warming") => vec![
-            ("warm_quantile", &["pred_"], 0.0086),
-            ("warm_quantile", &["resid_"], 0.012),
+            ("warm_quantile", &["pred_"], 0.0097),
+            ("warm_quantile", &["resid_"], 0.023),
             ("warm_quantile", &["coef"], 0.0082),
-            ("warm_quantile", &["support_coef"], 3.5e-7),
+            ("warm_quantile", &["support_coef"], 4.1e-07),
         ],
         (75, "bank_robust_se_warming") => vec![
             ("warm_quantile", &["pred_"], 0.012),
             ("warm_quantile", &["resid_"], 0.02),
             ("warm_quantile", &["coef"], 0.01),
             ("warm_quantile", &["support_coef"], 8e-7),
-            ("warm_quantile", &["se_coef_"], 0.004),
+            ("warm_quantile", &["se_coef_"], 0.02),
         ],
         (75, "bank_breaks_factor") => vec![
-            ("qs_clock", &["pred_"], 0.01),
-            ("qs_clock", &["resid_"], 0.015),
-            ("qs_clock", &["coef"], 0.01),
+            ("qs_clock", &["pred_"], 0.056),
+            ("qs_clock", &["resid_"], 0.086),
+            ("qs_clock", &["coef"], 0.085),
             ("qs_clock", &["support_coef"], 1e-5),
-            ("qs_clock", &["studentized_"], 0.10),
-            ("qs_clock", &["cusum_sq_"], 0.15),
-            ("qs_clock", &["cusum_"], 0.5),
+            ("qs_clock", &["studentized_"], 0.73),
+            ("qs_clock", &["cusum_sq_"], 0.43),
+            ("qs_clock", &["cusum_"], 1.18),
             ("qs_clock", &["break_wald_"], 0.5),
         ],
         _ => Vec::new(),

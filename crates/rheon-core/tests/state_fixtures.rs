@@ -2043,6 +2043,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let mut ftrl_worst = 0.0f64;
             let kalman_moved = kalman_discount::kept(schema, f.name);
             let mut kalman_worst = 0.0f64;
+            let predictive = ew_class_predictive::kept(schema, f.name);
+            let mut predictive_moved = 0.0f64;
             for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
                 if ftrl_moved {
                     let got = m.step(row);
@@ -2064,6 +2066,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         &mut kalman_worst,
                         &format!("{what}, row {i} after the save"),
                     );
+                    continue;
+                }
+                if predictive {
+                    let what = format!("{what}, row {i} after the save");
+                    let (got, now) = (m.step(row), &current_outs[i]);
+                    let moved = &mut predictive_moved;
+                    ew_class_predictive::check_row(&got, now, &want, tol, moved, &what);
                     continue;
                 }
                 if let Some(b) = brier.as_mut() {
@@ -2242,6 +2251,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     kalman_worst > 0.0 && kalman_worst <= 0.35,
                     "{what}: kalman max relative move {kalman_worst:.6e}"
                 );
+            }
+            if predictive {
+                ew_class_predictive::done(schema, f.name, predictive_moved, &what);
             }
             if let Some(b) = brier {
                 b.done(&what);
@@ -2754,6 +2766,8 @@ mod sequential_level;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 #[path = "state_fixtures_parts/dynamic_factor.rs"]
 mod dynamic_factor_forms;
+#[path = "state_fixtures_parts/ew_class_predictive.rs"]
+mod ew_class_predictive;
 #[path = "state_fixtures_parts/forms_written.rs"]
 mod forms_written;
 #[path = "state_fixtures_parts/ftrl_aged.rs"]

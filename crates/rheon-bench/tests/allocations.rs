@@ -516,7 +516,8 @@ fn ewridge_keeps_its_solves_working_space() {
 fn dynamic_factor_allocates_nothing_a_row() {
     let mut run = rheon_bench::model_setup("dynamic_factor");
     // One block first: it sizes the thread's working space and the `Step`.
-    std::hint::black_box(rheon_bench::rheon_budget_model_rows(&mut run));
+    let first = rheon_bench::rheon_budget_model_rows(&mut run);
+    assert_eq!(first.predicted, rheon_bench::ROWS, "started by the warm-up");
     let start = calls();
     std::hint::black_box(rheon_bench::rheon_budget_model_rows(&mut run));
     assert_eq!(calls() - start, 0, "allocations in a block of rows");

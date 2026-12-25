@@ -2173,6 +2173,8 @@ impl Kalman {
     /// 281 (3)'s budget).
     fn mark_live<const FACTOR: bool>(&mut self) {
         if !FACTOR && self.p.len() == 1 && self.beta.len() == 1 {
+            #[cfg(test)]
+            ONE_COVARIANCE_MARKS.with(|n| n.set(n.get() + 1));
             let k = self.cfg.k_total();
             let p0 = &self.p[0];
             let b0 = &self.beta[0];
@@ -2223,6 +2225,8 @@ impl Kalman {
             let (hi, lo) = (&self.anchor_hi[1..k], &self.anchor_lo[1..k]);
             let n = k - 1;
             if n >= 8 && var.iter().all(|&v| v > 0.0 && v < f64::INFINITY) {
+                #[cfg(test)]
+                VECTOR_MAPS.with(|n| n.set(n.get() + 1));
                 map_off1_simd(var, m, m_lo, hi, lo, sa, a_s, c_s);
                 return;
             }
@@ -2836,6 +2840,8 @@ impl Kalman {
                 }
             }
         }
+        #[cfg(test)]
+        DIAGONAL_READS.with(|n| n.set(n.get() + 1));
         forms::current_diag_of::<FACTOR>(p, a, c, off, self.cfg.standardize, diag);
         if open {
             diag[0] = 0.0;
@@ -3676,6 +3682,18 @@ impl Kalman {
             1.0
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The discount plans on this thread that read the current diagonal,
+    /// those the shortcut did not answer.
+    static DIAGONAL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The rows on this thread whose live slots were marked from one
+    /// covariance and one target's coefficients.
+    static ONE_COVARIANCE_MARKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The maps from the anchor on this thread formed in the vector loop.
+    static VECTOR_MAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How [`Kalman::discount_factors`] instructs a covariance or quadratic form to

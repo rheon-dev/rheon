@@ -1078,6 +1078,22 @@ def test_conjugate_prior_weights_move_fit_and_refuse_conflicts():
         )
 
 
+@pytest.mark.parametrize("features", [[], ["x0"]])
+def test_a_covariance_prior_is_refused_beside_a_target(features):
+    """A regression's regimes have no Gaussian state for it to act on; with
+    no features the check of the matrix's size went on and divided by 0."""
+    regression = {"features": features, "target": "x1", "order": 1, "precision_prior": 1.0}
+    with pytest.raises(ValueError, match="Leave covariance_prior out, or leave"):
+        rp.ModelBank(
+            [
+                rp.spec.hmm(
+                    "h", n_components=3, half_life=100.0, covariance_prior=[1.0], **regression
+                )
+            ]
+        )
+    rp.ModelBank([rp.spec.hmm("h", n_components=3, half_life=100.0, **regression)])
+
+
 def test_fixed_lag_smoothing_emits_fields_and_respects_rules():
     """``smooth_lag`` emits ``smoothed_state<j>`` and ``smoothed_for``, matches
     ``hmmlearn`` at fixed parameters, respects zero-weight rows, ``predict``,

@@ -213,14 +213,14 @@ fn definition(
     w.iter().map(|w| w / z).collect()
 }
 
-/// Full and tied classes, with and without `reg_param`, read the posteriors
-/// their definitions give, as each row arrives and from `predict` alike.
+/// Full and tied classes under `reg_param` read the posteriors their
+/// definitions give, as each row arrives and from `predict` alike.
 #[test]
 fn the_posteriors_are_the_classes_definitions() {
     for (k, nc) in [(2, 2), (3, 3)] {
         let data = rows(30, k, nc, 7 + k as u64);
         for covariance in [Covariance::Full, Covariance::Shared] {
-            for reg in [None, Some(0.0), Some(0.3), Some(1.0)] {
+            for reg in [Some(0.0), Some(0.3), Some(1.0)] {
                 let mut c = cfg(k, nc, covariance);
                 c.precision_prior = 0.4;
                 let o = opts(|o| o.reg_param = reg);
@@ -284,14 +284,18 @@ fn var_smoothing_adds_a_share_of_the_total_variance() {
     }
 }
 
-/// A class with no row yet has no share: the others read as they would
-/// without it.
+/// Under the plug-in Gaussians a class with no row yet has no share: the
+/// others read as they would without it.
 #[test]
 fn a_class_never_seen_takes_no_probability() {
     for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
         let data: Vec<_> = rows(20, 2, 2, 3);
-        let mut three = EwClass::new(cfg(2, 3, covariance)).unwrap();
-        let mut two = EwClass::new(cfg(2, 2, covariance)).unwrap();
+        let plug_in = opts(|o| match covariance {
+            Covariance::Diagonal => o.var_smoothing = Some(0.0),
+            _ => o.reg_param = Some(0.0),
+        });
+        let mut three = EwClass::with_opts(cfg(2, 3, covariance), plug_in.clone()).unwrap();
+        let mut two = EwClass::with_opts(cfg(2, 2, covariance), plug_in).unwrap();
         train(&mut three, &data);
         train(&mut two, &data);
         let x = [0.7, 1.1];
@@ -367,27 +371,20 @@ fn a_positive_ridge_takes_no_jitter() {
     }
 }
 
-/// A class's shrunk matrix is formed only when its factor is to be made: a
-/// row one class learns shrinks that class's alone.
+/// Each class's shrunk matrix is formed once a scored row, whether the row
+/// before it was learned or not: every class's prior moves with the pool.
 #[test]
-fn a_kept_factor_forms_no_shrunk_matrix() {
+fn a_scored_row_shrinks_each_class_once() {
     let mut c = cfg(2, 2, Covariance::Full);
     c.shrinkage = Some(Shrinkage::Oas);
     let mut m = EwClass::new(c).unwrap();
     train(&mut m, &rows(10, 2, 2, 5));
     let count = || SHRUNK.with(|t| t.get());
-    let shrunk = |m: &mut EwClass, label: Option<f64>| {
+    for label in [None, None, Some(0.0), None] {
         let before = count();
         m.step(&[0.5, 0.5], &[label], 1.0, 1.0);
-        count() - before
-    };
-    // The first step after training, then one that no class learned, and one
-    // that class 0 learned.
-    shrunk(&mut m, None);
-    assert_eq!(shrunk(&mut m, None), 0);
-    assert_eq!(shrunk(&mut m, Some(0.0)), 0);
-    assert_eq!(shrunk(&mut m, None), 1);
-    assert_eq!(shrunk(&mut m, None), 0);
+        assert_eq!(count() - before, 2, "{label:?}");
+    }
 }
 
 /// Only an undecayed model with no window and no shrinkage merges.

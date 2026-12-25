@@ -4,7 +4,7 @@
 use super::tests::{cfg, planted};
 use super::*;
 
-/// A change to a `T`, by the name of what it changes.
+/// A part's name, and a change to that part alone.
 type Edit<T> = (&'static str, fn(&mut T));
 
 fn fitted() -> Fm {

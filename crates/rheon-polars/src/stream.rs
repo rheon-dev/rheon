@@ -1071,11 +1071,12 @@ mod gate_reach_tests;
 mod instance;
 mod selection;
 mod support_notice;
-pub(crate) use gate_reach::unreachable_gate_notices;
+pub(crate) use gate_reach::{unreachable_gate_notices, unreachable_quantile_notices};
 mod unmet;
 mod unmet_floor;
 use unmet::{Unmet, half_life_need, solve_floor};
 mod weightless;
+mod window_prepass;
 use instance::{Kept, ModelRef, SpreadRef};
 use notified::span_name;
 pub use notified::{Notice, Notified};
@@ -1086,9 +1087,11 @@ use state_cap::{calibration_cap_notice, feature_ks_cap_notice, state_cap_notice}
 pub(crate) use state_cap::{cap_words, feature_ks_words, fixed_span};
 use state_cap::{hold_checks_to_cap, hold_models_to_cap, hold_rings_to_cap};
 use unmet_floor::{
-    Projection, inflation_notice, unmet_floor_notice, unsolved_notice, unstable_rate_notice,
+    Projection, inflation_notice, unidentified, unmet_floor_notice, unsolved_notice,
+    unstable_rate_notice,
 };
 use weightless::Weightless;
+pub use window_prepass::Prepass;
 
 impl Stream {
     pub fn new(spec: &Spec) -> Result<Self, String> {
@@ -1213,7 +1216,7 @@ impl Stream {
             // one (`ModelKind::keeps_window_ring`).
             debug_assert_eq!(
                 spec.model.keeps_window_ring(),
-                !stream.window_shadows().is_empty(),
+                stream.keeps_window_ring(),
                 "spec {:?}",
                 spec.name
             );
@@ -2107,161 +2110,6 @@ impl Stream {
             plans,
             elapsed,
         })
-    }
-
-    /// The first overrun a chunk's rows would give a window's ring past a
-    /// refusing budget -- the bytes and the cadence, as the ring would report
-    /// them -- found by replaying the chunk's schedule on shadows of every
-    /// ring ([`rheon_core::WindowShadow`]) before any model is touched
-    /// (docs/PLAN.md task 115 (d)). The bank refuses such a chunk whole; the
-    /// ring used to find the overrun with the chunk half learned, and the
-    /// bank then refused every call after it. `None` when no ring would
-    /// cross. `None` as well where the replay cannot see: under
-    /// `drift_action = "reset"`, whose resets depend on the residuals, and
-    /// for a snapshot that grows within the chunk. There the ring's own
-    /// refusal still stops the run.
-    #[allow(clippy::too_many_arguments)]
-    pub fn window_prepass(
-        &self,
-        spec: &Spec,
-        cfg: &rheon_core::ClockCfg,
-        features: &FeatureCols,
-        targets: &[Vec<f64>],
-        clock: Option<&ClockCol>,
-        label: Option<&LabelTimes>,
-        session: Option<&[u64]>,
-        weight: Option<&[f64]>,
-        rows: &[usize],
-        base: usize,
-        formulas: Option<FormulaTargets<'_>>,
-    ) -> Option<(usize, rheon_core::Cadence, usize)> {
-        // A learned row adds at most one snapshot to a ring, and the rows a
-        // `embargo` holds are learned in this chunk at the most. A shadow
-        // copies its ring, so it is formed only where one could refuse.
-        let most = rows.len() + self.persisted.pending.len();
-        if !self.rings_could_refuse(most) {
-            return None;
-        }
-        let mut live = self.window_shadows();
-        if !self.persisted.drift.is_empty() && spec.drift_action.as_deref() == Some("reset") {
-            return None;
-        }
-        // The rows at once, only for a replay that may refuse: the replay is
-        // one pass over them.
-        let features = &features.rows(base, rows.len());
-        let Scheduled {
-            mut plans, elapsed, ..
-        } = self
-            .schedule(
-                spec,
-                cfg,
-                features,
-                clock,
-                session,
-                weight,
-                rows,
-                base,
-                None,
-                self.keeps_elapsed(formulas.is_some()),
-                &mut self.persisted.restart_fold.clone(),
-                Vec::new(),
-            )
-            .ok()?;
-        let mut pending = self.persisted.pending.clone();
-        let mut held_break = self.persisted.held_break;
-        let mut learned = self.persisted.label_learned.clone();
-        let (mut missing, mut dropped, mut outside) = (0, 0, 0);
-        let mut newest = self.persisted.label_newest;
-        let mut places = Vec::new();
-        let mut labels = LabelRun::of(
-            spec,
-            cfg,
-            self.shared.exact_caps,
-            label,
-            (&mut learned, &mut newest),
-            &mut missing,
-            (&mut dropped, &mut outside),
-            &mut places,
-        );
-        Self::apply_label_delay(
-            self.shared.embargo,
-            &mut pending,
-            &mut held_break,
-            &mut plans,
-            &elapsed,
-            features,
-            targets,
-            formulas,
-            None,
-            labels.as_mut(),
-            // The copy's held rows are read for their clock alone.
-            None,
-            &mut None,
-        );
-        // A reset rebuilds each instance's model and its residual ring, as
-        // `Instance::reset` does, so their shadows start empty.
-        let mut fresh: Option<Vec<WindowShadow>> = None;
-        for plan in &plans {
-            if plan.reset {
-                live = fresh
-                    .get_or_insert_with(|| {
-                        Stream::new_shared(spec, self.group_hash, &self.shared)
-                            .map(|s| s.window_shadows())
-                            .unwrap_or_default()
-                    })
-                    .clone();
-            }
-            // The rows `run_instance` steps the models on, with the delta and
-            // the stamp it steps them with.
-            if !(plan.accept && plan.learn) {
-                continue;
-            }
-            for shadow in &mut live {
-                shadow.learn(plan.d_clock, plan.stamp);
-                if let Some((bytes, cadence)) = shadow.over_budget() {
-                    // The row that took it past: the input row, counted
-                    // from 0 in the chunk, its rows a held row's release.
-                    return Some((bytes, cadence, rows.get(plan.ri).copied().unwrap_or(plan.i)));
-                }
-            }
-        }
-        None
-    }
-
-    /// A shadow of every window ring: each model's, then each instance's
-    /// residual ring.
-    /// Whether a ring of this stream could refuse a chunk of `rows` rows
-    /// past its budget: what the window pre-pass replays for.
-    pub(crate) fn could_refuse_window(&self, rows: usize) -> bool {
-        self.rings_could_refuse(rows + self.persisted.pending.len())
-    }
-
-    /// [`WindowShadow::could_refuse`] of any of [`Self::window_shadows`],
-    /// read from the rings without copying them.
-    fn rings_could_refuse(&self, most: usize) -> bool {
-        let n_slots = self.n_slots();
-        self.models.iter().any(|(_, m)| m.window_could_refuse(most))
-            || self
-                .persisted
-                .resid_win
-                .iter()
-                .flatten()
-                .any(|r| r.could_refuse(n_slots, most))
-    }
-
-    fn window_shadows(&self) -> Vec<WindowShadow> {
-        let n_slots = self.n_slots();
-        self.models
-            .iter()
-            .filter_map(|(_, m)| m.window_shadow())
-            .chain(
-                self.persisted
-                    .resid_win
-                    .iter()
-                    .flatten()
-                    .map(|r| r.shadow(n_slots)),
-            )
-            .collect()
     }
 
     /// Process this stream's rows of one chunk, writing into flat per-slot
@@ -3332,10 +3180,8 @@ pub struct Scratch {
     eps: Vec<f64>,
     /// Each slot's residual over its deflator, which the spread folds.
     r_defl: Vec<f64>,
-    /// A `huber` fit's cut `δ s_j` per target as the row was scored, NaN
-    /// where it has no scale yet, for its M-estimator's sandwich (review
-    /// 584, M10-3).
-    huber_cut: Vec<f64>,
+    /// Per target as the row was scored ([`crate::checks::read_robust`]).
+    of_robust: Vec<f64>,
     /// Per-target Kish effective sample size read before the row's update for
     /// `huber` and `quantile` when using the default `min_weight` floor.
     target_kish: Vec<f64>,
@@ -3684,6 +3530,10 @@ fn run_instance(
     // row tops out at `2c - 1` for a weight ceiling of `c` rows' worth;
     // `quantile` counts its rows at their decay, as a weight, so `c`.
     let kish_squares_decay = !matches!(inst.spec.model, ModelKind::Quantile { .. });
+    // A `quantile` fit's own gate, where the settings alone do not say it
+    // stays shut (`unreachable_quantile_notices`).
+    let quantile_need = gate_reach::quantile_need(inst.spec)
+        .filter(|_| inst.spec.clock.is_some() || inst.spec.weight.is_some());
     let decay_half = half_life_of(inst.decay);
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
@@ -4247,19 +4097,10 @@ fn run_instance(
             }
         }
 
-        // A `huber` fit's cuts as the row is scored, before its step moves
-        // them: the M-estimator's sandwich reads the row's score at them.
-        // A `quantile` fit is a `Robust` too, with no cut: its sandwich
-        // takes its own scores ([`crate::checks`]).
-        let has_huber_cut = inst.checks.is_some()
-            && inst.spec.emit_robust_se
-            && matches!(inst.spec.model, ModelKind::Huber { .. })
-            && matches!(inst.model.get(), AnyModel::Robust(_));
-        if has_huber_cut && let AnyModel::Robust(m) = inst.model.get() {
-            sc.huber_cut.clear();
-            sc.huber_cut
-                .extend((0..inst.spec.m()).map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
-        }
+        // What the checks read of a robust fit, as the row is scored and
+        // before its step moves it.
+        let has_robust = inst.checks.is_some()
+            && crate::checks::read_robust(inst.spec, inst.model.get(), &mut sc.of_robust);
         // The instance's kept step, its buffers reused (task 270, M-4).
         let step = &mut sc.step;
         if learn {
@@ -4672,6 +4513,11 @@ fn run_instance(
         if reason == 0 {
             reason = code_of(step.withheld);
         }
+        // Withheld for want of rows: waited on as the noise gate, which
+        // `quantile` has none of.
+        let too_few =
+            quantile_need.is_some() && reason == code_of(rheon_core::Reason::NotIdentified);
+        gate_withheld |= too_few;
         // A target withheld because its learning rate is past its stability
         // bound: said once an instance, with the way out.
         if step.withheld == rheon_core::Reason::UnstableRate && !inst.notified.unstable {
@@ -4699,6 +4545,17 @@ fn run_instance(
         } else {
             withheld_for(&mut inst.notified.gate_since, gate_withheld, judged, now)
         };
+        if too_few
+            && !inst.notified.unreachable
+            && judged
+            && waited >= half
+            && let Some(need) = quantile_need
+            && w > 0.0
+        {
+            let steps = rounding_steps(inst.steps, inst.notified);
+            let kish = 2.0 * settled_weight(step.n_eff, w, learned, steps) / w - 1.0;
+            unidentified(inst.notified, inst.spec, inst.decay, kish, need);
+        }
         let unmet =
             (reason == REASON_INFLATION && !inst.notified.unreachable && judged && waited >= half)
                 .then(|| Unmet {
@@ -5249,7 +5106,7 @@ fn run_instance(
                 let row = RowView {
                     preds: &step.pred,
                     resid: &sc.r,
-                    huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
+                    of_robust: has_robust.then_some(sc.of_robust.as_slice()),
                     inflation: (has_row_infl && checks_row_infl).then_some(sc.row_infl.as_slice()),
                     gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
                     gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
