@@ -310,3 +310,13 @@ line refuses); at 37 and 55 it differs only where `q0` and `q1` are both below 0
 is a quadratic form of the sum `G` of `c x̃x̃'`, below 0 only by rounding where its \
 exact value is 0, in a direction no row has spread; every other refused case gives a \
 `gamma` the next line refuses. Not met by any stream of the module's tests"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace < with <="
+line_has = "} else if h < 0.0 {"
+kind = "rounding"
+why = """differs only at `h = 0` exactly, a root already, where the mutant goes on to the \
+pass on `k = ln δ − ln(wq G)`, whose 0 is rounded: it moves the root by that rounding \
+at most, inside the bracket"""

@@ -99,3 +99,28 @@ fn a_guard_answers_where_the_step_passes_the_target() {
     // A mean below 1: the same, `1 − μ/y` being 0.5 again.
     assert!(answers(row(0.1, 0.2, 3.0), 0.8));
 }
+
+/// The passes taken, the evaluation at `δ = 0` counted: at least two where
+/// there is a root to find, never past the cap, and the upper bound `−h(0)`
+/// taken where it is below `ln y − η`, so that a penalty far below the
+/// target's pull is solved in two.
+#[test]
+fn the_guards_passes_are_counted_to_their_cap() {
+    let (_, passes) = guard_root(0.0, 1.0, 1.5, 3.0);
+    assert!(passes >= 2, "{passes}");
+    // A root that takes every pass it is allowed.
+    let (_, passes) = guard_root(
+        13.106603343143746,
+        3.901167561522469e61,
+        50.0,
+        523.4535166552712,
+    );
+    assert_eq!(passes, PROX_PASSES);
+    let (d, passes) = guard_root(
+        27.339572304317173,
+        6.724794756701817e-141,
+        500.0,
+        33.30979546582307,
+    );
+    assert!(passes <= 2, "{passes}, {d}");
+}

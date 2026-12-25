@@ -889,3 +889,19 @@ mutation = "replace < with <="
 line_has = "let v = rho * if spread < 0.0 { 0.0 } else { spread };"
 why = """they differ only at a `spread` of 0, where `spread` is `a − a = +0`, the \
 value the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace < with <="
+line_has = "if -h_lo < hi {"
+why = """they differ only where `−h(0) = hi`, and then give `hi` the value it has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace > with >="
+line_has = "let next = if h > 0.0 {"
+why = """they differ only at `h = 0` exactly, where the mutant takes the pass `d − 0`, \
+which does not move `d`, so it stops at the `next == d` below, as the original stops at \
+its `else`"""
