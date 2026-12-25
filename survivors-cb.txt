@@ -24,8 +24,4 @@ crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -
 crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, 1.0)
 crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, -1.0)
 crates/rheon-core/src/ewcov.rs:4287:9: replace EwCovModel::read_into_diag_shrunk with ()
-crates/rheon-core/src/hmm.rs:3123:9: replace <impl crate::OnlineModel for Hmm>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
-crates/rheon-core/src/hmm.rs:3175:21: delete match arm (None, None) in <impl crate::OnlineModel for Hmm>::restore
 crates/rheon-core/src/ewcov/lower.rs:298:9: replace LowerTriangle::upper_rows_corr with ()
-crates/rheon-core/src/hmm/switching.rs:1110:9: replace Hmm::sw_restored -> Result<Self, crate::StateError> with Ok(Default::default())
-crates/rheon-core/src/hmm/switching.rs:1121:13: delete match arm (None, None) in Hmm::sw_restored
