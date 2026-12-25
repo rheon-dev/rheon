@@ -780,8 +780,7 @@ fn a_try_that_does_not_start_is_named_by_its_cause() {
 /// of the mean square, unless variance targeting, whose `ω` is a moment.
 #[test]
 fn a_start_is_made_exact_on_its_set_unless_targeting() {
-    let off = vec![0.0, -1e-17, 0.9];
-    let start = |targeting: bool| {
+    let start = |targeting: bool, theta: [f64; 3]| {
         let c = GarchCfg {
             variance_targeting: targeting,
             ..garch()
@@ -789,7 +788,7 @@ fn a_start_is_made_exact_on_its_set_unless_targeting() {
         let mut s = buffering(&c, 3);
         s.settle(
             &c,
-            Some(outcome(off.clone(), 1e9, false, true, true)),
+            Some(outcome(theta.to_vec(), 1e9, false, true, true)),
             4.0,
             4.0,
             0,
@@ -797,8 +796,11 @@ fn a_start_is_made_exact_on_its_set_unless_targeting() {
         assert!(s.started && s.sound);
         s.theta
     };
-    assert_eq!(start(false), [4e-6, 0.0, 0.9]);
-    assert_eq!(start(true), off);
+    // a weight a hair below 0 is cleared, and `ω` raised to its floor
+    assert_eq!(start(false, [0.0, -1e-17, 0.9]), [4e-6, 0.0, 0.9]);
+    // the targeted start is given a pair already on the set, so that only
+    // `ω`, its moment, says which of the two cases ran
+    assert_eq!(start(true, [0.0, 0.1, 0.8]), [0.0, 0.1, 0.8]);
 }
 
 /// The replay learns each row's own inputs: `x̄` is their weighted mean, and
@@ -998,10 +1000,11 @@ fn egarch_bins_and_the_inputs_means_take_each_rows_weight() {
     s.learn(&c, 2.0, &[], 1.5, 4.0, &dl, true); // z = 1
     s.learn(&c, 6.0, &[], 2.0, 4.0, &dl, true); // z = 3
     s.learn(&c, -6.0, &[], 4.0, 4.0, &dl, true); // z = -3
-    let mut want = vec![0.0; guard::BINS];
-    want[guard::bin(1.0)] += 1.5;
-    want[guard::bin(3.0)] += 2.0;
-    want[guard::bin(-3.0)] += 4.0;
+    // 64 bins of 1/4 on [-8, 8): the bin of `z` is `⌊4 (z + 8)⌋`
+    let mut want = vec![0.0; 64];
+    want[36] = 1.5;
+    want[44] = 2.0;
+    want[20] = 4.0;
     assert_eq!(s.zbins, want);
 
     let c = with_inputs(1);
@@ -1348,6 +1351,10 @@ fn a_point_the_metric_leaves_outside_is_pushed_back() {
         8.216327605019366e-5,
     ];
     let own = set.project_metric(&prop, &h).unwrap();
+    // This line depends on the projection's arithmetic (Dykstra's rounding:
+    // plain, no fused operations, the same on every platform). A better
+    // projection would fail it, and then this line is to be changed, not the
+    // code.
     assert!(
         own[1] < -1e-12,
         "the metric's own point is outside: {own:?}"
@@ -1355,6 +1362,11 @@ fn a_point_the_metric_leaves_outside_is_pushed_back() {
     let (y, _) = project(&set, &prop, &h, 2);
     assert!(y[0] >= -1e-13 && y[1] >= -1e-13, "{y:?}");
     assert!(y[0] + y[1] <= 1.0 - 1e-4 + 1e-13, "{y:?}");
+    // the minimizer, where both bounds that bind meet
+    assert!(
+        (y[0] - (1.0 - 1e-4)).abs() < 1e-9 && y[1].abs() < 1e-9,
+        "{y:?}"
+    );
 }
 
 /// A point inside the set is its own projection, and the shape does not move.

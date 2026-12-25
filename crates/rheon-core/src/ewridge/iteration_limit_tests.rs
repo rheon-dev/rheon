@@ -74,9 +74,15 @@ fn counts_each_stopped_solve(mut m: EwRidge, solves: u64) {
         m.solve_fit();
     }
     assert_eq!(m.solve_failures, solves, "one failure a stopped solve");
-    // A stopped solve keeps the point it reached.
+    // A stopped solve keeps the point it reached, which is inside the box.
     let stopped = m.coefficients().unwrap();
     assert!(stopped.iter().flatten().all(|v| v.is_finite()));
+    for (slot, beta) in stopped.iter().enumerate() {
+        assert!(
+            beta[off..].iter().all(|b| b.abs() <= SIDE + 1e-12),
+            "slot {slot} stopped outside the box: {beta:?}"
+        );
+    }
 
     m.beta = None;
     m.solve_fit();
