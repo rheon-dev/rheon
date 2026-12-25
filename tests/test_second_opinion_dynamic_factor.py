@@ -151,7 +151,7 @@ def _model_state(bank) -> dict:
 def test_dynamic_factor_starts_on_the_evidence_statsmodels_and_scipy_give(half_life):
     """The evidence that starts the model, row by row: each row of a fit on
     trial multiplies it by the row's density under the fit over its density
-    under independent series, at the row's weight over the largest so far.
+    under independent series, at the row's weight over the earlier rows' mean weight.
     The first is statsmodels' ``KalmanFilter.loglike`` at the saved
     parameters and filter; the second ``scipy.stats.t.logpdf`` of each
     series about its own past mean, of every row counted once or of the
@@ -206,7 +206,8 @@ def test_dynamic_factor_starts_on_the_evidence_statsmodels_and_scipy_give(half_l
         kf.initialize_known(np.array([phi * a[0]]), np.array([[phi**2 * p[0, 0] + 1.0]]))
         decayed = weights[:i] * lag ** np.arange(i - 1, -1, -1)
         ln_p = max(null(ys[:i], np.ones(i), ys[i]), null(ys[:i], decayed, ys[i]))
-        power = weights[i] / weights[: i + 1].max()
+        omega = decayed * lag
+        power = min(1.0, weights[i] * omega.sum() / (omega**2).sum())
         want = before["start"]["trial"]["evidence"] * np.exp(power * (kf.loglike() - ln_p))
         scored += 1
         if state["start"] is None:

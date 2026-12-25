@@ -896,9 +896,19 @@ functions or window operators, outside the `Moves:` grammar.
   `not_converged`, `not_identified` meanwhile, and `on_bound` for a fit whose
   VAR is not stable); the buffer is then fitted once more and starts the
   model. At most 0.1% of streams of independent normal series ever start, at
-  any length and any number of tries. In simulations of 1,000 rows at 5 to 20
-  series and 1 or 2 factors, normal and `t(3)` tails, random weights and a
-  fifth of the values missing, at most 0.1% did. Online EM then steps the
+  any length and any number of tries, where the weights, the decay and the
+  nulls do not depend on the series' values. In simulations of 1,000 rows at
+  5 to 20 series and 1 or 2 factors, normal and `t(3)` tails, random weights
+  and a fifth of the values null, at most 0.1% did; with 2% of the values at
+  20 standard deviations 2.8% did. A start does not say that the factors are
+  common: eight independent autoregressions of coefficient 0.9 started on
+  150 streams of 150, at 0.90 times the squared error of the series' running
+  means. At eight series the median start is at row 19 on a strong factor of
+  coefficient 0.98 (its first fit is on 16 rows), 54 on a weak one, and 26 on
+  two strong factors of 0.6. A row on trial costs about 1.2 times a started
+  model's (10.0 against 8.4 us at 100 series, 3 factors and 2 lags, 1.0
+  against 0.8 at 8 series and 1 factor, side by side on a loaded arm64
+  machine). Online EM then steps the
   parameters from decayed sufficient statistics of the filtered moments,
   rotated so the factors' innovations stay standard. Each
   M-step moves the factors' origin to their weighted mean over the learned
@@ -948,7 +958,7 @@ functions or window operators, outside the `Moves:` grammar.
   state is `8 (n r + 2 n + r² p)` bytes of parameters, `8 (m + m²)` of
   filter (`m = r (p + 1)`), `8 (n + 2)` of weights, `8 ((m + 1)² + n (2 r + 6
   + r (r + 1) / 2) + 1)` of statistics and `8 L (m + m² + 3)` of smoother, about
-  20 KB at `n = 100`, `r = 3`, `p = 2`, plus, until the start, its test's `8 (3 n + 2)` bytes and its buffer of
+  20 KB at `n = 100`, `r = 3`, `p = 2`, plus, until the start, its test's `8 (3 n + 1)` bytes and its buffer of
   `8 (n + 3)` bytes a row within `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
   `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
   (buffering, on trial, held not converged, not identified, fitted exactly and on a

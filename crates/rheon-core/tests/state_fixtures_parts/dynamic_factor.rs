@@ -55,15 +55,13 @@ fn the_dynamic_factor_forms_are_written() {
         assert_eq!(start.is_none(), started, "{name}: the start");
         let mut fitted = started && !given;
         if let Some(s) = start {
-            // The start's test: the series' own sums and the largest weight
-            // from the first row, the evidence and the fits once one has
-            // gone on trial.
+            // The start's test: the series' own sums from the first row, the
+            // evidence and the fits once one has gone on trial.
             let t = at(s, &["trial"]).expect("a trial");
             let of = |key: &str| at(t, &[key]).unwrap_or_else(|| panic!("{name}: no {key}"));
             for key in ["count", "mean", "ss"] {
                 assert!(held(of(key)) > 0, "{name}: each series' {key}");
             }
-            assert!(of("w_max").as_f64().unwrap() > 0.0, "{name}");
             let fits = of("fits").as_u64().unwrap();
             assert_eq!(of("evidence").as_f64().unwrap() > 0.0, fits > 0, "{name}");
             trials.push(fits > 0);

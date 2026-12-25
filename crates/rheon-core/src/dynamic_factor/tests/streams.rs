@@ -277,6 +277,18 @@ fn a_change_of_units_scales_its_predictions() {
     }
 }
 
+/// The rows a model has learned when a fit first goes on trial.
+fn first_fit(c: DynamicFactorCfg, ys: &[Vec<f64>]) -> usize {
+    let mut m = DynamicFactor::new(c).unwrap();
+    1 + ys
+        .iter()
+        .position(|y| {
+            m.step(&[], &as_opt(y), 1.0, 1.0);
+            m.start.as_ref().is_none_or(|b| b.trial.running())
+        })
+        .expect("a fit")
+}
+
 #[test]
 #[ignore = "extended: a simulation, 6,000 rows on six streams against the filter at the truth"]
 fn nulls_on_series_of_a_high_level_cost_nothing() {
@@ -286,8 +298,9 @@ fn nulls_on_series_of_a_high_level_cost_nothing() {
             panel.ys = holed(&panel.ys, seed);
             let truth = panel.truth();
             let (pred, _) = run(panel.cfg(), &raised(&panel.ys, 1e3));
-            // The tries are on 16, 32 and 64 rows; the trial ends by the third.
-            assert!(first_row(&pred) <= 64, "row {}", first_row(&pred));
+            let trial = first_row(&pred) - first_fit(panel.cfg(), &raised(&panel.ys, 1e3));
+            eprintln!("on trial for {trial} rows");
+            assert!(trial <= 16, "{trial} rows on trial");
             let got = score(&panel.ys, &raised(&pred, -1e3), &truth, 3000, None);
             eprintln!("phi {phi}, seed {seed}: {got:.4}");
             assert!(got <= 1.01, "phi {phi}, seed {seed}: {got}");

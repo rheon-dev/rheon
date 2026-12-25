@@ -45,8 +45,8 @@
 //!
 //! Without `params`, the parameters are estimated: a start fitted by batch
 //! EM on a buffer of the first rows, accepted once a fit's predictions of
-//! the rows after it have shown, against independent series, that the series
-//! share factors ([`start`] has the rules, [`trial`] the test), then online
+//! the rows after it have beaten each series' own mean and variance
+//! ([`start`] has the rules, [`trial`] the test), then online
 //! EM: per learned row, the statistics of
 //! [`em::Stats`] decayed by the row's clock step and the row added at the
 //! filtered moments of `α_t` (`E[α αᵀ] = a aᵀ + P`), then the M-step
@@ -96,7 +96,7 @@
 //! The parameters (`8 (n r + 2n + r² p)` bytes), the filter (`8 (m + m²)`),
 //! the weights and the decay not yet taken (`8 (n + 2)`), the EM statistics
 //! (`8 ((m + 1)² + n (2r + 6 + r (r + 1) / 2) + 1)`), the smoother's ring (`8 L (m + m²)` and its labels)
-//! and, until the start is accepted, its test's sums (`8 (3n + 2)`) and its
+//! and, until the start is accepted, its test's sums (`8 (3n + 1)`) and its
 //! buffer (`8 (n + 3)` a row), which holds what `max_state_bytes` leaves. At `n = 100, r = 3, p = 2` without a
 //! smoother: about 20 KB, 4.8 of them each series' Gram of the factors.
 //! A row's working space is the thread's, not the model's.
@@ -688,7 +688,7 @@ impl DynamicFactor {
         }
         self.try_row(&s, lam, weight, k);
         if let Some(st) = self.start.as_mut() {
-            st.trial.learn(&s, weight, &k.y);
+            st.trial.learn(&s, &k.y);
             let due = st.push(&s, &k.y, weight, lam, self.cfg.buffer_rows());
             let shown = st.trial.shown();
             if (due || shown)
@@ -754,12 +754,7 @@ impl DynamicFactor {
     /// The fit on trial, if one is: the row in `k` scored under it and under
     /// the null, then learned as a started model learns it.
     fn try_row(&mut self, s: &Shape, lam: f64, weight: f64, k: &mut Row) {
-        let Some(trial) = self
-            .start
-            .as_mut()
-            .map(|st| &mut st.trial)
-            .filter(|t| t.running())
-        else {
+        let Some(st) = self.start.as_mut().filter(|st| st.trial.running()) else {
             return;
         };
         filter::predict(s, &self.prm, &self.a, &self.p, &mut k.filter);
@@ -768,8 +763,8 @@ impl DynamicFactor {
         if let Some(ln_q) =
             filter::update(s, &self.prm, &k.y, &mut k.filter, &mut k.a, &mut k.p, true)
         {
-            let ln_p = trial.ln_null(s, &self.stats, &self.prm.s2, &k.y);
-            trial.score(weight, ln_q, ln_p);
+            let ln_p = st.trial.ln_null(s, &self.stats, &self.prm.s2, &k.y);
+            st.trial.score(st.power(weight, lam), ln_q, ln_p);
         }
         std::mem::swap(&mut self.a, &mut k.a);
         std::mem::swap(&mut self.p, &mut k.p);
@@ -971,7 +966,7 @@ mod bytes_tests {
         };
         let fixed = cfg.fixed_bytes().expect("small");
         let mut m = DynamicFactor::new(cfg).unwrap();
-        let test = 8 * (3 * 3 + 2);
+        let test = 8 * (3 * 3 + 1);
         assert_eq!(m.state_bytes(), fixed + test);
         let y = [Some(1.0), Some(-1.0), Some(0.5)];
         crate::OnlineModel::step(&mut m, &[], &y, 1.0, 1.0);

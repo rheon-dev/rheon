@@ -100,8 +100,8 @@ def dynamic_factor(
     ``settled_frac``, ``withheld_reason``
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
-        its rows are too few to span the series or its fit fails the test
-        against independent series, ``series_fitted_exactly`` while the
+        its rows are too few to span the series or its fit's predictions
+        have not yet beaten each series' own mean and variance, ``series_fitted_exactly`` while the
         factors fit one series exactly (its variance left four residual
         degrees of freedom or fewer; Notes, "A total beside its parts"),
         ``not_converged`` when its EM runs out of
@@ -223,8 +223,8 @@ def dynamic_factor(
     buffer's correlation. A fit must converge (the standardized series'
     log-likelihood moving by under ``1e-6`` of itself, within 500 iterations,
     statsmodels' ``DynamicFactorMQ.fit`` rule), and then goes on trial: the
-    model starts once the rows after it have shown that the series share
-    factors. The first try comes once Kish's count of the buffered rows passes
+    model starts once its predictions of the rows after it have beaten each
+    series' own mean and variance. The first try comes once Kish's count of the buffered rows passes
     the parameters of one series' equation or of the VAR's; each later one
     once the rows seen have doubled. A try whose buffer does not span the series
     (its standardized rows' Gram not positive definite) is not fitted, since
@@ -239,18 +239,22 @@ def dynamic_factor(
     **The trial.** A fit explains the rows it was fitted to better than
     independent series do, the more so the fewer they are, so it is judged on
     the rows after it. It runs on them unreported, and each multiplies the
-    evidence by ``(q_t / p_t) ** (w_t / max(w_1 … w_t))``: ``q_t`` the row's
+    evidence by ``(q_t / p_t) ** min(1, w_t Σω / Σω²)``: ``q_t`` the row's
     density under the fit's one-step prediction, ``p_t`` its density with each
-    series predicted from its own past alone, by Student's t. The ``j``-th fit
+    series predicted from its own past alone, by Student's t, and ``ω`` the
+    weights of the rows before it, decayed to it. The ``j``-th fit
     adds ``1 / (j (j + 1))`` and goes on with what the earlier ones showed. At
     ``1000`` the buffer, the last row included, is fitted once more and that
     fit starts the model, or the one on trial where it fails a condition. For
     independent normal series the evidence averages at most 1 on every row, so
     by Ville's inequality at most 0.1% of such streams ever start, whatever
     the weights, the decay and the nulls, if they do not depend on the series'
-    values. No bound is proved for other tails. Series that share no factor
-    but whose rows depend on each other, each an autoregression of its own,
-    are evidence against the null and do start.
+    values. No bound is proved for other tails: with 2% of the values at 20
+    standard deviations 2.8% of streams started within 1,000 rows. Nor does a
+    start say that the factors are common. Eight independent autoregressions
+    of coefficient 0.9 always started, one factor following one series, at
+    0.90 times the squared error of the series' running means. A factor that
+    loads on one series is that series' own.
 
     **A total beside its parts.** A series that is a sum or a copy of others is
     fitted exactly, so its variance goes to ``0`` and the filter would read the
@@ -314,7 +318,8 @@ def dynamic_factor(
     1)``: the parameters ``8 (n r + 2 n + r² p)`` bytes, the filter ``8 (m +
     m²)``, the weights ``8 (n + 2)``, the statistics ``8 ((m + 1)² + n (2 r +
     6 + r (r + 1) / 2) + 1)``, a smoother ``8 L (m + m² + 3)``, and until the
-    start is accepted the buffer, ``8 (n + 3)`` a row. At ``n = 100``, ``r =
+    start is accepted its test ``8 (3 n + 1)`` and the buffer, ``8 (n + 3)`` a
+    row. At ``n = 100``, ``r =
     3``, ``p = 2``: about 20 KB.
     """
     model: dict[str, Any] = {"type": "dynamic_factor", "factors": factors}

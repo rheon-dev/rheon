@@ -1,7 +1,8 @@
 //! The start of [`super::DynamicFactor`] at estimated parameters: its first
 //! learned rows buffered and fitted by batch EM, a fit that converged put on
-//! trial over the rows after it, and the start accepted once those rows have
-//! shown that the series share factors ([`super::trial`]).
+//! trial over the rows after it, and the start accepted once its predictions
+//! of those rows have beaten each series' own mean and variance
+//! ([`super::trial`]).
 //!
 //! Its logarithms are the pure-Rust `libm` crate's, as the filter's
 //! density's are (`filter.rs`): EM's stopping rule is a comparison at the
@@ -34,10 +35,11 @@
 //!
 //! **The trial.** A fit that passes the conditions below runs on the rows
 //! after it as a started model does, unreported, each row scored against
-//! independent series before it is learned. On the row whose score shows the
-//! factors ([`super::trial::Trial::shown`]) the buffer, that row in it, is
-//! fitted again, and that fit starts the model: the trial says that there
-//! are factors, and the fit on every row says what they are. Starting on the
+//! independent series before it is learned. On the row whose score brings the
+//! evidence to its level ([`super::trial::Trial::shown`]) the buffer, that
+//! row in it, is fitted again, and that fit starts the model: the trial says
+//! that factors predict the series, and the fit on every row says what they
+//! are. Starting on the
 //! fit that was on trial instead, its later rows learned one at a time, cost
 //! a weak persistent factor (coefficient 0.98, variance 1, 8 series, 600
 //! streams) a median 1.0057 of the true filter's squared error past row
@@ -125,7 +127,8 @@ pub struct Start {
     pub seen: u64,
     /// The row count of the next try; 0 until Kish's count first passes.
     pub next_try: u64,
-    /// Decayed `Σw`, `Σw²` of every row buffered: the first try's timing.
+    /// Decayed `Σw`, `Σw²` of every row buffered: the first try's timing and
+    /// the power a row is scored at.
     pub sw: f64,
     pub sw2: f64,
     /// Why the start waits: [`Reason::WarmRows`] before the first try, then
@@ -211,6 +214,15 @@ impl Start {
         } else {
             self.seen >= self.next_try
         }
+    }
+
+    /// The power a row of weight `w` is scored at, the clock's decay since
+    /// the last one `f`: `min(1, w Σω / Σω²)`, over the weights of the rows
+    /// before it alone, decayed to it. In (0, 1]: it is asked for once a fit
+    /// is on trial, so a row has been learned and `Σω` is above 0, and a
+    /// decay that takes those rows to nothing leaves the row its whole say.
+    pub fn power(&self, w: f64, f: f64) -> f64 {
+        w / (f * (self.sw2 / self.sw)).max(w)
     }
 
     /// Fit the buffer: the fit, put on trial, or `None`, which leaves the one

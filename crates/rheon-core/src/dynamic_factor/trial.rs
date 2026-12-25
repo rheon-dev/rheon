@@ -1,5 +1,6 @@
-//! The test a start of [`super::DynamicFactor`] passes: whether the series
-//! share factors at all, read from rows the fit under test has not seen.
+//! The test a start of [`super::DynamicFactor`] passes: whether a fit
+//! predicts the rows after it, which it has not seen, better than each
+//! series' own mean and variance do.
 //!
 //! A likelihood-ratio test on the rows of the fit has a chi-square law only
 //! as the rows grow, and a start is first tried on about as many rows as it
@@ -11,12 +12,13 @@
 //! # The evidence
 //!
 //! With `q_t` the fit's one-step density of row `t` (the filter's), `p_t`
-//! the null's below, `w_t` the row's weight and `w*_t` the largest so far:
+//! the null's below, `w_t` the row's weight and `ω_s` the weights of the
+//! rows before it, decayed to it:
 //!
 //! ```text
-//! R ← R (q_t / p_t)^(w_t / w*_t)              a row scored
+//! R ← R (q_t / p_t)^min(1, w_t Σω / Σω²)      a row scored
 //! R ← R + 1 / (j (j + 1))                     the j-th fit put on trial, from R = 0
-//! the series share factors where R ≥ 1 / 0.001
+//! the model starts where R ≥ 1 / 0.001
 //! ```
 //!
 //! `R` is `Σ_j π_j E_j`, `π_j = 1 / (j (j + 1))`, `E_j` the product of the
@@ -26,9 +28,12 @@
 //! `R` with the shares not yet given out is a non-negative supermartingale
 //! from `Σ π_j = 1`, and by Ville's inequality it ever reaches `1 / α` with
 //! chance at most `α`: over every row and every fit, however long the start
-//! waits. The power is at most 1, so it keeps the mean at most 1 (Jensen),
-//! it does not see the weights' scale, and a row that counts for little
-//! shows little.
+//! waits. The power is at most 1, so it keeps the mean at most 1 (Jensen).
+//! `Σω² / Σω` is the earlier rows' mean weight, each counted at its weight,
+//! so the power does not see the weights' scale, a row that counts for little
+//! shows little, and a heavy row holds the ones after it down only until the
+//! decay has taken it. It is known before the row's values are, and equal
+//! weights score every row whole under any decay.
 //!
 //! # The null
 //!
@@ -45,8 +50,8 @@
 //! each row counted once. For independent rows of independent normal series
 //! it is exact at every row count: the t-statistics are independent of each
 //! other and of every earlier one, whatever the means and variances, and the
-//! fit under trial is a function of them, since a series' level and unit
-//! move its predictions and nothing else. So the ratio's mean given the
+//! ratio is a function of them, since a series' level and unit move the two
+//! densities alike. So the ratio's mean given the
 //! statistics before it is 1, for any weights, decay and pattern of missing
 //! values that do not themselves depend on the series' values.
 //!
@@ -64,12 +69,21 @@
 //! # Where the level is not held
 //!
 //! The level is a theorem for normal rows. For other independent rows of
-//! finite variance the ratio's logarithm has a mean under 0 at any fit's
-//! parameters once the null's means and variances have settled, so `R` falls
-//! as the rows come, but no bound covers its early rise; simulations measure
-//! it. Rows that depend on each other are outside the null: series that are
-//! each an autoregression of their own, or that share one volatility, are
-//! evidence against it with no factor among them, and the model starts.
+//! finite variance the ratio's logarithm has a mean under 0 at any fixed
+//! parameters once the null's means and variances have settled, but no bound
+//! covers its early rise, and series of rare large outliers do start more
+//! often: between two outliers the null's variances are too wide, and `R`
+//! rises. With 2% of the values at 20 standard deviations 2.8% of streams
+//! (11 of 400) started within 1,000 rows, with 1% at 10 it was 0.5%, and of
+//! values of 1 or -1 alone 0.67% within 160 rows. Student's t on 3 degrees
+//! of freedom kept to the level.
+//!
+//! Rows that depend on each other are outside the null, and what a start
+//! shows is no more than its first sentence: series that are each an
+//! autoregression of their own, or that share one volatility, are evidence
+//! against it with no factor among them, and the model starts. Eight
+//! independent autoregressions of coefficient 0.9 started it on 150 streams
+//! of 150, the median at row 41.
 //!
 //! The logarithms and gammas are the pure-Rust `libm` crate's: whether a
 //! start is accepted is a discrete outcome of a comparison at the rounding.
@@ -91,8 +105,6 @@ pub struct Trial {
     pub fits: u32,
     /// `R`.
     pub evidence: f64,
-    /// `w*`: the largest weight of a learned row.
-    pub w_max: f64,
     /// `c_i`: the learned rows that observed each series.
     pub count: Vec<f64>,
     /// `m_i`: their mean, 0 without an intercept.
@@ -103,7 +115,7 @@ pub struct Trial {
 
 /// The numbers a [`Trial`] holds for `n` series.
 pub fn numbers(n: u64) -> u64 {
-    3 * n + 2
+    3 * n + 1
 }
 
 /// The log-density at `d` from the mean of a normal series' next value given
@@ -122,7 +134,6 @@ impl Trial {
         Self {
             fits: 0,
             evidence: 0.0,
-            w_max: 0.0,
             count: vec![0.0; s.n],
             mean: vec![0.0; s.n],
             ss: vec![0.0; s.n],
@@ -146,7 +157,8 @@ impl Trial {
         self.fits > 0
     }
 
-    /// Whether the rows scored have shown that the series share factors.
+    /// Whether the rows scored have shown the fits' predictions to beat the
+    /// series' own means and variances.
     pub fn shown(&self) -> bool {
         self.evidence >= 1.0 / START_LEVEL
     }
@@ -171,18 +183,16 @@ impl Trial {
         exact.max(alike)
     }
 
-    /// Score a row of weight `w` whose log-density is `ln_q` under the fit
-    /// and `ln_p` under the null.
-    pub fn score(&mut self, w: f64, ln_q: f64, ln_p: f64) {
-        let power = w / self.w_max.max(w);
+    /// Score a row at `power` ([`super::start::Start::power`]) whose
+    /// log-density is `ln_q` under the fit and `ln_p` under the null.
+    pub fn score(&mut self, power: f64, ln_q: f64, ln_p: f64) {
         let ratio = libm::exp(power * (ln_q - ln_p));
         // A value so wild that neither density is a number is no evidence.
         self.evidence = (self.evidence * ratio).max(0.0);
     }
 
     /// Learn the row: each series' sums (West's update).
-    pub fn learn(&mut self, s: &Shape, w: f64, y: &[f64]) {
-        self.w_max = self.w_max.max(w);
+    pub fn learn(&mut self, s: &Shape, y: &[f64]) {
         for (i, &yi) in y.iter().enumerate() {
             if yi.is_nan() {
                 continue;

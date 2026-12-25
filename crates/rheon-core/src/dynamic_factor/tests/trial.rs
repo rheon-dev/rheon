@@ -88,12 +88,7 @@ fn the_exact_nulls_sums_are_the_rows_own() {
         let s = Shape::new(3, 1, 1, intercept);
         let (rows, want) = holed(intercept);
         let mut t = Trial::new(&s);
-        let mut top: f64 = 0.0;
-        for (w, y) in &rows {
-            t.learn(&s, *w, y);
-            top = top.max(*w);
-            assert_eq!(t.w_max, top);
-        }
+        rows.iter().for_each(|(_, y)| t.learn(&s, y));
         for (i, [c, mean, ss]) in want.into_iter().enumerate() {
             assert_eq!(t.count[i], c);
             close(t.mean[i], mean, 1e-14, "mean");
@@ -123,7 +118,7 @@ fn the_null_is_the_better_of_the_two_predictions_of_the_series_a_row_observes() 
         let s = Shape::new(3, 1, 1, intercept);
         let (rows, _) = holed(intercept);
         let mut t = Trial::new(&s);
-        rows.iter().for_each(|(w, y)| t.learn(&s, *w, y));
+        rows.iter().for_each(|(_, y)| t.learn(&s, y));
         let y = [0.3, 4.0, 11.0];
         let ones = [1.0; 3];
         let exact = |on: &[usize]| -> f64 {
@@ -183,20 +178,14 @@ fn the_null_is_the_better_of_the_two_predictions_of_the_series_a_row_observes() 
 }
 
 #[test]
-fn a_row_scores_at_its_weight_over_the_largest_so_far() {
-    let s = Shape::new(3, 1, 1, true);
-    let mut t = Trial::new(&s);
-    t.learn(&s, 4.0, &[1.0, 2.0, 3.0]);
+fn the_evidence_takes_the_ratio_at_the_rows_power() {
+    let mut t = Trial::new(&Shape::new(3, 1, 1, true));
     t.evidence = 2.0;
-    t.score(1.0, -3.0, -5.0);
+    t.score(0.25, -3.0, -5.0);
     close(t.evidence, 2.0 * f64::exp(0.5), 1e-15, "a quarter's power");
     t.evidence = 2.0;
-    t.score(4.0, -3.0, -5.0);
-    close(t.evidence, 2.0 * f64::exp(2.0), 1e-15, "the largest's");
-    // A row heavier than every one before it counts once, not more.
-    t.evidence = 2.0;
-    t.score(40.0, -5.0, -3.0);
-    close(t.evidence, 2.0 * f64::exp(-2.0), 1e-15, "a heavier one's");
+    t.score(1.0, -5.0, -3.0);
+    close(t.evidence, 2.0 * f64::exp(-2.0), 1e-15, "the whole of it");
     // No number is no evidence, and what is lost stays lost.
     for (q, p) in [
         (f64::NAN, 0.0),
@@ -209,6 +198,100 @@ fn a_row_scores_at_its_weight_over_the_largest_so_far() {
         t.score(1.0, f64::INFINITY, 0.0);
         assert_eq!(t.evidence, 0.0);
     }
+}
+
+/// A start that has buffered rows of these weights, each after a decay.
+fn weighed(rows: &[(f64, f64)]) -> start::Start {
+    let s = Shape::new(2, 1, 1, true);
+    let mut b = start::Start::new(&s);
+    for (w, f) in rows {
+        b.push(&s, &[0.0, 1.0], *w, *f, 4);
+    }
+    b
+}
+
+#[test]
+fn a_row_is_scored_at_its_weight_against_the_earlier_rows_mean_weight() {
+    // Weights 1, 4 and 2, each half gone by the next row: at a row whose own
+    // step halves them again they are 1/8, 1 and 1.
+    let b = weighed(&[(1.0, 1.0), (4.0, 0.5), (2.0, 0.5)]);
+    let mean =
+        oracle::dot([(0.125, 0.125), (1.0, 1.0), (1.0, 1.0)]) / oracle::sum([0.125, 1.0, 1.0]);
+    assert!(mean > 0.9 && mean < 1.0);
+    close(b.power(0.25, 0.5), 0.25 / mean, 1e-15, "a light row");
+    // At the mean weight the power reaches 1 and stays: the row's own weight
+    // is in neither sum.
+    assert!(b.power(0.99 * mean, 0.5) < 1.0);
+    for w in [1.01 * mean, 2.0, 1e100] {
+        assert_eq!(b.power(w, 0.5), 1.0);
+    }
+    // The first row on trial after a single one, and its scale.
+    let one = weighed(&[(3.0, 1.0)]);
+    close(one.power(1.0, 1.0), 1.0 / 3.0, 1e-15, "against one row");
+    assert_eq!(one.power(3.0, 1.0), 1.0);
+    // Equal weights score whole at every decay.
+    let mut rows = Vec::new();
+    for t in 0..40 {
+        rows.push((1.0, 0.9));
+        for f in [1.0, 0.9, 0.0] {
+            assert_eq!(weighed(&rows).power(1.0, f), 1.0, "row {t}, decay {f}");
+        }
+    }
+}
+
+#[test]
+fn a_power_is_above_0_and_at_most_1_at_every_weight_and_gap() {
+    use crate::model::WEIGHT_FLOOR;
+    let ends = [WEIGHT_FLOOR, 1.0, 1.0 / WEIGHT_FLOOR];
+    let decays = [0.0, f64::from_bits(1), 1e-200, 0.5, 1.0];
+    for first in ends {
+        for second in ends {
+            for f in decays {
+                let b = weighed(&[(first, 1.0), (second, f)]);
+                for w in ends {
+                    for step in decays {
+                        let power = b.power(w, step);
+                        assert!(
+                            power > 0.0 && power <= 1.0,
+                            "{first} {second} {f} {w} {step}: {power}"
+                        );
+                        // A gap that takes the earlier rows to nothing.
+                        assert!(step > 0.0 || power == 1.0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_heavy_row_holds_the_trial_down_only_until_the_decay_has_taken_it() {
+    let rows = 700;
+    let mut p = panel(8, 1, &[0.98], rows, 9611);
+    p.ys = simulate(&p.prm, &p.s, rows, 0.0, 9611);
+    let starts = |decay: Decay, heavy: f64| -> Option<usize> {
+        let mut m = DynamicFactor::new(DynamicFactorCfg {
+            decay,
+            ..cfg(8, 1, 1, true)
+        })
+        .unwrap();
+        p.ys.iter().enumerate().position(|(t, y)| {
+            let w = if t == 2 { heavy } else { 1.0 };
+            m.step(&[], &as_opt(y), 1.0, w);
+            m.started()
+        })
+    };
+    let hl = Decay::Halflife(50.0);
+    let even = starts(hl, 1.0).expect("a strong factor");
+    let heavy = starts(hl, 1000.0).expect("the heavy row is taken by the decay");
+    let kept = starts(Decay::Lam(1.0), 1000.0);
+    eprintln!("even {even}, heavy {heavy}, without a half-life {kept:?}");
+    assert!(even < 40, "{even}");
+    // Ten half-lives after it the heavy row weighs what one of the others
+    // does.
+    assert!(heavy < 2 + 10 * 50, "{heavy}");
+    // Without a half-life it is the panel's one row of any weight, for good.
+    assert_eq!(kept, None);
 }
 
 #[test]
@@ -271,14 +354,29 @@ fn replay(c: &DynamicFactorCfg, rows: &[(f64, f64, Vec<f64>)]) -> usize {
             exact += line(&|_| 1.0);
             alike += line(&|w| w);
         }
-        let top = rows[..=t].iter().fold(0.0f64, |top, r| top.max(r.0));
-        let want = before.start.as_ref().unwrap().trial.evidence
-            * f64::exp(w / top * (ln_q - f64::max(exact, alike)));
+        // The rows before this one, their weights decayed to it.
+        let mut decay = 1.0;
+        let mut omega = Vec::new();
+        for r in (0..t).rev() {
+            decay *= c.decay.factor(rows[r + 1].1);
+            omega.push(rows[r].0 * decay);
+        }
+        let mean = oracle::dot(omega.iter().map(|w| (*w, *w))) / oracle::sum(omega);
+        let was = &before.start.as_ref().unwrap().trial;
+        let want = was.evidence * f64::exp((w / mean).min(1.0) * (ln_q - f64::max(exact, alike)));
         scored += 1;
         match m.start.as_ref() {
-            None => assert!(want > 999.0, "row {t}: started at {want}"),
+            // The evidence with the share of the fit that started it, if the
+            // fit passed.
+            None => {
+                let j = f64::from(was.fits + 1);
+                assert!(
+                    want * (1.0 + 1e-7) >= 1000.0 - 1.0 / (j * (j + 1.0)),
+                    "row {t}: started at {want}"
+                );
+            }
             // A new fit adds its share once the row is scored.
-            Some(b) if b.trial.fits > before.start.as_ref().unwrap().trial.fits => {
+            Some(b) if b.trial.fits > was.fits => {
                 let j = f64::from(b.trial.fits);
                 close(
                     b.trial.evidence,
@@ -530,12 +628,17 @@ fn factors_shown_start_the_fit_on_trial_where_no_other_passes() {
 }
 
 #[test]
-fn a_fit_stops_at_the_same_iteration_in_any_units() {
+fn a_fit_stops_at_the_same_iteration_in_any_units_and_at_any_level() {
     // Powers of 2 are exact, so the fit is the same to the bit: in the
     // series' own units the likelihood of 2^-300 was so far from 0 that EM
     // stopped at its first iterations.
-    let p = panel(6, 1, &[0.9], 30, 46);
+    let mut p = panel(6, 1, &[0.9], 30, 46);
     let s = p.s;
+    // On a grid of 2^-20, so that a level of 2^20 is added exactly.
+    let grid = f64::powi(2.0, 20);
+    for v in p.ys.iter_mut().flatten() {
+        *v = (*v * grid).round() / grid;
+    }
     let rows = |of: &dyn Fn(usize) -> f64| -> Vec<f64> {
         p.ys.iter()
             .enumerate()
@@ -571,6 +674,27 @@ fn a_fit_stops_at_the_same_iteration_in_any_units() {
             assert_eq!(one.params.s2[i] * scale(i) * scale(i), two.params.s2[i]);
         }
         assert_eq!((&one.a, &one.p), (&two.a, &two.p));
+    }
+    // A level is in the means' rounding alone.
+    let level = |i: usize| {
+        if i.is_multiple_of(2) {
+            grid
+        } else {
+            -3.0 * grid
+        }
+    };
+    let mut raised = rows(&|_| 1.0);
+    for (k, v) in raised.iter_mut().enumerate() {
+        let at = k % (s.n + start::ROW_HEAD);
+        if at >= start::ROW_HEAD {
+            *v += level(at - start::ROW_HEAD);
+        }
+    }
+    let two = start::fit(&s, &raised, 0.0).unwrap();
+    close(one.params.tr[0], two.params.tr[0], 1e-8, "the VAR");
+    for i in 0..s.n {
+        close(one.params.lam[i], two.params.lam[i], 1e-8, "loading");
+        close(one.params.s2[i], two.params.s2[i], 1e-8, "variance");
     }
 }
 
@@ -625,13 +749,13 @@ fn a_trial_of_the_wrong_shape_is_refused() {
 fn a_start_holds_its_tests_numbers_and_its_cap_leaves_them_room() {
     for n in [2usize, 7] {
         let t = Trial::new(&Shape::new(n, 1, 1, true));
-        // The three sums a series, the evidence and the largest weight.
-        let held = t.count.len() + t.mean.len() + t.ss.len() + 2;
+        // The three sums a series and the evidence.
+        let held = t.count.len() + t.mean.len() + t.ss.len() + 1;
         assert_eq!(super::super::trial::numbers(n as u64), held as u64);
     }
     let c = cfg(5, 1, 1, true);
     let rows = start::min_rows(&c.shape());
-    let need = c.fixed_bytes().unwrap() + 8 * (3 * 5 + 2) + (rows * (5 + 3) * 8) as u64;
+    let need = c.fixed_bytes().unwrap() + 8 * (3 * 5 + 1) + (rows * (5 + 3) * 8) as u64;
     let at = |cap: u64| DynamicFactorCfg {
         max_state_bytes: Some(cap),
         ..c.clone()
@@ -665,6 +789,7 @@ fn the_most_streams_a_level_allows_are_the_binomials() {
     // scipy.stats.binom.isf(1e-6, k, p), scipy 1.18.1.
     assert_eq!(most(100, 0.001), 4);
     assert_eq!(most(2000, 0.001), 12);
+    assert_eq!(most(2000, 0.2), 487);
 }
 
 /// How rows of independent series are drawn.
@@ -678,18 +803,25 @@ enum Null {
     Heavy,
     /// Normal, each row's variance one over its lognormal weight.
     Precision,
+    /// Normal, a twentieth of the rows 30 times as wide, at a weight of a
+    /// thousandth.
+    Wild,
 }
 
-/// Of `streams` streams of `rows` rows of `n` independent series on `r`
-/// factors, those that start.
-fn started_on(kind: Null, n: usize, r: usize, streams: u64, rows: usize) -> u32 {
+/// The most that the evidence and the shares not yet given out come to on
+/// each of `streams` streams of `rows` rows of `n` independent series on `r`
+/// factors: the supermartingale, 1 before a row. Infinite on one that starts.
+fn most_shown(kind: Null, n: usize, r: usize, streams: u64, rows: usize) -> Vec<f64> {
     (0..streams)
         .map(|seed| {
             let mut d = Draws((seed + 1) << 32);
             let mut m = DynamicFactor::new(cfg(n, r, 1, true)).unwrap();
+            let mut top: f64 = 1.0;
             for t in 0..rows {
                 let w = match kind {
                     Null::Weighted | Null::Precision => f64::exp(d.next()),
+                    // A normal is past 1.6449 one time in twenty.
+                    Null::Wild if d.next() > 1.6449 => 1e-3,
                     _ => 1.0,
                 };
                 let y: Vec<Option<f64>> = (0..n)
@@ -702,18 +834,35 @@ fn started_on(kind: Null, n: usize, r: usize, streams: u64, rows: usize) -> u32 
                         if kind == Null::Precision {
                             v /= w.sqrt();
                         }
+                        if kind == Null::Wild && w < 1.0 {
+                            v *= 30.0;
+                        }
                         let hole = kind == Null::Weighted && (t * 7 + i * 3) % 5 == 0;
                         (!hole).then_some(i as f64 + (0.5 + i as f64) * v)
                     })
                     .collect();
                 m.step(&[], &y, 1.0, w);
                 if m.started() {
-                    return 1;
+                    return f64::INFINITY;
                 }
+                let t = &start(&m).trial;
+                top = top.max(t.evidence + 1.0 / (f64::from(t.fits) + 1.0));
             }
-            0
+            top
         })
-        .sum()
+        .collect()
+}
+
+/// Each stream's most held to Ville's bound, `1 / c` of the streams at `c`
+/// or more: at levels a count can resolve, which a ratio whose mean is a
+/// little above 1 passes long before it shows at 1,000, and at 1,000.
+fn hold_to_villes_bound(tops: &[f64], label: &str) {
+    let k = tops.len() as u32;
+    for c in [5.0, 10.0, 30.0, 1.0 / START_LEVEL] {
+        let got = tops.iter().filter(|v| **v >= c).count() as u32;
+        eprintln!("{label}: {got} of {k} reach {c}");
+        assert!(got <= most(k, 1.0 / c), "{label}: {got} of {k} reach {c}");
+    }
 }
 
 #[test]
@@ -722,17 +871,17 @@ fn independent_series_start_no_more_often_than_the_level() {
         (Null::Normal, 8, 2),
         (Null::Weighted, 5, 1),
         (Null::Precision, 8, 1),
+        (Null::Wild, 5, 1),
     ] {
-        let got = started_on(kind, n, r, 60, 50);
-        assert!(got <= most(60, START_LEVEL), "{kind:?} {n} {r}: {got}");
+        let tops = most_shown(kind, n, r, 60, 50);
+        hold_to_villes_bound(&tops, &format!("{kind:?} {n} {r}"));
     }
 }
 
-/// [`started_on`] on 2,000 streams of 160 rows, against the level.
+/// [`most_shown`] on 2,000 streams of 160 rows, against the level.
 fn hold_the_level(kind: Null, n: usize, r: usize) {
-    let got = started_on(kind, n, r, 2000, 160);
-    eprintln!("{kind:?}, {n} series, {r} factors: {got} of 2000 start");
-    assert!(got <= most(2000, START_LEVEL), "{kind:?} {n} {r}: {got}");
+    let tops = most_shown(kind, n, r, 2000, 160);
+    hold_to_villes_bound(&tops, &format!("{kind:?} {n} {r}"));
 }
 
 #[test]
@@ -757,6 +906,18 @@ fn weighted_series_with_holes_start_no_more_often_than_the_level() {
 #[ignore = "extended: a simulation, 160 rows on 2,000 streams"]
 fn heavy_tailed_series_start_no_more_often_than_the_level() {
     hold_the_level(Null::Heavy, 5, 1);
+}
+
+#[test]
+#[ignore = "extended: a simulation, 160 rows on 2,000 streams"]
+fn series_whose_weights_are_their_precision_start_no_more_often_than_the_level() {
+    hold_the_level(Null::Precision, 5, 1);
+}
+
+#[test]
+#[ignore = "extended: a simulation, 160 rows on 2,000 streams"]
+fn wild_rows_of_little_weight_start_no_more_often_than_the_level() {
+    hold_the_level(Null::Wild, 5, 1);
 }
 
 /// The rows at which `streams` streams of a panel start, in order.
