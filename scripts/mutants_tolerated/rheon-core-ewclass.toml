@@ -23,8 +23,8 @@ file = "crates/rheon-core/src/ewclass/predictive.rs"
 function = "centre_scale"
 mutation = "replace < with <="
 line_has = "if level < -37.0 {"
-kind = "rounding"
-why = """the two part only at a `level` of exactly -37, where the solve gives `τ` within some 1e-13 of its limit (52 ulps at n to 10, 472 at n = 1856), the rounding of the scatter's log, and the mutant the limit; the solve is itself up to 343 ulps from the root there"""
+kind = "tie"
+why = """the two part only at a `level` of exactly -37, where the solve gives `τ` up to 31 ulps from its limit, the rounding of the log, and the mutant the limit"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ewclass/predictive.rs"
@@ -119,7 +119,7 @@ function = "half_step"
 mutation = "replace < with <="
 line_has = "while at < 16.0 {"
 kind = "below-error"
-why = """one more step where `at` is exactly 16: the ratio's path and the series differ by up to 3.3e-16 over whole `z` from 1 to 16: the series' first term left out, 2.2e-16 at 16, and the rounding of the logarithm"""
+why = """one more step where `at` is exactly 16: the ratio's path and the series differ by under 2e-16, below the series' own first term left out, `3e-16`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ewclass/predictive.rs"
