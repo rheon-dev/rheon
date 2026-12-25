@@ -200,7 +200,9 @@ fn a_leverage_is_the_trace_of_the_rows_share_of_the_information() {
     let got = leverage(&MIXED, &rows, decay, &psi, &info, &mut wk).unwrap();
 
     let h: Vec<f64> = rows
-        .as_chunks::<5>().0.iter()
+        .as_chunks::<5>()
+        .0
+        .iter()
         .map(|row| {
             evaluate(&MIXED, row, decay, None, &psi, true, &mut wk).unwrap();
             let own = full(&wk.info);
@@ -210,7 +212,12 @@ fn a_leverage_is_the_trace_of_the_rows_share_of_the_information() {
                 .sum()
         })
         .collect();
-    let v: Vec<f64> = rows.as_chunks::<5>().0.iter().map(|r| decay * r[4]).collect();
+    let v: Vec<f64> = rows
+        .as_chunks::<5>()
+        .0
+        .iter()
+        .map(|r| decay * r[4])
+        .collect();
     let s: f64 = v.iter().sum();
     let s2: f64 = v.iter().map(|v| v * v).sum();
     let h_max = h.iter().fold(0.0_f64, |a, &h| a.max(h));
@@ -231,7 +238,9 @@ fn a_fit_starts_at_the_rows_mean_and_spread() {
     let rows = mixed_rows();
     let decay = 0.5;
     let pairs: Vec<(f64, f64)> = rows
-        .as_chunks::<5>().0.iter()
+        .as_chunks::<5>()
+        .0
+        .iter()
         .map(|r| (decay * r[4], 0.5 * (r[1] + r[2])))
         .collect();
     let w: f64 = pairs.iter().map(|p| p.0).sum();
