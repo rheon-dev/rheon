@@ -6387,3 +6387,74 @@ line_has = """        let var = inv_diag(&info, true) * self.kappa;
 columns = [22]
 kind = "tie"
 why = """`η²` equals `WALD_95` times its variance only to the bit of two continuous statistics."""
+
+# Batch BZ: the splits, leaves and attempts of sgt.rs.
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace > with >="
+line_has = "let varies = sd > SPREAD_ULPS * f64::EPSILON * scale;"
+kind = "tie"
+why = """they part only at a spread of exactly 32 ulps of the score and gradient, \
+an equality of a computed standard deviation with a sum of two computed \
+magnitudes"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace < with <="
+line_has = "let passes = |f: f64, df: f64, among: usize| f_sf(f, 1.0, df) * (among as f64) < p.delta;"
+kind = "tie"
+why = """they part only where the F test's p value times the cuts equals `delta` \
+to the bit; which side that falls is a convention of the test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace < with <="
+line_has = "&& self.leaves.len() < (i32::MAX as usize) - 1"
+kind = "test-build"
+why = """they part only at a tree of 2^31 - 2 leaves, over 300 GB of state, which \
+no test build can hold"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace - with +"
+line_has = "&& self.leaves.len() < (i32::MAX as usize) - 1"
+kind = "test-build"
+why = "as `replace < with <=` on this line: it moves the bound on the leaves by 2"
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace - with /"
+line_has = "&& self.leaves.len() < (i32::MAX as usize) - 1"
+kind = "test-build"
+why = "as `replace < with <=` on this line: it moves the bound on the leaves by 1"
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace < with <="
+line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
+kind = "test-build"
+why = """they part only at a tree of 2^31 - 2 branches, whose leaves alone are \
+over 300 GB of state, which no test build can hold"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace - with +"
+line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
+kind = "test-build"
+why = "as `replace < with <=` on this line: it moves the bound on the branches by 2"
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace - with /"
+line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
+kind = "test-build"
+why = "as `replace < with <=` on this line: it moves the bound on the branches by 1"
