@@ -293,7 +293,8 @@ impl Stats {
     /// (the module docs, *A long step*).
     pub fn step_decay(&self, lam: f64, w: f64, floor: f64) -> f64 {
         let (v, sq) = (self.aa.first().copied().unwrap_or(0.0), self.sq);
-        let count = |f: f64| (f * v + w).powi(2) / (f * f * sq + w * w);
+        // `f²` alone underflows under 1e-162, where `f² V₂` need not.
+        let count = |f: f64| (f * v + w).powi(2) / (f * (f * sq) + w * w);
         if lam == 1.0 || !lin::gt(sq, 0.0) || count(lam) >= floor {
             return lam;
         }
