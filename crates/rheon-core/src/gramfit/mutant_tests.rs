@@ -153,3 +153,76 @@ fn a_weighted_path_takes_its_weights() {
     };
     assert!(none.is_empty());
 }
+
+/// A target with no spread has no `R²`, whatever the residual's rounding
+/// leaves. On a Gram singular to working precision the solve's error lands
+/// the residual above 0, and the share of nothing is still NaN, not `-inf`.
+#[test]
+fn a_target_with_no_spread_reads_no_r_squared_on_a_near_singular_gram() {
+    let cases: [([f64; 6], [f64; 3]); 3] = [
+        (
+            [
+                0.045527783997709854,
+                0.045527783416583735,
+                0.04552778367984536,
+                0.04552778283545817,
+                0.045527783098719514,
+                0.04552778336198101,
+            ],
+            [
+                -0.20873632505366657,
+                -0.09393458489361661,
+                -0.26431220921582754,
+            ],
+        ),
+        (
+            [
+                0.04552778399770982,
+                0.04552778341658431,
+                0.045527783679845,
+                0.04552778283545893,
+                0.04552778309871975,
+                0.04552778336198075,
+            ],
+            [0.4669447720956693, -0.2200102609733421, 0.39122699476659717],
+        ),
+        (
+            [
+                0.045527783997710285,
+                0.04552778341658475,
+                0.045527783679844676,
+                0.04552778283545923,
+                0.04552778309871922,
+                0.045527783361980545,
+            ],
+            [
+                0.3237540836805848,
+                -0.21070075232133034,
+                -0.24365408352213347,
+            ],
+        ),
+    ];
+    for (comoments, cross) in &cases {
+        let g = GramArrays {
+            k: 3,
+            means: &[0.0; 3],
+            comoments: Comoments::Packed(comoments),
+            cross_moments: cross,
+            means_by_target: &[0.0; 3],
+            cross_centred: cross,
+            weight_sum: 10.0,
+            target_weights: &[10.0],
+            target_means: &[0.0],
+            target_vars: &[0.0],
+            target_n_kish: &[10.0],
+            within: None,
+        };
+        let fit = &ridge_fits(&g, &[0], &[0, 1, 2], None, 0.0, false)[0];
+        assert!(
+            fit.r2.is_nan(),
+            "{} at a residual {}",
+            fit.r2,
+            fit.resid_var
+        );
+    }
+}
