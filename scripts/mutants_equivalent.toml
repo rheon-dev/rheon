@@ -5801,3 +5801,45 @@ function = "HmmSmoother::backward_step"
 mutation = "replace > with >="
 line_has = "sum += acc;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
 why = """it lets a sum of 0 through, whose values are NaN and leave every later sum of the pass NaN, which the pass's end refuses; a sum of at most k terms of at most 1 is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/spherical.rs"
+function = "EwCovSpherical::update"
+mutation = "replace > with >="
+line_has = "sq += d * d;\n            if b > 0.0 {"
+why = """at `b = 0` the step adds 0 times the deviation to a mean and its low part that already sum to it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/spherical.rs"
+function = "EwCovSpherical::update_mean_only"
+mutation = "replace > with >="
+line_has = "let b = w / w_new;\n        if b > 0.0 {"
+why = """at `b = 0` the step adds 0 times the deviation to a mean and its low part that already sum to it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::refresh_target"
+mutation = "replace > with >="
+line_has = "let d = self.scale.len();\n        let v = self.corr_w;\n        let keep = if v > 0.0 {"
+why = """at `v = 0` the share `v / (v + P0)` is 0 either way, `P0` being above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::refresh_corr"
+mutation = "replace > with >="
+line_has = "// positive definite, its least eigenvalue at least `P₀/(V + P₀)`.\n        let v = self.corr_w;\n        let keep = if v > 0.0 {"
+why = """at `v = 0` the share `v / (v + P0)` is 0 either way, `P0` being above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::set_spread_cut"
+mutation = "replace > with >="
+line_has = "Some((lo, hi)) if lo > 0.0 && hi.is_finite() => 2.0 * TAU / (hi / lo).sqrt(),"
+why = """at `lo = 0` the formula gives `2 TAU / inf`, the 0 of the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::observe"
+mutation = "replace > with >="
+line_has = "let (r, ei) = if held && ei > cap {"
+why = """at `e = cap` the winsorized value is `cap` and `r` is 1, and a factor of 1 changes no bit of a cross product"""

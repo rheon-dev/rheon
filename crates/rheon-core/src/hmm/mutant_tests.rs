@@ -1219,3 +1219,24 @@ fn a_spherical_accumulator_of_another_shape_or_sign_is_told() {
         );
     }
 }
+
+/// A row that outweighs all before it takes the mean to itself, to the digits
+/// it has; and a weight decayed below the smallest double is no weight.
+#[test]
+fn a_spherical_mean_keeps_its_digits_and_a_weight_decays_to_nothing() {
+    use super::EwCovSpherical;
+    let of = |w: f64, mean: f64| EwCovSpherical::from_moments(1, w, &[mean], 0.5, 1.0).unwrap();
+    let mut acc = of(4.0, 1e10);
+    acc.update_mean_only(&[1.0], 1.0, 1e20);
+    let want = 1.0 + 4.0 * (1e10 - 1.0) / (4.0 + 1e20);
+    assert!((acc.means()[0] - want).abs() < 1e-14, "{}", acc.means()[0]);
+    for method in [
+        EwCovSpherical::update,
+        EwCovSpherical::update_mean_only,
+        EwCovSpherical::update_cov_only,
+    ] {
+        let mut acc = of(1e-200, 1.0);
+        method(&mut acc, &[2.0], 1e-200, 0.0);
+        assert_eq!(acc.n_eff(), 0.0);
+    }
+}
