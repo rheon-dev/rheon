@@ -14,10 +14,10 @@ fn want(theta: [f64; 4], m: usize, far: f64, first: impl Fn(f64) -> f64) -> f64 
     let mut lam = vec![0.0; m + 1];
     let (mut delta, mut prev) = (d, d - beta + phi);
     lam[1] = first(prev);
-    for j in 2..=m {
+    for (j, slot) in lam.iter_mut().enumerate().skip(2) {
         let next = delta * (j as f64 - 1.0 - d) / j as f64;
         prev = beta * prev + next - phi * delta;
-        lam[j] = prev;
+        *slot = prev;
         delta = next;
     }
     let base = omega / (1.0 - beta);
