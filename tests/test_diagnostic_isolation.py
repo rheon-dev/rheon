@@ -93,7 +93,7 @@ KINDS: dict[str, Builder] = {
     "lasso": lambda **kw: rp.spec.lasso("m", penalties=[0.1, 0.01], **kw),
     "quantile": lambda **kw: rp.spec.quantile("m", quantile=0.5, **kw),
     "sgd": lambda **kw: rp.spec.sgd("m", learning_rate=0.02, **kw),
-    "fm": lambda **kw: rp.spec.fm("m", n_factors=3, learning_rate=0.02, **kw),
+    "fm": lambda **kw: rp.spec.fm("m", n_factors=3, **kw),
     "pa": lambda **kw: rp.spec.pa("m", **kw),
     "ftrl": lambda **kw: rp.spec.ftrl("m", loss="squared", **kw),
     # Counts: `_stream` gives its targets as the nearest whole numbers of

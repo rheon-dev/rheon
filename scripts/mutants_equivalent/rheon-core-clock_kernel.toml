@@ -1,0 +1,24 @@
+[[equivalent]]
+file = "crates/rheon-core/src/clock_kernel.rs"
+function = "ClockKernel::fold"
+mutation = "replace > with >="
+line_has = "if k > 0.0 {"
+why = """both kernel weights: a held score is finite (`fold` refuses a row whose \
+sums would not be), so the weight-0 row adds `0·u`, a zero, to a sum that \
+starts at +0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/clock_kernel.rs"
+function = "ClockBuckets::fold"
+mutation = "replace < with <="
+line_has = "if shift < m as i64 {"
+why = """at `shift = M` the loop's first lag is `M`, at which it stops: no \
+bucket is read either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/clock_kernel.rs"
+function = "ClockBuckets::fold"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {"
+why = """a weight of 0 adds `0·s`, a zero, to a sum that starts at +0 (every \
+bucket's sum is finite)"""

@@ -55,11 +55,20 @@ pub(crate) fn add(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The calls of [`add_scaled`] on this thread: the rows [`add`]'s
+    /// inlined path does not take.
+    static SCALED_ADDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`add`] where the sum's scale is not 0 or the weight leaves the range
 /// at it: rare, so out of line.
 #[cold]
 #[inline(never)]
 fn add_scaled(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
+    #[cfg(test)]
+    SCALED_ADDS.with(|c| c.set(c.get() + 1));
     let mut held = lam * lam * *q;
     // Where the decay would take the sum held below the normal doubles, the
     // scale takes the decay's power of two and the sum's own: `λ = f · 2^e`
@@ -1044,5 +1053,395 @@ mod tests {
         let (got, keeps) = window_q(q, Some(lo), q_then, Some(lo_then), 1.0, Some(100));
         assert!(keeps);
         assert!((got / (100.0 * ws * ws) - 1.0).abs() < 1e-14, "{got}");
+    }
+
+    /// The rows [`add`] takes inline and the rows it hands to the scaled
+    /// form, which gives the same sum for more work: at scale 0, a weight in
+    /// `[2^-256, 2^256]` or 0 onto a sum that stays a normal double (or is
+    /// empty) takes the inline path, and each other row does not.
+    #[test]
+    fn an_ordinary_row_takes_the_inlined_path() {
+        let scaled = || SCALED_ADDS.with(std::cell::Cell::get);
+        for q0 in [0.0, 2.5] {
+            for w in [LO, 0.37, 1.0, 1e70, HI, 0.0] {
+                let before = scaled();
+                let (mut q, mut s) = (q0, 0);
+                add(&mut q, &mut s, 0.9, w);
+                assert_eq!(scaled(), before, "w {w:e}, q {q0}");
+            }
+        }
+        // The other side of each condition: a weight outside the range, a
+        // sum at a scale, and a decay below the normal doubles.
+        for (q0, s0, lam, w) in [
+            (1.0, 0, 1.0, 1e-300),
+            (1.0, 0, 1.0, 1e300),
+            (1.0, 3, 1.0, 1.0),
+            (1.0, 0, 1e-200, 1.0),
+        ] {
+            let before = scaled();
+            let (mut q, mut s) = (q0, s0);
+            add(&mut q, &mut s, lam, w);
+            assert_eq!(scaled(), before + 1, "w {w:e}, s {s0}, lam {lam:e}");
+        }
+    }
+
+    /// The scale takes a decay's power of two only where the sum held would
+    /// go below the normal doubles: at the least normal double it stays,
+    /// below it the sum moves and keeps its value.
+    #[test]
+    fn a_decay_moves_the_scale_only_below_the_normal_doubles() {
+        let min = f64::MIN_POSITIVE;
+        let (mut q, mut s) = (4.0 * min, 5);
+        add(&mut q, &mut s, 0.5, 0.0);
+        assert_eq!((q, s), (min, 5));
+        let (mut q, mut s) = (4.0 * min, 5);
+        add(&mut q, &mut s, 0.25, 0.0);
+        assert_ne!(s, 5);
+        assert_eq!(ldexp(q, 2 * i64::from(s - 5)), min / 4.0);
+    }
+
+    /// A decay below the normal doubles writes the sum as `(f² g) 4^(s+e+t)`
+    /// with `λ = f 2^e` and `q = g 4^t`, so no bit is lost. Here `q = 3 2^30
+    /// = 0.75 4^16` at `s = 3` and `λ = 0.75 2^-600`: `0.5625 * 0.75 =
+    /// 0.421875` at `4^(3 - 600 + 16)`.
+    #[test]
+    fn a_decay_below_the_normals_keeps_the_sum_exactly() {
+        let (mut q, mut s) = (3.0 * ldexp(1.0, 30), 3);
+        add(&mut q, &mut s, ldexp(0.75, -600), 0.0);
+        assert_eq!((q, s), (0.421875, -581));
+    }
+
+    /// The scale follows a decay down to `4^-1022` and no further: a sum
+    /// decayed past it fades, to 0 here.
+    #[test]
+    fn a_decay_past_the_least_scale_fades_the_sum() {
+        let (mut q, mut s) = (1.0, 0);
+        add(&mut q, &mut s, ldexp(1.0, -1023), 0.0);
+        assert_eq!((q, s), (0.25, -1022), "at the least scale");
+        let (mut q, mut s) = (1.0, 0);
+        add(&mut q, &mut s, ldexp(1.0, -1050), 0.0);
+        assert_eq!((q, s), (0.0, 0), "past it");
+    }
+
+    /// A row in range at a scale where the sum held is past the doubles
+    /// moves the scale to the row's own exponent, not home to 0: `2^550`
+    /// squared is `2^1100`, past the doubles, and a later `2^100` leaves it
+    /// at `4^101`.
+    #[test]
+    fn a_sum_past_the_doubles_at_scale_0_moves_to_the_rows_exponent() {
+        let (mut q, mut s) = (0.0, 0);
+        add(&mut q, &mut s, 1.0, ldexp(1.0, 550));
+        add(&mut q, &mut s, 1.0, ldexp(1.0, 100));
+        assert_eq!((q, s), (ldexp(1.0, 898), 101));
+    }
+
+    /// A row far above the rows before it moves the scale to its own
+    /// exponent and counts alone: after four rows of `1e-300`, one of
+    /// `1e-200` leaves a Kish size of 1 (to `4e-100`).
+    #[test]
+    fn a_heavier_row_moves_the_scale_up_and_counts_alone() {
+        let (mut q, mut s) = (0.0, 0);
+        for _ in 0..4 {
+            add(&mut q, &mut s, 1.0, 1e-300);
+        }
+        add(&mut q, &mut s, 1.0, 1e-200);
+        let n = count(1e-200 + 4e-300, q, s).unwrap();
+        assert!((n - 1.0).abs() < 1e-12, "{n}");
+        assert_eq!(i64::from(s), crate::held_median::frexp(1e-200).1);
+    }
+
+    /// Under a decay the pair's low part is aged as the sum is, `λ²`, the
+    /// scale staying 0 or moving: `2^30` then `1` leave `q = 2^60` and
+    /// `lo = 1`; a half-life step and a row of 3 leave `lo = 1/4`.
+    #[test]
+    fn a_decayed_pair_ages_its_low_part() {
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 30));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, 1.0);
+        assert_eq!((q, s, lo), (ldexp(1.0, 60), 0, 1.0));
+        add_pair(&mut q, &mut s, &mut lo, 0.5, 3.0);
+        assert_eq!((q, s, lo), (ldexp(1.0, 58) + 9.0, 0, 0.25));
+        // Where the row moves the scale, the low part moves with it:
+        // `2^512 + 2^458` halved is `lo` of `2^456` beside the new row's
+        // square.
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 256));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 229));
+        add_pair(&mut q, &mut s, &mut lo, 0.5, ldexp(1.0, 257));
+        assert_ne!(s, 0);
+        assert_eq!(value(lo, s), ldexp(1.0, 456));
+    }
+
+    /// Where a row moves the scale without decay, `q + lo` is still the
+    /// exact sum: from 0 to a heavy row's scale (`1 + 2^600`), from a
+    /// scale of its own up (`2^512 + 2^458 + 2^514`), and home to 0 from
+    /// tiny rows, whose squares are nothing beside 1.
+    #[test]
+    fn a_pair_follows_the_sum_to_a_new_scale() {
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, 1.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 300));
+        assert_ne!(s, 0);
+        assert_eq!(value(q, s), ldexp(1.0, 600));
+        assert_eq!(value(lo, s), 1.0);
+
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 256));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 229));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 257));
+        assert_ne!(s, 0);
+        assert_eq!(value(q, s), ldexp(1.0, 514) + ldexp(1.0, 512));
+        assert_eq!(value(lo, s), ldexp(1.0, 458));
+
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        for _ in 0..4 {
+            add_pair(&mut q, &mut s, &mut lo, 1.0, 1e-300);
+        }
+        assert!(s < -900);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, 1.0);
+        assert_eq!((q, s, lo), (1.0, 0, 0.0));
+    }
+
+    /// A sum kept at no power of two of its own: `q` is the plain
+    /// `λ² q + w²`, `lo` holds what that rounding left out, and a decay
+    /// ages `lo` as it ages the sum.
+    #[test]
+    fn a_plain_pair_is_the_sum_and_its_rounding() {
+        let (mut q, mut lo) = (0.0, 0.0);
+        add_pair_plain(&mut q, &mut lo, 1.0, ldexp(1.0, 30));
+        add_pair_plain(&mut q, &mut lo, 1.0, 1.0);
+        assert_eq!((q, lo), (ldexp(1.0, 60), 1.0));
+        add_pair_plain(&mut q, &mut lo, 1.0, 1.0);
+        assert_eq!((q, lo), (ldexp(1.0, 60), 2.0));
+        add_pair_plain(&mut q, &mut lo, 0.5, 3.0);
+        assert_eq!((q, lo), (ldexp(1.0, 58) + 9.0, 0.5));
+        add_pair_plain(&mut q, &mut lo, 0.25, 0.0);
+        assert_eq!((q, lo), (ldexp(1.0, 54), 0.03125));
+    }
+
+    /// The pairs' bound is `k |lo_u| + k² u Q`, `u = ε/2`, plus the two
+    /// differences': at `k = 4`, `lo_u = -8`, `Q = 2^60` and differences
+    /// `2^10` and `20`, `32 + 2^11 + 2^10 + 20`.
+    #[test]
+    fn the_pairs_bound_is_each_rounding_it_names() {
+        let q = ldexp(1.0, 60);
+        let (got, bound) =
+            window_pair(q, Some(12.0), q - ldexp(1.0, 10), Some(-8.0), 1.0, Some(4)).unwrap();
+        assert_eq!((got, bound), (1044.0, 32.0 + 2048.0 + 1024.0 + 20.0));
+    }
+
+    /// A window's sum keeps a digit strictly above `64 ε` of its bound, or
+    /// of the live sum it was taken from, and not at it.
+    #[test]
+    fn a_window_keeps_a_digit_strictly_above_its_bound() {
+        let at = ldexp(1.0, 52);
+        let above = f64::from_bits(64.0f64.to_bits() + 1);
+        assert!(!pair_keeps_digit(64.0, at));
+        assert!(pair_keeps_digit(above, at));
+        assert!(!window_keeps_digit(64.0, at));
+        assert!(window_keeps_digit(above, at));
+    }
+
+    /// Kish's count `W² / (q 4^s)` in closed form at scale 0 and either
+    /// side of it; 0 for a weight that is 0 or subnormal (its last bits
+    /// are gone), and none where the sum is not above 0.
+    #[test]
+    fn a_count_is_the_weight_squared_over_the_sum() {
+        assert_eq!(count(6.0, 4.0, 0), Some(9.0));
+        assert_eq!(count(3.0, 9.0, -2), Some(16.0));
+        assert_eq!(count(12.0, 4.0, 2), Some(2.25));
+        assert_eq!(count(0.0, 4.0, 0), Some(0.0));
+        assert_eq!(count(0.0, 4.0, 3), Some(0.0));
+        let tiny = 5e-324;
+        assert_eq!(count(tiny, 1.0, -1074), Some(0.0));
+        assert_eq!(count(f64::MIN_POSITIVE, 1.0, -1022), Some(1.0));
+        for q in [0.0, -1.0] {
+            for s in [0, 3] {
+                assert_eq!(count(1.0, q, s), None, "q {q}, s {s}");
+                assert_eq!(count(tiny, q, s), None, "q {q}, s {s}");
+            }
+        }
+    }
+
+    /// `Q / W`, `Q = q 4^s`, is the weight of a row in Kish's sense: none
+    /// where either is not above 0, where `W` is subnormal, and, for the
+    /// share, where the ratio is not a positive double.
+    #[test]
+    fn a_rows_weight_is_the_sum_over_the_weight() {
+        for (w, q, s, want) in [
+            (4.0, 8.0, 0, 2.0),
+            (8.0, 4.0, 2, 8.0),
+            (2.0, 4.0, -2, 0.125),
+        ] {
+            assert_eq!(per_weight(w, q, s), Some(want), "{w} {q} {s}");
+            assert_eq!(share_of(q, s, w), Some(want), "{w} {q} {s}");
+        }
+        for (w, q) in [(0.0, 1.0), (-1.0, 1.0), (1.0, 0.0), (1.0, -1.0)] {
+            assert_eq!(per_weight(w, q, 0), None, "{w} {q}");
+            assert_eq!(share_of(q, 0, w), None, "{w} {q}");
+        }
+        assert_eq!(per_weight(5e-324, 1.0, -1074), None);
+        assert!(per_weight(f64::MIN_POSITIVE, 1.0, -1022).is_some());
+        // Past the doubles above and below.
+        assert_eq!(share_of(1e300, 0, 1e-300), None);
+        assert_eq!(share_of(1e-300, 0, 1e300), None);
+    }
+
+    /// The sum as a double is `q 4^s`.
+    #[test]
+    fn a_sums_value_is_q_at_its_power_of_four() {
+        assert_eq!(value(3.0, 3), 192.0);
+        assert_eq!(value(192.0, -3), 3.0);
+        assert_eq!(value(5.0, 0), 5.0);
+        assert_eq!(value(1.0, -600), 0.0, "below the doubles");
+    }
+
+    /// A window's size where its sum of squares keeps no digit is the rows
+    /// learned since the snapshot (`W² / n` for a sum of that size), and
+    /// none without a count or without a row.
+    #[test]
+    fn a_window_without_a_digit_reads_its_count_of_rows() {
+        assert_eq!(window_rows(9, Some(5)), Some(4.0));
+        assert_eq!(window_rows(9, Some(9)), Some(0.0));
+        assert_eq!(window_rows(9, None), None);
+        assert_eq!(window_sum(10.0, (7.0, true), 6, Some(2)), 7.0);
+        assert_eq!(window_sum(10.0, (7.0, false), 6, Some(2)), 25.0);
+        assert_eq!(window_sum(10.0, (7.0, false), 6, Some(6)), 0.0);
+        assert_eq!(window_sum(10.0, (7.0, false), 6, None), 0.0);
+    }
+
+    fn kept(q: &[f64], s: &[i32]) -> Squares {
+        Squares {
+            q: q.to_vec(),
+            s: s.to_vec(),
+        }
+    }
+
+    /// Weights that are no weight (0, negative, not finite) start a count
+    /// at 0, at no power of two.
+    #[test]
+    fn a_set_started_from_no_weight_is_empty() {
+        for w in [0.0, -1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(Squares::as_counts(&[w]), kept(&[0.0], &[0]), "{w}");
+        }
+    }
+
+    /// The set is kept while asked for: off empties it, on starts it from
+    /// the weights as counts, and on again leaves the sums as they are.
+    #[test]
+    fn a_set_is_kept_while_the_floor_reads_it() {
+        let mut sq = Squares::default();
+        assert!(!sq.is_on() && squares_off(&sq));
+        sq.set_on(false, &[2.0]);
+        assert!(!sq.is_on());
+        sq.set_on(true, &[2.0]);
+        assert_eq!(sq, Squares::as_counts(&[2.0]));
+        assert!(sq.is_on() && !squares_off(&sq));
+        sq.set_on(true, &[9.0]);
+        assert_eq!(sq, Squares::as_counts(&[2.0]));
+        sq.set_on(false, &[9.0]);
+        assert_eq!(sq, Squares::default());
+    }
+
+    /// Two rows of weight 3 are a Kish size of 2 (`36 / 18`): a floor reads
+    /// that size where the sums are kept, the one the row already holds
+    /// where it holds one, and the weight where they are not kept.
+    #[test]
+    fn a_floor_reads_the_size_where_the_sums_are_kept() {
+        let off = Squares::default();
+        assert!(off.meets(0, 2.0, 2.0));
+        assert!(!off.meets(0, 1.99, 2.0));
+        assert!(!off.meets_reported(&[5.0], 0, 2.0, 3.0));
+        let on = kept(&[18.0], &[0]);
+        assert!(on.meets(0, 6.0, 2.0));
+        assert!(!on.meets(0, 6.0, 3.0));
+        assert!(on.meets_reported(&[], 0, 6.0, 2.0));
+        assert!(!on.meets_reported(&[], 0, 6.0, 3.0));
+        assert!(on.meets_reported(&[5.0], 0, 6.0, 3.0));
+        assert!(!on.meets_reported(&[1.0], 0, 6.0, 2.0));
+    }
+
+    /// The sizes are written out where the sums are kept, and `out` is left
+    /// empty where they are not.
+    #[test]
+    fn sizes_are_written_where_the_sums_are_kept() {
+        let mut out = vec![7.0];
+        assert!(!Squares::default().counts_into(&[6.0], &mut out));
+        assert!(out.is_empty());
+        let mut out = vec![7.0];
+        assert!(kept(&[18.0, 0.0], &[0, 0]).counts_into(&[6.0, 0.0], &mut out));
+        assert_eq!(out, [2.0, 0.0]);
+    }
+
+    /// Each operation on a set moves only its own tracker's sum: a row
+    /// carried adds its square after the decay, one not carried decays
+    /// alone, `clear` starts the tracker again, and `decay` adds no row.
+    #[test]
+    fn each_tracker_is_aged_by_its_own_rows() {
+        let mut sq = kept(&[4.0, 4.0], &[0, 0]);
+        sq.age(|j| j == 0, 0.5, 3.0);
+        assert_eq!(sq, kept(&[10.0, 1.0], &[0, 0]));
+        sq.add_to(1, 1.0, 2.0);
+        assert_eq!(sq, kept(&[10.0, 5.0], &[0, 0]));
+        sq.decay(0, 0.5);
+        assert_eq!(sq, kept(&[2.5, 5.0], &[0, 0]));
+        sq.clear(1);
+        assert_eq!(sq, kept(&[2.5, 0.0], &[0, 0]));
+        assert_eq!(sq.count(0, 5.0), 10.0);
+        assert_eq!(sq.count(1, 5.0), 0.0);
+        assert_eq!(sq.share(0, 5.0), Some(0.5));
+        assert_eq!(sq.share(1, 5.0), None);
+    }
+
+    /// The sums are the weights' own only where every tracker's sum is its
+    /// weight to the bit at no power of two, one a weight.
+    #[test]
+    fn sums_that_are_the_weights_say_nothing_more() {
+        let sq = kept(&[1.0, 2.0], &[0, 0]);
+        assert!(sq.is_weights(&[1.0, 2.0]));
+        assert!(!sq.is_weights(&[1.0, 3.0]));
+        assert!(!sq.is_weights(&[1.0]));
+        assert!(!sq.is_weights(&[1.0, 2.0, 3.0]));
+        assert!(!kept(&[1.0], &[1]).is_weights(&[1.0]));
+        assert!(sq.is_weight(0, 1.0) && sq.is_weight(1, 2.0));
+        assert!(!sq.is_weight(1, 1.0));
+        assert!(!kept(&[1.0], &[1]).is_weight(0, 1.0));
+    }
+
+    /// A loaded set is whole: none kept, or one sum a tracker, each at
+    /// least 0, finite, at a power of two a weight makes.
+    #[test]
+    fn a_loaded_set_is_whole() {
+        assert!(Squares::default().fits(3));
+        assert!(kept(&[0.0, 2.0], &[0, 1200]).fits(2));
+        assert!(!kept(&[0.0, 2.0], &[0, 0]).fits(3));
+        for bad in [-1.0, f64::INFINITY, f64::NAN] {
+            assert!(!kept(&[2.0, bad], &[0, 0]).fits(2), "{bad}");
+        }
+        assert!(!kept(&[2.0, 2.0], &[0, 1201]).fits(2));
+        assert!(scale_fits(1200) && scale_fits(-1200));
+        assert!(!scale_fits(1201) && !scale_fits(-1201));
+        assert!(is_zero(&0) && !is_zero(&1) && !is_zero(&-1));
+    }
+
+    /// A sum written at its power of two loads as it was; one at a power no
+    /// weight makes is refused.
+    #[test]
+    fn a_sum_loads_at_the_power_it_was_written_at() {
+        for k in [
+            KishSum { q: None, s: 0 },
+            KishSum { q: Some(2.0), s: 0 },
+            KishSum {
+                q: Some(2.0),
+                s: -600,
+            },
+        ] {
+            let bytes = rmp_serde::to_vec(&k).unwrap();
+            assert_eq!(rmp_serde::from_slice::<KishSum>(&bytes).unwrap(), k);
+        }
+        let bytes = rmp_serde::to_vec(&(2.0, 5000)).unwrap();
+        assert!(rmp_serde::from_slice::<KishSum>(&bytes).is_err());
+        let missing = rmp_serde::to_vec(&[None::<f64>]).unwrap();
+        assert!(rmp_serde::from_slice::<Squares>(&missing).is_err());
     }
 }

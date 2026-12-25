@@ -731,6 +731,10 @@ fn alternating(x: &mut [f64]) {
 }
 
 #[cfg(test)]
+#[path = "condition_mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 #[path = "condition_tests.rs"]
 mod tests;
 

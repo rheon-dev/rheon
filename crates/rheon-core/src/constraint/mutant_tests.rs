@@ -34,7 +34,8 @@ fn grouped(v: [f64; 3], want: f64, lo: [f64; 3], hi: [f64; 3], r: [f64; 3]) -> [
 #[test]
 fn the_sum_is_met_by_the_softest_coordinate_that_can_take_it() {
     const INF: f64 = f64::INFINITY;
-    let cases: [([f64; 3], f64, [f64; 3], [f64; 3], [f64; 3]); 4] = [
+    type Case = ([f64; 3], f64, [f64; 3], [f64; 3], [f64; 3]);
+    let cases: [Case; 4] = [
         // A breakpoint exactly on the sum.
         (
             [0.0, -1e152, 0.5],

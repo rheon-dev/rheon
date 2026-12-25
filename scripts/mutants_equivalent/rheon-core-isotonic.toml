@@ -1,0 +1,104 @@
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/exact.rs"
+function = "order"
+mutation = "replace > with >="
+line_has = "Some(&v) if v > 0.0 => 1,"
+why = """`grow` drops every zero component (`err != 0.0`, `q != 0.0`), so \
+`d.last()` is `None`, the exact sum being 0, or a component that is not 0: \
+`v > 0.0` and `v >= 0.0` agree on each (a NaN fails both alike)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/exact.rs"
+function = "order"
+mutation = "replace < with <="
+line_has = "Some(&v) if v < 0.0 => -1,"
+why = "as above: `d.last()` is never 0, so `v < 0.0` and `v <= 0.0` agree (a NaN fails both alike)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::inserted"
+mutation = "replace - with +"
+line_has = "let (a, b) = (self.of(lo).min(k), self.of(hi - 1).max(k) + 1);"
+columns = [54]
+why = """`hi - 1` only bounds how many blocks beside the point are formed \
+again; each block's sums are taken from its points whenever it is formed, \
+and the blocks past the edit are blocks of the exact fit, which \
+pool-adjacent-violators over their points forms as themselves, so forming \
+one more block again leaves every start, weight and sum the same to the \
+bit, and costs only the work (`the_repaired_fit_is_the_fit_formed_in_full_after_every_row` \
+and `a_repaired_fit_is_the_exact_fit_after_every_edit` hold either way)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::inserted"
+mutation = "replace - with /"
+line_has = "let (a, b) = (self.of(lo).min(k), self.of(hi - 1).max(k) + 1);"
+columns = [54]
+why = "as above: `hi / 1` is `hi`, one row past the point, so at most one more block is formed again, as itself"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::read"
+mutation = "replace - with +"
+line_has = "return at(n - 1);"
+columns = [25]
+why = """`at(i)` reads the block holding row `i`, and no block begins past row \
+`n - 1`, so every `i` from `n - 1` on is in the last block: `n + 1` reads \
+the block `n - 1` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::read"
+mutation = "replace - with /"
+line_has = "return at(n - 1);"
+columns = [25]
+why = "as above: `n / 1` is `n`, past the last row, in the last block"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "line"
+mutation = "replace * with /"
+line_has = "r = slope * (x - x1) + y1;"
+columns = [19]
+why = """this second try runs only where the first, `slope * (x - x0) + y0`, \
+is NaN, which with `x - x0` above 0 takes a slope that is 0 (a width that \
+overflowed to infinity, so `x - x0` is infinity too, and `x - x1` is then \
+finite) or infinite (an infinite end or a rise that overflowed, over a \
+finite width, so `x - x1` is finite); `x - x1` is below 0 and not 0, so \
+`0 * d` and `0 / d` are both a zero and `inf * d` and `inf / d` the same \
+infinity (the slope NaN gives NaN either way)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.windowed() || self.ring.is_some() {"
+why = "a state holds a ring exactly where its settings are windowed: `new` makes it so and `has_shape` refuses a restored state where it is not"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::has_shape"
+mutation = "replace - with /"
+line_has = "(1..n).all(|i| (t.x[i - 1], t.v[i - 1]) <= (t.x[i], t.v[i]))"
+why = """a windowed state's rows are also held to the ring's rows sorted by `(x, y)`, to the bit, which refuses whatever order this clause would"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace > with >="
+line_has = "if n > 1 {"
+why = "`n` of 0 has returned, and at `n` of 1 the write to `r[1]` is in bounds (`r` holds `n + 1`) and never read: the backward fill reads `r[0]` alone"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "isotonic"
+mutation = "replace > with >="
+line_has = "if lo > f64::NEG_INFINITY || hi < f64::INFINITY {"
+why = "`lo >= -inf` is every `lo`, so the clip always runs, and a clip to infinite ends leaves a finite value as it is (the pooled values are finite: rows are)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "isotonic"
+mutation = "replace < with <="
+line_has = "if lo > f64::NEG_INFINITY || hi < f64::INFINITY {"
+why = "`hi <= inf` is every `hi`, so the clip always runs, and a clip to infinite ends leaves a finite value as it is (the pooled values are finite: rows are)"

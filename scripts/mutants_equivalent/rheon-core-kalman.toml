@@ -1,0 +1,591 @@
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "NoiseBasis::add"
+mutation = "replace > with >="
+line_has = "if self.e2.len() < PRIOR_ROWS && v > 0.0 && v.is_finite() && w > 0.0 && w.is_finite() {"
+why = """neither is ever 0 here: `step` hands a row's squares only where \
+it observes a target, at a weight above 0 (`obs`), each square filtered \
+above 0; and under `share_p` the mean of `n` squares, each at least \
+`2^-1074`, is at least `2^-1074` -- their sum, rounded up the way each \
+partial sum is, is at least `n · 2^-1074`, itself a double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "NoiseBasis::noise"
+mutation = "replace > with >="
+line_has = "(v > 0.0 && v.is_finite()).then_some(v)"
+why = """`v` is a median of squares that `add` and the loader's \
+`is_valid` hold above 0, over `CHI2_1_MEDIAN` < 1: it is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "NoiseBasis::noise"
+mutation = "replace && with ||"
+line_has = "(v > 0.0 && v.is_finite()).then_some(v)"
+why = """`v` is above 0 (as `replace > with >=` here), so the mutant differs \
+only at `v = inf`: a loaded basis of squares near `f64::MAX` (a stream's \
+are `y²` of usable targets, at most `1e200`, `b` being 0 while `P` waits \
+for them). Its `Some(inf)` reaches `size_slots`, whose prior `p0 · inf` \
+is not a finite number and sizes nothing -- what `None` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::pred_var"
+mutation = "replace > with >="
+line_has = "if own > 0.0 && mean > 0.0 {"
+why = """the second operand only (`mean > 0.0`, column 46; `own > 0.0` is \
+caught): `own` is one of the residual variances `mean` averages, so \
+where `own > 0` holds `mean` is a mean of numbers above 0, at least \
+`2^-1074`, and `> 0`, `>= 0` agree; where it fails the line is false \
+either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::coupling"
+mutation = "replace || with &&"
+line_has = "if !self.cfg.standardize || !self.cfg.fit_intercept || self.cfg.revert_half_life.len() == 1"
+why = """either `&&` lets through only cases whose coupling is 0: without \
+`standardize` or without an intercept every shift `c_i` is 0 (`map_into` \
+writes 0, and `step`'s kept map stays 0 without `standardize`), and with \
+one reversion half-life every `phi_i` is `phi_0`; so each `g_i = c_i \
+(phi_0 − phi_i)` is ±0, `any` stays false and `coupling` returns false, \
+its `g` a scratch no one reads then"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::add_process_noise"
+mutation = "replace * with /"
+line_has = """if i < off {
+                if !open {
+                    p[i * k + i] += qd;"""
+why = """the branch runs for `i < off`, the intercept's slot `i = 0` alone, \
+where `i * k + i` and `i / k + i` are both 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::add_process_noise"
+mutation = "replace + with *"
+line_has = """if i < off {
+                if !open {
+                    p[i * k + i] += qd;"""
+why = "as `replace * with /` here: at `i = 0`, `i * k * i` is 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::add_process_noise"
+mutation = "replace + with -"
+line_has = """if i < off {
+                if !open {
+                    p[i * k + i] += qd;"""
+why = "as `replace * with /` here: at `i = 0`, `i * k - i` is 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::covariance_now"
+mutation = "replace || with &&"
+line_has = "if !self.cfg.standardize || i < off {"
+why = """the mutant sends to the arrowhead below the two cases the original \
+adds on the diagonal, and there the arrowhead is the diagonal: without \
+`standardize` and in the intercept's slot `map_into` gives `a = 1` and \
+`c = 0`, so `v = 0`, the corner and the off-diagonal terms add ±0 to \
+entries that hold a number, and the diagonal takes `qd / (1 · 1)`, the \
+same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_quad"
+mutation = "replace && with ||"
+line_has = "if coupled && i > 0 {"
+why = """the mutant adds `g_i z_0` where the original does not -- in every \
+slot when `coupled` is false and in the intercept's when it is true -- \
+and `g_i` is ±0 there: `g` starts at zeros, `coupling` writes `g_0 = 0`, \
+and it returns false before writing or with every `g_i` ±0; `±0 + \
+phi_i z_i` is `phi_i z_i`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_quad"
+mutation = "replace > with >="
+line_has = "if coupled && i > 0 {"
+why = """the mutant takes the coupled branch in the intercept's slot too, \
+where it adds `g_0 z_0` to `phi_0 z_0`: `coupling` writes `g_0 = 0` \
+before it can return true, and `z_0` is the intercept's 1, so the term \
+is `+0` and the sum `phi_0 z_0`'s double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_quad"
+mutation = "replace * with /"
+line_has = "g[i] * za[0] + phi[i] * za[i]"
+why = """the first `*` only (column 30; the second is caught): `za[0]` is \
+the intercept's 1 -- `anchored` passes the intercept's slot through as \
+given, and the coupling exists only with an intercept -- so `g_i / 1` is \
+`g_i · 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::coef_variance_of"
+mutation = "replace * with +"
+line_has = """if i < off {
+                    p[i * k + i]"""
+why = """the branch runs only for `i < off`, the intercept's slot `i = 0`, \
+and with an intercept `out[0]` is written again below, as `v' P v`, \
+before anything reads it; the index the mutant reads, `0 + k + 0`, is \
+inside `P`, which is `k × k` with `k ≥ 2`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::coef_variance_of"
+mutation = "replace * with /"
+line_has = """if i < off {
+                    p[i * k + i]"""
+why = "as `replace * with +` here: at `i = 0` the index is 0, and `out[0]` is written again below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::coef_variance_of"
+mutation = "replace + with *"
+line_has = """if i < off {
+                    p[i * k + i]"""
+why = "as `replace * with +` here: at `i = 0` the index is 0, and `out[0]` is written again below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::coef_variance_of"
+mutation = "replace + with -"
+line_has = """if i < off {
+                    p[i * k + i]"""
+why = "as `replace * with +` here: at `i = 0` the index is 0, and `out[0]` is written again below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::own_noise_ratio"
+mutation = "replace > with >="
+line_has = "if own > 0.0 && mean > 0.0 {"
+why = """the second operand only (`mean > 0.0`, column 30; `own > 0.0` is \
+caught), as in `pred_var`: `own` is one of the residual variances \
+`mean` averages, so where `own > 0` holds `mean` is a mean of numbers \
+above 0, at least `2^-1074`, and `> 0`, `>= 0` agree; where it fails \
+the line is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::step_row_into"
+mutation = "replace > with >="
+line_has = "if n > 0.0 {"
+why = """`n` counts the row's squares; at `n = 0` there are none, their sum \
+is 0, and the mutant hands the shared basis `0 / 0`, NaN, which \
+`NoiseBasis::add` keeps out as it keeps out every square not above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::is_live"
+mutation = "replace Kalman::is_live -> bool with true"
+line_has = """fn is_live(&self, i: usize) -> bool {
+        if self.factor() {"""
+why = """`step` reads its slots through `mark_live`, not this wrapper; the \
+readouts (`predict`, `pred_var`, the error inflations, `coef_variance`) \
+call it only to choose a dead slot's coordinate, the anchor's or the \
+moments', and to let `coupling` give it a `g_i`. A dead slot is one whose \
+`b_i` is 0 in every target and whose `P` row is 0 (the factor's `C` row \
+all 0, or a covariance-form diagonal 0, whose row the end-of-row \
+definiteness repair has emptied), and `b_i` is never -0, as it starts at \
++0 and moves only by sums and positive factors. So its coordinate, finite \
+either way (an input within 1e100 over a scale of at least \
+`sqrt(2^-1074)` or 1), and `g_i` (finite) only multiply zeros into sums \
+that start at +0 or hold the intercept's `1 * b_0`, never -0; `map_into`'s \
+`a` and `c` do not read `live`, only its drift does, which these callers \
+drop. A probe of 64 standardized settings (both forms, intercept or none, \
+units, share_p, per-slot reversion, obs_var) over 120 rows with features \
+constant and then not, 8,184 dead-slot reads, gave every readout and \
+prediction the same bits with the mutant (2026-11-20)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::readout_weight"
+mutation = "replace > with >="
+line_has = "if n > 0.0 && v > 0.0 && v.is_finite() {"
+columns = [14]
+why = """`n >= 0` beside `v > 0 && v.is_finite()`: at `n = 0`, `v = w / n` is \
+NaN or infinite, so the later conjuncts fail and 1 is returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace * with /"
+line_has = "let mut v_q = q_eff[0] * z_cur[0];"
+why = """the line runs for the intercept's slot (`i < off`), whose current \
+coordinate `z_cur[0]` is the intercept's 1 -- `standardized_into` passes a \
+slot under `off` through as given -- so `q_eff[0] / 1` is `q_eff[0] · 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace || with &&"
+line_has = "if self.cfg.coef_prior.is_none() || !self.cfg.standardize {"
+why = """the mutant calls `prior_offset` where the original returns none: with \
+no `coef_prior`, or unstandardized, it returns 0.0 (it filters on both), and \
+`v += 0.0` is `v` but for the sign of a zero, which `==` and the output \
+cannot tell (`-0.0 + 0.0` is `+0.0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/forms.rs"
+function = "safe_norm"
+mutation = "replace > with >="
+line_has = "        if a > big {"
+why = "where `a` equals `big`, storing it changes nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::step_as"
+mutation = "replace > with >="
+line_has = "                if n > 0.0 {"
+why = """with no square to sum, `n` is 0 and so is the sum, and `NoiseBasis::add` \
+keeps nothing of `0/0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "frob_norm"
+mutation = "replace > with >="
+line_has = "if a > big {"
+why = "at `a == big` the branch assigns the value `big` already holds"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_uncapped_active"
+mutation = "replace > with >="
+line_has = "g[i] = if diag[i] > 0.0 {"
+why = """at `diag[i] = 0` the slot has no variance: its row and column of the covariance (its column of the factor) are 0, so a coupling `g[i]` on it adds exactly 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if w.svd_u.nrows() != r_f || w.svd_u.ncols() != r_f {"
+columns = [43]
+why = """`svd_u` is only ever built square, `r_f` by `r_f`, so its two comparisons are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace += with -="
+line_has = "*dst += up * val;"
+why = """`u_row` starts at 0 and is read only by its norm, so its negation, exact in floating point, gives the same `pre`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "if (0..r).any(|i| !(w.p_act[i * r + i] > 0.0 && w.p_act[i * r + i].is_finite())) {"
+why = """an active slot is a sized one, `p_ii != 0`, so `p_ii >= 0` and `p_ii > 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace + with -"
+line_has = "if (0..r).any(|i| !(w.p_act[i * r + i] > 0.0 && w.p_act[i * r + i].is_finite())) {"
+columns = [75]
+why = """only which element of a row is asked whether it is finite: any element of `p_act` that is not reaches `p_cur`, whose own finiteness check takes the same fallback before anything reads it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with /"
+line_has = "if (0..r).any(|i| !(w.p_act[i * r + i] > 0.0 && w.p_act[i * r + i].is_finite())) {"
+columns = [71]
+why = """as `+ with -` on this line: the finiteness is checked again on all of `p_cur`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace && with ||"
+line_has = "if f2.is_finite() && f2 > 0.0 {"
+why = """`f` is 2 to a positive power, so `f2 > 0`. The step runs only under a finite cap, which every caller checks, so where `f2` is infinite `inf_norm * f2` is infinite or NaN, not within the cap, and the shortcut is not taken either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "let f_lim = if row_max > 0.0 {"
+why = """at `row_max = 0` the other branch gives `1e280 / 0 = inf`, and its `min(1e140)` is the same 1e140"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "&& f2 > 0.0"
+why = """`f` is 2 to a finite or infinite power above 0, so `f2` is above 0 and `>` and `>=` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "if row_sum > inf_norm {"
+why = """at a tie the branch assigns the value `inf_norm` already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "} else if w.f_vec.iter().all(|&f| f.is_finite() && f > 0.0) {"
+why = """every `f` is 2 to a power above 0, so `> 0` and `>= 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if w.evd_a.nrows() != r_f || w.evd_a.ncols() != r_f {"
+why = """`evd_a` is only ever built square, `r_f` by `r_f`, so its two comparisons are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "let f_lim = if diag_max > 0.0 {"
+why = """at `diag_max = 0` the other branch gives `sqrt(1e280 / 0) = inf`, and its `min(1e70)` is the same 1e70"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace + with *"
+line_has = "for q_i in (p_i + 1)..r {"
+why = """`p_i * 1` adds only the diagonal to the averaging loop, and `0.5 (a + a)` is `a` exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "delete !"
+line_has = "if !uniform && let Some(s) = self.smoother.as_deref_mut() {"
+why = """the only caller loads a state, whose smoother has no per-row scratch yet, and `mark_nonuniform` writes only that scratch: nothing either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace > with >="
+line_has = "if !elapsed.iter().any(|&e| e > 0.0) || self.cfg.validate().is_err() {"
+why = """with every span 0 the mutant goes on to the loop, which skips each, after building scratch the next step builds again"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace && with ||"
+line_has = "let coupled = if self.cfg.standardize && self.cfg.fit_intercept && !open {"
+why = """the mutant admits an open intercept or a filter without `standardize` or an intercept. Without `standardize` or an intercept `map_c` is 0, so nothing couples; an open intercept comes only with a covariance nothing has sized, since a slope is sized only by a row that observes its target, whose diffuse step sizes the intercept too, and the loop skips an unsized covariance"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace > with >="
+line_has = "if ph > 0.0 {"
+why = """at `ph = 0` the inverse is infinite, which `inv.is_finite()` refuses next"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::variance_of"
+mutation = "replace > with >="
+line_has = "if own > 0.0 && mean > 0.0 {"
+columns = [38]
+why = """the mean is of the noises above 0, so where `own > 0` it counts `own` and is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/innovation.rs"
+function = "gaussian_innovation"
+mutation = "replace > with >="
+line_has = "if !(s_abs > 0.0 && s_abs.is_finite() && nu.is_finite()) {"
+why = """at `s_abs = 0`, `sd = 0` and both `nu / sd` and `log 0` are infinite or NaN, which `a_number_or_none` returns as NaN, as the refusal does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/innovation.rs"
+function = "Kalman::prior_offset_now"
+mutation = "replace || with &&"
+line_has = "if self.cfg.coef_prior.is_none() || !self.cfg.standardize {"
+why = """`prior_offset` itself returns 0 without a prior or without `standardize`, so the early return only saves the work"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "let held = self.cfg.coef_prior.is_some() && self.cfg.standardize;"
+why = """the offset is `prior_offset`'s, which is 0 without a prior or without `standardize`, so `held` adds 0 wherever the mutant alone holds it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "if self.cfg.q.is_some() && !noise.is_nan() {"
+why = """the mutant only computes `q` where nothing reads it: `q` is added only under `cfg.q` with a noise that is a number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace < with =="
+line_has = "if qd == 0.0 || !sized_slots[i] || (open && i < off) {"
+why = """`forecasts_into` runs only for a target with a prediction, which has weight; its diffuse intercept was sized on the first row that observed it, so `open` is false and the parenthesis is false whatever `i` is compared with"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace < with >"
+line_has = "if qd == 0.0 || !sized_slots[i] || (open && i < off) {"
+why = """`forecasts_into` runs only for a target with a prediction, which has weight; its diffuse intercept was sized on the first row that observed it, so `open` is false and the parenthesis is false whatever `i` is compared with"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace < with <="
+line_has = "if qd == 0.0 || !sized_slots[i] || (open && i < off) {"
+why = """`forecasts_into` runs only for a target with a prediction, which has weight; its diffuse intercept was sized on the first row that observed it, so `open` is false and the parenthesis is false whatever `i` is compared with"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace || with &&"
+line_has = "if !self.cfg.standardize || i < off {"
+why = """the mutant sends an unstandardized slot or the intercept down the coupled path, where `a = 1` and `c = 0` make every coupling term 0 and the variance `qd`: the same numbers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "if off == 1 && !open {"
+why = """without an intercept `c` is 0, so the coupling terms are 0, and `open` is never true here (see `i < off` above)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with +"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with +"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with +"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with /"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with /"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with /"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace != with =="
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with +"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with +"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with +"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with /"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with /"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with /"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace != with =="
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace != with =="
+line_has = "if w.tmp.len() != k {"
+why = """the pass follows a link, which left `tmp` holding every target's `k` prior coefficients, at least `k`: the pass reads its first `k`, and the mutant resizes only where the length is `k` already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::link"
+mutation = "replace > with >="
+line_has = "if self.se && k > 0 {"
+why = """a filter has at least one slot, so `k > 0` and `k >= 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Kalman::smooth_observe_in"
+mutation = "replace < with <="
+line_has = "if s.row.uniform_discount.len() < s.rings.len() {"
+why = """at equal lengths the resize changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::repair_discount_gain"
+mutation = "replace > with >="
+line_has = "if ev > 0.0 {"
+why = """an eigenvalue of 0 adds `0 · v vᵀ`, which is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::repair_discount_gain"
+mutation = "replace * with /"
+line_has = "p_phi[c * n + r] = v;"
+why = """`c / n` is 0, so the mutant's write lands in row 0, past its diagonal or on it with its own value: only upper entries of `p_phi` differ, and they reach nothing but the upper triangle of `diff`, of which the eigensolver reads the lower alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth/span.rs"
+function = "Kalman::span_values_into"
+mutation = "replace > with >="
+line_has = "let rev = count > 1;"
+why = """with one observation closed, its targets are pushed in reverse and the slice just pushed is then reversed, which leaves them in the order `false` gives"""

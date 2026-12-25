@@ -654,3 +654,7 @@ mod tests {
         assert!(m[1] > 0.8999 && hs.holds(&m, 1e-12), "{m:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "linalg_tests_o.rs"]
+mod tests_o;

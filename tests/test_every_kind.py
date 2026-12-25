@@ -13,6 +13,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from data import one_factor
 from kinds import CLASSIFIERS
 from rheon import polars as rp
 from test_model_registry import MINIMAL, _build
@@ -35,6 +36,8 @@ def frame_for(name: str, n: int = 240) -> pl.DataFrame:
         df = df.with_columns(y=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
     if name == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
+    if name == "dynamic_factor":
+        df = one_factor(df)
     return df
 
 
