@@ -1049,7 +1049,8 @@ fn the_start_grid_moves_a_share_of_the_level_onto_the_inputs() {
 }
 
 /// Two parameters in units a million times apart, uncorrelated, are told
-/// apart.
+/// apart. Much further apart the product of the two diagonals leaves a
+/// double's range and they read as collinear, a fault filed as PLAN 1064.
 #[test]
 fn collinearity_reads_each_parameter_in_its_own_unit() {
     assert!(!collinear(&[1.0, 0.0, 0.0, 1e-12], 2, 2));
@@ -1179,7 +1180,9 @@ fn a_figarch_starts_statistic_and_gate_are_their_definitions() {
 /// A GARCH-type start's statistic is its likelihood's over the null's at
 /// Kish's scale, over the larger of the kurtosis and Satterthwaite factors
 /// under normal innovations and 1 under a t; its gate and its inputs'
-/// collinearity are those of its own information.
+/// collinearity are read from its own information. The gate's and the
+/// collinearity rule's own answers have their own tests: this one holds only
+/// that the fit passes them that information.
 #[test]
 fn a_starts_statistic_and_gate_are_its_own_informations() {
     let mut s = 17u64;
@@ -1374,4 +1377,128 @@ fn a_start_without_inputs_is_never_collinear() {
     );
     assert!(collinear(&info.h, 4, 4), "the information is singular");
     assert!(!got.collinear);
+}
+
+/// A variance of 0 gives no information, though the slopes stay finite there.
+#[test]
+fn a_ts_information_is_none_at_a_variance_of_zero() {
+    let h = student_t_expected_info(
+        GarchVol::Garch,
+        3,
+        0,
+        &[[1.0, 1.0]],
+        &[],
+        1.0,
+        &[0.0, 0.0, 0.0, 6.0],
+    );
+    assert!(h.is_none(), "{h:?}");
+}
+
+/// The Satterthwaite scale does not move with a coordinate's unit, at units far
+/// from 1 and at weights far from 1.
+#[test]
+fn the_scale_reads_each_coordinate_in_its_own_unit() {
+    let h = [
+        2.0, 0.5, 0.2, 0.1, 0.5, 1.5, 0.3, 0.2, 0.2, 0.3, 1.2, 0.4, 0.1, 0.2, 0.4, 1.1,
+    ];
+    let j = [
+        9.0, 2.0, 1.0, 0.5, 2.0, 30.0, 3.0, 1.0, 1.0, 3.0, 7.0, 2.0, 0.5, 1.0, 2.0, 6.0,
+    ];
+    let pow2 = |e: i64| f64::from_bits(((1023 + e) as u64) << 52);
+    // coordinate 0 in a unit of `u`: its row and its column times `u`
+    let in_unit = |a: &[f64; 16], u: f64| -> Vec<f64> {
+        (0..16)
+            .map(|q| {
+                let times = |i: usize| if i == 0 { u } else { 1.0 };
+                a[q] * times(q / 4) * times(q % 4)
+            })
+            .collect()
+    };
+    let plain = kent_satterthwaite_scale(&h, &j, 4, 1, 1.0);
+    assert!(plain > 1.0, "{plain}");
+    let small = pow2(-332);
+    let got = kent_satterthwaite_scale(&in_unit(&h, small), &in_unit(&j, small), 4, 1, 1.0);
+    assert!((got - plain).abs() <= 1e-12 * plain, "{got} {plain}");
+    // a weight of `2^332` on every row: `H` takes it and `scale` gives it back
+    let (hs, js) = (in_unit(&h, small), in_unit(&j, small));
+    let weighed: Vec<f64> = hs.iter().map(|v| v * small).collect();
+    let one = kent_satterthwaite_scale(&hs, &js, 4, 1, 1.0);
+    let other = kent_satterthwaite_scale(&weighed, &js, 4, 1, pow2(332));
+    assert_eq!(one.to_bits(), other.to_bits(), "{one} {other}");
+}
+
+/// A sample of an EGARCH at `γ = −0.3`.
+fn sim_egarch(n: usize, seed: u64) -> Vec<[f64; 2]> {
+    let mut s = seed;
+    let mut u = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let mut lh = 0.0f64;
+    (0..n)
+        .map(|_| {
+            let z = (-2.0 * u().ln()).sqrt() * (2.0 * std::f64::consts::PI * u()).cos();
+            let y = (0.5 * lh).exp() * z;
+            lh = 0.15 * (z.abs() - (2.0 / std::f64::consts::PI).sqrt()) - 0.3 * z + 0.9 * lh;
+            [y, 1.0]
+        })
+        .collect()
+}
+
+/// On a short sample the EGARCH likelihood has several optima, and the start's
+/// grid, with a negative `γ` in it, reaches the highest that a fine grid of
+/// starts finds.
+#[test]
+fn a_short_egarch_start_reaches_the_higher_optimum() {
+    let rows = sim_egarch(96, 204);
+    let v = mean_square(&rows);
+    let scale = kish_scale(&rows);
+    let got = fit(
+        GarchVol::Egarch,
+        GarchDist::Normal,
+        false,
+        false,
+        0,
+        &rows,
+        &[],
+        v,
+        v,
+    )
+    .expect("a fit");
+    let f0 = constant_variance(GarchDist::Normal, &rows, v, v, OMEGA_FLOOR_FRAC * v, scale).f;
+    let set = set_of(GarchVol::Egarch, 0, 0.0);
+    let obj = |x: &[f64], grad: bool| {
+        if !egarch_start_admits(x, &rows, &[], 0, v) {
+            return Eval::bad(4);
+        }
+        likelihood(
+            GarchVol::Egarch,
+            GarchDist::Normal,
+            4,
+            0,
+            &rows,
+            &[],
+            v,
+            x,
+            grad,
+        )
+    };
+    let proj = |x: &[f64]| set.project(x);
+    let mut best = f64::NEG_INFINITY;
+    for a in [0.02, 0.1, 0.25] {
+        for g in [-0.4, -0.2, -0.1, 0.0, 0.1] {
+            for b in [0.5, 0.8, 0.95] {
+                let start = [vec![v.ln() * (1.0 - b), a, g, b]];
+                if let Some(found) = maximize(&obj, &proj, &start, &[1.0; 4], Some(&set)) {
+                    best = best.max(found.f);
+                }
+            }
+        }
+    }
+    let higher = 2.0 * (best - f0) * scale;
+    assert!(higher > 9.0, "{higher}");
+    let statistic = got.lr * got.lr_scale;
+    assert!(statistic >= higher - 1e-6, "{statistic} {higher}");
 }

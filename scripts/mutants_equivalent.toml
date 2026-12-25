@@ -5967,7 +5967,7 @@ file = "crates/rheon-core/src/garch/fit.rs"
 function = "kent_satterthwaite_scale"
 mutation = "replace > with >="
 line_has = "if tr1 > 0.0 &&"
-why = "`J` is a sum of outer products, so `M` has no eigenvalue below 0: a trace of 0 is `M = 0`, whose `0 / 0` the `max` takes to 1, the other branch's value"
+why = "`J` is a sum of outer products, so in exact arithmetic `M` has no eigenvalue below 0 and a trace of 0 is `M = 0`, whose `0 / 0` the `max` takes to 1, the other branch's value"
 
 [[equivalent]]
 file = "crates/rheon-core/src/garch/fit.rs"
@@ -5995,14 +5995,14 @@ file = "crates/rheon-core/src/garch/fit.rs"
 function = "figarch_likelihood_eval"
 mutation = "replace > with >="
 line_has = "if !(h > 0.0 && h.is_finite()) {"
-why = "`h` is never below `ω/(1 − β) > 0`; an `h` of 0 would make the likelihood not finite, which the check at the end refuses the same way"
+why = "they part only at `h = 0`, which makes the likelihood not finite, and the check at the end refuses it the same way"
 
 [[equivalent]]
 file = "crates/rheon-core/src/garch/fit.rs"
 function = "figarch_likelihood_eval"
 mutation = "replace && with ||"
 line_has = "if !(h > 0.0 && h.is_finite()) {"
-why = "an `h` of `∞` or NaN makes the likelihood not finite, which the check at the end refuses the same way"
+why = "an `h` of `∞` or NaN makes the likelihood not finite, and one below 0 makes its logarithm NaN, which the check at the end refuses the same way"
 
 [[equivalent]]
 file = "crates/rheon-core/src/garch/fit.rs"
@@ -6031,13 +6031,6 @@ function = "student_t_expected_info"
 mutation = "replace && with ||"
 line_has = "if !(i_ss > 0.0 && i_nn > 0.0"
 why = "`ν` is in `[2.05, 300]` here, where every one of the conditions holds (swept in a test), so any mix of `&&` and `||` of them is true"
-
-[[equivalent]]
-file = "crates/rheon-core/src/garch/fit.rs"
-function = "student_t_expected_info"
-mutation = "replace > with >="
-line_has = "if !(s > 0.0 && s.is_finite() && dl.iter()"
-why = "at `s = 0` the sensitivity `(1 + …)/s` is not finite, which the same condition refuses"
 
 [[equivalent]]
 file = "crates/rheon-core/src/garch/fit.rs"
@@ -6079,6 +6072,7 @@ file = "crates/rheon-core/src/garch/fit.rs"
 function = "params_se_identified"
 mutation = "replace || with &&"
 line_has = "if !fb.is_finite() || fb <= 0.0"
+columns = [32, 45]
 why = "`θ` is a fitted point, finite, and the feedback check above passed, so `fb` is finite and above 0; an `se_fb` of `∞` exceeds the cut all the same"
 
 [[equivalent]]
@@ -6121,7 +6115,7 @@ file = "crates/rheon-core/src/garch/fit.rs"
 function = "constant_variance"
 mutation = "replace * with +"
 line_has = "let sound = fit.decrement * scale <= SOUND_DECREMENT"
-why = "the decrement inside the set is never more than the fit's own, so the second term is true wherever the first is, and `d + s ≤ c` puts both below `c < 1`, where `d · s ≤ c` too"
+why = "in exact arithmetic the decrement inside the set is never more than the fit's own, so the second term is true wherever the first is, and `d + s ≤ c` puts both below `c < 1`, where `d · s ≤ c` too"
 
 [[equivalent]]
 file = "crates/rheon-core/src/garch/fit.rs"
