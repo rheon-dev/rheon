@@ -45,16 +45,17 @@ fn the_room_holds_the_first_try_and_the_frozen_sums() {
         let numbers = m * (m + 3) / 2;
         let rows = (2 * m).max(16) + numbers.div_ceil(wd);
         let need = 8 * (wd * rows) as u64;
-        let at = |cap| {
-            OrdinalCfg {
-                n_features: k,
-                n_classes: classes,
-                offset,
-                max_state_bytes: Some(cap),
-                ..OrdinalCfg::default()
-            }
-            .validate()
+        let cfg = |cap| OrdinalCfg {
+            n_features: k,
+            n_classes: classes,
+            offset,
+            max_state_bytes: Some(cap),
+            ..OrdinalCfg::default()
         };
+        // The room is the cap's whole rows, 8 bytes a number.
+        assert_eq!(cfg(need).room_rows(), rows as u32, "{k} {classes}");
+        assert_eq!(cfg(need - 1).room_rows(), rows as u32 - 1, "{k} {classes}");
+        let at = |cap| cfg(cap).validate();
         assert_eq!(at(need), Ok(()), "{k} {classes}");
         let err = at(need - 1).unwrap_err();
         assert!(
