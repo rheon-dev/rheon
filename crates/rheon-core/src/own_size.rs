@@ -107,21 +107,34 @@ pub(crate) fn after_late(m: f64, held: f64, weight: f64, age: f64) -> f64 {
     }
 }
 
-/// The decay the next step's row has already taken, where it is learned late
+/// The decay the next step's row has already taken, where it is learned
+/// late, and its age in clock units
 /// ([`crate::OnlineModel::hold_row_age`]). Not state: a copy starts without
 /// one, and two models are equal whatever they hold. The step takes it
 /// before it does anything else with the row, so it reaches no later one.
 #[derive(Debug, Default)]
-pub(crate) struct RowAge(Option<f64>);
+pub(crate) struct RowAge(Option<(f64, f64)>);
 
 impl RowAge {
-    /// Hold `age`; one not inside `(0, 1)` is a row in its place.
-    pub(crate) fn hold(&mut self, age: f64) {
-        self.0 = (age > 0.0 && age < 1.0).then_some(age);
+    /// Hold `age` and `clock`; an `age` not inside `(0, 1)` is a row in its
+    /// place, but for 1 at a `clock` above 0, a late row of a model that
+    /// decays nothing.
+    pub(crate) fn hold(&mut self, age: f64, clock: f64) {
+        let late = age > 0.0 && (age < 1.0 || (age == 1.0 && clock > 0.0));
+        self.0 = late.then_some((age, clock));
     }
 
+    /// The decay alone, for sums that decay as the model does or not at all:
+    /// `None` where it is 1, whose row is as one in its place to them.
     #[inline]
     pub(crate) fn take(&mut self) -> Option<f64> {
+        let (age, _) = self.0.take()?;
+        (age < 1.0).then_some(age)
+    }
+
+    /// The decay and the clock units, for a decay other than the model's.
+    #[inline]
+    pub(crate) fn take_both(&mut self) -> Option<(f64, f64)> {
         self.0.take()
     }
 }
@@ -383,14 +396,28 @@ mod tests {
     fn an_age_is_taken_once() {
         let mut a = RowAge::default();
         assert_eq!(a.take(), None);
-        a.hold(0.25);
+        a.hold(0.25, 8.0);
         assert_eq!(a.clone().take(), None);
         assert_eq!((a.take(), a.take()), (Some(0.25), None));
-        for no in [0.0, 1.0, 1.5, -0.5, f64::NAN] {
-            a.hold(0.25);
-            a.hold(no);
-            assert_eq!(a.take(), None, "{no}");
+        a.hold(0.25, 8.0);
+        assert_eq!((a.take_both(), a.take_both()), (Some((0.25, 8.0)), None));
+        for (no, clock) in [
+            (0.0, 8.0),
+            (1.0, 0.0),
+            (1.5, 8.0),
+            (-0.5, 8.0),
+            (f64::NAN, 8.0),
+        ] {
+            a.hold(0.25, 8.0);
+            a.hold(no, clock);
+            assert_eq!(a.take_both(), None, "{no}");
         }
+        // A late row of a model that decays nothing has an age all the same,
+        // for a sum with a decay of its own, and none for the model's sums.
+        a.hold(1.0, 8.0);
+        assert_eq!(a.take_both(), Some((1.0, 8.0)));
+        a.hold(1.0, 8.0);
+        assert_eq!((a.take(), a.take_both()), (None, None));
         // The row's terms, late and in its place: a count, its own weight.
         assert_eq!((aged(1.0, None), own(3.0, None)), (1.0, 3.0));
         assert_eq!((aged(1.0, Some(0.25)), own(0.75, Some(0.25))), (0.25, 3.0));
@@ -440,3 +467,6 @@ mod tests {
         assert!((after(1e-200, 1e-200, 3e-200) - 2e-200).abs() < 1e-214);
     }
 }
+
+#[cfg(test)]
+mod behaviour_tests;

@@ -211,7 +211,8 @@ impl TDigestModelCfg {
         let edge = TDigest::resolved_from(self.compression);
         if let Some(&p) = self.levels.iter().find(|&&p| p.min(1.0 - p) < edge) {
             let side = p.min(1.0 - p);
-            let mut need = (std::f64::consts::PI / (2.0 * side).sqrt().asin()).ceil();
+            // From below: `asin` may land a last bit above a whole number.
+            let mut need = (std::f64::consts::PI / (2.0 * side).sqrt().asin()).floor();
             while TDigest::resolved_from(need) > side {
                 need += 1.0;
             }
@@ -564,3 +565,6 @@ mod tests;
 #[cfg(test)]
 #[path = "tdigest/decay_tests.rs"]
 mod decay_tests;
+#[cfg(test)]
+#[path = "tdigest/model_mutant_tests.rs"]
+mod mutant_tests;

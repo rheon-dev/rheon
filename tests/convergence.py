@@ -816,11 +816,13 @@ NOT_REGISTERED: dict[str, str] = {
     "under drift, class 5's reading, is measured there and open as PLAN 850, which "
     "registers it here with its grids and bounds",
     "fm:squared": "its loss is not convex in the latents, so no batch fit is the answer "
-    "it converges to: it is held row for row to river's FMRegressor from the same "
-    "draws in tests/test_second_opinion.py, and tests/test_fm.py holds what it learns",
+    "it converges to: its score is river's FMRegressor's at its coefficients and its step the "
+    "equations longhand in tests/test_second_opinion.py, which holds its ridge fits near "
+    "scipy's minimiser too, and tests/test_fm.py holds what it learns",
     "fm:logistic": "its loss is not convex in the latents, so no batch fit is the answer "
-    "it converges to: it is held row for row to river's FMClassifier from the same "
-    "draws in tests/test_second_opinion.py, and tests/test_fm.py holds what it learns",
+    "it converges to: its score is river's FMClassifier's at its coefficients and its step the "
+    "equations longhand in tests/test_second_opinion.py, which holds its ridge fits near "
+    "scipy's minimiser too, and tests/test_fm.py holds what it learns",
     "isotonic": "it converges to scikit-learn's IsotonicRegression on the rows it holds, "
     "which it computes exactly (the same pool-adjacent-violators, to the bit or within "
     "its rounding), held row by row in tests/test_isotonic.py; the harness's streams "

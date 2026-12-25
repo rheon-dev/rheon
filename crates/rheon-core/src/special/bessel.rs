@@ -71,6 +71,8 @@ pub fn bessel_k01e(x: f64) -> (f64, f64) {
         let mut sum = ff;
         let mut sum1 = p;
         for i in 1..MAX_TERMS {
+            #[cfg(test)]
+            super::gamma::costs::step();
             let fi = i as f64;
             ff = (fi * ff + p + q) / (fi * fi);
             c *= dd / fi;
@@ -197,6 +199,19 @@ mod tests {
                 (k1 - w1).abs() <= 4.0 * f64::EPSILON * w1,
                 "K1e({x}): {k1} vs {w1}"
             );
+        }
+    }
+
+    /// Below 2 the series stops as soon as its terms are under the sum's
+    /// rounding, in a dozen terms or fewer.
+    #[test]
+    fn the_series_stops_once_its_terms_no_longer_count() {
+        use super::super::gamma::costs;
+        for x in [1e-8, 0.5, 1.9999] {
+            costs::take_steps();
+            let (k0, _) = bessel_k01e(x);
+            let steps = costs::take_steps();
+            assert!(k0 > 0.0 && steps <= 14, "{x}: {steps} terms");
         }
     }
 

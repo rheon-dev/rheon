@@ -344,6 +344,12 @@ pub struct Pa {
     row_age: crate::own_size::RowAge,
 }
 
+// The held rows the scaler learned as they were read, counted for the tests.
+#[cfg(test)]
+thread_local! {
+    static LEARNED_BY_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 thread_local! {
     /// `predict`'s standardized row, as `sgd`'s.
     static PREDICT_Z: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -634,8 +640,8 @@ impl OnlineModel for Pa {
         self.kish.counts_into(&self.w_target, out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     /// The step, into the caller's buffer (task 270, M-4). One copy of the
@@ -705,6 +711,8 @@ impl OnlineModel for Pa {
                     &mut self.mbuf[off..],
                     &mut self.sbuf[off..],
                 );
+                #[cfg(test)]
+                LEARNED_BY_READ.with(|n| n.set(n.get() + usize::from(learned.is_some())));
             }
             Some(sc) if held => standardize_row(
                 sc,
@@ -866,12 +874,13 @@ impl OnlineModel for Pa {
         // (`Warmup::learn_row`): `true` on the row that switches the fit.
         let switches = match (&mut self.scaler, learned) {
             (Some(_), Some(factor)) => {
-                self.warmup.count_row(factor, weight);
+                self.warmup.count_row(factor, weight, late);
                 false
             }
-            (Some(sc), None) => self
-                .warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor),
+            (Some(sc), None) => {
+                self.warmup
+                    .learn_row(sc, &self.rawbuf, off, lam, (weight, late), floor)
+            }
             (None, _) => false,
         };
         // Project after the scaler moved, as `sgd` does: the bounds live in
@@ -2441,4 +2450,33 @@ mod tests {
             }
         }
     }
+
+    /// A state whose feature scaler is missing under `standardize`, or kept
+    /// without it, is refused by that name.
+    #[test]
+    fn a_state_whose_scaler_does_not_match_standardize_is_refused() {
+        let mut scaled = Pa::new(PaCfg {
+            standardize: true,
+            ..cfg(2, PaMode::Pa1)
+        })
+        .unwrap();
+        scaled.step(&[0.5, -1.0], &[Some(1.0)], 0.0, 1.0);
+        let mut plain = Pa::new(cfg(2, PaMode::Pa1)).unwrap();
+        plain.step(&[0.5, -1.0], &[Some(1.0)], 0.0, 1.0);
+        let mut missing = scaled.clone();
+        missing.scaler = None;
+        let mut stray = plain.clone();
+        stray.scaler.clone_from(&scaled.scaler);
+        for damaged in [missing, stray] {
+            match Pa::restore(&damaged.state()) {
+                Err(StateError::Invalid(e)) => {
+                    assert!(e.contains("feature scaler does not match"), "{e}");
+                }
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+    }
 }
+
+#[cfg(test)]
+mod behaviour_tests;

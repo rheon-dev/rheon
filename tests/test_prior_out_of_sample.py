@@ -123,7 +123,9 @@ def _held_prior_frame(n: int = 80) -> pl.DataFrame:
 
 def _held_prior_spec(target: str | pl.Expr = "y", **kw: object) -> dict:
     """Solved on every row and its coefficients written on every row, so a
-    fit is read at each row it is learned at."""
+    fit is read at each row it is learned at. The noise gate is off: it
+    withholds a fit whose column value was null, and these tests are of what
+    each row learned."""
     return rp.spec.ewridge(
         "d",
         targets=[target],
@@ -137,6 +139,7 @@ def _held_prior_spec(target: str | pl.Expr = "y", **kw: object) -> dict:
         max_rows_between_solves=1,
         coef_every=0.0,
         min_weight=0.0,
+        max_error_inflation=float("inf"),
         **kw,  # type: ignore[arg-type]
     )
 
@@ -258,6 +261,9 @@ def _pooled_parent_and_child(parent_kw: dict) -> list[dict]:
         prior_include_intercept=True,
         solve_every=0.0,
         max_rows_between_solves=1,
+        # A group of two rows is served by its plain fit: which fit it reads
+        # is the question here, not whether the gate passes it.
+        max_error_inflation=float("inf"),
     )
     return [parent, child]
 

@@ -572,9 +572,8 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
     }
 }
 
-/// Before a try installs a fit whose rows place the levels every
-/// prediction is withheld as not identified; after, a row is served where
-/// the gate reads its contrasts placed, each row's probabilities summing to
+/// Before a try installs a fit every prediction is withheld as not
+/// identified; after, a row is served where the gate passes it, each row's probabilities summing to
 /// 1 and its class the most probable one.
 #[test]
 fn predictions_wait_for_the_start() {
@@ -582,7 +581,7 @@ fn predictions_wait_for_the_start() {
     let mut m = Multinomial::new(cfg(2, 3)).unwrap();
     let mut seen = 0;
     for (x, y) in &data {
-        let before = m.reports();
+        let before = m.start.installed;
         assert_eq!(m.own_reason() == Reason::NotIdentified, !before);
         let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         let p = m.predict(x, 0.0);
@@ -710,8 +709,8 @@ fn a_half_life_follows_a_change() {
 
 /// Classes a feature separates exactly, and declared classes no row takes,
 /// keep every coefficient and probability finite, the empty classes at the
-/// share their floor gives them; every row is withheld while a declared
-/// class has no row (the module docs, *Serving*).
+/// share their floor gives them; no coefficient is reported while a
+/// declared class has no row (the module docs, *Serving*).
 #[test]
 fn separation_and_an_empty_class_stay_finite() {
     let mut s = 21u64;
@@ -729,10 +728,9 @@ fn separation_and_an_empty_class_stay_finite() {
     let out = run(&mut m, &data);
     assert!(m.start.installed);
     assert!(m.params().iter().all(|p| p.is_finite()));
-    assert!(out.iter().all(|o| o.pred.iter().all(|p| p.is_nan())));
     assert!(!m.reports());
-    let p = m.predict_with_floor(&data[0].0, &[None], 0.0, 0.0);
-    assert!(p.pred.iter().all(|v| v.is_nan()));
+    let small = |p: f64| p.is_nan() || (0.0..0.2).contains(&p);
+    assert!(out.iter().all(|s| small(s.pred[2]) && small(s.pred[4])));
     let mut w = Work::default();
     augment(true, &data[0].0, &mut w.xt);
     let (mean, off) = m.mean_parts();

@@ -3705,6 +3705,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if hst_reference_weight::kept(schema, f.name) {
                 // Rule 5's eightieth exception.
                 hst_reference_weight::tier_a(&kind, &again, current, f, &what);
+            } else if held_prior::unscaled_spread(schema, f.name) {
+                // Rule 5's hundred-and-fourth exception (PLAN 888).
+                held_prior::spread_tier_a(&kind, &again, current, f, &what);
             } else if kish_floor::only_the_sums(schema, &again, current, f) {
                 // Rule 5's seventy-sixth exception: Kish's sums start from
                 // the weights.
@@ -4267,7 +4270,8 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
 /// label counts (task 341, PLAN 670), `label_max_age` (672),
 /// `label_window_inherited` (670), close counts (707), the trees' and the
-/// rules' changes on a drift (819) and `refit_at_room` (815). A kept frame
+/// rules' changes on a drift (819), `refit_at_room` (815) and
+/// `n_passed_over` (983). A kept frame
 /// takes each from the current fixture's frame of the same name.
 const ADDED_SINCE: &[&str] = &[
     "refit_at_room",
@@ -4281,6 +4285,7 @@ const ADDED_SINCE: &[&str] = &[
     "close_flags_ignored",
     "n_replaced",
     "n_dropped",
+    "n_passed_over",
 ];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every

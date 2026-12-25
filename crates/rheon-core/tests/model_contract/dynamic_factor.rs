@@ -34,13 +34,19 @@ fn dynamic_factor() {
     assert_eq!(m.n_features(), 0, "dynamic_factor reads no features");
     assert_eq!(m.n_outputs(), 5);
     let r = probe_noisy(m, 3, Some(&DynamicFactor::n_eff));
-    // And the noiseless line, rule 8's recursion on it too.
-    let line = probe_with(
+    // And the noiseless line, on which no start is accepted: its weight
+    // takes the gap's decay whole, there being no fit to keep.
+    let line = probe_windowed(
         DynamicFactor::new(dynamic_factor_cfg()).unwrap(),
         3,
         Some(&DynamicFactor::n_eff),
     );
     assert!(line.roundtrips);
+    let two = 0.5f64.powf(1.0 / HALFLIFE) + 1.0;
+    assert_eq!(line.n_eff[..2], [0.0, 1.0]);
+    assert!((line.n_eff[2] - two).abs() < 1e-12);
+    let want = line.before_gap * 0.5f64.powi(10) + 1.0;
+    assert!((line.after_gap - want).abs() < 1e-9);
     assert_eq!(r.kind, "dynamic_factor");
     assert_eq!(r.n_targets, 3);
     assert_eq!(r.pred_len, 5);

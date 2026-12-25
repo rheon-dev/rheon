@@ -1434,6 +1434,10 @@ impl OnlineModel for Garch {
 #[cfg(test)]
 mod decay_tests;
 #[cfg(test)]
+mod dist_oracle_tests;
+#[cfg(test)]
+mod horizons_def_tests;
+#[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
 mod review_584_tests;
@@ -1445,3 +1449,7 @@ mod tests;
 mod tests_x;
 #[cfg(test)]
 mod vol02_tests;
+
+#[cfg(test)]
+#[path = "garch/sweep_o_tests.rs"]
+mod sweep_o_tests;

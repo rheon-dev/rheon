@@ -111,3 +111,29 @@ fn the_owed_clock_is_kept_and_loaded() {
     );
     let _ = lcg(&mut seed);
 }
+
+/// The window's reference moves to the open block once it is more than two
+/// windows old, and not at two: rows one clock unit apart under a window of 4
+/// keep their reference through the row 8 units past it (a mutation of the
+/// comparison to `>=` survived, 2026-12-24).
+#[test]
+fn a_windows_reference_moves_once_it_is_past_two_windows_old() {
+    let mut m = Spectral::new(SpectralCfg {
+        window: Some(4.0),
+        ..super::tests::cfg(vec![0.25], Decay::Halflife(f64::INFINITY))
+    })
+    .unwrap();
+    let mut before = 0.0;
+    let mut moved = 0;
+    for i in 0..60 {
+        m.step(&[], &[Some(f64::from(i % 3))], 1.0, 1.0);
+        let win = m.win.as_ref().expect("a window");
+        let now = win.clock;
+        if i > 0 && win.reference != before {
+            assert!(now - before > 8.0, "row {i}: moved at {}", now - before);
+            moved += 1;
+        }
+        before = win.reference;
+    }
+    assert!(moved > 3, "the reference moved {moved} times");
+}

@@ -1681,6 +1681,8 @@ impl Sandwich {
         } else {
             left.clear();
             for m in 0..n {
+                #[cfg(test)]
+                SOLVED_ALONE.with(|c| c.set(c.get() + 1));
                 solve_kept(&col[m * pp..(m + 1) * pp], p, p, work, v);
                 left.extend_from_slice(v);
             }
@@ -1694,6 +1696,8 @@ impl Sandwich {
         } else {
             v.clear();
             for m in 0..n {
+                #[cfg(test)]
+                SOLVED_ALONE.with(|c| c.set(c.get() + 1));
                 solve_kept(&left_t[m * pp..(m + 1) * pp], p, p, work, left);
                 v.extend_from_slice(left);
             }
@@ -3727,3 +3731,15 @@ mod kernel_tests;
 
 #[cfg(test)]
 mod penalty_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// The meats this thread solved one at a time ([`Sandwich::sandwiches`]):
+    /// past [`BATCH_MAX`] they must be, up to it they need not be, and no
+    /// output shows which.
+    static SOLVED_ALONE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "sandwich/mutant_tests.rs"]
+mod mutant_tests;

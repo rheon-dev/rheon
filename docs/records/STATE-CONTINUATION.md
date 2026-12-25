@@ -2600,12 +2600,29 @@ to the new fixtures' bytes; drafted by PLAN 763's worker; the eighty-first
 is `glm`'s, PLAN 782). The user decided
 (2026-12-18, in chat, relayed by the coordinator) that `rls` and a
 linear-Gaussian `kalman` gate by default on `ewridge`'s bound at `√2`
-(`max_error_inflation`, `error_inflation_form = "bound"`, no default
-`min_weight` floor beside it), `kalman`'s Kish sums aged by its filter's
-retention, and that released states keep their pinned default and continue
+(`max_error_inflation`, `error_inflation_form = "bound"`), and that released states keep their pinned default and continue
 to the bit, as 751's `refit_rule` did. A change of default and of layout
-(schema 76): `rls` keeps its gate's form, `kalman` the two sums of its own
-memory's weights a covariance, each written only under the bound. What
+(schema 76). Since task 901 (2026-12-23) the gate is a start gate: once open
+it stays open until a restart (the user, 2026-12-23: this gate counts all
+data since the start and stays open once passed, an exception to rule 8,
+which `min_weight` keeps). The bound is read at `n = max(min(N, M / w̄),
+s₁² / s₂)`. `N = Σ min(1, w / w̄)` counts the rows learned since the fit
+started, unaged, each at most once, `w̄` the decayed mean weight at the row's
+own time. `M = Σ min(w, w̄)` over the mean weight now is the same rows at the
+weight of now, so rows far lighter than those after them stop counting.
+`s₁² / s₂` is Kish's size of the rows the fit holds at their decayed weights,
+`main`'s gate before 901, so `rls` opens no later than that gate would, and
+`kalman` no later at the same `e` on a covariance of the target's own.
+`kalman` reads all of them on a target's own rows, under `share_p` too. The
+default floor beside the gate is `k_total` rows on `rls`, and 0 on `kalman`,
+whose weight fades at the noise estimate's memory and not the coefficients';
+with the gate off or under `"per_row"` it is `k_total` on both. `rls` keeps
+its gate's form and its start, `kalman` a start and the two sums of the rows
+held a target and the rows' weight a covariance while one waits, each
+written only under the bound; a start is two sums while closed (`N` and `M`),
+and it and the rows held are nil once open. A
+76 of a development build held two aged sums there and is refused: no
+release carried it. What
 continues: every saved state, to the bit. A bank of 74 or 75 holds its
 specs' `max_error_inflation = inf` pin already and loads with the form it
 read pinned beside it (`error_inflation_form = "in_sample"` on `rls`,
@@ -2617,7 +2634,9 @@ So the default floor stays, the gate stays off, an existing group's model
 the load is built in the same form. A core state of 75 or earlier converts
 exactly: its model reads the in-sample or per-row form, which is the
 current fixture's of the same case (the bound's forms are new cases,
-`rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`).
+`rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`
+open, `rls_bound_start`, `kalman_bound_start`, `kalman_bound_shared_start`
+closed, `kalman_bound_shared_late` one of each).
 The relaxation: a kept bank fixture with an `rls` or a linear-Gaussian
 `kalman` spec that leaves `error_inflation_form` to its default cannot save
 the current fixture's bytes of the same case, which was built under the
@@ -3428,3 +3447,338 @@ The relaxation: none. No kept or current fixture holds a `glm` under
 regenerated. `crates/rheon-core/tests/model_contract/late_rows.rs` holds the
 three sums to their definitions, and `tests/test_glm_se_gate.py` which rows the
 spread, the scores and the detector fold.
+
+A hundred-and-first, **granted by the user, 2026-12-23** (PLAN 890 and 898, a
+`pa` or `sgd` of 2.0.0 or earlier keeping its old counts, named): under
+`label_clock`, a row learned behind a newer one enters these sums at its own weight and age. It is handed over at
+`λ^a w`, right for a sum that decays with the model and for no other. Undecayed
+sums take its own weight `w`: `warmup.w` and `w2` of `pa`, `sgd` and `ftrl`
+under `standardize`; `sgd`'s `level[].w` and `w2`, and the running mean's step
+with them; `kmeans`'s `start_w`. Sums with a decay of their own take `w` at
+that decay: `kmeans`'s `w_long`, `mean_long` and `var_long` (`λ^(a/8)`); a
+grid's selection scores (`selection_half_life`); and `lasso`'s `sel_w` and
+`sel_err` under a `select_half_life`, its window's snapshots with them. Those
+two take it under `half_life=inf` too, where the row entered whole. Counts of
+rows take `λ^a` of one, where they took 1: `warmup.rows`, Page-Hinkley's `w`
+and `mean`, and the scores' `R` (at `selection_half_life`). The members of an
+online bagging or boosting wrapper were not told a late row's age at all: each
+now is, so the sums above, and those that a member of any kind already read by
+a row's age on its own (its mean weight, and what its start and gates count
+from it), are what the same model alone would hold. The classifiers'
+calibration takes `λ^a w²` in `W2` where it took `(λ^a w)²`, and `η = λ^a
+min(1, w W1 / W2)` in its exponent, its count `N` and its share, where `η` was
+`min(1, λ^a w W1 / W2)` on the smaller `W2`. No release's bank has a wrapper
+(they come with this one), so for them no released state is concerned. A change
+of definition (tier (c)); no field is added and no schema moves.
+What moves. (a) `pa`, `sgd`, `ftrl`: `pred_*`, `coef` and all that is read from
+the residuals, on every row once a label has come out of order, and the rows
+the residual diagnostics start on (nulls of `calibration_*`, `cusum*`, `skew`,
+`kurtosis`, `jarque_bera`, `studentized`). At a half-life of 5 `ftrl`'s squared
+error rises by 7% to 8% and the new sum is still the right one: the old count
+read a row's weight of 1 at 0.53 on average, a lighter step that `ftrl` gains
+from at so short a memory with its labels in order too. (b) `kmeans`, where a
+feature's spread has collapsed: `cluster`, `dist`, `dist_second`, `dist_<j>`,
+`inertia`, `radius`, `dist_scaled`, `cluster_weight`, `far` and the centers,
+and then which label a cluster has. (c) `drift_*` of Page-Hinkley, through its
+mean alone: a late row adds no excess and never flags, as before. A model that
+starts over on a flag (`drift_action="reset"`) takes no `label_clock`, so none
+restarts on another row. (d) `selected_*` and the selected and averaged
+predictions of any kind with a grid. (e) `lasso` with a `select_half_life`:
+`penalty_selected_*` alone, since every penalty's prediction is emitted:
+another penalty on 3% to 30% of the rows at a memory of 60. (f) The wrappers,
+against `main` before this change: `pred_*` and what is read from the
+residuals, the class and its probabilities, over `glm` the rows withheld at a
+half-life of 5, and in boosting under a drift detector `n_replaced`. The median
+move at half-lives of 5, 20 and 200, in the prediction's standard deviation:
+9%, 4% and 0.5% for a bag of `pa`; 4%, 0.7% and under 0.02% for one of `sgd` or
+`ftrl`; at most 17%, 4% and 0.4% for a bagged classifier and 43%, 20% and 8%
+for a boosted one. Against the truth (16 streams), at 5 and 20 a bag of `pa`
+has 17% to 23% and 9% to 15% less squared error, one of `sgd` 6% to 12% and 3%
+less, one of `ftrl` 6% to 7% and 2% to 3% more. A classifier's excess log loss
+moves by 4% or less, but over `glm` at a half-life of 5 it rises by 31% to 43%
+(at 20 it falls by 2% to 3%). That is mostly each member's own fit, which comes
+nearer even odds: on the same rows and the same members the pool's loss goes
+from 0.089 to 0.111, where the members now withheld account for 3 points of the
+rise (8 streams, 20 members). A `glm` on its own does the same on the same
+bootstrap weights, and starts over 21 to 28 times in 2,000 rows there against 6
+or 7 at weights of 1 (PLAN 920). No `weight_sum` moves, of any kind. One-time
+decisions that read the sums: the row the scaler's warm-up ends on (up to 41
+rows apart at a half-life of 5, 13 at 20 and 3 at 100, over 12 streams of
+`pa`), the end of the level's running mean (not counted apart), and `kmeans`'s
+merges.
+What continues: every state whose labels come in order, an `embargo`'s, one
+with no delay, and one with no decay unless it ranks a grid at a finite
+`selection_half_life` or a `lasso`'s penalties at a finite `select_half_life`,
+to the bit and to the byte; and the fit of a `pa` or `sgd` on the rules from
+before schema 72 (a state of 2.0.0 or earlier, whether or not a later release
+saved it again), which takes a late row as it did, to the bit. (`ftrl` had no
+warm-up then, and 2.1.0 wrote schema 72.) The same miscount stays in such a
+fit, kept so that it goes on under one set of rules; moving it to the new
+counts is the real alternative. Its detector and its grid's scores move as any
+other's. What restarts: nothing. Any other state goes on from its sums as
+saved. Measured on states saved at rows 30 and 300 without this change and
+continued with it, against this build's own run of the whole stream, in the
+prediction's standard deviation (half-lives 5, 20 and 200, weighted and not,
+labels 15 late on average). `pa`: within 1e-3 from the 100th row on. `ftrl`:
+from the 415th (up to 0.15 before), though it keeps the count its warm-up ended
+at in the floor of its scaler's history for the state's life. `sgd` under the
+squared, Huber, Poisson and logistic losses and `schedule="optimal"`: up to 2
+on single rows of the first 100, 0.04 to the 500th, and within 4e-3 after it
+(0.01 without `standardize`). The selected and averaged predictions: from about
+400 rows at the default memory, and as `selection_half_life` forgets otherwise.
+`lasso`'s pick: from the 575th row at a memory of 60; at 1,000 a state goes on
+to pick another penalty on up to 191 of its 5,700 rows, the last at the
+4,479th. Three keep an offset for longer. AdaGrad's and `inv_scaling`'s
+accumulated steps do not decay: up to 0.06, and 7e-3 past the 1,500th row. The
+quantile and epsilon-insensitive losses step by a fixed size, so any nudge
+lasts (0.01 on one feature of one row is still there 5,000 rows on, and has
+grown to 0.6): up to 2. `kmeans`, where a feature has collapsed: its distances
+to the 3,500th row, and its labels for good if a merge fell otherwise.
+Known and not in this change, each a task: Page-Hinkley's and CUSUM's excess
+reads only the rows learned in place, each for the whole clock since the last,
+which raises false alarms (PLAN 911); `krls` reads the sample its scales come
+from in the order learned (912); `huber_scale_half_life` ages a late row at the
+fit's half-life (913); and a row more than about 1,074 half-lives late, whose
+decay is 0 in doubles, enters none of these sums (921).
+The relaxation: none. No kept or current fixture holds one of these under
+`label_clock` with labels out of order; no fixture was regenerated.
+`late_rows.rs` and `late_members.rs` in
+`crates/rheon-core/tests/model_contract/`, `crates/rheon-core/src/drift.rs` and
+`tests/test_late_rows.py` hold each sum to its definition,
+`crates/rheon-core/src/warmup.rs` and `sgd/legacy_gate_tests.rs` the old rules.
+
+A hundred-and-second, **granted by the user, 2026-12-24** (PLAN 923): one
+step's decay on `rls` stops where it would take the rows the fit holds,
+`n = W/m` (`W` `w_target`, `m` the decayed mean weight of `prior_unit`), through
+`L = min((k - q)/4, (n_kish - 1)/2)`, `q` the equality constraints, and is
+`L/n` there in place of `λ^d`. It was `λ^d` whatever it left, so a long gap took
+the fit's precision and left its coefficients, and the rows after it were
+fitted exactly. `w_sum`, which counts the rows of a null target too, goes on by
+`λ^d` and is no less than `w_target`. A change of definition (tier (c)); no
+field is added and no schema moves. A state already under `L`, as a release's
+may be right after a gap, decays by `λ^d`.
+What moves, from the first row after a step that reaches `L`: `w_target`,
+`w_sum`, `s2`, `faded`, the factor and its right-hand sides, and so every
+output: `pred_*`, `resid_*`, `coef`, `weight_sum`, `settled_frac`, `se_coef`,
+`error_inflation`, which rows the default `min_weight` withholds and their
+`withheld_reason`, and what is read from the residuals. A null target's row ages
+the fit as before, so a run of them as long as such a gap reaches `L` too.
+Measured on 200 groups of ten features, a half-life of 20,
+states written by 2.2.0's wheel at row 150 and a gap at row 200, against the
+build before this change: no gap and a gap of 3 half-lives, to the bit in
+`pred_y` and `weight_sum` on every row, at weights of 1, log-normal weights and
+those times `1e-3`, all 50 rows after the load; a gap of 20 half-lives, to the bit up to the row it ends
+on. After that the predictions move by 5.4 to 5.6 of the noise's standard
+deviation (rms) over the next 20 rows, 0.03 to 0.08 over rows 40 to 60 and
+under 3e-4 from row 180 on. The squared error to the truth of the worst row
+goes from 348-403 times the noise's variance to 0.87-1.15.
+What continues: every state until a step reaches `L`, to the bit and to the
+byte: one with no decay, one whose gaps stay above `L`, and one on an even clock
+with equal weights at any half-life. From such a step on a state goes on under
+the new rule from what it holds. What restarts: nothing, but for how a 2.2.0
+state counts its rows. It holds no mean weight and reads 1 until its rows teach
+it, so what it does near the load depends on the level of the weights:
+- Near 1, as above.
+- Far above 1, `n` is far above the rows held, so a step that should stop at `L`
+  does not. The cure waits until the weight held at the load has aged to under a
+  row of the new ones, about `log2(weight)` half-lives. At weights of `1e6` a gap
+  of 20 half-lives 0, 5 or 30 rows after the load is, to the bit, what it was:
+  the worst row reads 733, 288 and 1,200.
+- Far below 1, `W` is under `L` at the load, and a gap right there decays by
+  `λ^d`, to the bit as before (733 at `1e-6`). The first row learned brings the
+  mean near `W`, so the count starts again at about one row and grows from there.
+  Ordinary steps can then reach `L` as the count passes it, and a gap keeps up to
+  all of the fit: five rows after the load it keeps 17.2 rows' weight where a
+  stream fitted whole keeps 2.75 (`weight_sum` one row later 18.2 and 3.75), and
+  the worst row reads 0.30. Log-normal weights times `1e-6` part from the build
+  before at the third row after a gap of 3 half-lives at the load, by up to 0.02
+  of the noise's standard deviation. The count is the rows' own again once the
+  weight held at the load has decayed away beside theirs.
+A better reading of such a state's mean weight is PLAN 953.
+The relaxation: none. No kept or current fixture steps past `L`; no fixture was
+regenerated. `crates/rheon-core/src/rls/floor_tests.rs` holds the rule on both
+sides of it, `tests/test_second_opinion_long_gap.py` the fit it gives, and
+`state_fixtures_parts/rls_long_step.rs` schema 75's states across such a step.
+
+A hundred-and-third, **granted by the user, 2026-12-24** (PLAN 915): a `glm` target whose history
+weighs less than one row keeps its features' scales at a memory of one row. A
+row of weight `w` updates the scales `s_i` at the share `f = w / (H + w)`, `H`
+the scales' weight aged to it. Where `H < w` and `H < m`, `m` the mean weight
+of the target's rows, and some `s_i` is above 0, `H` is now read as `w`: `f` is
+`1/2` and the weight after the row `2 w`. On the same row a Gamma's or a
+Tweedie's dispersion under the gate judges the fit's precision at the curvature
+aged to it. The deviance's two sums take the row whole, as before. Pearson's
+two, the floor of the dispersion, took a row where `φ_U s² <= 1/16`, both read
+before the row's decay `λ`; they now take such a row only where `φ_U s² <=
+λ/16`, and never at `λ = 0`. A change of definition (tier (c)); no field is
+added and no schema moves. What moves, of a state of 2.2.0 or before. (a) From
+the first row that finds such a history, after a gap or a run of null targets
+that leaves less than one row: the scales, and through the penalty `R m s_i`
+every output of `glm` (`pred_*`, `coef`, `se_eta_*`, the nulls and
+`withheld_reason`, and what is read from the residuals); and, for a Gamma or a
+Tweedie under the gate, Pearson's two sums, and through them `se_eta_*` and
+which rows are withheld. (b) The scales, and what is read from them, on the row
+after a state saved at one row, under a decay, where no feature mean is kept
+(`standardize=None`, or no intercept). (c) At a half-life of 1 to 1.44 rows on
+a regular clock, the third row of a stream; at under 1 row, every row from the
+third on. With `standardize=False` the scales reach no output and there is no
+gate: nothing moves. What continues: every other state, to the bit; and in the
+ones above the coefficients, the curvature, every sum and every clock, from
+what the state holds: a Pearson sum that took such a row before the save keeps
+it until it has decayed. What restarts: the latched targets below, at a load.
+What it buys: carried as 2.2.0 carries it, a gap of 20 to 50 half-lives left
+binomial, Gamma and Poisson targets withholding every later row, their
+coefficients in the thousands; each now serves at least 95% of the last 1,000
+rows, within one standard error of statsmodels' decayed fit. The dispersion's
+part is for a level that rose over the gap. The row's Pearson residual is then
+the square of how far the target lies above the old mean, and in the floor it
+withheld the rows after it until it had decayed. Of the 3,000 rows after a gap
+of 50 half-lives of 200 rows, 8 streams each, served with that row in the floor
+and out of it: a Gamma that rose by `e^5`, 2,541 to 2,903 and 2,950 to 2,973;
+by `e^10`, 35 to 1,310 and 2,664 to 2,869; a Tweedie that rose by `e^10`, 1,697
+to 2,002 and 2,912 to 2,942. The served rows lie within 1.96 standard errors on
+95.7%, 97.5% and 98.4%. On 64 streams with no gap (256,000 rows, half-lives of
+2 to 2,000) no row's `pred` or `se_eta` moved by a bit, nor did a prediction of
+the 96 states below. At half-lives under a row, where every row from the third
+is such a row, a Gamma of shape 100 on one feature serves 441 and 3,206 of
+6,000 rows at 0.7 and 0.9; with every row judged at 1/16 it served 441 and
+3,209, and 2.2.0 serves 301 and 2,915. On the load of a state of schema under
+76, a `glm` target of which, by its own means and spreads, less than one row
+lies inside the link's range (`W/(1 + z²) < m`, `z` the clip's distance from
+the fit at the features' means over `Σ|β_i|√s_i`) starts again once as a new
+stream; every other target, and every state of schema 76, continues as before.
+Such a target had latched before its state was saved. Its refit of the first
+rows is given up as one past the budget is, since the loaded budget holds no
+room for it, and `summary()` counts it in `refit_given_up`. The rule is not
+read where no feature means are kept (`standardize=None` or `False`, or no
+intercept). A binomial under `max_se = inf` that served a certain 0 or 1 waits
+after it until the other class appears. Of 96 states of 2.2.0 saved 600 rows
+after a gap of 20 or 50 half-lives (four families, half-lives of 50 and 200),
+continued on this build without the rule, 48 served none (47 on 2.2.0 itself)
+of the last 1,000 of 4,000 further rows; 44 of them start again, and 12 more
+whose refit was pending, which served nothing until it ran, 448 rows on, and
+now serve from the 20th to the 72nd row. Each of the 56 serves at least 99.9%
+of its rows from the 100th, none more than 3 off in `η`. The other 4, two
+Gammas and two Tweedies whose fit at the means lies inside the clip or whose
+slopes are too steep for the rule, still serve nothing. Fourteen more, none
+started again, all saved after the gap of 20 half-lives (8 Poisson, 3 Gamma, 3
+Tweedie), go on serving rows more than 3 off in `η`: 14,922 of their 56,000
+rows, 5,470 of them more than 10 off, from 36 to 3,546 of a state's 4,000, in
+four of them to within the last 1,000. Their fit lies far off but inside the
+clip, or past it with slopes too steep for the rule. 2.2.0 served such rows in
+13 of them, 18,145 against 14,394 now: more in 9, the same within 5 rows in 4.
+The fourteenth, a Poisson at a half-life of 200, serves 528 where 2.2.0 served
+none; the build before this change does the same, and the rule reads 1.4 rows
+inside the clip, where it acts under 1. A load does not mend such a state: fit
+it again from new rows. A stream
+begun on this build can come to meet the rule too, through a long run of one
+class at a short half-life, where nothing is served; a state of schema 76 is
+never started again for it. What it costs: after a rise of `e^10` (22,000-fold)
+over a long gap a Gamma still withholds rows for 1 to 2.6 half-lives, on its
+deviance alone; and where the gap leaves one row or more (at a half-life of
+200, a gap under about 8 half-lives) the floor takes the row as it did, and the
+same rise serves 35 to 1,310 rows of 3,000. Where the truth falls over the gap
+the fit follows slowly, since a downward Fisher step under the log link is at
+most `w / (H + w)` a row, `H` the information held. A Gamma at a half-life of
+200 rows whose level fell by `e^5` took 188 to 263 rows to serve within 0.5 of
+the truth, against 7 to 28 with a restart; by `e^10`, 1,318 to 1,663, with 188
+to 417 rows served more than `e^3` too high. The same falls with no gap take
+about 1,600 and 3,000. The alternative, not taken: start the target again as a
+new stream on such a row. That forgets faster where the truth moved during the
+gap and the counts are large: on a Poisson of mean `e^6` whose level and slopes
+both moved, with 0.95 rows of history left the restart came back within twice
+the steady error in a median of 123 rows and this form in 224, and at 1e-5 rows
+left in 123 and 147. Against that it withholds more: over the 29 rows after the
+gap a Poisson of mean `e` serves 69% to 77% of them and this form 75% to 94%;
+and streams of bursts, whose every burst finds a short history, served 29% to
+45% of their rows where 2.2.0 served 59% and this form 60%. The relaxation:
+none. No released fixture moved. The current schema's `glm` fixtures, which no
+release carries, were regenerated for (b).
+`crates/rheon-core/src/glm/gap_tests.rs` holds the recursion and the
+dispersion's sums to their definitions on both sides of each threshold, and
+`tests/test_glm_gap.py` the fit against statsmodels.
+
+A hundred-and-fourth, **granted by the user, 2026-12-24** (PLAN 888): a child
+under `prior_from` reads its parent's coefficients only where the parent would
+itself serve a row by them: beside its `min_weight` and `min_settled_frac`, its
+noise gate, at its own `max_error_inflation`. Until the gate opens, and whenever
+it shuts again, the child has no prior: null on a group's first row, and its
+plain fit after. And a fit solved with no prior is gated as the same spec alone
+is, by `sqrt(1 + edf / (n - edf - 1))` in place of `sqrt(1 + edf / n)`, its
+spread deflated as that spec's. A change of definition (tier (c)); no field is
+added and no schema moves.
+What moves: every field of an `ewridge` under `prior_from` whose parent has a
+finite limit, on the rows whose prior came from a parent that would not serve
+it; every field of an `ewridge` whose prior is absent, a null in a `coef_prior`
+column of a 2.2.0 state among them, on the rows the old ratio passed and the new
+one does not; `sigma` on every row read with no prior, larger by the bound's
+ratio even where both gates pass (2.6% to 3.1% at 3 coefficients and a
+half-life of 20); and what is folded from the residuals (`sigma`, `zscore`, the
+metrics, the intervals, the detector, the selection scores), on later rows too,
+for its own memory. Where the parent was ready when the group last learned a
+row, `pred` and `coef` keep every bit, but for a child on a rare `solve_every`
+whose prior came or went since its last solve. With a half-life, that solve
+stands until the next. With none nothing held says which kind it was, so the
+row that brings or takes the prior solves again, for a `coef_prior` column with
+nulls too. That solve restarts the schedule, so under a rare `solve_every`
+every later row can move, not only those up to the next solve: one null at row
+100 of a column moved all 299 later rows (solves at 100, 101, 113 and 125,
+against 96, 108 and 120 without it), where 2.2.0 moved none.
+What continues: every state whose parent's gate is open and stays open, off, or
+absent, to the bit; and every other child's sums, clocks and `weight_sum`. A
+child goes on with the fit it was saved with until its group's next solve, not
+its next row, and `sigma` with what it had folded. What restarts: nothing. A
+bounded fit of a 2.2.0 state saved with nothing for the gate to read is served
+until its next solve (the ninety-eighth), and the middle of a chain hands its
+coefficients down as long. Where that solve has no prior and too few rows for a
+fit, the row is null and carries `above_max_error_inflation`.
+A windowed `ewridge` parent's own gate reads the fit and the row's leverage. The
+handover reads the fit's part alone, since coefficients belong to no row, so the
+parent hands down on rows whose features alone withhold it. A windowed child
+with no prior lacks the leverage rule the same spec alone has, as in 2.2.0
+(PLAN 965).
+The costs, in noise variances: a row 60 times heavier every 200th (8 groups, 4
+features, half-life 4) leaves 23.5% of the rows without the prior they had, and
+those still served go from 0.30 to 0.51; at half-life 20, a row 300 times
+heavier in every 400 leaves 55% (4 features) and 89% (12), going from 0.08 to
+0.09 and from 0.16 to 0.25. Where the parent seldom opens, keeping the last
+prior would serve rows this build withholds: 10,232 of 16,000 at 6.44 (12
+features, half-life 2, uneven weights, drifting coefficients), which 2.2.0
+served at 2.79.
+The choice: the prior is taken away when the parent's gate shuts again. The
+alternative, not taken: a child keeps the last prior its parent gave (on the
+same rows 0.24, 0.08 and 0.15; but 1.36 against 0.52 where the groups lie far
+from the parent). One that fades with the parent's memory is PLAN 956. Keeping
+the old handover for a state saved before would need a flag in the state.
+The relaxation: two kept fixtures of schema 75. `bank_bounded_prior`: its child
+`rare` is predicted at clock 26 in both groups by 2.2.0 and by this build before
+the change, and is null now, withheld by name. The parent is itself withheld at clocks 24 to 28,
+so its gate gives that row no prior. The check holds those two cells to null,
+by that name, with the parent withheld beside them, and every other cell as
+before. `bank_stale_prior`: `labelled`'s `coef_prior` is null on every
+eleventh row, and the file's `sig2` and residual variance folded the residuals
+after them unscaled, so its re-saved bytes differ from the current fixture's in
+those two sums; every output the check compares after the load passes. On a
+2.2.0 state of that shape `pred`, `coef`, the reasons and `weight_sum` equal a
+fresh run's on every row, and `sigma` is 0.3% to 1.0% above it at the load. The
+excess halves in variance each half-life; with no decay it shrinks as one over
+the rows (3.8% to 0.8% over 400 rows). The check holds the four numbers (a sum
+each for two targets) to at most 0.5% above the current fixture's, every other
+field to the bit, and the state to re-saving bytes that load back the same.
+Nothing else of the 215 kept fixtures moves. The current set (schema 76, in no
+release) is regenerated for `bank_bounded_prior`, `bank_parent_prior` and
+`bank_stale_prior`.
+`crates/rheon-polars/tests/prior_handover.rs`,
+`crates/rheon-polars/src/bank/prior_tests.rs`,
+`bounded_prior.rs` and `held_prior.rs` in
+`crates/rheon-polars/tests/state_fixtures_extra/`, and
+`tests/test_prior_handover.py` hold the new definition.
+
+A hundred-and-fifth, **granted by the user, 2026-12-24** (PLAN 909): an
+`isotonic` state under `window_size` and `label_clock` continues at the batch
+fit of the window's rows, where 2.2.0 took a younger equal row's weight out for
+a late row's. `pred_*`, `resid_*` and what folds from them move, up to 0.8 at
+unit spread. A state saved meanwhile, which 2.2.0 refused, takes its weights
+from the window's rows. Every other `isotonic` state continues to the bit;
+nothing restarts; no kept fixture's check is relaxed. `tests/test_isotonic.py`
+and `crates/rheon-core/src/isotonic/tests.rs` hold the new definition.

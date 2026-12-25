@@ -511,3 +511,58 @@ fn the_nig_start_is_the_normals_variance_at_its_start_shape() {
     assert!((var - 4.0).abs() < 1e-12, "{var}");
     assert_eq!(zeta, nig::ZETA_START);
 }
+
+/// A gap that leaves the rows before it any share from all of it to one
+/// near the least doubles: the moments after it are those of the weighted
+/// rows, written out longhand, and are 0 once a double cannot hold them.
+/// `q^1.5` passed the largest double from a gap of 683 half-lives, which
+/// left them infinite, and then not a number for good.
+#[test]
+fn the_standardized_moments_hold_across_a_gap_of_any_length() {
+    let ys = [1.0, 4.0, 2.0, 3.0, 9.0];
+    let mut past = 0;
+    for halves in [0, 1, 100, 500, 682, 683, 700, 900, 1000, 1010, 1022, 1070] {
+        let lam = f64::exp2(-f64::from(halves));
+        for after in [2.0, 2.5] {
+            let (mut f, mut g) = (EwDiag::new(1), Fit4::new());
+            for (y, l) in ys
+                .iter()
+                .map(|y| (*y, 1.0))
+                .chain([(after, lam), (after, 1.0)])
+            {
+                g.learn_moments(&f, y, l, 1.0);
+                f.update_one(y, l, 1.0);
+            }
+            assert!(
+                g.s3.is_finite() && g.s4.is_finite(),
+                "{halves}: {} {}",
+                g.s3,
+                g.s4
+            );
+            // The rows after the gap stand at the mean but for `lam`.
+            let w = 2.0 + 5.0 * lam;
+            let mean = lam * ys.iter().map(|y| y - after).sum::<f64>() / w;
+            let mom = |p: i32| {
+                let old = ys.iter().map(|y| (y - after - mean).powi(p)).sum::<f64>();
+                old + 2.0 / lam * (-mean).powi(p)
+            };
+            // Each over `lam / w`, the share of a row before the gap.
+            let share = (lam / w).sqrt();
+            let s3 = mom(3) / mom(2).powf(1.5) / share;
+            let s4 = mom(4) / (mom(2) * mom(2)) / share / share;
+            if s4.partial_cmp(&f64::MAX) != Some(std::cmp::Ordering::Less) {
+                // Past a double: begun again, near 0.
+                assert!(g.s3.abs() < 1.0 && g.s4 < 1.0, "{halves}: {}", g.s4);
+                past += 1;
+                continue;
+            }
+            assert!(
+                (g.s3 - s3).abs() < 1e-9 * s4.sqrt(),
+                "{halves}: {} {s3}",
+                g.s3
+            );
+            assert!((g.s4 - s4).abs() < 1e-9 * s4, "{halves}: {} {s4}", g.s4);
+        }
+    }
+    assert!((1..=6).contains(&past), "{past}");
+}
