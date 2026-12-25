@@ -2757,6 +2757,7 @@ mod nonlinear;
 // iterated step's mode.
 mod clip_tests;
 mod late_level_tests;
+mod lost_mean_tests;
 mod mode_tests;
 // Task 519's coef_prior, emit_loglik and emit_mahal.
 mod extras;

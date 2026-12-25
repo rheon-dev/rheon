@@ -255,12 +255,25 @@ impl Kalman {
         if self.cfg.share_p { 0 } else { j }
     }
 
-    /// Target `j`'s own decayed mean weight a row; 1 before it has a row,
-    /// and where the noise is not calibrated, whose rows are not counted.
+    /// Target `j`'s own decayed mean weight a row, `wj / wr`; 1 where the
+    /// noise is not calibrated, whose rows are not counted. The mean is a
+    /// ratio, which a gap with no row leaves where it was however far it
+    /// takes the two sums; once either has left the normal doubles its
+    /// digits are gone and so is the ratio, and it is not a number, as it is
+    /// before the first row. The size then stands on the rows as they were
+    /// counted, each at its share of the mean at its own row
+    /// ([`StartGate::counted`]), which has no unit. Any number put in the
+    /// mean's place would be a weight, and the size would turn on theirs.
     #[inline]
     pub(super) fn own_mean_weight(&self, j: usize) -> f64 {
         match self.wr.get(j) {
-            Some(n) if self.calibrated() && *n > 0.0 => self.wj[j] / n,
+            Some(n) if self.calibrated() => {
+                if self.wj[j].is_normal() && n.is_normal() {
+                    self.wj[j] / n
+                } else {
+                    f64::NAN
+                }
+            }
             _ => 1.0,
         }
     }

@@ -1710,11 +1710,12 @@ functions or window operators, outside the `Moves:` grammar.
   target's decayed weight and its count of rows to 0, and the mean weight was
   then read as 1: 100 rows of weight 0.5 counted 50, and of weight 1e-3 counted
   14. They count 100, as before the gap. The gate is in no release.
-- **`ordinal` under the probit and cloglog links serves its rows beside a class
-  no row has taken, at any ridge** (PLAN 1080). With `se_gate="log_odds"` and a
-  ridge of 1e-14 the classes below such a class took a share that rounds to 1,
-  the link's factor there was 0/0, and every row was withheld. The share above a
-  cut is now summed from the classes above it. The gate is in no release.
+- **`ordinal`'s gate at the classes' shares holds under the probit and cloglog
+  links where a class has all but no share** (PLAN 1080). Beside a top class no
+  row had taken, at a ridge of 1e-14, the share of the classes below it rounds
+  to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
+  row that `"probability"` served. The share above a cut is now summed from the
+  classes above it. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the

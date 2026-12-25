@@ -889,12 +889,10 @@ pub(super) fn figarch_d_se(h: &[f64], scale: f64) -> f64 {
     while let Some((at, &i)) = left
         .iter()
         .enumerate()
+        .filter(|(_, i)| c[**i * 5] > PIVOT_FLOOR)
         .max_by(|a, b| c[a.1 * 5].total_cmp(&c[b.1 * 5]))
     {
         let pivot = c[i * 5];
-        if !(pivot > PIVOT_FLOOR) {
-            break;
-        }
         left.swap_remove(at);
         let row: [f64; 4] = std::array::from_fn(|j| c[i * 4 + j]);
         for &a in left.iter().chain(&[2]) {
