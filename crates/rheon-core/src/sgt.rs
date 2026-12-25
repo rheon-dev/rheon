@@ -1981,4 +1981,4 @@ pub(crate) fn validate_sgt_common(
 mod tests;
 
 #[cfg(test)]
-mod bz_tests;
+mod leaf_tests;
