@@ -23,6 +23,12 @@ fn objective(y: &[f64], x: &[f64], m: &[f64]) -> f64 {
     (0..9).map(|e| d[e / 3] * m[e] * d[e % 3]).sum()
 }
 
+/// Whether `y` is in the set, each bound to `10⁻⁹` in its own units.
+fn inside(y: &[f64]) -> bool {
+    let slack = [y[0] - FLOOR, y[1], y[2], TOP - y[1] - y[2]];
+    slack.iter().all(|s| *s >= -1e-9)
+}
+
 /// How far `y` can be from the nearest point, squared and in the metric: the
 /// most the inequality is broken by (`‖y − y*‖² <= −min_z g·(z − y)`), and
 /// infinite where the ray `ω → ∞` breaks it.
@@ -104,7 +110,7 @@ fn every_projection_is_the_nearest_point() {
             ("plain", set.project(&x), &eye[..]),
         ] {
             let all = objective(&y, &x, m);
-            if !set.holds(&y, 1e-9) || gap(&y, &x, m) > 1e-8 * all {
+            if !inside(&y) || gap(&y, &x, m) > 1e-8 * all {
                 off.push(format!(
                     "{name} x {x:?} m {m:?} y {y:?} gap {:e} of {all:e}",
                     gap(&y, &x, m)
