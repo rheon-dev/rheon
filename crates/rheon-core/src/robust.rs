@@ -5047,3 +5047,15 @@ mod quantile_refit_tests;
 #[cfg(test)]
 #[path = "robust/equivariance_tests.rs"]
 mod equivariance_tests;
+
+#[cfg(test)]
+#[path = "robust/equality_tests.rs"]
+mod equality_tests;
+
+#[cfg(test)]
+#[path = "robust/cfg_tests.rs"]
+mod cfg_tests;
+
+#[cfg(test)]
+#[path = "robust/system_tests.rs"]
+mod system_tests;
