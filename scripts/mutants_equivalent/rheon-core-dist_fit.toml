@@ -1236,3 +1236,36 @@ mutation = "replace > with >="
 line_has = "let rises = dir > 0.0 && v < shape.bulk;"
 columns = [25]
 why = """`dir` is -1 or 1, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::info"
+mutation = "replace + with -"
+line_has = "bulk: ln_s + libm::log(a.max(1.0)),"
+why = """up to `a = 1` the term is `ln 1 = 0`. Above it `left` is `width` to the bit, so
+`past_edge`'s panels are `width` long whatever `bulk` is, and `bulk` only says
+where an empty panel may end the sum: none is empty between `ln(scale/a)` and
+`ln(scale a)`, about the law's own mass"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::info"
+mutation = "replace && with ||"
+line_has = ".filter(|(lf, g)| lf.is_finite() && g.iter().all(|v| v.is_finite()))"
+why = """the log density and the score are read from the same `d / scale`, and are
+finite or not together: both at a positive finite one, neither at 0 or infinity"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::info"
+mutation = "replace && with ||"
+line_has = ".filter(|(lf, g)| lf.is_finite() && g[1].is_finite())"
+why = """the log density is `-ln d - ln s - c - u^2/2` and `g[1]` is `u^2 - 1`: both
+finite where `d` is and `u^2` does not overflow, and neither otherwise"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "<impl Family2 for WeibullLattice>::info"
+mutation = "replace > with >="
+line_has = "mode: if c > 1.0 {"
+why = """at `c = 1` the other branch is `scale * exp(ln1p(-1))`, `scale * 0`, the same 0"""
