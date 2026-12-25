@@ -26,106 +26,26 @@ crates/rheon-core/src/holt/ets.rs:631:39: replace * with / in Holt::read_level_w
 crates/rheon-core/src/holt/ets.rs:631:46: replace + with - in Holt::read_level_weights
 crates/rheon-core/src/holt/ets.rs:663:35: replace - with + in Holt::read_known_slope
 crates/rheon-core/src/holt/ets.rs:670:35: replace > with >= in Holt::read_known_slope
-crates/rheon-core/src/holt/ets.rs:690:9: replace Holt::covered_by_weights -> f64 with 0.0
-crates/rheon-core/src/holt/ets.rs:690:9: replace Holt::covered_by_weights -> f64 with 1.0
-crates/rheon-core/src/holt/ets.rs:690:9: replace Holt::covered_by_weights -> f64 with -1.0
-crates/rheon-core/src/holt/ets.rs:691:35: replace * with + in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:691:35: replace * with / in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:692:26: replace - with + in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:692:26: replace - with / in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:692:32: replace / with % in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:692:32: replace / with * in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:693:12: delete ! in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:693:59: replace && with || in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:693:47: replace && with || in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:693:29: replace && with || in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:693:53: replace != with == in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:693:69: replace > with == in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:693:69: replace > with < in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:693:69: replace > with >= in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:696:33: replace * with + in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:696:33: replace * with / in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:696:29: delete - in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:697:37: replace / with % in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:697:37: replace / with * in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:699:85: replace * with + in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:699:85: replace * with / in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:699:39: delete - in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:699:50: replace * with + in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:699:50: replace * with / in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:699:41: delete - in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:699:45: replace / with % in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:699:45: replace / with * in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:701:36: replace / with % in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:701:36: replace / with * in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:702:19: replace < with == in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:702:19: replace < with > in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:702:19: replace < with <= in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:702:29: replace > with == in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:702:29: replace > with < in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:702:29: replace > with >= in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:702:49: replace < with == in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:702:49: replace < with > in Holt::covered_by_weights
 crates/rheon-core/src/holt/ets.rs:702:49: replace < with <= in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:709:27: replace * with + in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:709:27: replace * with / in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:709:34: replace + with - in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:709:34: replace + with * in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:730:9: replace Holt::read_young_start -> bool with true
-crates/rheon-core/src/holt/ets.rs:730:9: replace Holt::read_young_start -> bool with false
-crates/rheon-core/src/holt/ets.rs:731:47: replace * with + in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:731:47: replace * with / in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:731:39: replace - with + in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:731:39: replace - with / in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:731:54: replace - with + in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:731:54: replace - with / in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:12: delete ! in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:73: replace && with || in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:58: replace && with || in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:44: replace && with || in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:27: replace && with || in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:52: replace > with == in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:52: replace > with < in Holt::read_young_start
 crates/rheon-core/src/holt/ets.rs:732:52: replace > with >= in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:66: replace > with == in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:66: replace > with < in Holt::read_young_start
 crates/rheon-core/src/holt/ets.rs:732:66: replace > with >= in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:81: replace < with == in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:732:81: replace < with > in Holt::read_young_start
 crates/rheon-core/src/holt/ets.rs:732:81: replace < with <= in Holt::read_young_start
 crates/rheon-core/src/holt/ets.rs:737:49: replace && with || in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:737:70: replace < with == in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:737:70: replace < with > in Holt::read_young_start
 crates/rheon-core/src/holt/ets.rs:737:70: replace < with <= in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:740:41: replace - with + in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:740:41: replace - with / in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:740:27: replace * with + in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:740:27: replace * with / in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:740:24: delete - in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:741:29: replace - with + in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:741:29: replace - with / in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:742:33: delete - in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:744:28: replace != with == in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:745:45: replace / with % in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:745:45: replace / with * in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:745:52: replace - with + in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:745:52: replace - with / in Holt::read_young_start
-crates/rheon-core/src/holt/ets.rs:756:9: replace Holt::cut_season_weights with ()
-crates/rheon-core/src/holt/ets.rs:757:19: replace >= with < in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:757:26: replace - with + in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:757:26: replace - with / in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:760:29: replace / with % in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:760:29: replace / with * in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:760:36: replace - with + in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:760:36: replace - with / in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:762:22: replace > with == in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:762:22: replace > with < in Holt::cut_season_weights
 crates/rheon-core/src/holt/ets.rs:762:22: replace > with >= in Holt::cut_season_weights
-crates/rheon-core/src/holt/ets.rs:774:9: replace Holt::trend_weights_ok -> bool with true
-crates/rheon-core/src/holt/ets.rs:774:9: replace Holt::trend_weights_ok -> bool with false
-crates/rheon-core/src/holt/ets.rs:774:29: replace && with || in Holt::trend_weights_ok
-crates/rheon-core/src/holt/ets.rs:774:32: delete ! in Holt::trend_weights_ok
-crates/rheon-core/src/holt/ets.rs:993:9: replace Holt::learn -> bool with true
 crates/rheon-core/src/holt/ets.rs:993:9: replace Holt::learn -> bool with false
 crates/rheon-core/src/holt/ets.rs:994:48: replace && with || in Holt::learn
 crates/rheon-core/src/holt/ets.rs:994:42: replace < with == in Holt::learn
