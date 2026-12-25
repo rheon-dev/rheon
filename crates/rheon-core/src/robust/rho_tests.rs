@@ -286,3 +286,25 @@ fn a_fit_leans_from_the_count_at_which_its_variance_is_the_noise() {
     // once a variance is defined.
     assert!(Robust::leans(2.5, 1, true));
 }
+
+/// The ratio is of the residuals' own scale: the same residuals in smaller
+/// units read the same.
+#[test]
+fn a_redescending_norms_ratio_does_not_depend_on_the_units() {
+    let m = Robust::new(cfg(
+        RobustLoss::Huber { delta: 4.7 },
+        HuberScale::Mad,
+        crate::HuberNorm::Tukey,
+    ))
+    .unwrap();
+    let want = rho(&m, &R, &V, &VS, 2);
+    for unit in [1e-6, 1e-3, 1e3] {
+        let small = R.map(|x| x * unit);
+        close(
+            rho(&m, &small, &V, &VS, 2),
+            want,
+            1e-6,
+            &format!("unit {unit}"),
+        );
+    }
+}

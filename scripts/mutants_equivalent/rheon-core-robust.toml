@@ -130,3 +130,13 @@ mutation = "replace < with <="
 line_has = "if n < rows { n } else { rows }"
 columns = [14]
 why = """at `n == rows` both arms are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::adapt_refit"
+mutation = "replace || with &&"
+line_has = "if self.cfg.refit_clock.is_some() || self.cfg.refit_rows == 0 {"
+why = """`&&` returns early only for a refit over a span, which a count of \
+rows cannot sit beside (`validate`). What it then lets through is a model \
+with neither, whose refit buffers are empty (`new` makes none and `restore` \
+refuses any), so the loop runs over nothing"""

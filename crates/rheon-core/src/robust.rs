@@ -5067,3 +5067,7 @@ mod rho_tests;
 #[cfg(test)]
 #[path = "robust/bank_reads_tests.rs"]
 mod bank_reads_tests;
+
+#[cfg(test)]
+#[path = "robust/adaptive_tests.rs"]
+mod adaptive_tests;
