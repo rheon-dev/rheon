@@ -5503,6 +5503,10 @@ impl Kalman {
 }
 
 #[cfg(test)]
+mod dj_matvec_tests;
+#[cfg(test)]
+mod dj_predict_tests;
+#[cfg(test)]
 #[path = "kalman/load_shape_tests.rs"]
 mod load_shape_tests;
 #[cfg(test)]
