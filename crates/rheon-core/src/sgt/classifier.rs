@@ -838,3 +838,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod wrapper_tests;
