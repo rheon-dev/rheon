@@ -488,14 +488,14 @@ fn the_running_gate_reads_the_standard_errors_and_the_pair() {
 }
 
 /// An ARMA(1, 1) pair with `R` the identity: the Wald statistic is `n |b|² /
-/// sigma2`, 5 here exactly, kept at a cut of 5 and dropped above it.
+/// sigma2 = 16 · 1.25 / 4`, 5 exactly, kept at a cut of 5 and dropped above it.
 #[test]
 fn the_running_gate_keeps_a_pair_whose_statistic_reaches_the_cut() {
     let shape = shape(0, 1, 1, 0, 0);
     let mut run = regression_run(true);
-    run.x = vec![0.5, 0.25];
+    run.x = vec![1.0, 0.5];
     run.rm = vec![1.0, 0.0, 0.0, 1.0];
-    run.sigma2 = 1.0;
+    run.sigma2 = 4.0;
     run.v = 32.0;
     run.v2 = Some(64.0);
     run.xm = Vec::new();
@@ -682,4 +682,91 @@ fn a_failed_start_is_tried_again_on_its_schedule() {
         }
         assert!(tries > 3, "{tries}");
     }
+}
+
+/// A varying regressor alone, its mean away from 0: its standard error is
+/// in its standard deviation, not its root mean square.
+#[test]
+fn a_varying_regressors_standard_error_is_in_its_standard_deviation() {
+    let shape = shape(1, 0, 0, 0, 0);
+    let mut s = 8;
+    let (mut buf, mut x) = (Buffer::default(), Vec::new());
+    for _ in 0..90 {
+        let v = 5.0 + normal(&mut s);
+        buf.push(0.4 * v + normal(&mut s), 1.0, Some(&[v]), 1);
+        x.push(v);
+    }
+    let Ok(a) = fit(&shape, &buf, 1e9, 1) else {
+        panic!("no start at a loose bound");
+    };
+    let n = x.len() as f64;
+    let mean = x.iter().sum::<f64>() / n;
+    let square = x.iter().map(|v| v * v).sum::<f64>() / n;
+    let info = square / a.sigma2;
+    let se = (1.0 / info / n).sqrt() * (square - mean * mean).sqrt() / a.sigma2.sqrt();
+    let at = |bound: f64| fit(&shape, &buf, bound, 1).map(|_| ());
+    assert_eq!(at(se * (1.0 + 1e-6)), Ok(()));
+    assert_eq!(at(se * (1.0 - 1e-6)), Err(SarimaWait::NotIdentified));
+}
+
+/// The start's fit is the same whatever the units of its regressors and of
+/// its target: a coefficient takes the inverse of its regressor's unit.
+#[test]
+fn the_start_does_not_depend_on_the_units_of_its_series() {
+    let shape = shape(1, 1, 0, 0, 0);
+    let at = |cx: f64, cy: f64| {
+        let mut s = 12;
+        let mut buf = Buffer::default();
+        let mut u = 0.0;
+        for _ in 0..200 {
+            let v = 3.0 + normal(&mut s);
+            u = 0.6 * u + normal(&mut s);
+            buf.push(cy * (0.8 * v + u), 1.0, Some(&[cx * v]), 1);
+        }
+        let a = fit(&shape, &buf, 1e9, 1).unwrap_or_else(|why| panic!("{cx} {cy}: {why:?}"));
+        (a.par[0] * cx / cy, a.par[1], a.sigma2 / (cy * cy))
+    };
+    let (beta, phi, sigma2) = at(1.0, 1.0);
+    let big = 2.0f64.powi(100);
+    for (cx, cy) in [(big, 1.0), (1.0 / big, 1.0), (1.0, big), (1.0, 1.0 / big)] {
+        let (b, p, s) = at(cx, cy);
+        near(b, beta, 1e-6, "beta");
+        near(p, phi, 1e-6, "phi");
+        near(s, sigma2, 1e-6, "sigma2");
+    }
+}
+
+/// A single moving-average or seasonal autoregressive factor has no pair to
+/// test: one small beside white noise is kept where its standard error
+/// passes, though no likelihood ratio would keep it.
+#[test]
+fn a_weak_factor_without_a_partner_has_no_pair_to_test() {
+    for (full, s, phi, theta) in [
+        (shape(0, 0, 1, 0, 0), 1, 0.0, 0.05),
+        (shape(0, 0, 0, 1, 0), 4, 0.05, 0.0),
+    ] {
+        let buf = arma(phi, theta, s, 1500, 2, 1.0);
+        assert_eq!(fit(&full, &buf, MAX_SE, 1).map(|_| ()), Ok(()), "{full:?}");
+    }
+}
+
+/// A variance of 0 determines no standard error, so the running gate holds
+/// back a polynomial's coefficient too.
+#[test]
+fn the_running_gate_refuses_a_variance_of_0() {
+    let shape = shape(0, 1, 0, 0, 0);
+    let mut run = regression_run(true);
+    run.x = vec![0.3];
+    run.rm = vec![1.0];
+    run.v = 100.0;
+    run.v2 = Some(100.0);
+    run.xm = Vec::new();
+    run.rings = Rings::new(&shape);
+    let mut work = Work::default();
+    assert_eq!(run.gate(&shape, 1e9, &mut work), None);
+    run.sigma2 = 0.0;
+    assert_eq!(
+        run.gate(&shape, 1e9, &mut work),
+        Some(SarimaWait::NotIdentified)
+    );
 }
