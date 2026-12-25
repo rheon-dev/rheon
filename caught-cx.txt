@@ -167,3 +167,34 @@ crates/rheon-core/src/glm.rs:3856:14: replace == with != in power_log_link
 crates/rheon-core/src/glm.rs:3856:44: replace != with == in power_log_link
 crates/rheon-core/src/glm.rs:3863:5: replace variance_power -> f64 with 0.0
 crates/rheon-core/src/glm.rs:3863:5: replace variance_power -> f64 with 1.0
+crates/rheon-core/src/glm.rs:3077:59: replace * with / in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3114:51: replace || with && in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3123:77: replace + with - in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3141:34: replace && with || in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3336:29: delete ! in Glm::learn
+crates/rheon-core/src/glm.rs:3334:13: replace && with || in Glm::learn
+crates/rheon-core/src/glm.rs:3256:52: replace /= with %= in Glm::learn
+crates/rheon-core/src/glm.rs:3256:52: replace /= with *= in Glm::learn
+crates/rheon-core/src/glm.rs:3336:26: replace || with && in Glm::learn
+crates/rheon-core/src/glm.rs:3307:34: replace > with >= in Glm::learn
+crates/rheon-core/src/glm.rs:3309:45: replace > with >= in Glm::learn
+crates/rheon-core/src/glm.rs:3554:55: replace && with || in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3554:37: replace && with || in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3554:25: replace && with || in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3569:32: replace && with || in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3566:45: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3566:45: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3545:28: delete ! in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3554:19: replace > with >= in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3554:31: replace > with >= in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3569:26: replace > with >= in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3639:19: replace > with >= in Glm::learn_scales
+crates/rheon-core/src/glm.rs:3639:34: replace > with >= in Glm::learn_scales
+crates/rheon-core/src/glm.rs:3739:29: replace += with -= in Glm::rescale
+crates/rheon-core/src/glm.rs:3739:29: replace += with *= in Glm::rescale
+crates/rheon-core/src/glm.rs:3843:73: replace * with + in deletion_move
+crates/rheon-core/src/glm.rs:3845:43: replace * with + in deletion_move
+crates/rheon-core/src/glm.rs:3843:73: replace * with / in deletion_move
+crates/rheon-core/src/glm.rs:3845:43: replace * with / in deletion_move
+crates/rheon-core/src/glm.rs:3845:50: replace / with % in deletion_move
+crates/rheon-core/src/glm.rs:3845:50: replace / with * in deletion_move
