@@ -1934,3 +1934,4 @@ crates/rheon-core/src/krls/window.rs:536:13: replace || with && in WindowState::
 crates/rheon-core/src/krls/window.rs:533:13: replace || with && in WindowState::has_shape
 crates/rheon-core/src/krls/window.rs:536:41: replace && with || in WindowState::has_shape
 crates/rheon-core/src/krls/window.rs:536:55: replace > with >= in WindowState::has_shape
+crates/rheon-core/src/krls/scale.rs:301:48: replace + with * in MiniDigest::pairwise_diff_iqr

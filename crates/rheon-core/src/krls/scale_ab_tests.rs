@@ -1078,12 +1078,30 @@ fn a_quarter_of_a_negative_distance_freezes_nothing() {
 
 /// Rows too light to move the running total of the weights leave the
 /// pairwise distance's merge past the 17 centroids it has room for, and it
-/// keeps to its room.
+/// keeps to its room. The light rows aside, the weights are 1/6, 1/3 and 1/2
+/// at 0, 1 and 2: the difference of two draws is at or under -2 with
+/// probability 3/36 and at or under -1 with 11/36, so its quartiles are -1
+/// and +1 and their distance 2.
 #[test]
 fn the_pairwise_iqr_of_many_weightless_centroids_stays_in_its_room() {
     let mut sorted = vec![(0.0, 0.1), (1.0, 0.2), (2.0, 0.3)];
     sorted.extend((3..25).map(|x| (f64::from(x), 1e-20)));
     let got = MiniDigest::pairwise_diff_iqr(&sorted, 0.3 + 0.2 + 0.1, 0.0, 24.0);
     let got = got.expect("a distance");
-    assert!(got > 0.0 && got <= 48.0, "{got}");
+    assert!((got - 2.0).abs() < 1e-9, "{got}");
+}
+
+/// The room past the merge's own bound is 4 centroids, and what will not
+/// fit is merged into the last. The light rows aside, the weights are 1/6,
+/// 1/12, 1/12 and 2/3 at 0 to 3: the difference of two draws is at or under
+/// -2 with probability 26/144 and at or under -1 with 37/144, so its lower
+/// quartile is -1, the upper +1, and their distance 2.
+#[test]
+fn the_pairwise_iqr_is_not_moved_by_the_room_past_the_merges_bound() {
+    let mut sorted = vec![(0.0, 0.2), (1.0, 0.1), (2.0, 0.1), (3.0, 0.8)];
+    sorted.extend((4..27).map(|x| (f64::from(x), 2e-17)));
+    // Summed from the heaviest: 1.2, a bit under the sum in sorted order.
+    let got = MiniDigest::pairwise_diff_iqr(&sorted, 0.8 + 0.1 + 0.1 + 0.2, 0.0, 26.0);
+    let got = got.expect("a distance");
+    assert!((got - 2.0).abs() < 1e-9, "{got}");
 }
