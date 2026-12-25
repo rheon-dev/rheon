@@ -948,3 +948,345 @@ fn the_gate_is_shut_at_a_negative_level_or_an_overflowing_count() {
     gate.eval_h = vec![1e-300, 0.0, 0.0, 1e-300];
     assert!(!gate.open(1e308));
 }
+
+/// A t's shape box holds `ν` to `[NU_LO, NU_HI]` and `λ` to `±LAM_LIM` beside
+/// the process's set.
+#[test]
+fn the_shapes_box_holds_each_shape_to_its_range() {
+    let base = HalfSpaces {
+        a: vec![1.0],
+        b: vec![0.0],
+        n: 1,
+    };
+    let set = with_shape(&base, 2);
+    for inside in [
+        [1.0, 8.0, 0.0],
+        [1.0, NU_LO, -LAM_LIM],
+        [1.0, NU_HI, LAM_LIM],
+    ] {
+        assert!(set.holds(&inside, 1e-12), "{inside:?}");
+    }
+    for outside in [
+        [-1.0, 8.0, 0.0],
+        [1.0, NU_LO - 0.01, 0.0],
+        [1.0, NU_HI + 1.0, 0.0],
+        [1.0, 8.0, LAM_LIM + 0.01],
+        [1.0, 8.0, -LAM_LIM - 0.01],
+    ] {
+        assert!(!set.holds(&outside, 1e-12), "{outside:?}");
+    }
+    let one = with_shape(&base, 1);
+    assert!(one.holds(&[1.0, 8.0], 1e-12) && !one.holds(&[1.0, NU_HI + 1.0], 1e-12));
+}
+
+/// The decrement's step is the projection in the metric given, inside the set.
+#[test]
+fn a_step_is_projected_in_its_metric() {
+    let set = HalfSpaces {
+        a: vec![1.0, 1.0],
+        b: vec![1.0],
+        n: 2,
+    };
+    // the nearest point of x + y ≥ 1 to 0 with y four times as dear
+    let got = in_metric(&set, &[0.0, 0.0], &[1.0, 0.0, 0.0, 4.0]);
+    assert_eq!(got.len(), 2);
+    assert!(
+        (got[0] - 0.8).abs() < 1e-9 && (got[1] - 0.2).abs() < 1e-9,
+        "{got:?}"
+    );
+}
+
+/// The start's grid with inputs: each point at `π = 0` and one with a share of
+/// the level on the inputs, half of `ω`, or 0.05 of EGARCH's log-variance, so
+/// that `π_i x̄_i` is the share over `q`; each `π`'s unit is the level over
+/// `x̄_i`, and an input of mean 0 moves no point.
+#[test]
+fn the_start_grid_moves_a_share_of_the_level_onto_the_inputs() {
+    // the weighted means of |x|: 2 and 0.5
+    let rows = [[0.0, 1.0], [0.0, 3.0]];
+    let xs = [5.0, -0.5, 1.0, 0.5];
+    let grid = vec![vec![2.0, 0.1, 0.8]];
+    let (out, units) = with_inputs(
+        GarchVol::Garch,
+        grid.clone(),
+        &[4.0, 1.0, 1.0],
+        &rows,
+        &xs,
+        2,
+    );
+    assert_eq!(units, [4.0, 1.0, 1.0, 2.0, 8.0]);
+    assert_eq!(
+        out,
+        [
+            vec![2.0, 0.1, 0.8, 0.0, 0.0],
+            vec![1.0, 0.1, 0.8, 0.25, 1.0],
+        ]
+    );
+    let egarch = vec![vec![0.5, 0.1, 0.0, 0.9]];
+    let (out, units) = with_inputs(GarchVol::Egarch, egarch, &[1.0; 4], &rows, &xs, 2);
+    assert_eq!(units, [1.0, 1.0, 1.0, 1.0, 0.5, 2.0]);
+    assert_eq!(out[1], [0.45, 0.1, 0.0, 0.9, 0.0125, 0.05]);
+    let none = [0.0, 0.0, 0.0, 0.0];
+    let (out, units) = with_inputs(
+        GarchVol::Garch,
+        grid.clone(),
+        &[4.0, 1.0, 1.0],
+        &rows,
+        &none,
+        2,
+    );
+    assert_eq!(units, [4.0, 1.0, 1.0, 4.0, 4.0]);
+    assert_eq!(out, [vec![2.0, 0.1, 0.8, 0.0, 0.0]]);
+    let (out, units) = with_inputs(
+        GarchVol::Garch,
+        grid.clone(),
+        &[4.0, 1.0, 1.0],
+        &rows,
+        &[],
+        0,
+    );
+    assert_eq!((out, units), (grid, vec![4.0, 1.0, 1.0]));
+}
+
+/// Two parameters in units a million times apart, uncorrelated, are told
+/// apart.
+#[test]
+fn collinearity_reads_each_parameter_in_its_own_unit() {
+    assert!(!collinear(&[1.0, 0.0, 0.0, 1e-12], 2, 2));
+    assert!(collinear(&[1.0, 1e-6, 1e-6, 1e-12], 2, 2));
+}
+
+/// A FIGARCH(1, d, 1) sample of `n` rows with normal innovations.
+fn sim_figarch(n: usize, seed: u64, om: f64, phi: f64, d: f64, beta: f64) -> Vec<[f64; 2]> {
+    let mut s = seed;
+    let mut u = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let mut lam = vec![0.0; 101];
+    figarch_weights(&[om, phi, d, beta], 100, false, |j, l, _, _, _| lam[j] = l);
+    let mut e2: Vec<f64> = Vec::new();
+    (0..n)
+        .map(|t| {
+            let h = om / (1.0 - beta)
+                + (1..=100)
+                    .map(|j| lam[j] * if j <= t { e2[t - j] } else { 1.0 })
+                    .sum::<f64>();
+            let z = (-2.0 * u().ln()).sqrt() * (2.0 * std::f64::consts::PI * u()).cos();
+            e2.push(h * z * z);
+            [h.sqrt() * z, 1.0]
+        })
+        .collect()
+}
+
+/// A start's statistic is `2 (f − f₀)` at Kish's scale over its
+/// likelihood-ratio factor, and FIGARCH's gate reads each error at Kish's
+/// count over the kurtosis factor, against its own cut, `ω` on its floor
+/// against none.
+#[test]
+fn a_figarch_starts_statistic_and_gate_are_their_definitions() {
+    let cases = [
+        (0.1, 0.2, 0.45, 0.4, 400, 1),
+        (0.1, 0.2, 0.45, 0.4, 1000, 1),
+        (0.1, 0.2, 0.45, 0.4, 1000, 2),
+        (0.1, 0.2, 0.45, 0.4, 2500, 1),
+        (0.1, 0.2, 0.45, 0.4, 6000, 1),
+        (0.1, 0.2, 0.45, 0.4, 6000, 2),
+        (0.002, 0.1, 0.8, 0.6, 1000, 2),
+        (0.002, 0.1, 0.8, 0.6, 6000, 1),
+        (0.5, 0.1, 0.4, 0.3, 1000, 1),
+        (0.5, 0.1, 0.4, 0.3, 6000, 2),
+    ];
+    let (mut opened, mut shut) = (0, 0);
+    for (om, phi, d, beta, n, seed) in cases {
+        for unit in [1.0, 1e3, 1e-3] {
+            let rows: Vec<[f64; 2]> = sim_figarch(n, seed, om, phi, d, beta)
+                .iter()
+                .map(|r| [r[0] * unit, r[1]])
+                .collect();
+            let v = mean_square(&rows);
+            let floor = OMEGA_FLOOR_FRAC * v;
+            let scale = kish_scale(&rows);
+            let f0 = constant_variance(GarchDist::Normal, &rows, v, v, floor, scale);
+            for adaptive in [false, true] {
+                let what = format!("{om} {d} {n} {seed} {unit} {adaptive}");
+                let got = fit(
+                    GarchVol::Figarch,
+                    GarchDist::Normal,
+                    false,
+                    adaptive,
+                    30,
+                    &rows,
+                    &[],
+                    v,
+                    v,
+                )
+                .expect("a fit");
+                let (info, qml, j) = figarch_likelihood_eval(&rows, v, 30, &got.theta, true, scale);
+                let factor = qml.max(kent_satterthwaite_scale(&info.h, &j, 4, 1, scale));
+                assert_eq!((got.qml_scale, got.lr_scale), (qml, factor), "{what}");
+                let lr = 2.0 * (info.f - f0.f) * scale / factor;
+                assert!(
+                    (got.lr - lr).abs() <= 1e-9 * lr.abs().max(1.0),
+                    "{what}: {} {lr}",
+                    got.lr
+                );
+                let sc = scale / qml;
+                let se = |i| fisher_se(&info.h, 4, sc, i);
+                let (se_om, se_phi, se_d, se_beta) = (se(0), se(1), se(2), se(3));
+                assert_eq!(got.d_se, Some(se_d), "{what}");
+                let w = got.theta[0];
+                let at_floor = w <= floor * (1.0 + 1e-9);
+                let constant = |cut: f64| w > 0.0 && (at_floor || se_om <= cut * w);
+                let want = if adaptive {
+                    se_d <= ADAPTIVE_PARAM_SE_CUT
+                        && se_phi <= PARAM_SE_CUT
+                        && se_beta <= PARAM_SE_CUT
+                        && constant(ADAPTIVE_MEAN_REV_REL_SE_CUT)
+                } else {
+                    se_d <= FIGARCH_D_SE_CUT && constant(OMEGA_REL_SE_CUT)
+                };
+                assert_eq!(got.se_ok, want, "{what}: {se_om} {se_phi} {se_d} {se_beta}");
+                if want {
+                    opened += 1;
+                } else {
+                    shut += 1;
+                }
+            }
+        }
+    }
+    assert!(opened > 5 && shut > 5, "{opened} {shut}");
+}
+
+/// A GARCH-type start's statistic is its likelihood's over the null's at
+/// Kish's scale, over the larger of the kurtosis and Satterthwaite factors
+/// under normal innovations and 1 under a t; its gate and its inputs'
+/// collinearity are those of its own information.
+#[test]
+fn a_starts_statistic_and_gate_are_its_own_informations() {
+    let mut s = 17u64;
+    let mut u = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    // a GARCH sample with a heavy tail, an input, and its weights
+    let mut h = 1.0;
+    let mut rows = Vec::new();
+    let mut xs = Vec::new();
+    for t in 0..1500 {
+        let z = (-2.0 * u().ln()).sqrt() * (2.0 * std::f64::consts::PI * u()).cos();
+        let z = if t % 31 == 5 { 2.5 * z } else { z };
+        let x = u();
+        let y = f64::sqrt(h) * z;
+        rows.push([y, 1.0]);
+        xs.push(x);
+        h = 0.05 + 0.1 * y * y + 0.8 * h + 0.05 * x;
+    }
+    let noise: Vec<[f64; 2]> = (0..120).map(|_| [u() - 0.5, 1.0]).collect();
+    let constant_x: Vec<f64> = vec![0.5; rows.len()];
+    let mut scaled = 0;
+    for (rows, xs) in [
+        (&rows, &[][..]),
+        (&rows, &xs[..]),
+        (&rows, &constant_x[..]),
+        (&noise, &[][..]),
+    ] {
+        let v = mean_square(rows);
+        let floor = OMEGA_FLOOR_FRAC * v;
+        let scale = kish_scale(rows);
+        let q = xs.len() / rows.len();
+        for (vol, dist, targeted) in [
+            (GarchVol::Garch, GarchDist::Normal, false),
+            (GarchVol::Gjr, GarchDist::Normal, false),
+            (GarchVol::Egarch, GarchDist::Normal, false),
+            (GarchVol::Garch, GarchDist::T, false),
+            (GarchVol::Garch, GarchDist::Normal, true),
+        ] {
+            if targeted && q > 0 {
+                continue;
+            }
+            for adaptive in [false, true] {
+                let what = format!(
+                    "{vol:?} {dist:?} {targeted} {adaptive} q={q} n={}",
+                    rows.len()
+                );
+                let got = fit(vol, dist, targeted, adaptive, 0, rows, xs, v, v).expect("a fit");
+                let k = vol.k() + q;
+                let f0 = constant_variance(dist, rows, v, v, floor, scale);
+                let (f, factor, info, j, kp, start) = if targeted {
+                    let phi = [got.theta[1], got.theta[2]];
+                    let (info, qml, j) =
+                        targeted_eval(vol, rows, v, v, &[1.0, 1.0], &phi, true, scale);
+                    (info.f, qml, info.h, j, 2, 0)
+                } else {
+                    let (info, qml, j) =
+                        likelihood_eval(vol, dist, k, q, rows, xs, v, &got.theta, true, scale);
+                    (info.f, qml, info.h, j, k, 1)
+                };
+                let (qml, factor) = if dist == GarchDist::Normal {
+                    let both = factor.max(kent_satterthwaite_scale(&info, &j, kp, start, scale));
+                    (factor, both)
+                } else {
+                    (1.0, 1.0)
+                };
+                assert_eq!((got.qml_scale, got.lr_scale), (qml, factor), "{what}");
+                scaled += usize::from(factor > 1.0);
+                let lr = 2.0 * (f - f0.f) * scale / factor;
+                assert!(
+                    (got.lr - lr).abs() <= 1e-9 * lr.abs().max(1.0),
+                    "{what}: {} {lr}",
+                    got.lr
+                );
+                let want = params_se_identified(
+                    vol,
+                    dist,
+                    targeted,
+                    adaptive,
+                    if targeted { 3 } else { k },
+                    q,
+                    rows,
+                    xs,
+                    v,
+                    &got.theta,
+                    &info,
+                    scale,
+                    qml,
+                    floor,
+                );
+                assert_eq!(got.se_ok, want, "{what}");
+                let want = q > 0 && !targeted && collinear(&info, got.theta.len(), k);
+                assert_eq!(got.collinear, want, "{what}");
+            }
+        }
+    }
+    assert!(scaled > 4, "{scaled}");
+}
+
+/// The null's fit is at its optimum inside its set, where a t's `ν` stops at
+/// its bound, and not at one short of it, from a start far off.
+#[test]
+fn the_null_fit_is_sound_only_at_its_optimum() {
+    let rows: Vec<[f64; 2]> = (0..200)
+        .map(|i| {
+            let u = (f64::from(i) + 0.5) / 200.0;
+            [u - 0.5, 1.0]
+        })
+        .collect();
+    let v = mean_square(&rows);
+    let floor = OMEGA_FLOOR_FRAC * v;
+    for weight in [1.0, 1e20, 1e-20] {
+        let weighted: Vec<[f64; 2]> = rows.iter().map(|r| [r[0], weight]).collect();
+        let scale = kish_scale(&weighted);
+        for dist in [GarchDist::Normal, GarchDist::T] {
+            let null = constant_variance(dist, &weighted, v, v, floor, scale);
+            assert!(null.sound, "{dist:?} {weight}: {}", null.f);
+        }
+    }
+    let scale = kish_scale(&rows);
+    let null = constant_variance(GarchDist::T, &rows, v, 1e-100, 0.0, scale);
+    assert!(null.f.is_finite() && !null.sound, "{}", null.f);
+}
