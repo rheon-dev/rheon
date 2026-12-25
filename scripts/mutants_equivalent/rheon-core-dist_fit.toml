@@ -770,7 +770,7 @@ file = "crates/rheon-core/src/dist_fit/t_fit.rs"
 function = "eval_lattice"
 mutation = "replace > with >="
 line_has = "if !(s > 0.0 && s.is_finite()) {"
-why = """a scale of 0 let through is refused by `interval_eval`, which wants `scale_hint > 0`"""
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/trusted.rs"
@@ -968,3 +968,77 @@ mutation = "replace < with <="
 line_has = "lo[k] < hi[k]"
 why = """a fixed coordinate (`lo = hi = θ`) is excluded by the bound terms \
 anyway, its finite score being at most or at least 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "eval_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "eval_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "info_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "info_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "eval_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "info_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "info_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "<impl Likelihood<3, 6> for TLikelihood>::shape_box"
+mutation = "replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])"
+line_has = """    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        let i = info_at(1.0, theta);
+        i.iter().all(|v| v.is_finite()).then_some(i)
+    }
+
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, 0.0], [0.0, 0.0, ETA_MAX])"""
+why = "`shape_box` is read only by the default `param_box`, which overwrites entries 0 and 1; entry 2 is `(0, 1)` in both, since `ETA_MAX` is 1."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "<impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box"
+mutation = "replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])"
+line_has = """    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        info_lattice(theta, self.h)
+    }
+
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, 0.0], [0.0, 0.0, ETA_MAX])"""
+why = "`shape_box` is read only by the default `param_box`, which overwrites entries 0 and 1; entry 2 is `(0, 1)` in both, since `ETA_MAX` is 1."

@@ -5825,3 +5825,565 @@ mutant `(0, -4e-4)`, which is the minimizer. The mutant's answer is the right \
 one: reading each multiplier against the largest is a known fault of the \
 solve, filed, whose cure rewrites this line and takes this entry with it. No \
 test pins the code's answer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "two_r_uncensored"
+mutation = "replace < with <="
+line_has = "let quad_ap = if d2 < 1e-4 {"
+kind = "below-error"
+why = """the two part only at `s_d² == 1e-4`, where the series and the closed \
+form it stands for differ by 7e-13 relative, the series' truncation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "two_r_uncensored"
+mutation = "replace < with =="
+line_has = "let quad_ap = if d2 < 1e-4 {"
+kind = "below-error"
+why = """the closed form is then used below `s_d² = 1e-4` too, where `exp_m1` \
+keeps it to the rounding: it and the series differ by at most 7e-13 relative \
+over `s_d²` from 1e-12 to 1e-4"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "kl_point"
+mutation = "replace < with <="
+line_has = "} else if eu < 0.0 {"
+kind = "rounding"
+why = """the two part only at `eu == 0`, where one arm is `0.5 − P(below)` and \
+the other `(1 − P(below)) − 0.5`, at most 5.6e-17 apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "kl_point"
+mutation = "replace > with >="
+line_has = "if p_e > 1e-15 {"
+kind = "below-error"
+why = """the two part only at an exact region of probability `1e-15`, whose \
+term is then at most 2.2e-12 for shifts of the mean up to 100 spreads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "inner_gl12"
+mutation = "replace && with ||"
+line_has = "if z > -8.0 && z < 8.0 && len < pts.len() {"
+columns = [25, 36]
+kind = "below-error"
+why = """anchors past ±8 are let in, which carries the integral on past 8 \
+spreads of the normal, where the original stops. Over 15,750 rows of spreads \
+1e-6 to 1000 and limits out to 30 spreads: `sqrt(1 + 2R)`, as the statistic \
+is read, moves by at most 6e-10 relative, `2R` above 1e-4 by at most 1.3e-8 \
+relative; only a `2R` under 1e-7, whose mass lies past the 8 spreads, moves \
+by a larger part of itself"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::prune_negligible"
+mutation = "replace + with -"
+line_has = "let total = (held_w + s.frozen_w).max(self.w_target[j]);"
+kind = "rounding"
+why = """the target's weight counts every row held and frozen, so the larger \
+of it and either sum or difference of theirs is that weight: over prunes of \
+slid, decayed streams, held plus frozen passed it by at most 5e-16 relative, \
+the only part by which the cut can differ"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::age"
+mutation = "replace < with <="
+line_has = "if probe_w == 0.0 || probe_w < f64::EPSILON * total {"
+kind = "below-error"
+why = """the two part only where the probed row weighs exactly `ε` of the \
+total, and then only in whether rows each under 2.2e-16 of the buffer's \
+weight leave at this row or at a later one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace * with +"
+line_has = "&& (self.exact[j] + w * r.alpha).is_finite()"
+kind = "input-bound"
+why = """`exact + w + alpha` is not finite only for a weight past 9.9e291, \
+and `exact + w * alpha` likewise; weights are bounded by 1e100"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with -"
+line_has = "+ r.hm.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with -"
+line_has = "+ r.ht.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with *"
+line_has = "+ r.ht.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "ln_cdf_at"
+mutation = "replace > with >="
+line_has = "ln: if a > 0.0 {"
+kind = "rounding"
+why = """the two part only at `a = 0`, where `ln_1p(-Φ(-0))` and `ln Φ(0)` are \
+both `-ln 2` to a rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "let g = m * (1.0 - d2 / (12.0 * s));"
+columns = [39]
+kind = "rounding"
+why = """`g` moves by at most 5.6e-17 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);"
+columns = [34, 68]
+kind = "rounding"
+why = """`c` moves by at most 1.1e-16 at column 34, and not at all at column 68 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);"
+columns = [59]
+kind = "below-error"
+why = """`c` moves by at most 1.6e-15, the size of the terms the expansion itself leaves out (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+columns = [36]
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace - with +"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with *"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace > with >="
+line_has = "let (d_alpha, c2, ht) = if da_raw > 0.0 {"
+kind = "rounding"
+why = """the two part only at `da_raw = 0`, where the two arms are the same \
+`c2` and `ht` algebraically; over the grid they part only in the sign of a \
+zero `c2` where `d²` underflows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "(2.0 * need - d2 / (6.0 * s2)) / theta,"
+columns = [41]
+kind = "rounding"
+why = """`ht` moves by at most 8.3e-18 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "(4.0 * u * u / s2 - m * r_mt) / theta,"
+columns = [30]
+kind = "rounding"
+why = """`ht` moves by at most 7.8e-26 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with *"
+line_has = "(4.0 * u * u / s2 - m * r_mt) / theta,"
+columns = [30]
+kind = "rounding"
+why = """`ht` moves by at most 7.8e-26 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "let g2 = (d_alpha + 2.0 * u / s) / theta;"
+columns = [37]
+kind = "rounding"
+why = """`g2` moves by at most 1.1e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with *"
+line_has = "let g2 = (d_alpha + 2.0 * u / s) / theta;"
+columns = [37]
+kind = "rounding"
+why = """`g2` moves by at most 1.1e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace > with =="
+line_has = "let ln_q = if hi > -5.0 {"
+kind = "below-error"
+why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at most 2.8e-11, on the narrowest brackets read by their ends (`width * max(1, |m|)` just above 2e-4), where the original is itself off by up to 2.3e-11 and the mutant by 1.4e-11 (against 60-digit arithmetic, `m` from -5 to 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace > with >="
+line_has = "let ln_q = if hi > -5.0 {"
+kind = "below-error"
+why = """the two part only at `hi == -5`, where the two forms are one identity, at most 2.8e-11 apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "delete -"
+line_has = "let ln_q = if hi > -5.0 {"
+kind = "below-error"
+why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at most 2.8e-11, on the narrowest brackets read by their ends (`width * max(1, |m|)` just above 2e-4), where the original is itself off by up to 2.3e-11 and the mutant by 1.4e-11 (against 60-digit arithmetic, `m` from -5 to 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "levinson_whitener_into"
+mutation = "replace || with &&"
+line_has = "if !inv_vm.is_finite() || inv_vm <= 0.0 {"
+kind = "input-bound"
+why = """differs only where the product underflows to 0: each factor is at least \
+2^-53, so it takes a moving-average order of 21 or more with every partial \
+there within a rounding of 1"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Run::pull_back_unconstrained"
+mutation = "replace || with &&"
+line_has = "if !par.iter().all(|v| v.is_finite()) || !jac.iter().all(|v| v.is_finite()) {"
+kind = "input-bound"
+why = """`x` is finite here, so every partial is in [-1, 1] and `par` and `jac` \
+grow at most as 2^order: one of them is not finite only at an order past \
+1,000"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace * with +"
+line_has = "if 0.5 * dec <= 1e-15 * w {"
+columns = [20]
+kind = "below-error"
+why = """It moves only where the row's Newton steps stop. Over 270 rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 7e-8, 4e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace > with >="
+line_has = """                    let v = value(ec.ll, &c);
+                    if v > val {"""
+kind = "rounding"
+why = """A step of the same value is taken too, which happens only at the rounding floor. Over the same 270 rows one differs, by 4e-10, 3e-9 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace || with &&"
+line_has = "if dec.is_nan() || 0.5 * dec <= 1e-15 * w {"
+kind = "below-error"
+why = """It moves only where the row's scoring steps stop. Over 270 rounded rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 1.2e-7, 5e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace * with +"
+line_has = "if dec.is_nan() || 0.5 * dec <= 1e-15 * w {"
+columns = [36]
+kind = "below-error"
+why = """It moves only where the row's scoring steps stop. Over 270 rounded rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 1.2e-7, 5e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace > with >="
+line_has = """                    let v = value(ec.0, &c);
+                    if v > val {"""
+kind = "rounding"
+why = """A step of the same value is taken too, which happens only at the rounding floor. Over the same 270 rounded rows the fit moves by at most 5e-8, 3e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace *= with +="
+line_has = """                if let Some(ec) = eval(y, &c) {
+                    let v = value(ec.ll, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace *= with /="
+line_has = """                if let Some(ec) = eval(y, &c) {
+                    let v = value(ec.ll, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace *= with +="
+line_has = """                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace *= with /="
+line_has = """                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::status_lattice"
+mutation = "replace > with >="
+line_has = """        let (eta, lam) = (st.theta[2], st.theta[3]);
+        let wald = (vll * eta * eta - 2.0 * vel * eta * lam + vee * lam * lam) / det;
+        if det > 0.0 && wald > WALD2_95 {"""
+kind = "tie"
+why = """`det` is exactly 0 only for a singular inverse, which the Cholesky solve refuses first; `wald` equals `WALD2_95` only to the bit of two continuous statistics."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn"
+mutation = "replace * with +"
+line_has = "if 0.5 * dec <= 1e-15 * w {"
+columns = [20]
+kind = "below-error"
+why = """It moves only where the row's Newton steps stop. Over 270 rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 4e-8, 2.5e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn"
+mutation = "replace > with >="
+line_has = """                if let Some(ec) = eval(y, &c) {
+                    let v = value(ec.ll, &c);
+                    if v > val {"""
+kind = "rounding"
+why = """A step of the same value is taken too, which happens only at the rounding floor. Over the same 270 rows one differs, by 1.6e-8, 6e-8 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn_lattice"
+mutation = "replace || with &&"
+line_has = "if dec.is_nan() || 0.5 * dec <= 1e-15 * w {"
+kind = "below-error"
+why = """It moves only where the row's scoring steps stop. Over 270 rounded rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 6.6e-8, 4.4e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn_lattice"
+mutation = "replace * with +"
+line_has = "if dec.is_nan() || 0.5 * dec <= 1e-15 * w {"
+columns = [36]
+kind = "below-error"
+why = """It moves only where the row's scoring steps stop. Over 270 rounded rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 6.6e-8, 4.4e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn_lattice"
+mutation = "replace > with >="
+line_has = """                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {"""
+kind = "rounding"
+why = """A step of the same value is taken too, which happens only at the rounding floor. Over the same 270 rounded rows the fit moves by at most 3.7e-8, 4.4e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn"
+mutation = "replace *= with +="
+line_has = """                if let Some(ec) = eval(y, &c) {
+                    let v = value(ec.ll, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn"
+mutation = "replace *= with /="
+line_has = """                if let Some(ec) = eval(y, &c) {
+                    let v = value(ec.ll, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn_lattice"
+mutation = "replace *= with +="
+line_has = """                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        any_moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::learn_lattice"
+mutation = "replace *= with /="
+line_has = """                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        any_moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::status_lattice"
+mutation = "delete !"
+line_has = "let all = [!fixed_loc, true, true];"
+kind = "below-error"
+why = """It swaps whether the location is solved for beside the shape. A symmetric family's location is orthogonal to its scale and shape, so on the lattice information the variance of `η` moves by at most 8e-10 of itself, over locations to 1000, shapes to 1 and steps of 0.14 to 10 scales. Farther out, where the bin edges round, it was not measured."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::status_lattice"
+mutation = "replace > with >="
+line_has = """        let var = col[2] * self.kappa;
+        if eta * eta > WALD_95 * var && var > 0.0 {"""
+columns = [22]
+kind = "tie"
+why = """`η²` equals `WALD_95` times its variance only to the bit of two continuous statistics; a variance of 0 is tested."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "TFit::shape_status"
+mutation = "replace > with >="
+line_has = """        let var = inv_diag(&info, true) * self.kappa;
+        if eta * eta > WALD_95 * var && var > 0.0 {"""
+columns = [22]
+kind = "tie"
+why = """`η²` equals `WALD_95` times its variance only to the bit of two continuous statistics."""
