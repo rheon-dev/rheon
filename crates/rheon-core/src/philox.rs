@@ -436,12 +436,16 @@ impl LaneReader {
             }
             if us >= 0.07 && v <= vr {
                 #[cfg(test)]
-                SQUEEZED.with(|c| c.set(c.get() + 1));
+                SQUEEZED.with(|c| {
+                    c.set(c.get() + 1);
+                });
                 return k_f as u64;
             }
             if us < 0.013 && v > us {
                 #[cfg(test)]
-                REJECTED.with(|c| c.set(c.get() + 1));
+                REJECTED.with(|c| {
+                    c.set(c.get() + 1);
+                });
                 continue;
             }
             let lhs = libm::log(v * inv_alpha / (a / (us * us) + b));
