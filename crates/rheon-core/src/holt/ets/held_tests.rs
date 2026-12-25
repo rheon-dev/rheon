@@ -137,3 +137,74 @@ fn a_hold_has_enough_where_it_holds_a_seasons_values_of_the_phases_it_visits() {
         "a season of one has no phases to read"
     );
 }
+
+/// Ten falling values of one phase, then `tail` (value, step and decayed
+/// clock), replayed from the start the first ten give: every later bucket
+/// teaches the level and the trend, or is refused where it would not leave
+/// the multiplicative factor above 0.
+fn started(tail: &[(f64, f64, f64)]) -> Holt {
+    let mut m = model(HoltSeason::Mul, 2);
+    m.cfg.trend = true;
+    // One phase, so every count of values from ten is a start's, and no
+    // two buckets here within half a season.
+    m.cfg.season_periods = 1;
+    m.cfg.period = 0.5;
+    let rows: Vec<(f64, f64, f64, u32)> = (0..10)
+        .map(|i| (f64::from(100 - 10 * i), 1.0, 1.0, 0))
+        .collect();
+    let mut h = held(&rows);
+    for &(y, step, at) in tail {
+        h.y.push(y);
+        h.w.push(1.0);
+        h.step.push(step);
+        h.at.push(at);
+        h.phase.push(0);
+    }
+    m.held[0] = h;
+    m.fit_start(0);
+    assert!(m.seen[0], "started");
+    m
+}
+
+/// A replayed bucket the guard refuses is not learned, and its step is
+/// carried to the next one that is: the same state as that next bucket
+/// alone, over both steps.
+#[test]
+fn a_refused_buckets_step_is_carried_to_the_next_learned() {
+    // The eleventh value goes on along the line, to near 5. Carried 5 steps
+    // of -10 from there the level is below 0, and a value of a million
+    // would make its factor negative.
+    let next = (5.0, 0.5, 10.0);
+    let refused = (1e6, 5.0, 11.0);
+    assert_eq!(started(&[next]).since[0], 0.0);
+    assert_eq!(started(&[next, refused]).since[0], 5.0);
+
+    let with = started(&[next, refused, (200.0, 1.0, 12.0)]);
+    let without = started(&[next, (200.0, 6.0, 12.0)]);
+    assert_eq!(with.since[0], 0.0);
+    assert_eq!(
+        (with.level[0].to_bits(), with.trend[0].to_bits()),
+        (without.level[0].to_bits(), without.trend[0].to_bits())
+    );
+    assert_eq!(with.season[0], without.season[0]);
+}
+
+/// A weight of the smallest normal double is a weight: the row is learned,
+/// where one below it only moves the clock.
+#[test]
+fn the_smallest_normal_weight_is_still_a_weight() {
+    let after = |weight: f64| {
+        let mut m = Holt::new(HoltCfg {
+            n_targets: 1,
+            level_half_life: 5.0,
+            trend_half_life: 20.0,
+            ..HoltCfg::default()
+        })
+        .unwrap();
+        crate::OnlineModel::step(&mut m, &[], &[Some(3.0)], 1.0, weight);
+        crate::OnlineModel::predict_with(&m, &[], &[None], 1.0).pred
+    };
+    assert_eq!(after(f64::MIN_POSITIVE), after(1.0));
+    let below = after(f64::MIN_POSITIVE / 2.0);
+    assert!(below.iter().all(|p| !p.is_finite()), "{below:?}");
+}

@@ -425,6 +425,9 @@ fn the_start_waits_on_independent_series_and_takes_common_factors() {
         let out = model.step(&[], &as_opt(y), 1.0, 1.0);
         reasons.push(out.withheld);
         assert!(out.pred.iter().all(|v| v.is_nan()));
+        // A try at each doubling of the rows, so 1,500 rows take under a
+        // dozen; a start that tried every row would take hours here.
+        assert!(model.start.as_ref().is_some_and(|st| st.tries <= 12));
     }
     assert!(!model.started());
     assert_eq!(reasons[0], Reason::WarmRows);

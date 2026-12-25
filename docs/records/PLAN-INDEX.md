@@ -831,6 +831,15 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
 - [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
 - [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
+- [x] 1027. **`garch`'s projection onto its parameters' region can stop at a point that is not the nearest**
+- [x] 1028. **`kalman` under the log or logit link stops for good once its index is past the clip**
+- [x] 1029. **`kalman` under `standardize` starts a late nonlinear target's level at 0**
+- [x] 1030. **`kalman`'s iterated step can end off the mode at its cap of 100 steps**
+- [x] 973. **`glm`'s exact step stops short of its root under Tweedie's power links**
+- [x] 1016. **A `glm` proximal step takes the worse minimum, or none, at the ends of the doubles**
+- [x] 1024. **`glm`'s Tweedie deviance is not a number where its first term passes the largest double**
+- [x] 1064. **`garch`'s `collinear` forms a product that leaves the doubles where its entries do not, so a start with inputs turns on the units of the returns and the weights**
+- [x] 1065. **FIGARCH's start refuses a point whose lag weight rounds below 0, which its filter reads as 0**
 - [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998
 - [x] 1033. **A row held under an `embargo` can be scored over a step below 0** -- it was a row of weight 0 that begins a session, not a held row
 - [x] 1043. **A row of weight 0 that begins a session wipes a grid's selection scores** -- nor were the held rows set aside, which a `bandit` draws past; `swap_fresh` now names every field of an instance, so a new one does not compile until placed
