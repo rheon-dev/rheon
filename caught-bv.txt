@@ -1,3 +1,7 @@
 crates/rheon-core/src/ordinal.rs:609:9: replace OrdinalCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/ordinal.rs:1116:9: replace Ordinal::read -> bool with true
 crates/rheon-core/src/ordinal.rs:1118:23: replace + with - in Ordinal::read
+crates/rheon-core/src/ordinal.rs:1116:9: replace Ordinal::read -> bool with false
+crates/rheon-core/src/ordinal.rs:1119:34: replace || with && in Ordinal::read
+crates/rheon-core/src/ordinal.rs:1119:12: delete ! in Ordinal::read
+crates/rheon-core/src/ordinal.rs:1119:37: delete ! in Ordinal::read
