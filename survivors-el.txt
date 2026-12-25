@@ -1,2 +1,0 @@
-crates/rheon-core/src/ar.rs:1477:9: replace <impl OnlineModel for Ar>::window_could_outgrow -> Option<usize> with None
-crates/rheon-core/src/leaf_linear.rs:561:46: replace > with >= in PerceptronLeaf::update
