@@ -102,8 +102,10 @@ fn a_multiplier_is_judged_in_its_own_units() {
     }
     // The set that holds the wrong side is stationary only with a multiplier
     // of -5e-4; the right one's are 1e9 and 4e-4.
-    assert_eq!(set.kkt(&[0, 1], &[-1e9, 0.0], &eye), None);
-    assert_eq!(set.kkt(&[0, 2], &[-1e9, 0.0], &eye), Some(vec![0.0, -4e-4]));
+    let wrong = set.kkt(&[0, 1], &[-1e9, 0.0], &eye);
+    assert_eq!(wrong, Some((vec![0.0, -5e-4], 1e18, false)));
+    let right = set.kkt(&[0, 2], &[-1e9, 0.0], &eye);
+    assert_eq!(right, Some((vec![0.0, -4e-4], 1e18, true)));
     // And none active, or one alone, is not in the set.
     assert_eq!(set.kkt(&[], &[-1e9, 0.0], &eye), None);
     assert_eq!(set.kkt(&[2], &[-1e9, 0.0], &eye), None);
@@ -271,4 +273,209 @@ fn a_refined_solve_meets_every_equation_to_its_own_size() {
         lu_solve_refined(&[1.0, 2.0, 2.0, 4.0], 2, &[1.0, 1.0]),
         None
     );
+}
+
+/// The distance of `y` from `z` in the metric.
+fn apart(m: &[f64], y: &[f64], z: &[f64]) -> f64 {
+    let n = y.len();
+    let d: Vec<f64> = y.iter().zip(z).map(|(y, z)| y - z).collect();
+    crate::oracle::dot3((0..n * n).map(|e| (d[e / n], m[e], d[e % n]))).sqrt()
+}
+
+/// The review of 2026-12-25's problem: `β ≥ 0` alone is active and `ω`'s floor
+/// met with a multiplier of 0, where the metric's condition leaves the point
+/// without the floor off it by 3e-10 of its size and the floor's multiplier
+/// read below 0. The minimizer is from exact rational arithmetic.
+#[test]
+fn a_limit_met_without_a_multiplier_has_an_answer() {
+    let set = set_of(GarchVol::Garch, 0, 3.055_481_099_283_01e-23);
+    let x = [
+        7.516_236_075_786_404e-16,
+        -0.177_043_806_274_451_54,
+        -1.060_837_214_780_558_5,
+    ];
+    let m = [
+        5.215_425_712_807_814_4e42,
+        1.728_493_042_657_840_3e28,
+        -4.945_778_661_653_232_7e27,
+        1.728_493_042_657_840_3e28,
+        57_285_635_150_119.05,
+        -16_391_282_727_190.818,
+        -4.945_778_661_653_232_7e27,
+        -16_391_282_727_190.818,
+        4_690_080_271_145.518,
+    ];
+    let want = [3.057_184_820_995_010_7e-23, 0.353_285_374_346_827_6, 0.0];
+    let y = set.project_exact(&x, &m).expect("the nearest point");
+    let off = apart(&m, &y, &want);
+    assert!(off < 1e-5, "{off:e} standard errors: {y:?}");
+}
+
+/// Points moved off a corner of two limits along `M⁻¹` times the normal of
+/// one, so that the corner is the nearest point and the other limit has a
+/// multiplier of 0, at conditions of 1e6 to 1e10. Without the comparison of
+/// objectives some had no answer.
+#[test]
+fn a_projection_that_lands_on_an_edge_has_an_answer() {
+    let mut r = Draw(7);
+    let mut refused = 0;
+    for case in 0..600 {
+        let v = r.power(-16.0);
+        let set = set_of(GarchVol::Garch, 0, 1e-6 * v);
+        let top = 1.0 - 1e-4;
+        // A corner, the limit that pushes and the one that is only met.
+        let (corner, push) = [
+            ([v, 0.0, top], 1),
+            ([v, 0.0, top], 3),
+            ([v, 0.0, 0.0], 2),
+            ([1e-6 * v, 0.0, 0.5], 1),
+            ([1e-6 * v, 0.3, 0.0], 2),
+        ][case % 5];
+        let u = [0.05 * v, 0.01, 0.02];
+        // A covariance of two directions, and 1e-6 to 1e-10 of a third.
+        let c: Vec<f64> = (0..6).map(|_| r.normal()).collect();
+        let ill = 1e-6 * r.power(-4.0);
+        let cov: Vec<f64> = (0..9)
+            .map(|e| {
+                let (i, j) = (e / 3, e % 3);
+                let v = c[2 * i] * c[2 * j] + c[2 * i + 1] * c[2 * j + 1];
+                v + if i == j { ill } else { 0.0 }
+            })
+            .collect();
+        let inv = crate::oracle::inverse(&cov);
+        let m: Vec<f64> = (0..9)
+            .map(|e| 0.5 * (inv[e] + inv[e % 3 * 3 + e / 3]) / (u[e / 3] * u[e % 3]))
+            .collect();
+        let normal = &set.a[push * 3..(push + 1) * 3];
+        let Some(step) = chol_solve(&m, 3, normal) else {
+            continue;
+        };
+        let length = normal.iter().zip(&step).map(|(a, s)| a * s).sum::<f64>();
+        let far = 0.001 * r.power(5.0) / length.sqrt();
+        let x: Vec<f64> = corner.iter().zip(&step).map(|(y, s)| y - far * s).collect();
+        if set.holds(&x, 1e-15) {
+            continue;
+        }
+        let y = set
+            .project_exact(&x, &m)
+            .unwrap_or_else(|| panic!("case {case}: no answer"));
+        let off = apart(&m, &y, &corner);
+        assert!(off < 1e-3, "case {case}: {off:e} standard errors, {y:?}");
+        let sets = (0u32..16).map(|b| (0..4).filter(|i| b >> i & 1 == 1).collect::<Vec<_>>());
+        let mut sets = sets.filter(|s| s.len() <= 3);
+        refused += usize::from(!sets.any(|s| set.kkt(&s, &x, &m).is_some_and(|k| k.2)));
+    }
+    // The draws reach what the test is of.
+    assert!(refused >= 10, "{refused}");
+}
+
+/// A multiplier of exactly 0 is not below 0, and the least below 0 is.
+#[test]
+fn a_multiplier_of_zero_is_stationary() {
+    let set = HalfSpaces {
+        a: vec![1.0, 0.0, 0.0, 1.0],
+        b: vec![0.0, 0.0],
+        n: 2,
+    };
+    let eye = [1.0, 0.0, 0.0, 1.0];
+    let on = |x1: f64| set.kkt(&[0, 1], &[-1.0, x1], &eye).unwrap().2;
+    assert!(on(0.0) && on(-1e-300));
+    assert!(!on(1e-300));
+}
+
+/// A limit is on its plane within `1e-12` of its terms' size, on each side.
+#[test]
+fn a_limit_is_met_to_its_terms_rounding() {
+    let set = HalfSpaces {
+        a: vec![1.0],
+        b: vec![1.0],
+        n: 1,
+    };
+    // At `x`, its own point with no limit active, the size is `2 x + 1`.
+    let side = |x: f64| set.on_planes(&[], &[x], &[1.0]).unwrap().sides[0];
+    assert!(side(1.0 + 3.1e-12) == Side::Inside && side(1.0 + 2.9e-12) == Side::On);
+    assert!(side(1.0 - 3.1e-12) == Side::Outside && side(1.0 - 2.9e-12) == Side::On);
+    assert!(set.kkt(&[], &[1.0 - 2.9e-12], &[1.0]).is_some());
+    assert!(set.kkt(&[], &[1.0 - 3.1e-12], &[1.0]).is_none());
+    // An empty set of its own two sides has no point.
+    let none = HalfSpaces {
+        a: vec![1.0, -1.0],
+        b: vec![1.0, 0.0],
+        n: 1,
+    };
+    assert_eq!(none.project_exact(&[0.5], &[1.0]), None);
+}
+
+/// The walk from any guess gives the enumeration's answer or none, and none
+/// where a second set may pass as well.
+#[test]
+fn a_walk_ends_at_the_enumerations_answer() {
+    let mut r = Draw(29);
+    let (mut walked, mut all) = (0, 0);
+    let mut solves = [0usize; 2];
+    let solved = |f: &mut dyn FnMut()| {
+        FACTORED.set(0);
+        f();
+        FACTORED.get()
+    };
+    for case in 0..400 {
+        let vol = [GarchVol::Garch, GarchVol::Gjr][case % 2];
+        let set = set_of(vol, 3, 1e-6);
+        let u = [&[0.05, 0.01, 0.02, 0.02][..set.n - 3], &[0.05; 3]].concat();
+        let (m, _) = metric(&mut r, &u, 0.05);
+        let x: Vec<f64> = u.iter().map(|u| 5.0 * u * r.normal()).collect();
+        if set.holds(&x, 1e-15) {
+            continue;
+        }
+        let guess: Vec<usize> = (0..set.b.len()).filter(|_| r.unit() < 0.3).collect();
+        let (mut want, mut got) = (None, None);
+        let enumerated = solved(&mut || want = set.project_exact(&x, &m));
+        let walk = solved(&mut || got = set.walk_from(guess.clone(), &x, &m));
+        all += 1;
+        if got.is_some() {
+            assert_eq!(got, want, "case {case} from {guess:?}");
+            walked += 1;
+            solves[0] += enumerated;
+            solves[1] += walk;
+        }
+    }
+    assert!(walked * 10 > all * 9, "{walked} of {all}");
+    assert!(solves[1] * 5 < solves[0], "{solves:?}");
+
+    // `x ≥ 0`, `y ≥ 0`, `x + y ≥ 0`.
+    let set = HalfSpaces {
+        a: vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        b: vec![0.0; 3],
+        n: 2,
+    };
+    let eye = [1.0, 0.0, 0.0, 1.0];
+    // One limit, with the others clear of the point, is the answer; at the
+    // corner all three are met, and on the edge one has no multiplier.
+    let clear = set.walk_from(vec![], &[-1.0, 3.0], &eye);
+    assert_eq!(clear, Some(vec![0.0, 3.0]));
+    assert_eq!(set.walk_from(vec![0, 1], &[-1.0, -1.0], &eye), None);
+    assert_eq!(set.walk_from(vec![0, 1], &[-1.0, 0.0], &eye), None);
+    // More limits than coordinates, or two sides of one: no walk.
+    assert_eq!(set.walk_from(vec![0, 1, 2], &[-1.0, 3.0], &eye), None);
+    let slab = HalfSpaces {
+        a: vec![1.0, -1.0],
+        b: vec![0.0, -1.0],
+        n: 1,
+    };
+    assert_eq!(slab.walk_from(vec![0], &[-1.0], &[1.0]), Some(vec![0.0]));
+    assert!(slab.opposed(&[0, 1]) && !slab.opposed(&[0]) && !slab.opposed(&[1]));
+}
+
+/// The unfinished sweeps' guess is the limits within `1e-9` of a standard
+/// error, whatever the length of a limit's row.
+#[test]
+fn the_guess_is_the_limits_at_the_point() {
+    let set = HalfSpaces {
+        a: vec![1.0, 0.0, 0.0, 1e6, 1e-6, 0.0],
+        b: vec![0.0, 0.0, 1e-6],
+        n: 2,
+    };
+    assert_eq!(set.met(&[0.9e-9, 1.1e-9]), vec![0, 2]);
+    assert_eq!(set.met(&[1.1e-9, 0.9e-9]), vec![1, 2]);
+    assert_eq!(set.met(&[2.0, -1.0]), vec![1]);
 }
