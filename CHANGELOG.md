@@ -1944,6 +1944,92 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A prior, a ridge or a step stated in rows follows the weights down to any
+  scale.** The rows' mean weight that sizes it stayed where it was once the
+  weights fell under about 1e-16 of it: after a gap that had forgotten rows of
+  weight 1, or in a state saved before the mean was kept. Then `pa` and `sgd`
+  took steps of nothing and `rls`'s prior outweighed every row, for good. The
+  mean now follows the rows to their scale, and a saved state whose rows weigh
+  under 1e-16 learns again. In `rls`, and in `krls` without decay, such a
+  state's rows were added below the last digits of the prior beside them, and
+  taking that prior down to their size left rounding for a fit. Where one row
+  weighs under 4.4e-16 times the number of rows held, and the rows no more
+  than the prior, the model starts again as a new one from the next row:
+  `weight_sum`, the floors and the noise gate read from it, and every sum the
+  bank keeps beside the fit start again with it. That line is the worst case
+  of the rounding, so it also restarts fits the factor could still read: kept,
+  1,000 rows of weight 1e-14 would typically have put the coefficients 2.2%
+  off, and of 3e-13 0.07% (three coefficients, the median of 12 streams). Each
+  such fit was at least half prior until then. On a live stream the same
+  happens only where a gap of about 50 half-lives or more follows a fit that
+  holds about one row, and the next row weighs under about 4.4e-16 of it. On
+  other states and streams no output moves. Moves: `pa.*`, `sgd.*`, `ftrl.*`,
+  `rls.*`, `krls.*`, `ewridge.*`, `huber.*`, `quantile.*`.
+
+- **`bocpd` scores a row to full precision at a huge
+  `degrees_of_freedom_prior`.** A run's Student-t density was taken as the
+  difference of two log gammas of its degrees of freedom `nu` (the prior's
+  plus the run's weight), and as `ln(1 + q / nu)`: up to 5e-7 nats a row off
+  at `nu` of 1e8, 8e-5 at 1e10 and 8e-3 at 1e12, a wrong `loglik` from 1e14, and
+  from about 1e16 a break that is never seen. From `nu` of 67,108,864 (2^26)
+  both are now taken in a form that cancels nothing, within 1e-10 of scipy's
+  Student t at every `nu` from 1e8 to 1e100. Below it no output moves. A
+  saved state past it goes on from the fit as saved, each row's `loglik`
+  within 4e-7 a feature of what 2.2.0 gave up to 1e8, within 7e-7 a feature
+  from there to 2e8, and beyond by 2.2.0's own error above. Moves: `bocpd.*`.
+
+- **A saved bank with a setting a later version refuses loads.** A load
+  checks a bank's specs as a new bank does, so a check added since a release
+  refused the states that release had saved. These are now checked where a
+  bank is new, and a load goes on and says so in a notice: a quantile or
+  shortfall level of `dist_fit` too near 0 for a normal quantile, and an
+  `obs_var` of `bocpd` whose product with the prior variance is not a normal
+  double (both saved by 2.1.0); a `window_size` no longer than the `embargo`
+  (2.0.0 and 2.1.0); `emit_specification` or `emit_tails` on a logistic or a
+  Poisson fit, a `corrchange` with a row window past 64 MiB, too few
+  permutation draws or too short a monitored span, `warm_rows` of `hmm` past
+  256 MiB, and an `iv_stride` of `rcov` no longer than its `noise_stride`
+  (2.0.0).
+  **The predictions of a bank whose window is no longer than its `embargo`
+  stop.** 2.0.0 and 2.1.0 dropped a row from the window that long after it was
+  learned, so they predicted from rows already older than the window. A window
+  now holds a row by its own time, and by the time such a row is learned it
+  has left. The bank loads, re-saves, and predicts until the rows it was saved
+  with have left the window, then withholds every prediction; a notice says
+  so at the load. To predict, build the bank again with a window longer than
+  the embargo, and fit it on its input.
+  A builder of `rheon.polars.spec` no longer refuses these settings;
+  `ModelBank` does.
+
+- **A saved bank at its `max_state_bytes` loads where a later version counts
+  more bytes for it.** From 2.1.0, `expectile`, `hawkes`, `isotonic`,
+  `spectral`, `tdigest`, the Hoeffding trees and the robust standard errors
+  count more. A bank saved within a few bytes of its cap, or at the default
+  cap with as many targets as it took, was refused; so were rows a group held
+  up to what its cap left them, and every Hoeffding tree 2.0.0 or 2.1.0 had
+  grown to its cap, which was called damaged. The load now raises the cap
+  until it holds the settings and the saved state, keeps the state whole, and
+  gives both numbers in a notice. A cap given at the load in place
+  of the saved one is held to as before.
+
+- **Four kinds of saved state a load called damaged load**: 2.0.0's with
+  `emit_calibration`, a `clock` and an `embargo`, and no other diagnostic that
+  reads the embargo; one with `emit_specification` and an embargo above 9e307;
+  one with a conformal coverage under 1e-16; and one whose `drift_delta` or
+  whose `alpha` of `ftrl` took a sum past the largest double.
+
+- **A 2.1.0 bank with `emit_calibration` and a clocked `embargo` beside
+  `emit_arch_lm`, `emit_white` or `emit_spiegelhalter` loads.** Its
+  calibration read the `embargo` as the span a look-ahead target's residuals
+  overlap over, and the three tests did not. 2.2.0 reads that span in every
+  diagnostic, and refused such a bank, since the three have no form under it:
+  they would reject an exact fit. The load now keeps the calibration as saved
+  and withholds the three: `arch_lm_*`, `white_*` and `spiegelhalter_*` are
+  null from the load on, and a notice says why. For their values, build the
+  bank again with `horizon_span=0` where the target does not look ahead. A
+  builder of `rheon.polars.spec` no longer refuses the combination;
+  `ModelBank` does.
+
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0

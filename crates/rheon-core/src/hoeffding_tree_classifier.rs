@@ -1008,7 +1008,7 @@ struct SplitCand {
 /// Online Hoeffding tree classifier (see module documentation).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HoeffdingTreeClassifier {
-    cfg: HoeffdingTreeClassifierCfg,
+    pub(crate) cfg: HoeffdingTreeClassifierCfg,
     leaves: Vec<ClfLeaf>,
     branches: Vec<ClfBranch>,
     root: NodeRef,

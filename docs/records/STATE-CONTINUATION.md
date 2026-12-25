@@ -1836,11 +1836,22 @@ its clock accumulator (`Checks::holds_calibration_clock`; with no group, a
 schema of 72 or 73) and whose readers hold no form on the clock. A file of
 a release before 2.1.0 (schema 67 and older) read no horizon in the
 calibration either, holds no clock accumulator, and is pinned like the
-rest, under no exception. One that also has `emit_arch_lm`, `emit_white`
-or `emit_spiegelhalter`, which no horizon carries, is refused with the
-cause and the remedy (build again without them, or with
-`horizon_span=0`), not as damage. No kept fixture reaches it: no `v72/` or
-`v73/` set has this combination. What restarts, at the load, empty, on the
+rest, under no exception. Amended 2026-12-25 (PLAN 1060): one that also has
+`emit_arch_lm`, `emit_white` or `emit_spiegelhalter`, which no horizon
+carries, was refused until then with the cause and the remedy, against tier
+(a), which has no exception. It now loads like the rest, with any of the
+three alone too: the horizon its calibration reads is kept, the readers
+above restart, and the three tests are withheld, their sums dropped at the
+load and `arch_lm_*`, `white_*` and `spiegelhalter_*` null on every row
+after it. They do not run on as saved, since under that horizon they reject
+an exact fit; Ljung and Box's lags are withheld there for the same reason. A
+notice gives the cause and the way out (build again without them, or with
+`horizon_span=0` where the target does not look ahead), the re-save keeps
+the settings and loads back the same, and a new bank refuses them.
+`v72/bank_independence_withheld.rs`, written by 2.1.0's released wheel, holds
+it: every other field but the breaks' to the bit of 2.1.0's own
+continuation (macOS arm64). No kept fixture has the restarted readers
+beside no such test. What restarts, at the load, empty, on the
 clock, in each group: the breaks' long-run factor and clock ring
 (`Breaks::adopt_clock`, then `restart_factor`), so `cusum_*`,
 `cusum_sq_*` and `break_wald_*`; Breusch and Pagan's and RESET's
@@ -1875,7 +1886,7 @@ they read again (`break_wald` a number after the load).
 `crates/rheon-polars/tests/state_fixtures_extra/calibration_kept.rs`
 holds a schema-73 file of this shape built from this build's own (the
 calibration and every field but the restarted readers' to the bit, the
-re-save stable, the ARCH LM refusal), and `tests/test_released_state.py`
+re-save stable), and `tests/test_released_state.py`
 (`CALIBRATION_KEPT`, `RESTARTED_READERS`, `_restarts`, `_pinned`) every
 release's file: 2.1.0's restarts, 1.0.0 to 2.0.0's are pinned.
 
@@ -2872,8 +2883,8 @@ weight in its own units, to the bit. What restarts: a state saved before,
 with other weights, reads the mean at 1 for its history and goes on under
 the new reading from its fit as saved, the mean moving from its first
 weighted row after the load. Every fixture case's stream weighs rows 0.5,
-1, 2.5 and 0, so every case of these models moves but `sgd_unstable` and
-`sgd_tiny_weights`. The relaxation, on the kept core states (the kept sets
+1, 2.5 and 0, so every case of these models moves but `sgd_unstable` (and
+`sgd_tiny_weights`, until the hundred-and-thirteenth). The relaxation, on the kept core states (the kept sets
 61 to 64, 67, 72 and 75): each loads, re-saves bytes that load back the
 same (tier (a)), holds `cfg`, `w_sum`, `w_target` and (`pa`, `ftrl`,
 `sgd`) `kish` as the current fixture's to the bit, goes on to the bit in
@@ -2881,12 +2892,12 @@ same (tier (a)), holds `cfg`, `w_sum`, `w_target` and (`pa`, `ftrl`,
 does, and is held to that continuation in every prediction (and `sgd`'s
 Huber scale) within 0.1 of `1 + |frozen|` for `pa`, 0.15 for `ftrl`, 3.2e-2
 for `sgd`, 3e-2 for `krls`, 1e-3 for sum-scale `huber`, and to the bit for
-`rls`. Measured (`|got − frozen| / (1 + |frozen|)`, macOS arm64,
+`rls`, but for the three cases the hundred-and-thirteenth names. Measured (`|got − frozen| / (1 + |frozen|)`, macOS arm64,
 2026-12-19, `RHEON_PRINT_MOVES=1`, `.claude/coord/prior-units-788/fixtures_moves.log`):
 `pa` at most 0.092 (`v61/pa_warming`), `ftrl` 0.149
 (`v72/ftrl_standardized`), `sgd` 0.031 (`v61/sgd_warming`), `krls` 0.028,
 `huber_sum` 6.8e-4, `rls` none (no row of the continuations is due a
-re-size). The kept banks (`bank_regression_variants`, specs `pa_avg` and
+re-size, but for `v75/rls_tiny_weights` since the hundred-and-thirteenth). The kept banks (`bank_regression_variants`, specs `pa_avg` and
 `sgd_var`; `bank_krls`; `bank_label_clock`, `bank_constrained`,
 `bank_robust_se_warming`, whose `rls` specs moved): each loads, re-saves
 bytes that load back the same, differs from the current fixture's state
@@ -4359,3 +4370,108 @@ and `0.46` in 2.1.0's, held to half as much again. The five schema-76 core
 fixtures under the MAD and four schema-76 bank fixtures were regenerated, and
 `quantile_raw`, whose store keeps the features' means, is new; no `v61..v75`
 file was touched.
+A hundred-and-thirteenth, **granted by the user, 2026-12-25** (PLAN 1039; the window of
+PLAN 1060 at the end): the mean weight that sizes a prior, a ridge or a step reaches the
+rows' scale from any older one. The eighty-seventh gave a state saved before it a mean
+of 1 for its history, moving from its first weighted row after the load. As the mean was
+taken, `m + (w − m)/(λW/m + 1)`, it could not move for a state whose rows and history
+both weigh under about 1e-16: the correction cancels `m` to 0, and the guard kept 1.
+Those states read `w` over 1 for good: `sgd` took steps of nothing, `rls`'s prior stayed
+worth rows of 1, and neither learned. Now, where that form leaves less than half of `m`,
+the mean is `(λW + w)/(λW/m + 1)`, the same number with no subtraction, and they switch
+as the eighty-seventh says every such state does. (tier (c).)
+
+Which states: a `pa`, `sgd`, `ftrl`, `rls`, `krls`, or sum-scale `ewridge`, `huber`
+or `quantile` state saved by 2.2.0 or before, whose rows weigh under about 1e-16; and an
+`rls` state, or a `krls` one without decay, up to the weights given below, whose model
+starts again. Every other saved state goes on as under the eighty-seventh, to the bit. One
+live stream moves beside them, whatever saved it: `rls` under a decay, where a gap of
+about 50 half-lives or more follows a fit that holds about one row and the next row
+weighs under about 4.4e-16 of it (in 400,000 random streams of 1 to 6 rows before the
+gap, 5,119 started again, each with one row before it). No schema and no field moves.
+
+What continues. In `sgd` and the other models but `rls` and `krls`: the coefficients
+saved, `n_eff`, `w_sum`, `w_target`, Kish's sums and `cfg`, so the same rows are served
+and withheld; the predictions served move, as the steps are of another size. In `rls` and
+`krls` where the model does not start again: the same.
+
+What restarts, in `rls` and in `krls` without a decay. The prior is held in the factor
+the rows were folded into, and taken down to the rows' own size by a downdate. The model
+starts again under either of two conditions, `u = 2^-53`, `W` the weight held, `n` Kish's
+size of the rows held, or, where that is below one row, `W` over the newest row's weight,
+and `4u` what one fold rounds a pivot's square by at the most:
+
+- the prior at one row's weight, `W/n`, is within the rounding of `n` folds at the size
+  it was held at, `W/n <= 4 u n sized`, and it outweighs the rows in every pivot (for a
+  state saved without a mean, weights under `4.4e-16 n`: 1.8e-14 for 40 rows, 4.4e-13
+  for 1,000);
+- a pivot is left with `4 u n` of its square or less.
+
+It is then a new model from that row, which it learns as its first, to the bit: the
+factor at the prior alone, the right-hand sides, the coefficients at `coef_prior`,
+`weight_sum`, each target's weight, Kish's sums, the mean and its count, and the noise
+gate; in `krls` the dictionary too. The bank restarts with it what a drift reset does:
+the residuals' spread, `settled_frac`'s clock, the selection scores, the residual
+quantiles, autocorrelation, metrics, conformal and drift sums, and the diagnostics. So
+the floors withhold its first rows as a new model's. One thing stays: `krls`'s bandwidth
+measured from the features (`gamma` left out), which holds no digit of the factor.
+
+The second condition, and the first under about `4u` a row, are where digits are lost:
+taking the prior out leaves its rounding under right-hand sides that were kept, and
+coefficients of any size (up to 6,000 where the rows' own were 2, the same recursion run
+in Python). The first reaches `n` times further, where the factor still reads its rows:
+kept, 1,000 rows of 1e-14 give coefficients 0.022 off, of 3e-13 7.3e-4. The restart is
+the conservative choice there. The line is the worst case of the rounding, above which
+every pivot keeps the prior it is heading to whatever the features; the second condition
+alone is not safe, as features collinear to 1% at 40 rows of 1e-15 gave 6.9 times the
+targets' spread in 1 stream of 12; and each fit let go was at least half prior, 2.2.0
+having it predict close to its prior. A finer test is PLAN 1107.
+
+It makes three sentences of the eighty-seventh false, for the three kept cases below and
+for no other:
+
+- "every case of these models moves but `sgd_unstable` and `sgd_tiny_weights`":
+  `sgd_tiny_weights` moves;
+- "within ... 3.2e-2 for `sgd` ... and to the bit for `rls`": not in these three;
+- "`rls` none (no row of the continuations is due a re-size)": `v75/rls_tiny_weights`
+  has one.
+
+The relaxation, on three kept core states and per case, the other cases of `sgd` and
+`rls` staying at 3.2e-2 and at the bit. Largest `|got − frozen| / (1 + |frozen|)` of a
+prediction over the frozen continuation (macOS arm64, 2026-12-25):
+
+| kept state | bound before | measured | bound |
+|---|---|---|---|
+| `v72/sgd_tiny_weights` | 3.2e-2 | 0.2738 | 0.28 |
+| `v75/sgd_tiny_weights` | 3.2e-2 | 0.2738 | 0.28 |
+| `v75/rls_tiny_weights` | 0 (the bit) | 1.034e-2 | 1.04e-2 |
+
+In none of the three does the model start again: `n_eff` is the frozen one to the bit on
+every row. No kept state reaches the restart; tests hold it to a fresh model and a fresh
+bank to the bit (`rls_resize_tests.rs` and `krls/ridge_tests.rs` in `rheon-core`,
+`fit_restart.rs` in `rheon-polars`). Everything else the eighty-seventh holds of them is held as it was. `v72/rls_tiny_weights`
+goes on to the bit. `bound` in
+`crates/rheon-core/tests/state_fixtures_parts/own_size_788.rs` names the three.
+
+The alternative, not taken: keep `m = 1` for these states. It keeps a fit that never
+learns, for the weights under the rounding of 1 only; a state at weights of 1e-15
+switches today and one at 1e-17 does not. After 2.3.0 the change would also move states
+that release saves with a mean left behind by a gap, so it costs least now.
+
+The window of PLAN 1060, granted the same day ("Load, stop predicting"): a bank saved by
+2.0.0 or 2.1.0 whose `window_size` (`window_rows` of `krls` and the kinds that keep their
+rows) is no longer than its `embargo`. Those releases dropped a row from the window that
+long after it was learned, so they predicted from rows already older than the window; a
+window holds a row by its own time since (time rule 4), so a row has left such a window by
+the time it is learned. 2.2.0 refused the file, against tier (a). It loads, re-saves the
+same, and goes on from the rows it holds until they have left the window; from there every
+field read from the window is null, and `withheld_reason` names the gate or the fit that
+held it, there being no reason of an empty window's own. A notice says that no prediction
+will come and to build the bank again with a window longer than the embargo. The alternative,
+not taken: a window of `window_size + embargo`, a setting its owner never gave, and near to
+what those releases read but not the same: on the kept file's stream 2.2.0 under it holds
+another weight than 2.1.0 on 55 of 120 rows. The relaxation: of
+`v72/bank_window_within_embargo`, written by 2.1.0's released wheel, the continuation is not
+held to 2.1.0's (`state_fixtures_extra/window_within_embargo.rs`): it is held to the load,
+the re-save, the notice, and no number in a row once the rows held have left the window,
+where 2.1.0 gave one in every row.

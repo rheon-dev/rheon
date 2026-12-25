@@ -829,9 +829,12 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1000. **`sgt::tests::a_bin_without_hessians_holds_the_moments_of_one_that_has_them` fails on x86-64 Linux**
 - [x] 1003. **`arf` at a budget one byte under two smallest trees refuses its own saved state**
 - [x] 1005. **`dist_fit`'s Student t `cdf` was NaN far out at a tail index near 0** -- 0 or 1 now, past the expansion's seventh power as short of it; not met through `dist_fit`, whose `t` reports no such index (its shape is unidentified there).
+- [x] 1010. **`bocpd`'s Student-t predictive lost its digits at a huge degree of freedom** -- from `nu` of 2^26 the gamma terms are Stirling's grouped and the kernel `ln_1p`; below it nothing moves (tier (b), the bound in the CHANGELOG).
+- [x] 1060. **Banks 2.1.0 saved were refused at load** -- a check added since runs where a bank is new; a load passes with a notice, and the tests no clocked horizon carries are withheld (the sixty-fifth, amended).
 - [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
 - [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
 - [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
+- [x] 1039. **The mean weight that sizes a ridge, a prior or a step could stay at an old scale** -- a step past the half is read as the quotient; a prior that hid its rows in `rls`'s or `krls`'s factor starts the model again, whole. Three kept states move, which waits on the word of the user (rule 5). The finer test is 1107.
 - [x] 1027. **`garch`'s projection onto its parameters' region can stop at a point that is not the nearest**
 - [x] 1028. **`kalman` under the log or logit link stops for good once its index is past the clip**
 - [x] 1029. **`kalman` under `standardize` starts a late nonlinear target's level at 0**
