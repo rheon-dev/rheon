@@ -4265,3 +4265,6 @@ mod smoothed_tests;
 
 #[cfg(test)]
 mod cap_asked_tests;
+
+#[cfg(test)]
+mod new_bank_settings_tests;
