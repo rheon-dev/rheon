@@ -1640,3 +1640,15 @@ fn sums_read() -> usize {
 
 #[cfg(test)]
 mod row_tests;
+
+#[cfg(test)]
+mod restore_tests;
+
+#[cfg(test)]
+mod config_tests;
+
+#[cfg(test)]
+mod accessor_tests;
+
+#[cfg(test)]
+mod room_tests;

@@ -1431,3 +1431,6 @@ thread_local! {
     static BY_ONE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static EXACT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+
+#[cfg(test)]
+mod ct_tests;

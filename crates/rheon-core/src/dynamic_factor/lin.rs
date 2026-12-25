@@ -5,7 +5,7 @@
 //! as the equations do.
 //!
 //! The log-determinant takes its logarithms from the pure-Rust `libm`
-//! crate: the start's likelihood-ratio test reads it, a comparison at the
+//! crate: the test of the start reads it, a comparison at the
 //! rounding that decides a discrete outcome.
 
 /// The relative pivot floor every definite solve here reads a system by:

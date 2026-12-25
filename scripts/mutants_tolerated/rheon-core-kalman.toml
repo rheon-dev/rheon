@@ -260,7 +260,15 @@ why = """a lower threshold adds trials at the index's rounding: over 100,000 Poi
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::iterated_step"
 mutation = "replace *= with +="
-line_has = "t *= 0.5;"
+line_has = "t *= 0.5;\n                        continue;"
+kind = "loop"
+why = "the backtracking step grows instead of halving, so a trial past the clip, once held there, is followed by a longer one for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace *= with +="
+line_has = "t *= 0.5;\n            }"
 kind = "loop"
 why = "the backtracking step grows instead of halving, so a trial that is refused is followed by a longer one for ever"
 
@@ -268,7 +276,15 @@ why = "the backtracking step grows instead of halving, so a trial that is refuse
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::iterated_step"
 mutation = "replace *= with /="
-line_has = "t *= 0.5;"
+line_has = "t *= 0.5;\n                        continue;"
+kind = "loop"
+why = "the backtracking step grows instead of halving, so a trial past the clip, once held there, is followed by a longer one for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace *= with /="
+line_has = "t *= 0.5;\n            }"
 kind = "loop"
 why = "the backtracking step grows instead of halving, so a trial that is refused is followed by a longer one for ever"
 
@@ -289,6 +305,22 @@ line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
 columns = [34]
 kind = "rounding"
 why = """they part at a trial exactly at the threshold, which moves the index by its last bit or not at all"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "matvec"
+mutation = "replace += with *="
+line_has = "i += 4;"
+kind = "loop"
+why = """`i` starts at 0 and stays 0: the loop over four rows at a time does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd"
+mutation = "replace += with *="
+line_has = "v_idx += 4;"
+kind = "loop"
+why = "the tile index stays 0, so a covariance of four vectors or more is summed for ever"
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman.rs"
