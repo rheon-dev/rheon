@@ -40,6 +40,12 @@ functions or window operators, outside the `Moves:` grammar.
   example writes its penalties as multiples of the target's standard
   deviation. `sgd`'s default step keeps the half-life under squared loss only.
 
+- **Docs: where other defaults meet the data's units.** The docstrings of
+  `amrules`, `arf_regressor`, `hat_regressor` and both `amf` forests say that
+  the scale of `weight` reaches their predictions; `micro`, `dcc`, `realized`,
+  `power_variation`, `pca`, `random_cut_forest` and `bandit` say where a level
+  or a column's units matter, and what to do.
+
 - **`multinomial` and `ordinal` judge a row by what its probabilities are
   expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
   prediction while any one class was not placed, though the other classes'

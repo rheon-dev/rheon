@@ -760,10 +760,15 @@ sweeps every registered model without a list of its own, and so does
 `tests/test_unit_sweep.py`, which fits it at its defaults with the target, the
 features and the weights in other units. A default that depends on the data's
 units fails there. That file needs a line of yours only where the model is out
-of the ordinary: a field in units it does not know (`UNITS_OF`), columns its
-stream lacks (`frame`), weights the model refuses (`UNWEIGHTED`), fields written
-on a few rows by design (`FEW`), or arithmetic that rounds under a power of two
-(`ROUNDING`). Three more lists
+of the ordinary:
+
+- a field in units it does not know (`UNITS_OF`);
+- columns its stream lacks (`frame`);
+- weights the model refuses (`UNWEIGHTED`);
+- fields written on a few rows by design (`FEW`);
+- arithmetic that rounds under a power of two (`ROUNDING`).
+
+Three more lists
 are kept by hand, and `tests/test_model_registry.py` holds all three:
 
 | list | what it is | what to add |
