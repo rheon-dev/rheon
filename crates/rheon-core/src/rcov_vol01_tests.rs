@@ -219,7 +219,7 @@ fn vol01_auto_bandwidth_tracks_bnhls_rule_at_23400_rows_in_noise_1e_2() {
 }
 
 #[test]
-fn vol01_iv_floor_validation_refusals_and_monotonicity() {
+fn vol01_iv_floor_validation_refusals() {
     let base = RcovCfg {
         n_features: 2,
         kind: RcovKind::Kernel,
@@ -281,17 +281,25 @@ fn vol01_iv_floor_validation_refusals_and_monotonicity() {
         err.contains("iv_floor") && err.contains("bandwidth"),
         "{err}"
     );
+}
 
-    // Explicit `iv_floor` moves `H` monotonically across `0.01 < 0.05 < 0.5 < 1.0`,
-    // while default `None` (2-step Parzen pilot) escapes the fractional floor
-    // on heavy-noise blocks.
+/// An explicit `iv_floor` moves `H` down as it rises, `0.01 < 0.05 < 0.5 <
+/// 1.0`, while the default, the two-step Parzen pilot, escapes the fractional
+/// floor on a heavy-noise block. The floor is read at the estimate alone, so
+/// one model's block is estimated under each.
+#[test]
+fn vol01_iv_floor_moves_the_bandwidth_and_the_default_escapes_it() {
     let n = 23_400usize;
     let mut rng = 777u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let eff_sd = (1.0 / n as f64).sqrt();
     let noise_sd = 0.05f64.sqrt();
     let mut eff = [0.0, 0.0];
     let mut prev = [noise_sd * normal(&mut rng), noise_sd * normal(&mut rng)];
-    let mut rows = Vec::with_capacity(n);
+    let mut m = Rcov::new(RcovCfg {
+        n_features: 2,
+        ..auto_cfg(n)
+    })
+    .unwrap();
     for _ in 0..n {
         let mut r = [0.0; 2];
         for j in 0..2 {
@@ -300,27 +308,15 @@ fn vol01_iv_floor_validation_refusals_and_monotonicity() {
             r[j] = obs - prev[j];
             prev[j] = obs;
         }
-        rows.push(r);
+        m.push(&r);
     }
 
-    let run = |floor: Option<f64>| {
-        let mut m = Rcov::new(RcovCfg {
-            iv_floor: floor,
-            ..base.clone()
-        })
-        .unwrap();
-        for r in &rows {
-            m.push(r);
-        }
-        m.estimate()
-    };
-
-    let def = run(None);
-    let h_pilot = def.bandwidth_used.unwrap();
-    let h01 = run(Some(0.01)).bandwidth_used.unwrap();
-    let h05 = run(Some(DEFAULT_IV_FLOOR)).bandwidth_used.unwrap();
-    let h50 = run(Some(0.50)).bandwidth_used.unwrap();
-    let h100 = run(Some(1.0)).bandwidth_used.unwrap();
+    let mut h = |floor| estimate_with(&mut m, floor).bandwidth_used.unwrap();
+    let h_pilot = h(None);
+    let h01 = h(Some(0.01));
+    let h05 = h(Some(DEFAULT_IV_FLOOR));
+    let h50 = h(Some(0.50));
+    let h100 = h(Some(1.0));
     assert!(
         h01 > h05 && h05 > h50 && h50 > h100,
         "expected H(0.01) > H(0.05) > H(0.5) > H(1.0), got {h01} > {h05} > {h50} > {h100}"
@@ -331,33 +327,41 @@ fn vol01_iv_floor_validation_refusals_and_monotonicity() {
         h_pilot > h05 + 100,
         "expected pilot H ({h_pilot}) to rise well above 0.05 floor cap ({h05})"
     );
+}
 
-    // At `xi2 = 1e-4` (low noise), `0.05` vs `1.0` leaves kernel mean essentially unchanged (< 1%).
-    let (_, _, rk_deb, _, _) = run_noise_cell(4_680, 1e-4, 40, 999);
-    // Run same seed with `iv_floor = Some(1.0)`.
+/// At `xi2 = 1e-4` (low noise) the pilot's kernel and the one under
+/// `iv_floor = 1.0` have means within 1% of each other, over the same paths.
+#[test]
+fn vol01_iv_floor_leaves_a_quiet_blocks_kernel_mean() {
     let mut rng = 999u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    let eff_sd = (1.0 / 4_680.0f64).sqrt();
     let noise_sd = 1e-4f64.sqrt();
-    let mut sum_raw = 0.0;
-    for _ in 0..40 {
-        let mut eff_p = 0.0;
-        let mut prev_obs = noise_sd * normal(&mut rng);
-        let mut m = Rcov::new(RcovCfg {
-            n_features: 1,
-            block_rows: Some(4_680),
-            iv_floor: Some(1.0),
-            ..base.clone()
-        })
-        .unwrap();
-        for _ in 0..4_680 {
-            eff_p += eff_sd * normal(&mut rng);
-            let obs = eff_p + noise_sd * normal(&mut rng);
-            m.push(&[obs - prev_obs]);
-            prev_obs = obs;
+    let (mut sum_deb, mut sum_raw) = (0.0, 0.0);
+    // True `H` is 14: a ring of 120 lags is past every bandwidth chosen, and
+    // the first path's estimates are the automatic ring's.
+    let ring = 120;
+    for path in 0..40 {
+        let rets = noisy_returns(&mut rng, 4_680, noise_sd);
+        let mut m = fed(
+            RcovCfg {
+                max_bandwidth: Some(ring),
+                ..auto_cfg(4_680)
+            },
+            &rets,
+        );
+        let deb = estimate_with(&mut m, None);
+        let raw = estimate_with(&mut m, Some(1.0));
+        if path == 0 {
+            let mut full = fed(auto_cfg(4_680), &rets);
+            assert_eq!(deb, estimate_with(&mut full, None));
+            assert_eq!(raw, estimate_with(&mut full, Some(1.0)));
         }
-        sum_raw += m.estimate().rcov.unwrap()[0];
+        for e in [&deb, &raw] {
+            assert!(e.bandwidth_used.unwrap() < ring as i64);
+        }
+        sum_deb += deb.rcov.unwrap()[0];
+        sum_raw += raw.rcov.unwrap()[0];
     }
-    let rk_raw = sum_raw / 40.0;
+    let (rk_deb, rk_raw) = (sum_deb / 40.0, sum_raw / 40.0);
     assert!(
         (rk_deb / rk_raw - 1.0).abs() <= 0.01,
         "xi2=1e-4: deb={rk_deb:.4} vs raw={rk_raw:.4}"
