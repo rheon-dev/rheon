@@ -272,3 +272,30 @@ fn a_band_is_drawn_from_enter_rows_and_carries_its_level() {
     assert_eq!(Some(d.width), b.width(n));
     assert_eq!(d.tau, b.level(d.width));
 }
+
+/// `c(w)` stays within `w` of `z` at any width, `t` lying between the `Φ` of
+/// the band's ends: at widths so narrow that `mean_cdf` keeps few digits, no
+/// Newton step leaves the bracket.
+#[test]
+fn the_centre_stays_within_its_width_at_any_width() {
+    for i in 1..200 {
+        let t = 0.5 * f64::from(i) / 200.0;
+        let z = ndtri(t);
+        for w in [0.0, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5] {
+            let c = centre(t, z, w);
+            assert!((c - z).abs() <= w, "{t} {w}: {}", c - z);
+        }
+    }
+}
+
+/// At no width the share grows at `2φ(c)`, and `c(0) = z`, at every level.
+#[test]
+fn a_band_of_no_width_grows_at_twice_the_density_at_z() {
+    for i in 1..50 {
+        let t = f64::from(i) / 100.0;
+        let b = QuantileBand::build(t, 3, true, 1e-6);
+        let [share, slope] = b.share[0];
+        assert_eq!(share, 0.0, "{t}");
+        assert!(near(slope, 2.0 * pdf(ndtri(t)), 1e-12), "{t}: {slope}");
+    }
+}
