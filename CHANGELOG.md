@@ -1959,6 +1959,19 @@ functions or window operators, outside the `Moves:` grammar.
   fault. A fit already started goes on as it did; a state saved while its start
   still waits is held to the same rule once loaded. A feature that varies, or
   is 1, moves no bit. Moves: `sarima.*`.
+- **`realized` flags a jump at a tiny `lm_alpha`, and where the count of
+  returns is just above 1** (PLAN 1041). `lm_jump_<t>` read `1 - lm_alpha`,
+  which is 1 in a double for an `lm_alpha` under 5.6e-17: the threshold was
+  infinite and no return was ever a jump, however far. It now reads
+  `lm_alpha` itself: at 1e-17, after 1,001 returns, the flag parts at 18.49
+  deviations. And the level the return's tail is compared with underflowed to
+  0 where Kish's count of the returns is between 1 and about 1.013 at the
+  default `lm_alpha`, as in a window of two rows of weights 1 and 0.004, or
+  under a half-life of 0.13 rows: a return of 1,000 deviations read `false`.
+  The two tails are compared by their logs there, and the flag parts at 731
+  and 132 deviations, the exact edges to 1e-9 (60-digit arithmetic). 2.2.0 has
+  both. Elsewhere a flag moves only where `|lm|` is within rounding of its
+  edge. Moves: `realized.lm_jump_*`.
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0
