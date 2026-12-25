@@ -5872,3 +5872,49 @@ function = "HatRegTree::learn_node"
 mutation = "replace && with ||"
 line_has = "let p_value = if se > 0.0 && se.is_finite() {"
 why = """`s` saturates at `f64::MAX` and `n >= 2`, so `se` never overflows; at 0 both forms decide alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::of"
+mutation = "replace * with /"
+line_has = "Some(e * (1.0 - r * r).sqrt() / s)"
+columns = [20]
+why = """on this branch `r = 1/infl < 7.5e-155`, so the root is exactly 1 and `e * 1` is `e / 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::of"
+mutation = "replace - with +"
+line_has = "Some(e * (1.0 - r * r).sqrt() / s)"
+why = """on this branch `r * r < 1e-308`, so `1 + r * r` is 1 as `1 - r * r` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::of"
+mutation = "replace * with +"
+line_has = "Some(e * (1.0 - r * r).sqrt() / s)"
+columns = [31]
+why = """on this branch `r + r < 1.5e-154`, so `1 - (r + r)` is 1 as `1 - r * r` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::update_weighted"
+mutation = "replace > with >="
+line_has = "if e.is_finite() && h_unit.is_finite() && h_unit >= 0.0 && w > 0.0 {"
+columns = [70]
+why = """a row of weight 0 adds `v2 = 0` and weight 0: the spread is only aged"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::cooks_distance"
+mutation = "replace > with >="
+line_has = "if !(w_full > 0.0 && q_full > 0.0 && q_full.is_finite()) {"
+columns = [21]
+why = """`w_full = lam self.w + w` with `w > 0` and `self.w > 0`, so it is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace || with &&"
+line_has = "|| self.q <= 0.0"
+why = """either alone still returns false: at `q = 0` the spread `s_ext` is 0 and at `w = 0` it is infinite, which the next guard refuses"""

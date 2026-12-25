@@ -1,16 +1,10 @@
 crates/rheon-core/src/influence.rs:64:43: replace / with * in Influence::of
-crates/rheon-core/src/influence.rs:64:20: replace * with / in Influence::of
-crates/rheon-core/src/influence.rs:64:27: replace - with + in Influence::of
 crates/rheon-core/src/influence.rs:64:27: replace - with / in Influence::of
-crates/rheon-core/src/influence.rs:64:31: replace * with + in Influence::of
 crates/rheon-core/src/influence.rs:93:65: replace && with || in Influence::update_weighted
 crates/rheon-core/src/influence.rs:93:48: replace && with || in Influence::update_weighted
 crates/rheon-core/src/influence.rs:93:26: replace && with || in Influence::update_weighted
-crates/rheon-core/src/influence.rs:93:70: replace > with >= in Influence::update_weighted
-crates/rheon-core/src/influence.rs:128:21: replace > with >= in Influence::cooks_distance
 crates/rheon-core/src/influence.rs:153:13: replace || with && in Influence::dfbetas_into
 crates/rheon-core/src/influence.rs:152:13: replace || with && in Influence::dfbetas_into
-crates/rheon-core/src/influence.rs:151:13: replace || with && in Influence::dfbetas_into
 crates/rheon-core/src/influence.rs:149:28: replace && with || in Influence::dfbetas_into
 crates/rheon-core/src/influence.rs:149:60: replace >= with < in Influence::dfbetas_into
 crates/rheon-core/src/influence.rs:149:72: replace > with == in Influence::dfbetas_into
