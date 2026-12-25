@@ -797,6 +797,15 @@ fn a_packed_solve_is_the_oracles_or_refused() {
         assert!(solve_packed(r, &packed, &mut l, &mut x), "{r}");
         close(&x, &oracle::solve(&a, &b), 1e-9, &format!("solve r {r}"));
     }
+    // The pivot's floor is a share of its own diagonal: a matrix of any
+    // size is solved.
+    for scale in [1e-6, 1e6] {
+        let a: Vec<f64> = cov(&mut g, 3).iter().map(|v| v * scale).collect();
+        let b = vec![1.0, -2.0, 0.5];
+        let (mut l, mut x) = (vec![0.0; tri(3)], b.clone());
+        assert!(solve_packed(3, &pack(&a, 3), &mut l, &mut x), "{scale}");
+        close(&x, &oracle::solve(&a, &b), 1e-9, &format!("scale {scale}"));
+    }
     let refused = |packed: &[f64], r: usize| {
         let mut l = vec![0.0; tri(r)];
         let mut b = vec![1.0; r];
