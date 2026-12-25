@@ -4,6 +4,9 @@
 use super::tests::{cfg, planted};
 use super::*;
 
+/// A named change to a model or a config.
+type Edit<T> = (&'static str, fn(&mut T));
+
 fn fitted() -> Fm {
     let mut m = Fm::new(FmCfg {
         n_targets: 2,
@@ -27,7 +30,7 @@ fn states_that_differ_in_one_part_are_not_equal() {
     let mut held = m.clone();
     held.row_age.hold(3.0, 1.0);
     assert_eq!(m, held);
-    let edits: [(&str, fn(&mut Fm)); 9] = [
+    let edits: [Edit<Fm>; 9] = [
         ("cfg", |m| m.cfg.min_weight = 1.0),
         ("beta", |m| m.beta[0][0] += 1.0),
         ("latent", |m| m.latent[1][0] += 1.0),
@@ -54,7 +57,7 @@ fn states_that_differ_in_one_part_are_not_equal() {
 /// size is reported for a model that has no shape.
 #[test]
 fn a_setting_of_0_is_refused_without_a_size_of_the_state() {
-    let edits: [(&str, fn(&mut FmCfg)); 3] = [
+    let edits: [Edit<FmCfg>; 3] = [
         ("target", |c| c.n_targets = 0),
         ("feature", |c| c.n_features = 0),
         ("n_factors", |c| c.n_factors = 0),
