@@ -109,24 +109,6 @@ crates/rheon-core/src/fm.rs:1349:9: replace <impl OnlineModel for Fm>::predict_w
 crates/rheon-core/src/fm.rs:1383:9: replace <impl OnlineModel for Fm>::state -> State with Default::default()
 crates/rheon-core/src/fm.rs:1404:9: replace <impl OnlineModel for Fm>::n_targets -> usize with 0
 crates/rheon-core/src/fm.rs:1404:9: replace <impl OnlineModel for Fm>::n_targets -> usize with 1
-crates/rheon-core/src/holt.rs:777:40: replace || with && in Holt::ready
-crates/rheon-core/src/holt.rs:777:33: replace <= with > in Holt::ready
-crates/rheon-core/src/holt.rs:777:54: replace > with == in Holt::ready
-crates/rheon-core/src/holt.rs:777:54: replace > with < in Holt::ready
-crates/rheon-core/src/holt.rs:777:54: replace > with >= in Holt::ready
-crates/rheon-core/src/holt.rs:786:9: replace <impl OnlineModel for Holt>::min_weight_kish -> bool with true
-crates/rheon-core/src/holt.rs:786:9: replace <impl OnlineModel for Holt>::min_weight_kish -> bool with false
-crates/rheon-core/src/holt.rs:791:9: replace <impl OnlineModel for Holt>::set_min_weight_kish with ()
-crates/rheon-core/src/holt.rs:791:35: replace && with || in <impl OnlineModel for Holt>::set_min_weight_kish
-crates/rheon-core/src/holt.rs:791:58: replace <= with > in <impl OnlineModel for Holt>::set_min_weight_kish
-crates/rheon-core/src/holt.rs:798:9: replace <impl OnlineModel for Holt>::target_kish_into -> bool with true
-crates/rheon-core/src/holt.rs:798:9: replace <impl OnlineModel for Holt>::target_kish_into -> bool with false
-crates/rheon-core/src/holt.rs:799:12: delete ! in <impl OnlineModel for Holt>::target_kish_into
-crates/rheon-core/src/holt.rs:805:32: replace > with == in <impl OnlineModel for Holt>::target_kish_into
-crates/rheon-core/src/holt.rs:805:32: replace > with < in <impl OnlineModel for Holt>::target_kish_into
-crates/rheon-core/src/holt.rs:805:32: replace > with >= in <impl OnlineModel for Holt>::target_kish_into
-crates/rheon-core/src/holt.rs:813:9: replace <impl OnlineModel for Holt>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/holt.rs:813:35: replace && with || in <impl OnlineModel for Holt>::own_reason
 crates/rheon-core/src/holt.rs:961:38: replace * with + in <impl OnlineModel for Holt>::step_row_into
 crates/rheon-core/src/holt.rs:961:51: replace * with + in <impl OnlineModel for Holt>::step_row_into
 crates/rheon-core/src/holt.rs:968:37: replace * with + in <impl OnlineModel for Holt>::step_row_into

@@ -2705,3 +2705,5 @@ mod shape_tests;
 mod ct_config_tests;
 #[cfg(test)]
 mod ct_fit_tests;
+#[cfg(test)]
+mod ct_floor_tests;

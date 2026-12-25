@@ -60,3 +60,21 @@ crates/rheon-core/src/holt.rs:411:32: replace > with >= in HoltCfg::validate
 crates/rheon-core/src/holt.rs:440:13: replace && with || in HoltCfg::validate
 crates/rheon-core/src/holt.rs:439:13: replace && with || in HoltCfg::validate
 crates/rheon-core/src/holt.rs:624:39: replace && with || in Holt::line_fit_gains
+crates/rheon-core/src/holt.rs:777:40: replace || with && in Holt::ready
+crates/rheon-core/src/holt.rs:777:33: replace <= with > in Holt::ready
+crates/rheon-core/src/holt.rs:777:54: replace > with == in Holt::ready
+crates/rheon-core/src/holt.rs:777:54: replace > with < in Holt::ready
+crates/rheon-core/src/holt.rs:777:54: replace > with >= in Holt::ready
+crates/rheon-core/src/holt.rs:786:9: replace <impl OnlineModel for Holt>::min_weight_kish -> bool with true
+crates/rheon-core/src/holt.rs:786:9: replace <impl OnlineModel for Holt>::min_weight_kish -> bool with false
+crates/rheon-core/src/holt.rs:791:9: replace <impl OnlineModel for Holt>::set_min_weight_kish with ()
+crates/rheon-core/src/holt.rs:791:35: replace && with || in <impl OnlineModel for Holt>::set_min_weight_kish
+crates/rheon-core/src/holt.rs:791:58: replace <= with > in <impl OnlineModel for Holt>::set_min_weight_kish
+crates/rheon-core/src/holt.rs:798:9: replace <impl OnlineModel for Holt>::target_kish_into -> bool with true
+crates/rheon-core/src/holt.rs:798:9: replace <impl OnlineModel for Holt>::target_kish_into -> bool with false
+crates/rheon-core/src/holt.rs:799:12: delete ! in <impl OnlineModel for Holt>::target_kish_into
+crates/rheon-core/src/holt.rs:805:32: replace > with == in <impl OnlineModel for Holt>::target_kish_into
+crates/rheon-core/src/holt.rs:805:32: replace > with < in <impl OnlineModel for Holt>::target_kish_into
+crates/rheon-core/src/holt.rs:805:32: replace > with >= in <impl OnlineModel for Holt>::target_kish_into
+crates/rheon-core/src/holt.rs:813:9: replace <impl OnlineModel for Holt>::own_reason -> crate::Reason with Default::default()
+crates/rheon-core/src/holt.rs:813:35: replace && with || in <impl OnlineModel for Holt>::own_reason
