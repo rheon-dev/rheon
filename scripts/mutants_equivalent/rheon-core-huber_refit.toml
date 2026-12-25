@@ -1,0 +1,79 @@
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "<impl Clone for Reserved>::clone"
+mutation = "replace <impl Clone for Reserved>::clone -> Self with Default::default()"
+line_has = "Self(false)"
+why = """`Reserved` is a newtype over `bool` whose `Default` is derived, so \
+`Default::default()` is `Reserved(false)`, the very value the body \
+returns: a copied buffer is unreserved by design and reserves its full \
+size again on its next learned row"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "RefitBuf::learn_scored"
+mutation = "replace > with >="
+line_has = "self.learned >= cap || (self.next_try > 0 && self.learned == self.next_try)"
+why = "`next_try >= 0` is every `next_try`, and at 0 the second half asks `learned == 0`, which the row just counted makes false"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 1"
+line_has = "1 => gram_fixed::<1>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 2"
+line_has = "2 => gram_fixed::<2>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 3"
+line_has = "3 => gram_fixed::<3>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 4"
+line_has = "4 => gram_fixed::<4>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 5"
+line_has = "5 => gram_fixed::<5>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 6"
+line_has = "6 => gram_fixed::<6>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 7"
+line_has = "7 => gram_fixed::<7>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "gram_lower"
+mutation = "delete match arm 8"
+line_has = "8 => gram_fixed::<8>(rows, wt, mx, my),"
+why = "the blocked form sums the same products in the same order and clears the same upper triangle: the same bits at every width (`the_blocked_gram_is_the_row_by_row_loop`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "stops"
+mutation = "replace * with +"
+line_has = "if moved > floor + REFIT_ROUNDING * bound {"
+why = "this is an early `false` alone: `R + bound` is at least `R · bound` (R < 1), so it returns early only where the full check below, whose terms are at most the bound, returns `false` too"

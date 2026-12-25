@@ -1,0 +1,54 @@
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "DependenceCfg::fixed_bytes"
+mutation = "replace match guard self.has_mi() with true"
+line_has = "            Some(w) if self.has_mi() => {"
+why = "`validate` refuses an empty list of measures before counting bytes"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace != with =="
+line_has = """
+                let w = h.ws[r];
+                w_sum += w;
+                let non_unit = u64::from(w != 1.0);"""
+why = "both callers bind these counts to `_`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace += with *="
+line_has = """
+                    if h.ys[r * nt + t].is_finite() {
+                        tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
+                        nu_buf[t] += non_unit;"""
+why = "both callers bind these counts to `_`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace += with *="
+line_has = """
+                    if vr.ys[r * nt + t].is_finite() {
+                        tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
+                        nu_buf[t] += non_unit;"""
+why = "both callers bind these counts to `_`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace + with *"
+line_has = "                    if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {"
+why = "every read is at a stamp already trimmed to, or one no row has left by: `skip` is 0 and the sums return first"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace += with -="
+line_has = """
+                    if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {
+                        tw_buf[t] += w;"""
+why = "every read is at a stamp already trimmed to, or one no row has left by: `skip` is 0 and the sums return first"

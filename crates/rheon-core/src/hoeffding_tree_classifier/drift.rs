@@ -744,3 +744,7 @@ fn remap_link(link: Link, bmap: &[u32], lmap: &[u32]) -> Link {
         Link::LeafAlt(l) => Link::LeafAlt(lmap[l] as usize),
     }
 }
+
+#[cfg(test)]
+#[path = "drift/mutant_tests.rs"]
+mod mutant_tests;

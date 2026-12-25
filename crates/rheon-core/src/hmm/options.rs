@@ -606,6 +606,52 @@ impl HmmCfg {
     }
 }
 
+impl HmmCfg {
+    /// Refuses a `covariance_prior` matrix with a covariance where a variance
+    /// is 0, which no model can use: under `[0, 1, 1, 0]` a state has no
+    /// density. A positive semidefinite matrix has `|mᵢⱼ| ≤ √(mᵢᵢ mⱼⱼ)`, so a
+    /// 0 on its diagonal has zeros along its row and column;
+    /// [`Self::validate`] cannot see one that has not, its allowance being a
+    /// share of the largest variance.
+    ///
+    /// Neither `validate` nor [`super::Hmm::new`] calls it: a load of a bank
+    /// runs both, and a state saved with such a prior loads. The caller asks
+    /// where a model is new.
+    pub fn refuse_indefinite_prior(&self) -> Result<(), String> {
+        let mut no = crate::Refusals::new();
+        let d = self.n_features;
+        let prior = self
+            .extras
+            .as_deref()
+            .and_then(|e| e.covariance_prior.as_deref())
+            .filter(|_| matches!(self.covariance, HmmCovariance::Full | HmmCovariance::Shared))
+            .unwrap_or_default();
+        // `validate` has held its length to 1 or whole matrices.
+        let blocks = prior.chunks_exact((d * d).max(1));
+        let many = blocks.len() > 1;
+        for (s, block) in blocks.enumerate() {
+            let who = if many {
+                format!("for state {s} (counting from 0) ")
+            } else {
+                String::new()
+            };
+            let bad = (0..d)
+                .filter(|&i| block[i * d + i] == 0.0)
+                .flat_map(|i| (0..d).flat_map(move |j| [(i, j), (j, i)]))
+                .find(|&(i, j)| block[i * d + j] != 0.0);
+            if let Some((i, j)) = bad {
+                no.refuse(format!(
+                    "hmm: the matrix in covariance_prior {who}must be positive semidefinite, but \
+                     entry ({i}, {j}) is {} where the variance of one of the two features is 0. \
+                     Set that covariance to 0, or give the feature a variance above 0.",
+                    block[i * d + j]
+                ));
+            }
+        }
+        no.finish()
+    }
+}
+
 /// Check that a matrix block in `covariance_prior` is symmetric and has
 /// non-negative diagonal entries (and is PSD if non-zero).
 fn check_psd_prior(block: &[f64], d: usize, state: Option<usize>, no: &mut crate::Refusals) {

@@ -19,6 +19,11 @@
 //! detect when  m_t − M_t > threshold
 //! ```
 //!
+//! An error learned late, behind newer ones, comes with the decay `λ^a` its
+//! age `a` has taken and no step of the clock: it is `λ^a` of one in `W_t` and
+//! in the mean, which is then the mean of the errors at their own times, and
+//! it adds no excess.
+//!
 //! `delta` is the size of change to tolerate before accumulating, so ordinary
 //! noise does not drift the statistic upward; `threshold` is how much
 //! accumulated excess counts as a break, in error units times clock units.
@@ -130,14 +135,35 @@ impl PageHinkley {
     /// state so detection restarts from the new regime. A non-finite `e`
     /// ages the mean as [`PageHinkley::age`] does and is otherwise not seen.
     pub fn update(&mut self, e: f64, d: f64, lam: f64) -> bool {
+        self.step(e, d, lam, 1.0)
+    }
+
+    /// [`PageHinkley::update`] for an error learned behind newer ones,
+    /// `row` the decay it has already taken (`0 < row < 1`): it is `row` of
+    /// one in the mean, `W = λ W + row`, as it would be had it come in its
+    /// place. Its step of the clock `d` is 0, so it adds no excess. One whose
+    /// decay is 0 or not a number is none, and the clock passes alone.
+    #[cold]
+    pub fn update_late(&mut self, e: f64, d: f64, lam: f64, row: f64) -> bool {
+        if row > 0.0 {
+            self.step(e, d, lam, row)
+        } else {
+            self.age(lam);
+            false
+        }
+    }
+
+    /// One error that is `row` of one in the mean.
+    #[inline(always)]
+    fn step(&mut self, e: f64, d: f64, lam: f64, row: f64) -> bool {
         if !e.is_finite() {
             self.age(lam);
             return false;
         }
         let e = e.min(self.cap);
         self.n += 1.0;
-        self.w = lam * self.w + 1.0;
-        self.mean += (e - self.mean) / self.w;
+        self.w = lam * self.w + row;
+        self.mean += row * (e - self.mean) / self.w;
         self.cum += d * (e - self.mean - self.delta);
         if self.cum < self.min_cum {
             self.min_cum = self.cum;
@@ -192,6 +218,45 @@ impl PageHinkley {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An error learned behind newer ones is in the mean at its age, whatever
+    /// order the errors came in, and neither adds excess nor fires.
+    #[test]
+    fn a_late_error_is_in_the_mean_at_its_age() {
+        let decay = crate::Decay::Halflife(5.0);
+        let e = |i: usize| 0.5 + (i as f64 * 0.618_033_988_749_895).fract();
+        let mut p = PageHinkley::new(0.5, 20.0);
+        // Every third error comes four places late.
+        let late = |i: usize| i % 3 == 1 && i + 4 < 40;
+        let (mut newest, mut step) = (0, 0.0);
+        for i in 0..40 {
+            step += 1.0;
+            if !late(i) {
+                p.update(e(i), step, decay.factor(step));
+                (newest, step) = (i, 0.0);
+            }
+            // The row four on from a late one is in its place.
+            if i >= 4 && late(i - 4) {
+                let before = p.clone();
+                let row = decay.factor((newest - (i - 4)) as f64);
+                assert!(!p.update_late(e(i - 4), 0.0, 1.0, row));
+                assert_eq!((p.cum, p.min_cum), (before.cum, before.min_cum));
+                assert_eq!(p.n, before.n + 1.0);
+            }
+        }
+        let at = |i: usize| 0.5f64.powf((newest - i) as f64 / 5.0);
+        let w: f64 = (0..40).map(at).sum();
+        let mean = (0..40).map(|i| at(i) * e(i)).sum::<f64>() / w;
+        assert!((p.w / w - 1.0).abs() < 1e-13, "{} against {w}", p.w);
+        assert!((p.mean - mean).abs() < 1e-13, "{} against {mean}", p.mean);
+        // An age past the smallest double leaves nothing of the error, on a
+        // detector that has seen none too, whose mean it would make 0/0.
+        for row in [0.0, f64::NAN] {
+            let mut none = PageHinkley::new(0.5, 20.0);
+            assert!(!none.update_late(2.0, 0.0, 1.0, row));
+            assert_eq!(none, PageHinkley::new(0.5, 20.0));
+        }
+    }
 
     /// A restored detector whose numbers are not finite is refused, each on
     /// its own (review 2026-11-23, DRIFT-5).

@@ -1,0 +1,37 @@
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace || with &&"
+line_has = "if self.cfg.season == HoltSeason::None || m < 2 {"
+columns = [48]
+why = """`season == None` with `m >= 2`: the start of a season of none is 10 \
+rows, and below 10 `v = 0` (`start_rows_of(1) = 10 > n`), which \
+returns false as the early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace - with /"
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [69]
+why = """`joined` only decides whether the rows are rebuilt through `join`, \
+which applies the same test row by row: a rebuild of rows with nothing \
+to join is the same hold (`==` ignores capacity)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace && with ||"
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [74]
+why = """as above: a test that is true more often only rebuilds a hold through \
+`join`, which joins where it should"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::joined"
+mutation = "replace < with <="
+line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self.step[i] < h);"
+columns = [90]
+why = """as above: `<=` rebuilds where `<` would not, and `join`'s own `<` \
+keeps the rows apart"""

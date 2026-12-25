@@ -175,6 +175,15 @@ const HURDLE_NU0: f64 = 5.0;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
+// How often [`HoeffdingTreeClassifier::nb_scored`] took its direct pass over
+// the observers, and how often that pass had to divide to judge a variance:
+// both ways give the same mask, so only a count tells them apart.
+#[cfg(test)]
+thread_local! {
+    static NB_SCORED_DIRECT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static NB_SCORED_DIVIDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Split criterion for [`HoeffdingTreeClassifier`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -838,6 +847,7 @@ impl HurdlePool {
         f: usize,
         xf: f64,
     ) -> Self {
+        switches::pool();
         let col = &obs[f * nc..(f + 1) * nc];
         let (mut w, mut w2) = (0.0, 0.0);
         for (o, &w2c) in col.iter().zip(&leaf.w2[..nc]) {
@@ -928,7 +938,7 @@ impl HurdlePool {
                 f64::NEG_INFINITY
             };
         }
-        libm::log(p) + log_pdf_at(xf, mean, var)
+        libm::log(p) + switches::log_pdf_at(xf, mean, var)
     }
 }
 
@@ -1241,6 +1251,7 @@ impl HoeffdingTreeClassifier {
         tot: f64,
         scored: Option<u64>,
     ) -> Option<usize> {
+        switches::slow_read();
         let nc = self.cfg.n_classes;
         let mut best: Option<usize> = None;
         let mut best_v = f64::NEG_INFINITY;
@@ -1506,6 +1517,7 @@ impl HoeffdingTreeClassifier {
         scored: Option<u64>,
         out: &mut Step,
     ) -> Option<usize> {
+        switches::slow_read();
         let nc = self.cfg.n_classes;
         if self.cfg.merit_preprune {
             let mut best = 0usize;
@@ -1566,6 +1578,8 @@ impl HoeffdingTreeClassifier {
             return None;
         }
         if nc <= 16 && obs.len() >= nc {
+            #[cfg(test)]
+            NB_SCORED_DIRECT.set(NB_SCORED_DIRECT.get() + 1);
             let mut denoms = [0.0_f64; 16];
             let mut all_seen_pos = true;
             for cc in 0..nc {
@@ -1591,6 +1605,9 @@ impl HoeffdingTreeClassifier {
                         if s > 1e-100 && s < 1e100 && d > 1e-100 && d < 1e100 {
                             true
                         } else {
+                            #[cfg(test)]
+                            NB_SCORED_DIVIDED.set(NB_SCORED_DIVIDED.get() + 1);
+                            switches::slow_read();
                             row[cc].var_at_denom(d) > 0.0
                         }
                     }
@@ -1925,6 +1942,7 @@ impl HoeffdingTreeClassifier {
         let o = if o.n > 0.0 {
             o
         } else {
+            switches::slow_read();
             match obs[f * nc..(f + 1) * nc].iter().find(|o| o.n > 0.0) {
                 Some(o) => o,
                 None => return false,
@@ -2906,6 +2924,58 @@ impl OnlineModel for HoeffdingTreeClassifier {
         1 + self.cfg.n_classes
     }
 }
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
+mod switches {
+    thread_local! {
+        pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static SLOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    thread_local! {
+        pub(super) static POOLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    thread_local! {
+        pub(super) static COLD_CLIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    /// A row's clip plan that left its short form for the exact clamp.
+    pub(super) fn cold_clip() {
+        COLD_CLIPS.with(|n| n.set(n.get() + 1));
+    }
+    /// A mixed feature's statistics of every class, pooled.
+    pub(super) fn pool() {
+        POOLS.with(|n| n.set(n.get() + 1));
+    }
+    /// A read that left its short form: no class had a finite score, or a
+    /// variance had to be formed to know it is above 0, or a class without
+    /// rows sent `first_mix` to another's.
+    pub(super) fn slow_read() {
+        SLOW.with(|n| n.set(n.get() + 1));
+    }
+    /// [`super::log_pdf_at`] for a hurdle factor read by two logarithms,
+    /// counted under test: an ordinary row takes the one-logarithm form.
+    pub(super) fn log_pdf_at(x: f64, mean: f64, v: f64) -> f64 {
+        TAKEN.with(|n| n.set(n.get() + 1));
+        super::log_pdf_at(x, mean, v)
+    }
+}
+#[cfg(not(test))]
+mod switches {
+    pub(super) use super::log_pdf_at;
+    #[inline(always)]
+    pub(super) fn slow_read() {}
+    #[inline(always)]
+    pub(super) fn pool() {}
+    #[inline(always)]
+    pub(super) fn cold_clip() {}
+}
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/survivors_tests.rs"]
+mod survivors_tests;
 
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/tests.rs"]

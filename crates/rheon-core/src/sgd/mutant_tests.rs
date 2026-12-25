@@ -330,3 +330,114 @@ fn a_span_refit_refuses_the_first_row_past_its_cap() {
     m_cap.step(&[1.0], &[Some(2.0)], 1.0, 1.0);
     assert_eq!(m_cap.state_over_cap(), Some((held0 + one_row, cap)));
 }
+
+/// A row of [`LANES_FROM`] features or more, over a history that keeps a
+/// share of the weight, is standardized across lanes where the CPU has
+/// them, and a shorter one by the loop. The two give the same bits, so the
+/// count of rows taken is the only thing that tells them apart.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn a_wide_row_is_standardized_across_lanes() {
+    let lanes = |k: usize| {
+        let mut sc = EwDiag::new(k);
+        let row: Vec<f64> = (0..k).map(|j| 1.0 + j as f64).collect();
+        sc.update(&row, 1.0, 1.0);
+        let before = ROWS_IN_LANES.with(std::cell::Cell::get);
+        let (mut z, mut mean, mut scale) = (vec![0.0; k], vec![0.0; k], vec![0.0; k]);
+        standardize_row(&sc, 0, &row, 1.0, 1.0, 0.0, &mut z, &mut mean, &mut scale);
+        ROWS_IN_LANES.with(std::cell::Cell::get) - before
+    };
+    let has = usize::from(pulp::x86::V3::try_new().is_some());
+    assert_eq!(lanes(LANES_FROM), has);
+    assert_eq!(lanes(LANES_FROM + 3), has);
+    assert_eq!(lanes(LANES_FROM - 1), 0);
+}
+
+fn one_target(loss: SgdLoss) -> SgdCfg {
+    SgdCfg {
+        n_features: 1,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(f64::INFINITY),
+        loss,
+        learning_rate: 0.05,
+        schedule: LearningRate::AdaGrad,
+        l2: 0.0,
+        min_weight: 0.0,
+        clip_gradient: f64::INFINITY,
+        constraint: None,
+        standardize: false,
+        strict_binary: false,
+        huber_scale: match loss {
+            SgdLoss::Huber { .. } => crate::HuberScale::Mad,
+            _ => crate::HuberScale::Rms,
+        },
+        huber_scale_decay: None,
+        refit_rows: 0,
+        min_weight_holds_learning: false,
+        target_spread: false,
+        mad_anchor: false,
+        refit_clock: None,
+        max_state_bytes: None,
+        l1: 0.0,
+        average: false,
+        invariant: false,
+    }
+}
+
+/// The gate on a step reads the gradient the step takes, `d·z·w` with `w`
+/// the row's weight in units of the model's own: a row of weight `1e-100`
+/// beside one of `1e50`, whose `d` and `z` are each `1e100`, steps its
+/// slope, since `d·z·w` is `1e50` and its square a double, though `(d·z)²`
+/// is not. With the clip on the weighted gradient and on the unweighted.
+#[test]
+fn a_step_whose_weighted_gradient_is_a_double_is_taken() {
+    for target_spread in [false, true] {
+        let mut m = Sgd::new(SgdCfg {
+            target_spread,
+            ..one_target(SgdLoss::Squared)
+        })
+        .unwrap();
+        m.step(&[1.0], &[Some(1.0)], 0.0, 1e50);
+        let before = m.beta[0][1];
+        m.step(&[1e100], &[Some(-1e100)], 1.0, 1e-100);
+        assert!(
+            m.beta[0][1] < before,
+            "target_spread {target_spread}: {:?} from {before}",
+            m.beta
+        );
+    }
+}
+
+/// A refit that no pass solves (an `l2` whose penalty over the held rows is
+/// past the doubles, so the first least squares is not finite) leaves the
+/// one-pass fit, and its scale's sketch is built from the `|e|` the buffer
+/// held: the sketch of the same rows with no refit.
+#[test]
+fn a_refit_no_pass_solves_keeps_the_scale_of_the_rows_held() {
+    let run = |refit_rows| {
+        let mut m = Sgd::new(SgdCfg {
+            n_features: 2,
+            refit_rows,
+            l2: 1e308,
+            learning_rate: 1e-30,
+            clip_gradient: 1e3,
+            ..one_target(SgdLoss::Huber { delta: 1.345 })
+        })
+        .unwrap();
+        let mut s = 3u64;
+        for _ in 0..20 {
+            let x = [lcg(&mut s), lcg(&mut s)];
+            let y = 3.0 + lcg(&mut s);
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        m
+    };
+    let (refit, plain) = (run(20), run(0));
+    let status = refit.refit_status()[0];
+    assert!(status.done && status.failed, "{status:?}");
+    let median = |m: &Sgd| m.mad[0].get(0).unwrap_or(0.0);
+    let (got, want) = (median(&refit), median(&plain));
+    assert!(want > 0.0, "{want}");
+    assert!((got - want).abs() <= 0.02 * want, "{got} vs {want}");
+}

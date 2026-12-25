@@ -320,3 +320,7 @@ impl OnlineModel for KnnClassifier {
         1 + self.cfg.n_classes
     }
 }
+
+#[cfg(test)]
+#[path = "classifier_mutant_tests.rs"]
+mod mutant_tests;

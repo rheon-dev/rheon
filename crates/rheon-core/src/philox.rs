@@ -93,6 +93,15 @@ pub(crate) fn is_no_child(stream: &u64) -> bool {
     *stream == 0
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The candidates PTRS's squeeze took, which its outputs do not show
+    /// (`philox/mutant_tests.rs`).
+    static SQUEEZED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// And those its quick rejection dropped.
+    static REJECTED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// One Philox4x64-10 block from a 256-bit counter and 128-bit key.
 #[inline]
 pub fn philox4x64(ctr: [u64; 4], key: [u64; 2]) -> [u64; 4] {
@@ -426,9 +435,17 @@ impl LaneReader {
                 continue;
             }
             if us >= 0.07 && v <= vr {
+                #[cfg(test)]
+                SQUEEZED.with(|c| {
+                    c.set(c.get() + 1);
+                });
                 return k_f as u64;
             }
             if us < 0.013 && v > us {
+                #[cfg(test)]
+                REJECTED.with(|c| {
+                    c.set(c.get() + 1);
+                });
                 continue;
             }
             let lhs = libm::log(v * inv_alpha / (a / (us * us) + b));
@@ -834,3 +851,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "philox/mutant_tests.rs"]
+mod mutant_tests;

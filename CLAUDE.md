@@ -122,6 +122,9 @@ section it belongs to, in the same session.
   times, within the load rule above (overload has crashed this machine twice).
 - **After every push, read every workflow**: CI, Budgets, Oracles, Mutants, Benchmark,
   CodeQL. A wide Mutants dispatch can hold every runner for hours: split it.
+- **2.3.0 waits for every mutant** (the user, 2026-12-24: "I want to kill all the mutants for the next
+  release"): each one caught by a test, or on a list with a reason a second reader has checked, in
+  code no run had tested before as well.
 - **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
   its tag. Before a dispatch, cancel every run still in flight that the release
   repeats (CI, Oracles, Mutants, Budgets, Benchmark; CodeQL stays), from every push and
@@ -208,7 +211,7 @@ section it belongs to, in the same session.
    whether or not a frozen fixture reaches the change. Each relaxation of the frozen
    fixtures' checks is the user's, numbered and stated in full in
    `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
-   One hundred exceptions are there; a new one is added there and counted here.
+   One hundred and seven exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
 7. Commit after each completed task in `docs/records/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in
@@ -232,7 +235,14 @@ section it belongs to, in the same session.
    (S2); the emitted `weight_sum` is the shared weight either way. The default
    `min_weight`, a count of rows, is compared with Kish's size `(Σw)²/Σw²` of the
    same rows, decayed, windowed and per target as `n_eff` is; a `min_weight` given
-   is compared with `n_eff` (the user, 2026-12-15, PLAN 753).
+   is compared with `n_eff` (the user, 2026-12-15, PLAN 753). One exception, the
+   user's (2026-12-23, PLAN 901): the default noise gate of `kalman` and `rls` may
+   count the rows learned since the fit started, each at most once and none aged by
+   the decay, and stays open once passed until the fit starts again; `min_weight`, its
+   default floor and every other gate keep this rule. After a step of `rls` that stops
+   short of its decay (PLAN 923), `weight_sum` reads no less than the weight its fit holds.
+   After a step of `dynamic_factor` that stops short of its decay (the user, 2026-12-24,
+   PLAN 905), `weight_sum` stops with it and reads the weight the fit holds.
 9. **A zero-weight row is legal** and means "learn nothing, and leave the clock where it
    was": the next row decays as if the zero-weight row were not there (the user,
    2026-11-21: "This is always true on every model"). It is still predicted, and it counts
@@ -255,7 +265,14 @@ section it belongs to, in the same session.
   each step at most `gap_cap`. (1) Known: a prediction uses only learned rows, none
   learned before its `k`, a `k` equal to the predicted `p` counts, a row's own target
   never. (2) Order: learned by `k`, ties in arrival order. (3) Decay:
-  `weight * 0.5 ** (age / half_life)`; `weight_sum` leaves out the shared age. (4) Window:
+  `weight * 0.5 ** (age / half_life)`; `weight_sum` leaves out the shared age. On `rls` one
+  step's decay stops where it would take the rows held, `n = W/m`, through
+  `min((k - q)/4, (n_kish - 1)/2)`; an even clock at equal weights never reaches it
+  (PLAN 923). On `dynamic_factor`, once started with estimated parameters, one step's
+  decay stops where Kish's count of the rows held, the new one among them, would fall
+  under the count its start is first tried on, or under the count already held, if less;
+  an even clock at equal weights never reaches it (the user, 2026-12-24, PLAN 905).
+  (4) Window:
   learned rows of age under `window_size` (`<=` under `closed="both"`); empty withholds
   with a reason. (5) Weight 0: predicted, teaches nothing, releases no held row, moves no
   clock. (6) Reach: `holt`/`kalman` forecast from the newest learned row's `p`.

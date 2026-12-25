@@ -166,7 +166,7 @@ fn a_late_rows_own_weight_is_what_it_weighed() {
     .unwrap();
     for (i, (x, y)) in stream(1, 40, 105, Some(0.0), None).into_iter().enumerate() {
         if i % 5 == 4 {
-            m.hold_row_age(0.25);
+            m.hold_row_age(0.25, 14.0);
             m.step(&x, &[Some(y)], 0.0, 2.0 * 0.25);
         } else {
             m.step(&x, &[Some(y)], 1.0, 2.0);

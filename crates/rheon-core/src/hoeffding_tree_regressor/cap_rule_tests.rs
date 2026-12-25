@@ -279,8 +279,8 @@ fn a_tree_with_watches_of_the_wrong_shape_is_refused() {
 fn a_tree_whose_alternates_outweigh_their_share_is_refused() {
     let cfg = settings(0.5);
     let mut t = with_an_alternate(&cfg);
-    for l in 0..2 {
-        t.leaves[l].active = false;
+    for leaf in &mut t.leaves[..2] {
+        leaf.active = false;
     }
     let alt = t.alt_bytes(&cfg).0;
     assert!(t.has_shape(&cfg, 2 * alt));
