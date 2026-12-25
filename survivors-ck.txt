@@ -1,8 +1,4 @@
 crates/rheon-polars/src/stream.rs:3673:61: replace || with && in run_instance
-crates/rheon-polars/src/stream.rs:4144:42: replace && with || in run_instance
-crates/rheon-polars/src/stream.rs:4144:21: replace && with || in run_instance
-crates/rheon-polars/src/stream.rs:4144:45: delete ! in run_instance
-crates/rheon-polars/src/stream.rs:4147:39: replace || with && in run_instance
 crates/rheon-polars/src/stream.rs:4697:71: replace || with && in run_instance
 crates/rheon-polars/src/stream.rs:4697:42: replace || with && in run_instance
 crates/rheon-polars/src/stream.rs:5061:32: replace && with || in run_instance
