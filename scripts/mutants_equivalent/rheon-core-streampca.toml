@@ -61,3 +61,12 @@ line_has = "let r = if m > 0.0 && n2 < f64::MIN_POSITIVE {"
 columns = [38]
 why = """at `n2` of exactly the least normal double `m` is 1, the arm above taking the \
 strict test, so the sum of `(x/1)²` is `n2` over again, summed in the same order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::carry_fourth"
+mutation = "replace += with -="
+line_has = "root += c * c * r;"
+why = """`root` starts at 0.0 and is read only as `root * root`: summed with `-=` it \
+is the negation of the `+=` sum to the bit, term for term (rounding to nearest is \
+symmetric in sign), and `(-x)^2` is `x^2`"""
