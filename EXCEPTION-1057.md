@@ -1,7 +1,7 @@
 # For `docs/records/STATE-CONTINUATION.md`: the exception's text (1057)
 
 **`dist_fit`'s `lognormal`, `gamma` and `weibull` under a `resolution`
-(task 1057).** The information of a rounded row is a sum over the bins. It was
+(1057).** The information of a rounded row is a sum over the bins. It was
 right only where the first 81 bins above `floc` hold the law but for 1e-7. Elsewhere
 it is now summed from the law's mode outwards. The `gamma` also reads a bin over
 four of its spreads wide at more nodes, in a row's own score too.
