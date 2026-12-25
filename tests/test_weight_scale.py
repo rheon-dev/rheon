@@ -8,7 +8,9 @@ weights and at a hundred times them, ``min_weight`` scaled with them, and
 holds the set of specs whose outputs move to exactly the exceptions named
 below, each with the reason its docs give. ``weight_sum`` is the accumulated
 weight, so it scales with the weights where the model counts weight, and
-stays where it counts rows.
+stays where it counts rows. ``min_weight`` is scaled only where the row gives
+one: ``test_the_default_floor_reads_no_scale`` runs the same specs with none,
+since a default is not a number the caller could have mapped.
 """
 
 from __future__ import annotations
@@ -93,14 +95,18 @@ REACH_EXCEPTIONS = {
 SCALE = 100.0
 
 
-def _fit(c: float) -> pl.DataFrame:
+def _fit(c: float, *, floor: bool = True) -> pl.DataFrame:
+    """Every spec at weights times ``c``, with a ``min_weight`` scaled by
+    ``c``, or without ``floor`` with none given."""
     specs = []
     for name, builder, kw, _ in probe.WORKLOAD:
         kw = dict(kw)
         # An audit refuses a min_weight: it predicts nothing to withhold.
         # Specs without the stream's `w` column (e.g. `rcov`, `random_cut_forest`)
         # keep unit weights, so their `min_weight` stays on the unit scale.
-        if builder not in ("seqtest", "audit") and kw.get("weight") == "w":
+        if not floor:
+            kw.pop("min_weight", None)
+        elif builder not in ("seqtest", "audit") and kw.get("weight") == "w":
             kw["min_weight"] = kw.get("min_weight", 4.0) * c
         specs.append(probe.build(builder, name, kw))
     return rp.ModelBank(specs).fit_predict(probe.stream().with_columns(pl.col("w") * c))
@@ -162,3 +168,15 @@ def test_only_the_documented_exceptions_move_with_the_weights_scale():
         assert not fields or builder in builders or name in REACH_EXCEPTIONS, (name, fields[:4])
         if name in REACH_EXCEPTIONS:
             assert fields, f"{name}: no longer moves; take it off REACH_EXCEPTIONS"
+
+
+def test_the_default_floor_reads_no_scale():
+    """The default ``min_weight`` is a count of rows, compared with Kish's
+    size, which a common factor leaves alone: with none given, the same specs
+    move and no other."""
+    a, b = _fit(1.0, floor=False), _fit(SCALE, floor=False)
+    reach = {name for name, *_ in probe.REACH + probe.SINCE_2_0}
+    moved = {
+        name: f for name, *_ in probe.WORKLOAD if name not in reach and (f := _moved(a, b, name))
+    }
+    assert set(moved) == set(EXCEPTIONS), {k: v[:4] for k, v in moved.items()}
