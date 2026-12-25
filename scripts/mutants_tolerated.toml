@@ -2102,3 +2102,59 @@ line_has = "let n = libm::ceil((hi - lo) / self.panel).max(1.0);\n        let wi
 kind = "loop"
 why = """the panels' width is wrong, so every tail is, and the quantile solves run \
 to their caps: the run does not finish in 60 s, where the tests take 4 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace += with -="
+line_has = "panel += wt * g(tau) * self.w(tau);"
+kind = "loop"
+why = """the integral is wrong, so every tail is, and the quantile solves run to \
+their caps: the run does not finish in 60 s, where the tests take 4 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace += with *="
+line_has = "panel += wt * g(tau) * self.w(tau);"
+kind = "loop"
+why = """the integral is wrong, so every tail is, and the quantile solves run to \
+their caps: the run does not finish in 60 s, where the tests take 4 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace * with +"
+line_has = "panel += wt * g(tau) * self.w(tau);"
+columns = [38]
+kind = "loop"
+why = """the integral is wrong, so every tail is, and the quantile solves run to \
+their caps: the run does not finish in 60 s, where the tests take 4 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace += with -="
+line_has = "total += 0.5 * width * panel;"
+kind = "loop"
+why = """the integral is wrong, so every tail is, and the quantile solves run to \
+their caps: the run does not finish in 60 s, where the tests take 4 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace += with *="
+line_has = "total += 0.5 * width * panel;"
+kind = "loop"
+why = """the integral is wrong, so every tail is, and the quantile solves run to \
+their caps: the run does not finish in 60 s, where the tests take 4 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace * with +"
+line_has = "total += 0.5 * width * panel;"
+columns = [26, 34]
+kind = "loop"
+why = """the integral is wrong, so every tail is, and the quantile solves run to \
+their caps: the run does not finish in 60 s, where the tests take 4 s"""
