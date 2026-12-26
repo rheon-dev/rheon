@@ -4633,6 +4633,17 @@ functions or window operators, outside the `Moves:` grammar.
   schema-76 fixtures regenerated; `oracle_hashes.toml`, `golden.rs`, and
   `test_golden_pipeline.py` held).
 
+- **`sarima`'s undecayed step takes 18.3% fewer instructions than 2.2.0**
+  (PLAN 786). Unifying the undecayed recursive prediction-error step with the
+  decayed step in parameter coordinates (`x = a.par`, `rm = a.rp`) drops the
+  unconstrained transforms and four `Work` buffers. On CI's Linux x86-64
+  Callgrind benchmark (`instructions.sarima`: 1,000 rows of an ARMA(1,1) with
+  a seasonal ARMA(1,1) at season 24 after warm-up), the block dropped from
+  `8,417,172` in 2.2.0 (`8,427,576` budget; temporarily raised to `8,817,370`
+  and `8,640,000` before this unification) to `6,876,008` (`-18.31%` vs
+  2.2.0's baseline, `-18.41%` vs 2.2.0's budget, and about `-20%` vs `8.61M`
+  before PLAN 786), with no state-size change.
+
 - **`ordinal`'s `coef` is emitted on more rows** (PLAN 809): with its prior
   fading from a fit whose rows place it, the memory budget's stream serves
   95.8% of its rows' coefficients where it served 85.8%, so the field holds
