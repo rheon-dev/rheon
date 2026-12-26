@@ -70,7 +70,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -88,6 +87,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+if sys.platform == "win32":
+    raise SystemExit("py_mutants.py needs a POSIX system: sessions, flock and /proc")
+
+import fcntl  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 VERDICTS = REPO / "scripts" / "py_mutants_verdicts"
@@ -688,11 +692,12 @@ class Copy:
             run.kind, run.culprit = "timeout", running or "(no test running)"
         elif rc == -signal.SIGKILL:
             raise Stop(f"{self.name}: pytest was killed from outside (out of memory?): {log}")
+        elif rc == 5 and finished and not run.culprit:
+            pass  # nothing collected: soak and the oracle grids, which are opt-in
         elif rc != 0 or run.culprit or not finished:
             run.kind = "failed"
             if not run.culprit or rc < 0:
-                tail = log.read_text(encoding="utf-8", errors="replace")[-1500:]
-                run.how, run.msg = "crash", f"exit {rc}: {tail}"
+                run.how, run.msg = "crash", f"exit {rc}: {last_words(log)}"
                 run.culprit = running or "(no test running)"
         return run
 
@@ -966,20 +971,19 @@ class Tests:
 
 
 class Judge:
-    def __init__(self, work: Work, tests: Tests, *, everything: bool, limit: float | None) -> None:
+    def __init__(self, work: Work, tests: Tests, *, everything: bool) -> None:
         self.work = work
         self.tests = tests
         self.everything = everything
-        self.fixed_limit = limit
-
-    def limit(self, args: list[str]) -> float:
-        return self.fixed_limit or self.tests.limit(args)
+        #: A mutant's limit a run where it is not its tests' (`verify`'s loop).
+        self.limits: dict[str, float] = {}
 
     def judge(self, m: Mutant, c: Copy) -> dict[str, Any]:
         """Run the tests on the library `c` holds: caught, missed or timeout."""
         skip = self.tests.failing()
         notes: list[str] = []
         loaded = False
+        fixed = self.limits.get(m.name)
         files = self.tests.reaching(m, self.everything)
         rounds: list[tuple[str, list[str]]] = []
         if first := self.tests.first(m):
@@ -997,10 +1001,10 @@ class Judge:
         ran: set[str] = set()
         for stage, args in rounds:
             while args:
-                run = c.pytest(args, skip=skip, limit=self.limit(args))
+                run = c.pytest(args, skip=skip, limit=fixed or self.tests.limit(args))
                 loaded |= run.loaded
                 if run.kind == "timeout":
-                    run = c.pytest(args, skip=skip, limit=2 * self.limit(args))
+                    run = c.pytest(args, skip=skip, limit=2 * (fixed or self.tests.limit(args)))
                     if run.kind == "timeout":
                         return {"verdict": "timeout", "by": run.culprit, "stage": stage}
                     notes.append("one run passed its limit and did not when repeated")
@@ -1054,7 +1058,7 @@ class Judge:
         for how, again in (("alone", alone), ("whole", args)):
             if not again or not self.tests.base_passes(again, skip):
                 continue
-            second = c.pytest(again, skip=skip, limit=2 * self.limit(again))
+            second = c.pytest(again, skip=skip, limit=2 * self.tests.limit(again))
             if second.kind == "failed":
                 return how
             if second.kind == "timeout":
@@ -1062,8 +1066,17 @@ class Judge:
         return ""
 
 
+def last_words(log: Path) -> str:
+    """What a run that died said of it: the panic or the interpreter's own
+    fatal error where the log has one, else its last line."""
+    lines = [ln.strip() for ln in log.read_text(encoding="utf-8", errors="replace").splitlines()]
+    telling = [ln for ln in lines if re.search(r"panicked at|Fatal Python error|^\w*Error: ", ln)]
+    said = telling or [ln for ln in lines if ln]
+    return said[-1] if said else "nothing"
+
+
 def shorten(text: str, most: int = 240) -> str:
-    text = " ".join(text.split())
+    text = " ".join(re.sub(r"[\u2500-\u257f]+", " ", text).split())  # less a frame's rules
     return text if len(text) <= most else f"{text[: most - 4]} ..."
 
 
@@ -1146,7 +1159,7 @@ def ready(args: argparse.Namespace, raw: list[dict[str, Any]]) -> tuple[Work, Te
         )  # fmt: skip
         if at.stdout.strip() != str(c.so):
             raise Stop(f"{name}'s interpreter imports {at.stdout.strip() or at.stderr}")
-    judge = Judge(work, tests, everything=args.everything, limit=None)
+    judge = Judge(work, tests, everything=args.everything)
     return work, tests, judge
 
 
@@ -1248,8 +1261,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     cases: list[tuple[str, str, Mutant]] = [
         ("caught", "test", next(m for m in mutants if m.key == f"{cm}:{key}")),
         ("unviable", "", next(m for m in mutants if "PyResult::new" in m.name and cm in m.name)),
-        ("missed", "", edit("an edit that changes nothing", cm, "PyClassMetrics::update_batch",
-                            "let n = preds.0.len();", "let n = preds.0.len() + 0;")),
+        ("missed", "", edit("an edit that changes nothing", "gw_metrics.rs",
+                            "PyGwRunner::step_per_row",
+                            "let mut out: Vec<Option<f64>> = Vec::with_capacity(n);",
+                            "let mut out: Vec<Option<f64>> = Vec::with_capacity(n + 1);")),
         ("timeout", "", edit("a loop with no end", cm, key, n_getter,
                              n_getter + " loop { std::hint::spin_loop(); }")),
         ("caught", "crash", edit("an abort", cm, key, n_getter,
@@ -1260,7 +1275,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                             'if true { return Err(PyValueError::new_err("no module")); }')),
     ]  # fmt: skip
     work, tests, judge = ready(args, raw)
-    judge.fixed_limit = args.limit
+    judge.limits["a loop with no end"] = 60.0
     got: dict[str, dict[str, Any]] = {}
 
     def record(m: Mutant, fields: dict[str, Any]) -> None:
@@ -1299,7 +1314,6 @@ def main() -> int:
     ap.add_argument("--everything", action="store_true",
                     help="every test file on each mutant, not those that enter it")  # fmt: skip
     ap.add_argument("--list", action="store_true", help="name the chosen mutants and stop")
-    ap.add_argument("--limit", type=float, default=60.0, help="verify's limit a run, in seconds")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
