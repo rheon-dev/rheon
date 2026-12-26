@@ -210,7 +210,7 @@ fn cases() -> Vec<Case> {
             "a mean and a spread, the level read under its bound",
             ar,
             -0.8,
-            [NO, NO, NO, NO],
+            [NO, NO, YES, NO],
             1,
             made(200, 5, |_, e| vec![1.0 + 0.3 * e()]),
         ),

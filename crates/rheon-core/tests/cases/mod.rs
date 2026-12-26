@@ -7233,6 +7233,22 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             1000
         ),
+        // The same stream started by this build's own gate, which holds the
+        // level and each coefficient as a prediction reads them (PLAN 1133);
+        // `sarima_decayed_started` is schema 75's start saved by this build.
+        case!(
+            "sarima_decayed_opened",
+            "Sarima",
+            Sarima,
+            Sarima::new(SarimaCfg {
+                decay: Decay::Halflife(200.0),
+                ..sarima_estimated_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            1000
+        ),
     ]
     .into_iter()
     .chain(corrchange_clock::cases())
