@@ -196,9 +196,12 @@
 //!    autoregressive one whose transform is on, has a partial
 //!    autocorrelation at least `1 - 1e-3` in size;
 //! 2. `not_identified`: `R` is not positive definite, or a coefficient the
-//!    prediction reads has `sqrt(sigma2 (R^-1)_ii / n)`, in its units (a
-//!    regressor's times its standard deviation over the innovations', from
-//!    its decayed mean and mean square), past `max_se`;
+//!    prediction reads has a standard error past `max_se`: `sqrt(sigma2
+//!    (R^-1)_ii / n)` for a polynomial's; for a regressor's, that of a move
+//!    by its root mean square, less what a one-step prediction does not read
+//!    of it, and for the level the regressors carry at their means, what the
+//!    prediction reads of it (`est.rs`, "What a regressor is held for"), from
+//!    the regressors' decayed means and mean squares;
 //! 3. `not_identified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
 //!    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under 15.2, the
 //!    start's first cut: the Wald form of the start's likelihood-ratio test
@@ -475,9 +478,15 @@ pub struct SarimaEstimate {
     pub enforce_invertibility: bool,
     /// The start's fit is accepted only with every standard error at most
     /// this, each in units free of the target's: an ARMA coefficient's as
-    /// it is (the coefficients are unit-free), a feature's coefficient's
-    /// times the feature's standard deviation over the innovations',
-    /// and `sigma2`'s relative to `sigma2`. The regressors' check is a
+    /// it is (the coefficients are unit-free); a feature's coefficient's in
+    /// innovations, as the error of a move of the feature by its root mean
+    /// square, less the part a one-step prediction does not read (the
+    /// level's own error, and past `1 / sqrt(n)` what the feature's own rows
+    /// leave); and the level's at the features' means, as a one-step
+    /// prediction reads it, `|A(1) / C(1)|` of it. What is promised is one
+    /// slot ahead: across a gap a prediction reads more of the level. With a
+    /// constant feature, or one that changes slowly, no start passes under
+    /// `1 / max_se^2` rows by Kish's count. `sigma2`'s is not read. The regressors' check is a
     /// rule of its own: identical or near-collinear regressors leave the
     /// polynomials identified, so they pass the ARMA check, while the split
     /// of their effect between them is not, and a start read from such a

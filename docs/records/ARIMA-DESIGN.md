@@ -543,6 +543,60 @@ and why:
   it is not the default, so the fixtures' bytes do not move; a fixture
   with a bound not the default is for the macOS regeneration at the
   merge.
+- **A regressor's coefficient is held for what the other regressors take from
+  it, and the level for what a prediction reads of it** (PLAN 1133, which
+  replaces "its regressor's standard deviation" in the two points above). With
+  `n` Kish's count, `H` the mean outer product of the gradients (`R` in a
+  run), `C = H^-1 / n`, `m_i` and `r_i` the mean and root mean square of the
+  differenced regressor, and `g = |A(1) / C(1)|` of the two polynomials:
+
+  ```text
+  lambda^2 = m' C m
+  a_i      = r_i |(C m)_i| / lambda          (0 where lambda = 0)
+  Y_i^2    = max(0, r_i^2 C_ii - a_i^2) + max(0, a_i - lambda)^2
+  l_i      = r_i^2 / (n H_ii)
+  Q_i^2    = max(0, Y_i^2 - l_i) + min(l_i, 1/n)             Q_i <= max_se
+  level:     min(g lambda, 1/sqrt(n))                          <= max_se
+  ```
+
+  A feature that moves by its own size, alone, mispredicts by `r_i
+  sd(beta_i)`: its coefficient is read in its root mean square, since a
+  feature that has barely moved shows no other size. Two such features with
+  no constant opened at row 62 to 93 under the deviation's reading and were
+  70 to 630 innovations off when one moved. From that error two parts are not
+  held at their raw size, because a one-step prediction does not read them.
+  One level's worth, `lambda`: the level's own error, of which the prediction
+  reads `g`; held as `g lambda`. And the feature's own part `l_i`, what its
+  rows would leave were it alone: read at most as the prediction reads it,
+  which is `1/n` exactly. What is left, the part the other regressors add, is
+  held in full. A start that passes has `r_i sd(beta_i) <= lambda + 2
+  sqrt(l_i + max_se^2)` for every feature.
+  - *`g lambda` is at most `1/sqrt(n)` at the fit*, for every `g`: a row's
+    information is `g^2 m m'` and what the deviations give, so `m' C m <= 1 /
+    (g^2 n)`. A `C(1)` near 0 is therefore stable, what the prediction reads
+    more of the rows tell more of, and at an `A(1)` near 0 the level is not
+    held, since the prediction does not read it, while a split still is. Under
+    a decay `R` holds the gradients of older parameters and `g` is today's, so
+    the reading is held to its own bound; without it a constant at a half-life
+    of 60 turned 69 times in 12,000 rows.
+  - *One slot ahead only.* After a gap of `h` slots the prediction reads more
+    of the level, `1 - phi^h` of it for an AR(1), all of it in the end. A
+    constant beside an AR(1), at the start's opening: the squared error beyond
+    the best forecast's, over that forecast's variance, is 1.5% one slot ahead
+    and 7% at 50 slots at 0.8, 0.7% and 6% at 0.95 (48 seeds).
+  - *`1/n` is a standard error, not a row count*: that of the coefficient's
+    part of a prediction, as `se(phi) = sqrt((1 - phi^2) / n)` is of `phi`.
+    It floors a feature that is constant or slow at `1 / max_se^2` rows of
+    Kish's count, which a half-life under about 35 rows never holds at 0.1.
+  - *Not done.* Holding the level itself to `max_se` (2.2.0 for a column of
+    ones) cost `1/(1 - phi)^2` times the rows of any other coefficient and
+    never opened from an autoregression of 0.9 up. Projecting the level out
+    (the variance given `m' beta`) reads 0 for any lone feature and swings
+    with a mean near 0: a balanced feature and a copy of it within 1e-4 opened
+    at row 62 and were 219 innovations off (median, 692 at most) when the copy
+    moved. `Y` alone turns a slow feature on and off under a decay. The
+    reading is not free of a shift of a feature beside a constant; a row's own
+    leverage is, and is a gate of its own.
 
 **State** (msgpack, 9 bytes a double), per target past its start: the
 differencing ring and the run, `9 (n + 2 + n^2 + L (6 + 2k))` for `n = k +

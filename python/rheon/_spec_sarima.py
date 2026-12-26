@@ -80,8 +80,17 @@ def sarima(
         Maximum coefficient standard error required to accept the initial
         startup fit, finite and above ``0``. Default ``0.1``; smaller values
         wait longer for tighter startup estimates. Checks raw standard errors
-        for ARMA terms and scale-free standardized standard errors for
-        exogenous features (``sigma2`` is unchecked).
+        for ARMA terms (``sigma2`` is unchecked) and, in units of the
+        innovations' standard deviation, what a prediction one slot ahead
+        reads of the level the features carry and of each feature's
+        coefficient (see Notes). Across a gap a prediction reads more of the
+        level, and nothing is promised of that. Features the rows cannot tell
+        apart stay ``not_identified``. A constant or slowly changing feature
+        needs ``1 / max_se ** 2`` rows by Kish's count, 100 at the default,
+        and a ``half_life`` holds about ``2.9 * half_life``: under 35 rows it
+        is never served at the default. Give ``max_se`` of at least
+        ``1 / (2.9 * half_life) ** 0.5`` there. A start is tried on the rows
+        its buffer holds, at most its share of ``max_state_bytes``.
     ``spacing``
         Duration of one slot in clock units (a number of clock units, or a
         duration such as ``"1h"`` on a temporal clock). Steps of ``n`` slots
@@ -228,6 +237,36 @@ def sarima(
     correlation ``0.99995``, polynomial SE hit ``0.044`` while feature SE
     remained ``3.7``). Rejected startups retry whenever Kish's count grows by
     50%; once accepted, the buffer replays into the online filter and is freed.
+
+    **Features and the level.** With ``n`` Kish's count, ``C`` the
+    coefficients' covariance over ``sigma2``, ``H`` the information a row
+    gives (``C = H^-1 / n``), ``m`` and ``r`` the differenced features' means
+    and root mean squares, and ``g = |A(1) / C(1)|`` the share of a level that
+    the two polynomials' filter passes to a prediction (``0.2`` for an
+    autoregression of ``0.8``), each feature's ``Q`` and the level are held to
+    ``max_se``:
+
+    .. code-block:: text
+
+        lambda^2 = m' C m                               the level's variance
+        a        = r_i |(C m)_i| / lambda               (0 where lambda = 0)
+        Y^2      = max(0, r_i^2 C_ii - a^2) + max(0, a - lambda)^2
+        l        = r_i^2 / (n H_ii)
+        Q^2      = max(0, Y^2 - l) + min(l, 1 / n)
+        level    = min(g lambda, 1 / sqrt(n))
+
+    ``r_i^2 C_ii`` is the error on a row where the feature alone moves by its
+    own size. ``Y`` leaves out the level's own error, once, and ``l`` is what
+    the feature's rows leave of its coefficient, read no larger than the
+    prediction reads it. What is left is what the other features add, held in
+    full: two features that are nearly equal, or one that is nearly constant
+    beside a constant, are predicted well until one of them moves alone, and
+    are then off by hundreds of innovations. A fit that passes is off by at
+    most ``lambda + 2 (l + max_se^2)^(1/2)`` innovations on such a row. A feature
+    is read by its distance from 0, so one whose mean is many deviations
+    away waits longer beside a constant (with a mean of 5 deviations, to row
+    1,065, and of 29, past row 8,000, at an autoregression of 0.8): subtract
+    its mean.
 
     **Reference parity and outliers.** Across five specs and eight seeds at
     10,000 rows, default ``max_se=0.1`` kept final parameters within ``0.4``
