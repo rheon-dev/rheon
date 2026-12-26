@@ -1220,14 +1220,18 @@ fn a_run_past_the_fits_reach_is_not_in_the_level() {
 }
 
 /// A feature that stood at 0 for 3,000 rows and is at 1e6 in the next 20, the
-/// target with it: the fit knows nothing of the place, and the level's rows, its
-/// bet and the heaviest weight are to the bit what they were, aged.
+/// target with it. At the first of them the fit knows nothing of the place, and
+/// the level's rows, its bet and the heaviest weight are to the bit what they
+/// were, aged. That row enters the Gram (task 1129) at a weight of `s / |r|`, a
+/// millionth, which the ridge of 1e-3 here outweighs: the rest find the fit on
+/// its way to the place and the level takes next to nothing of them.
 #[test]
 fn a_place_never_seen_is_not_in_the_level() {
     for (half_life, tau) in [(f64::INFINITY, 0.5), (500.0, 0.9)] {
         let mut fit = Robust::new(of_level(tau, half_life)).unwrap();
         let lam = Decay::Halflife(half_life).factor(1.0);
         let b = [1.0, 0.0, 0.25];
+        let mut slope = 0.0;
         for (i, (x, y)) in falls(3_020, usize::MAX, 6, b).iter().enumerate() {
             let run = i >= 3_000;
             let at = [x[0], if run { 1e6 } else { 0.0 }, x[2]];
@@ -1236,13 +1240,18 @@ fn a_place_never_seen_is_not_in_the_level() {
             if run {
                 want.age(lam);
                 let now = &fit.level[0];
-                assert_eq!(
-                    now.but_where_it_is_read(),
-                    want.but_where_it_is_read(),
-                    "{i}"
-                );
-                assert_eq!(now.centre().mean(1), 0.0, "{i}");
-                assert!((now.held() / want.held() - 1.0).abs() < 1e-12, "{i}");
+                if i == 3_000 {
+                    assert_eq!(
+                        now.but_where_it_is_read(),
+                        want.but_where_it_is_read(),
+                        "{i}"
+                    );
+                    assert_eq!(now.centre().mean(1), 0.0, "{i}");
+                }
+                assert!((now.held() / want.held() - 1.0).abs() < 1e-7, "{i}");
+                let next = fit.beta.as_ref().unwrap()[0][2];
+                assert!(next > slope && next < 0.5, "{i}: {slope} to {next}");
+                slope = next;
             }
         }
         assert!(fit.level[0].held() > 500.0);

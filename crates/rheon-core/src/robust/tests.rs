@@ -1972,9 +1972,10 @@ fn the_full_leverage_is_the_diagonal_one_on_uncorrelated_features() {
 /// A nudge is bounded by the row's own residual over its leverage (G2).
 /// At the value a feature has always taken the leverage is 0, so a heavy
 /// row outside the band moves the fit exactly to its target and no
-/// further; off that value the leverage is unbounded (the Gram holds no
-/// curvature for it) and the fit does not move. At a weight of `1e4` the
-/// step before the bound is far past the residual, so the bound decides.
+/// further; off that value the Gram holds no curvature for the row, which
+/// brings its own (task 1129) and is again brought to its target and no
+/// further, by the feature's slope. At a weight of `1e4` the step before the
+/// bound is far past the residual, so the bound decides.
 #[test]
 fn a_nudge_on_a_feature_without_spread_is_bounded_by_the_residual() {
     let mut c = cfg(1, 1, RobustLoss::Quantile { tau: 0.5 });
@@ -1999,8 +2000,13 @@ fn a_nudge_on_a_feature_without_spread_is_bounded_by_the_residual() {
     let mut off = m.clone();
     let p2 = off.predict(&[2.0], 1.0).pred[0];
     off.step(&[2.0], &[Some(p2 + 0.5)], 1.0, 1e4);
-    assert_eq!(off.wj[0], m.wj[0], "the row was a nudge");
-    assert_eq!(off.coefficients(), m.coefficients(), "and moved nothing");
+    assert!(off.wj[0] > m.wj[0], "the row entered the Gram");
+    let q2 = off.predict(&[2.0], 1.0).pred[0];
+    assert!(
+        q2 > p2 && q2 <= p2 + 0.5 + 1e-12,
+        "brought toward its target: {p2} -> {q2}, target {}",
+        p2 + 0.5
+    );
 }
 
 /// A leverage whose quadratic form is not a number is unbounded, and
@@ -3367,10 +3373,11 @@ fn a_nudge_against_a_band_system_of_no_column_reads_the_intercepts_leverage() {
 
 /// Task 252: a quantile nudge from a row that deviates on a feature
 /// with no spread among the rows in the band has no curvature to lean
-/// on: its movement is unbounded and its step 0, so neither the
-/// target's mean nor its cross-moments move.
+/// on: its movement is unbounded, and a step against it 0. So the row brings
+/// its own (task 1129): it is no nudge, and the fit is brought to its target
+/// and not past it.
 #[test]
-fn a_nudge_along_a_feature_with_no_spread_takes_no_step() {
+fn a_row_along_a_feature_with_no_spread_is_brought_to_its_target_at_most() {
     let mut c = cfg(2, 1, RobustLoss::Quantile { tau: 0.5 });
     c.min_weight = 0.0;
     let mut m = Robust::new(c).unwrap();
@@ -3380,14 +3387,14 @@ fn a_nudge_along_a_feature_with_no_spread_takes_no_step() {
         let y = 2.0 * x1 + 0.01 * lcg(&mut s);
         m.step(&[1.0, x1], &[Some(y)], f64::from(u8::from(i > 0)), 1.0);
     }
-    let (ybar, lo, cross) = (m.ybar[0], m.ybar_lo[0], m.cross[0].clone());
+    m.zbuf = RowBuf(vec![1.0, 2.0, 0.5]);
+    assert_eq!(m.nudge_movement(0), f64::INFINITY);
+    let held = m.wj[0];
     let out = m.step(&[2.0, 0.5], &[Some(100.0)], 1.0, 1.0);
     assert!(out.pred[0].is_finite(), "the row was scored");
-    assert_eq!(
-        (m.ybar[0].to_bits(), m.ybar_lo[0].to_bits()),
-        (ybar.to_bits(), lo.to_bits())
-    );
-    assert_eq!(m.cross[0], cross);
+    assert!(m.wj[0] > held, "the row entered the Gram");
+    let now = m.predict(&[2.0, 0.5], 1.0).pred[0];
+    assert!(now > 50.0 && now <= 100.0, "{now}");
 }
 
 /// A late target's own first solve reads whether a solve has fit *it*:

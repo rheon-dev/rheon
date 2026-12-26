@@ -137,3 +137,60 @@ def test_a_save_between_two_solves_after_a_shift_goes_on_to_the_bit(cut, tmp_pat
     whole.save(tmp_path / "m.state")
     loaded = rp.ModelBank.load(tmp_path / "m.state")
     assert_frame_equal(loaded.fit_predict(df[cut:]), whole.fit_predict(df[cut:]), check_exact=True)
+
+
+@pytest.mark.parametrize("half_life", [500.0, float("inf")])
+@pytest.mark.parametrize("cadence", [{}, {"max_rows_between_solves": 1}], ids=["default", "rows"])
+def test_an_indicator_that_turns_on_for_good_is_learned(half_life, cadence):
+    """0 for 1,500 rows and then 1, at an effect of ten noise deviations. A fit
+    that never learns it is 5 off, which bounds what may be served from 50 rows
+    on. 2.2.0 went to 165 on every seed at a half-life of 500, and stayed 5 off
+    without one."""
+    for seed in range(6):
+        rng = np.random.default_rng(100 + seed)
+        x = rng.standard_normal((3000, 3))
+        x[:, 0] = np.arange(3000) >= 1500
+        line = 1.0 + x @ np.array([5.0, -0.5, 0.3])
+        cols = {f: x[:, i] for i, f in enumerate(FEATURES)}
+        df = pl.DataFrame(cols | {"y": line + 0.5 * rng.standard_normal(3000)})
+        spec = rp.spec.quantile(
+            "m", targets=["y"], features=FEATURES, quantile=0.5, half_life=half_life, **cadence
+        )
+        pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
+        off = np.abs(pred - line)
+        assert np.max(off[1550:]) < 5.0, seed
+        assert np.mean(off[-300:]) < 0.1, seed
+
+
+@pytest.mark.parametrize(
+    "delay", [{}, {"clock": "t", "gap_cap": 9.0, "embargo": 7.0}], ids=["at once", "late"]
+)
+@pytest.mark.parametrize("cuts", [(1500,), (1501,), (1500, 1501)], ids=["first", "last", "alone"])
+def test_a_chunks_edge_at_the_first_moving_row_moves_nothing(cuts, delay):
+    """The row that first moves the feature, 5 off and so outside the band, is
+    solved on: first of its chunk, last of it or a chunk of its own, and learned
+    at its own row or seven rows on."""
+    rng = np.random.default_rng(7)
+    x = rng.standard_normal((1700, 3))
+    x[:, 0] = np.arange(1700) >= 1500
+    y = 1.0 + x @ np.array([5.0, -0.5, 0.3]) + 0.5 * rng.standard_normal(1700)
+    cols = {f: x[:, i] for i, f in enumerate(FEATURES)}
+    df = pl.DataFrame(cols | {"y": y, "t": np.arange(1700.0)})
+
+    def bank() -> rp.ModelBank:
+        spec = rp.spec.quantile(
+            "m",
+            targets=["y"],
+            features=FEATURES,
+            quantile=0.9,
+            half_life=200.0,
+            max_rows_between_coefs=1,
+            **delay,
+        )
+        return rp.ModelBank([spec])
+
+    whole = bank().fit_predict(df)
+    cut = bank()
+    edges = [0, *cuts, 1700]
+    parts = [cut.fit_predict(df[a:b]) for a, b in zip(edges, edges[1:], strict=False)]
+    assert_frame_equal(pl.concat(parts), whole, check_exact=True)
