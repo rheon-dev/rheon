@@ -1,0 +1,138 @@
+Measured, not reviewed, not for merging. Five gates in one build, chosen by the
+environment variable RHEON_GATE when the module loads: old (the gate before,
+2.2.0's reading), built (ccc106652), V (prototype-V.diff: R1 and R2 as written),
+Y (R2 with the level's error counted at most once; the default) and Q (Y, less
+what the feature alone would leave, with each reading held to 1/sqrt(n)).
+Apply with `git apply prototype-Q.diff`. prototype-Q-sim.txt has the streams.
+
+diff --git a/crates/rheon-core/src/sarima/est.rs b/crates/rheon-core/src/sarima/est.rs
+index 053ac8397..359ae1220 100644
+--- a/crates/rheon-core/src/sarima/est.rs
++++ b/crates/rheon-core/src/sarima/est.rs
+@@ -1115,6 +1115,46 @@ fn size(i: usize, sd: f64, rms: f64, constant: Option<usize>) -> f64 {
+     }
+ }
+ 
++fn level_gain(shape: &Shape, par: &[f64]) -> f64 {
++    let k = shape.k;
++    let s = |a: usize, n: usize| par[a..a + n].iter().sum::<f64>();
++    let (p, q, sp, sq) = (shape.p, shape.q, shape.sp, shape.sq);
++    let a = (1.0 - s(k, p)) * (1.0 - s(k + p + q, sp));
++    let c = (1.0 + s(k + p, q)) * (1.0 + s(k + p + q + sp, sq));
++    (a / c).abs()
++}
++/// 0 the gate before, 1 as built, 2 prototype V, 3 the derived form.
++fn which() -> u8 {
++    static W: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
++    *W.get_or_init(|| match std::env::var("RHEON_GATE").as_deref() {
++        Ok("old") => 0,
++        Ok("built") => 1,
++        Ok("V") => 2,
++        Ok("Q") => 4,
++        _ => 3,
++    })
++}
++/// Innovation units: `var` of the coefficient, `cov` with the level, `vl`.
++fn held(var: f64, cov: f64, vl: f64, sd: f64, rms: f64, info: f64, kish: f64) -> f64 {
++    match which() {
++        0 => var.sqrt() * if sd > 0.0 { sd } else { rms },
++        2 => {
++            let c = if vl > 0.0 { (var - cov * cov / vl).max(0.0) } else { var };
++            c.sqrt() * rms
++        }
++        _ => {
++            let l = vl.sqrt();
++            let a = if l > 0.0 { rms * cov.abs() / l } else { 0.0 };
++            let y = (rms * rms * var - a * a).max(0.0) + (a - l).max(0.0).powi(2);
++            if which() == 3 {
++                return y.sqrt();
++            }
++            let lone = rms * rms / (kish * info);
++            ((y - lone).max(0.0) + lone.min(1.0 / kish)).sqrt()
++        }
++    }
++}
++
+ fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
+     let k = shape.k;
+     let (mut sw, mut m1, mut m2) = (0.0, vec![0.0; k + 1], vec![0.0; k + 1]);
+@@ -1346,6 +1386,13 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+     let mut se_ok = sigma2.is_finite() && sigma2 > 0.0;
+     let mut near_bound = false;
+     let constant = (0..shape.k).find(|&i| sd_x[i] == 0.0 && !dead[i]);
++    let mut mean = vec![0.0; n];
++    for i in 0..shape.k {
++        mean[i] = moments[2 * i];
++    }
++    let cm: Vec<f64> = lu_solve(&info, n, &mean)
++        .map_or(vec![f64::INFINITY; n], |c| c.iter().map(|v| v / kish / sigma2).collect());
++    let vl: f64 = cm.iter().zip(&mean).map(|(c, m)| c * m).sum();
+     for i in 0..n {
+         if i < shape.k && dead[i] {
+             continue;
+@@ -1360,7 +1407,10 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+         } else {
+             1.0
+         };
+-        let se = var.sqrt() * unit;
++        let mut se = var.sqrt() * unit;
++        if i < shape.k && which() != 1 {
++            se = held(var / sigma2, cm[i], vl, sd_x[i], rms_x[i], info[i * n + i] * sigma2, kish);
++        }
+         if !(se.is_finite() && se <= bound) {
+             se_ok = false;
+         }
+@@ -1381,7 +1431,14 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+             near_bound = true;
+         }
+     }
+-    if constant.is_none() {
++    if which() >= 2 {
++        let mut se = vl.sqrt() * level_gain(shape, &par);
++        if which() == 4 {
++            se = se.min((1.0 / kish).sqrt());
++        }
++        se_ok &= se.is_finite() && se <= bound;
++    }
++    if constant.is_none() && which() == 1 {
+         // No constant is held for the level: the one the regressors carry
+         // between them, `m' beta` at their means `m`, is held itself. A set
+         // of indicators that sums to 1 shares it out, each coefficient read
+@@ -2036,6 +2093,10 @@ impl Run {
+         };
+         let parts = (0..shape.k).map(|i| (var_of(i), self.xm[2 * i + 1]));
+         let constant = level_carrier(parts, kish);
++        let zm: Vec<f64> = (0..n)
++            .map(|r| (0..shape.k).map(|c| zi[r * n + c] * self.xm[2 * c]).sum())
++            .collect();
++        let vl: f64 = zm.iter().map(|v| v * v).sum::<f64>() / kish;
+         for i in 0..n {
+             let var = sigma2 * inv(i, i) / kish;
+             let unit = if i < shape.k {
+@@ -2047,12 +2108,24 @@ impl Run {
+             } else {
+                 1.0
+             };
+-            let se = var.sqrt() * unit;
++            let mut se = var.sqrt() * unit;
++            if i < shape.k && which() != 1 {
++                let cov = (0..n).map(|r| zi[r * n + i] * zm[r]).sum::<f64>() / kish;
++                let sq = self.xm[2 * i + 1];
++                se = held(inv(i, i) / kish, cov, vl, var_of(i).sqrt(), sq.sqrt(), self.rm[i * n + i], kish);
++            }
+             if !(se.is_finite() && se <= bound) {
+                 se_ok = false;
+             }
+         }
+-        if constant.is_none() {
++        if which() >= 2 {
++            let mut se = vl.sqrt() * level_gain(shape, par);
++            if which() == 4 {
++                se = se.min((1.0 / kish).sqrt());
++            }
++            se_ok &= se.is_finite() && se <= bound;
++        }
++        if constant.is_none() && which() == 1 {
+             // The level the regressors carry between them: `|L^-1 m|^2 / n`.
+             let var = (0..n)
+                 .map(|r| {

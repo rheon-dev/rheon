@@ -1,0 +1,181 @@
+===== sim.py
+"""Usage: RHEON_GATE=g python sim.py group nseeds  -> json lines"""
+import sys, json, os
+import numpy as np, polars as pl
+from rheon import polars as rp
+
+def ar(e, phi):
+    u=np.empty(len(e)); l=0.
+    for i,v in enumerate(e): l=phi*l+v; u[i]=l
+    return u
+
+def serve(y, x, order=(1,0,0), so=None, **kw):
+    y=np.atleast_2d(y.T).T if y.ndim>1 else y[:,None]
+    T=[f"y{i}" for i in range(y.shape[1])]; N=[f"x{i}" for i in range(x.shape[1])]
+    df=pl.DataFrame({**{t:y[:,i] for i,t in enumerate(T)},**{n:x[:,i] for i,n in enumerate(N)}})
+    s=rp.spec.sarima("s",targets=T,features=N,order=order,seasonal_order=so,min_weight=0.0,**kw)
+    o=rp.ModelBank([s]).fit_predict(df)["s"]
+    return np.column_stack([o.struct.field("pred_"+t).cast(pl.Float64).fill_null(np.nan).to_numpy() for t in T])
+
+n01=lambda r,n:r.standard_normal(n)
+def one(m,s): return lambda r,n:(m+s*n01(r,n))[:,None]
+def slow(m,s,phi): return lambda r,n:(m+s*ar(n01(r,n),phi)*np.sqrt(1-phi**2))[:,None]
+def ind(k): return lambda r,n:np.eye(k)[r.integers(k,size=n)]
+def ones_v(c): return lambda r,n:np.column_stack([np.ones(n),c+n01(r,n)])
+REVIEW={ # features, phi, rows
+ "1+.5v .8":(one(1,.5),.8,6000),"1+.1v .8":(one(1,.1),.8,6000),"1+.5v .5":(one(1,.5),.5,6000),
+ "1+.5a .8":(slow(1,.5,.9),.8,6000),"2 indicators .8":(ind(2),.8,6000),"7 indicators .8":(ind(7),.8,6000),
+ "1+.05v .95":(one(1,.05),.95,12000),
+ "ones .8":(one(1,0),.8,6000),"ones .95":(one(1,0),.95,12000),"ones,v .8":(ones_v(0),.8,6000),
+ "ones,5+v .8":(ones_v(5),.8,8000),"ones,29+v .8":(ones_v(29),.8,8000),
+ "v .8":(one(0,1),.8,3000),"v .95":(one(0,1),.95,3000),"slow v .8":(slow(0,1,.99),.8,6000),
+}
+def stream(f,phi,n,seed):
+    r=np.random.default_rng(seed); x=f(r,n); e=n01(r,n); return ar(e,phi)+.5*x.sum(1),x,e
+def msestat(y,p,e,a,b):
+    ok=np.isfinite(p[a:b]); 
+    return float(np.sum((y[a:b]-p[a:b])[ok]**2)/np.sum(e[a:b][ok]**2)) if ok.sum()>5 else None
+def review(seeds):
+    for name,(f,phi,n) in REVIEW.items():
+        for s in range(seeds):
+            y,x,e=stream(f,phi,n,s); p=serve(y,x)[:,0]; ok=np.isfinite(p)
+            o=int(ok.argmax()) if ok.any() else None
+            print(json.dumps(dict(case=name,seed=s,open=o,m100=o and msestat(y,p,e,o,o+100),m1000=o and msestat(y,p,e,o,o+1000),all=o and msestat(y,p,e,o,n))),flush=True)
+# a feature leaves the others by its own size
+def dup(m,off,s): # x1=m*(.)+v, x2 = x1+off+s eps
+    def f(r,n):
+        v=n01(r,n); return np.column_stack([m+v,m+v+off+s*n01(r,n)])
+    return f
+def centred(s):
+    def f(r,n):
+        v=np.where(np.arange(n)%2==0,1.,-1.); return np.column_stack([v,v+s*n01(r,n)])
+    return f
+def sine(s):
+    def f(r,n):
+        v=np.sqrt(2)*np.sin(2*np.pi*np.arange(n)/12); return np.column_stack([v,v+s*n01(r,n)])
+    return f
+def near(s): return lambda r,n:1+s*r.standard_normal((n,2))
+def beside(s): return lambda r,n:np.column_stack([np.ones(n),1+s*n01(r,n)])
+HOLE={"two 1+1e-4eps":near(1e-4),"beside ones 1e-4":beside(1e-4),"lone 1+1e-4eps":one(1,1e-4),
+ "alternating, copy+1e-4eps":centred(1e-4),"alternating, copy+.01eps":centred(.01),"sine12, copy+1e-4eps":sine(1e-4),"sine12, copy+.01eps":sine(.01),
+ "v, copy+.05eps":dup(0,0,.05),"v, copy+.01eps":dup(0,0,.01),"58+v, copy+.1":dup(58,.1,1e-4),"58+v, copy+.1+.01eps":dup(58,.1,.01),"2+v, copy+.1+1e-4eps":dup(2,.1,1e-4)}
+HOLE2={"v, copy+.1 off":dup(0,.1,1e-4),"v, copy+.3 off":dup(0,.3,1e-4),"v, copy+1 off":dup(0,1.,1e-4),"alternating, copy+.05eps":centred(.05)}
+def hole2(seeds):
+    global HOLE; HOLE=HOLE2; hole(seeds)
+def hole(seeds):
+    for name,f in HOLE.items():
+        for s in range(seeds):
+            r=np.random.default_rng(s); n=1500; at=400
+            x=f(r,n); e=n01(r,n); rms=np.sqrt((x[:at]**2).mean(0))
+            sd=x[:at].std(0); step=min(1.0,rms[-1])
+            x[at,-1]+=step
+            y=ar(e,.8)+.5*x.sum(1); p=serve(y,x)[:,0]; ok=np.isfinite(p)
+            o=int(ok.argmax()) if ok.any() else None
+            print(json.dumps(dict(case=name,seed=s,open=o,err=abs(float(y[at]-p[at]-e[at])) if ok[at] else None)),flush=True)
+def decay(seeds):
+    C=[("1+.5v .8",one(1,.5),.8,(60,80,100,150,300,3000)),("1+.1v .8",one(1,.1),.8,(100,300,1000)),("ones .8",one(1,0),.8,(60,100,300,700,3000)),
+       ("ones .95",one(1,0),.95,(100,300,1000,3000)),("v .8",one(0,1),.8,(60,100,300)),("slow v .8",slow(0,1,.99),.8,(60,300,1000)),("2 indicators .8",ind(2),.8,(60,300,1000))]
+    for name,f,phi,hs in C:
+        for h in hs:
+            for s in range(seeds):
+                n=12000; y,x,e=stream(f,phi,n,s); p=serve(y,x,half_life=float(h))[:,0]; ok=np.isfinite(p)
+                o=int(ok.argmax()) if ok.any() else None
+                late=ok[int(o)+max(3*h,300):] if o is not None else ok[:0]
+                print(json.dumps(dict(case=f"{name} h{h}",seed=s,open=o,served=float(ok.mean()),turns=int((np.diff(ok.astype(int))!=0).sum()),lateturns=int((np.diff(late.astype(int))!=0).sum()) if len(late)>1 else None,all=o and msestat(y,p,e,o,n))),flush=True)
+from scipy.signal import lfilter
+def armax(r,n,A,C,x,beta,d=0,D=0,m=4):
+    e=n01(r,n); u=lfilter(C,A,e); y=u+x@beta
+    if d or D:
+        X=x.copy()
+        for _ in range(d): y=np.cumsum(y); X=np.cumsum(X,0)
+        for _ in range(D):
+            for t in range(m,n): y[t]+=y[t-m]; X[t]+=X[t-m]
+        return y,X,e
+    return y,x,e
+def pm(a,b): return np.convolve(a,b)
+def sea(c,m=4): v=np.zeros(m+1); v[0]=1; v[m]=c; return v
+ORD={ # order, seasonal, A, C, d, D
+ "ma(1) .5":((0,0,1),None,[1],[1,.5],0,0),"ma(1) -.9 (C1=.1)":((0,0,1),None,[1],[1,-.9],0,0),"ma(1) -.97 (C1=.03)":((0,0,1),None,[1],[1,-.97],0,0),
+ "arma(.9,-.5)":((1,0,1),None,[1,-.9],[1,-.5],0,0),"ar(1) -.8 (A1=1.8)":((1,0,0),None,[1,.8],[1],0,0),"ar(1) .98 (A1=.02)":((1,0,0),None,[1,-.98],[1],0,0),
+ "(1,0,0)(1,0,0,4) .5 .8":((1,0,0),(1,0,0,4),pm([1,-.5],sea(-.8)),[1],0,0),"(0,0,1)(0,0,1,4) -.5 -.8":((0,0,1),(0,0,1,4),[1],pm([1,-.5],sea(-.8)),0,0),
+ "(0,1,1) -.8":((0,1,1),None,[1],[1,-.8],1,0),"(0,2,1) -.5":((0,2,1),None,[1],[1,-.5],2,0),"(0,1,1)(0,1,1,4) -.4 -.6":((0,1,1),(0,1,1,4),[1],pm([1,-.4],sea(-.6)),1,1),
+ "(0,0,0)":((0,0,0),None,[1],[1],0,0),"(0,1,0)":((0,1,0),None,[1],[1],1,0)}
+FEA={"ones":lambda r,n:np.ones((n,1)),"v":one(0,1),"1+.1v":one(1,.1),"ones,v":ones_v(0),"two 1+1e-4eps":near(1e-4),"v,copy+1e-4eps":dup(0,0,1e-4)}
+def orders(seeds):
+    for on,(o,so,A,C,d,D) in ORD.items():
+        for fn,f in FEA.items():
+            for s in range(seeds):
+                r=np.random.default_rng(s); n=3000; x=f(r,n); y,x,e=armax(r,n,A,C,x,np.full(x.shape[1],.5),d,D)
+                try: p=serve(y,x,order=o,so=so,max_state_bytes=4*262144)[:,0]
+                except Exception as ex: print(on,fn,ex,file=sys.stderr); break
+                ok=np.isfinite(p); a=int(ok.argmax()) if ok.any() else None
+                print(json.dumps(dict(case=f"{on} | {fn}",seed=s,open=a,m20=a and msestat(y,p,e,a,a+20),m100=a and msestat(y,p,e,a,a+100),all=a and msestat(y,p,e,a,n))),flush=True)
+if __name__=="__main__": globals()[sys.argv[1]](int(sys.argv[2]))
+===== gap.py
+import sys; from sim import *
+def run(phi,h,seeds,n=3000):
+    ex=[];late=[]
+    for s in range(seeds):
+        r=np.random.default_rng(1000+s); e=n01(r,n+h); u=ar(e,phi)
+        # find opening first, then gap 5 rows after it
+        for where in ("open","late"):
+            if where=="open":
+                p=serve(.5+u[:n],np.ones((n,1)))[:,0]; ok=np.isfinite(p)
+                if not ok.any(): continue
+                a=int(ok.argmax())+5
+            else: a=n-20
+            keep=np.r_[0:a,a+h-1:a+h+4]
+            df=pl.DataFrame({"t":keep.astype(float),"y":.5+u[keep],"x":np.ones(len(keep))})
+            sp=rp.spec.sarima("s",targets=["y"],features=["x"],order=(1,0,0),min_weight=0.,clock="t",gap_cap=1000.0)
+            q=rp.ModelBank([sp]).fit_predict(df)["s"].struct.field("pred_y").cast(pl.Float64).fill_null(np.nan).to_numpy()[a]
+            best=.5+phi**h*u[a-1]
+            if np.isfinite(q): (ex if where=="open" else late).append((q-best)**2)
+    own=(1-phi**(2*h))/(1-phi**2)
+    return f"phi {phi} h {h}: own var {own:.2f}; excess at opening {np.mean(ex)/own:.3f} (n={len(ex)}), at row 2980 {np.mean(late)/own:.4f} (n={len(late)})"
+for phi in (.8,.95):
+    for h in (1,5,50): print(run(phi,h,48),flush=True)
+# several targets, each on its own
+for s in range(6):
+    r=np.random.default_rng(s); n=1500; x=np.column_stack([1+.1*n01(r,n)])
+    Y=np.column_stack([ar(n01(r,n),.8)+x[:,0]*.5, 40*ar(n01(r,n),-.3)+3*x[:,0]])
+    both=serve(Y,x); alone=[serve(Y[:,i],x)[:,0] for i in (0,1)]
+    assert all(np.array_equal(both[:,i],alone[i],equal_nan=True) for i in (0,1)); print("targets: equal bits, open", [int(np.isfinite(a).argmax()) for a in alone])
+===== lev.py
+"""The derivation, in numbers: C = (g^2 mm' + S)^-1 / n; what R2 leaves unread."""
+import numpy as np
+r=np.random.default_rng(0); n=144; v=np.where(np.arange(n)%2==0,1.,-1.)
+for name,X in {"balanced, copy":np.column_stack([v,v+1e-4*r.standard_normal(n)]),"two near 1":1+1e-4*r.standard_normal((n,2))}.items():
+  for phi in (.8,.95,1-1e-6,-.8):
+    psi=X[1:]-phi*X[:-1]; g=1-phi; m=X.mean(0); rms=np.sqrt((X**2).mean(0))
+    # scaled eigen solve for precision
+    C=np.linalg.inv(psi.T@psi); cm=C@m; vl=m@cm; cond=np.maximum(np.diag(C)-cm**2/vl,0)
+    a=rms*abs(cm)/np.sqrt(vl); l=np.sqrt(vl)
+    print(f"{name:15s} phi {phi:.6f} plain {rms*np.sqrt(np.diag(C))} R2 {rms*np.sqrt(cond)} bounded {np.sqrt(rms**2*cond+np.maximum(a-l,0)**2)} level*g*sqrt(n) {g*l*np.sqrt(n):.3f}")
+===== show.py
+import sys,json,collections,glob
+import numpy as np
+g=sys.argv[1]; D=collections.OrderedDict(); G=["old","built","V","Y","Q"]
+for w in G:
+    try: L=[json.loads(l) for l in open(f"{g}-{w}.jsonl")]
+    except OSError: continue
+    for r in L: D.setdefault(r["case"],{}).setdefault(w,[]).append(r)
+def md(v,big=float("inf")):
+    v=[big if a is None else a for a in v]; m=float(np.median(v)); return m
+for c,d in D.items():
+    out=[]
+    for w in G:
+        if w not in d: continue
+        R=d[w]; no=sum(r["open"] is None for r in R)
+        t=f"{w}: open {md([r['open'] for r in R]):g}"+(f" ({no}/{len(R)} never)" if no else "")
+        for k in ("m20","m100","m1000","all","served"):
+            if k in R[0]:
+                v=[r[k] for r in R if r[k] is not None]
+                if v: t+=f" {k} {np.median(v):.3f}"+(f"/{max(v):.3f}" if k!="served" else "")
+        for k in ("turns","lateturns"):
+            if k in R[0]: 
+                v=[r[k] for r in R if r[k] is not None]
+                if v: t+=f" {k} {np.median(v):g}/{max(v)}"
+        if "err" in R[0]:
+            v=sorted(r["err"] for r in R if r["err"] is not None); t+=f" n@400={len(v)} err med {np.median(v):.2f} max {v[-1]:.2f}" if v else " not served at 400"
+        out.append(t)
+    print(c+"\n   "+"\n   ".join(out))
