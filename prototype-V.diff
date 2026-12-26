@@ -1,0 +1,123 @@
+diff --git a/crates/rheon-core/src/sarima/est.rs b/crates/rheon-core/src/sarima/est.rs
+index 053ac8397..67ea0e773 100644
+--- a/crates/rheon-core/src/sarima/est.rs
++++ b/crates/rheon-core/src/sarima/est.rs
+@@ -1115,6 +1115,16 @@ fn size(i: usize, sd: f64, rms: f64, constant: Option<usize>) -> f64 {
+     }
+ }
+ 
++/// PROTOTYPE: what a one-step prediction reads of a level, `|A(1) / C(1)|`.
++fn level_gain(shape: &Shape, par: &[f64]) -> f64 {
++    let k = shape.k;
++    let s = |a: usize, n: usize| par[a..a + n].iter().sum::<f64>();
++    let (p, q, sp, sq) = (shape.p, shape.q, shape.sp, shape.sq);
++    let a = (1.0 - s(k, p)) * (1.0 - s(k + p + q, sp));
++    let c = (1.0 + s(k + p, q)) * (1.0 + s(k + p + q + sp, sq));
++    (a / c).abs()
++}
++
+ fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
+     let k = shape.k;
+     let (mut sw, mut m1, mut m2) = (0.0, vec![0.0; k + 1], vec![0.0; k + 1]);
+@@ -1346,6 +1356,15 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+     let mut se_ok = sigma2.is_finite() && sigma2 > 0.0;
+     let mut near_bound = false;
+     let constant = (0..shape.k).find(|&i| sd_x[i] == 0.0 && !dead[i]);
++    let mut mean = vec![0.0; n];
++    for i in 0..shape.k {
++        if !dead[i] {
++            mean[i] = moments[2 * i];
++        }
++    }
++    let cm: Vec<f64> = lu_solve(&info, n, &mean)
++        .map_or(vec![f64::INFINITY; n], |c| c.iter().map(|v| v / kish).collect());
++    let lv: f64 = cm.iter().zip(&mean).map(|(c, m)| c * m).sum();
+     for i in 0..n {
+         if i < shape.k && dead[i] {
+             continue;
+@@ -1355,12 +1374,13 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+         let col = lu_solve(&info, n, &e);
+         let var = col.map_or(f64::INFINITY, |c| c[i] / kish);
+         // A regressor's coefficient in units of the innovations ([`size`]).
+-        let unit = if i < shape.k {
+-            size(i, sd_x[i], rms_x[i], constant) / sigma2.sqrt()
++        let se = if i < shape.k {
++            let _ = (size(i, sd_x[i], rms_x[i], constant), &sd_x);
++            let cond = if lv > 0.0 { (var - cm[i] * cm[i] / lv).max(0.0) } else { var };
++            cond.sqrt() * rms_x[i] / sigma2.sqrt()
+         } else {
+-            1.0
++            var.sqrt()
+         };
+-        let se = var.sqrt() * unit;
+         if !(se.is_finite() && se <= bound) {
+             se_ok = false;
+         }
+@@ -1381,19 +1401,8 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+             near_bound = true;
+         }
+     }
+-    if constant.is_none() {
+-        // No constant is held for the level: the one the regressors carry
+-        // between them, `m' beta` at their means `m`, is held itself. A set
+-        // of indicators that sums to 1 shares it out, each coefficient read
+-        // at a part of it.
+-        let mut m = vec![0.0; n];
+-        for i in 0..shape.k {
+-            m[i] = moments[2 * i];
+-        }
+-        let var = lu_solve(&info, n, &m).map_or(f64::INFINITY, |c| {
+-            c.iter().zip(&m).map(|(c, m)| c * m).sum::<f64>() / kish
+-        });
+-        let se = (var / sigma2).sqrt();
++    {
++        let se = (lv / sigma2).sqrt() * level_gain(shape, &par);
+         if !(se.is_finite() && se <= bound) {
+             se_ok = false;
+         }
+@@ -2036,32 +2045,31 @@ impl Run {
+         };
+         let parts = (0..shape.k).map(|i| (var_of(i), self.xm[2 * i + 1]));
+         let constant = level_carrier(parts, kish);
++        let zm: Vec<f64> = (0..n)
++            .map(|r| (0..shape.k).map(|c| zi[r * n + c] * self.xm[2 * c]).sum())
++            .collect();
++        let lv: f64 = zm.iter().map(|v| v * v).sum::<f64>() / kish;
+         for i in 0..n {
+             let var = sigma2 * inv(i, i) / kish;
+-            let unit = if i < shape.k {
++            let se = if i < shape.k {
+                 let sq = self.xm[2 * i + 1];
+                 if sq == 0.0 {
+                     continue;
+                 }
+-                size(i, var_of(i).sqrt(), sq.sqrt(), constant) / sigma2.sqrt()
++                let _ = size(i, var_of(i).sqrt(), sq.sqrt(), constant);
++                let cmi: f64 = (0..n).map(|r| zi[r * n + i] * zm[r]).sum::<f64>() / kish;
++                let x = inv(i, i) / kish;
++                let cond = if lv > 0.0 { (x - cmi * cmi / lv).max(0.0) } else { x };
++                cond.sqrt() * sq.sqrt()
+             } else {
+-                1.0
++                var.sqrt()
+             };
+-            let se = var.sqrt() * unit;
+             if !(se.is_finite() && se <= bound) {
+                 se_ok = false;
+             }
+         }
+-        if constant.is_none() {
+-            // The level the regressors carry between them: `|L^-1 m|^2 / n`.
+-            let var = (0..n)
+-                .map(|r| {
+-                    let v: f64 = (0..shape.k).map(|c| zi[r * n + c] * self.xm[2 * c]).sum();
+-                    v * v
+-                })
+-                .sum::<f64>()
+-                / kish;
+-            let se = var.sqrt();
++        {
++            let se = lv.sqrt() * level_gain(shape, par);
+             if !(se.is_finite() && se <= bound) {
+                 se_ok = false;
+             }
