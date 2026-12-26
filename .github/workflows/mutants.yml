@@ -154,12 +154,13 @@ name: Mutants
 # The monthly full pass runs on its schedule only while the repo is public;
 # either runs by hand.
 #
-# THE PUSH PASSES ARE CAPPED (2026-12-21). On a free account's twenty jobs,
+# THE PUSH PASSES ARE CAPPED (2026-12-21, raised 2026-12-25). On a free account's twenty jobs,
 # several pushes' passes at once (44 to 192 shards each) queued ~470 jobs and
 # held every runner for about a day, so CI and Oracles of new pushes waited
-# hours. Now at most one push pass is active, in at most 8 runners at a time,
-# and the whole-crate pass takes at most 8 too, so all Mutants together hold
-# at most 16 and 4 stay free for CI even on the 1st of the month (12 normally). A concurrency group keeps one
+# hours. Now at most one push pass is active, in at most 14 runners at a time,
+# and the whole-crate pass takes at most 14 too, leaving 6 of 20 free for CI on
+# a normal push (the whole-crate pass runs only monthly on the 1st or by hand,
+# when together they ask for at most 28, capped at the account's limit). A concurrency group keeps one
 # pending run and cancels an older pending one, which once lost that push's
 # diff (the group used to carry the commit for that reason). So a push pass
 # tests what no pass has tested yet, not what its own push changed.
@@ -437,15 +438,15 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Eight at a time, and one push pass at a time (the concurrency group);
-      # the whole-crate pass below takes eight as well, so Mutants holds at
-      # most sixteen of the account's twenty jobs, and twelve stay for CI,
-      # Oracles and Budgets while no whole-crate pass runs.
+      # Fourteen at a time, and one push pass at a time (the concurrency group);
+      # the whole-crate pass below takes fourteen as well. Normally no whole-crate
+      # pass runs (monthly on the 1st or by hand), so at least six of twenty
+      # concurrent jobs stay for CI, Oracles and Budgets on a normal push.
       # On 2026-12-12 three passes at four each held twelve while a push's CI
       # waited four hours, and a day of passes plus the weekly one queued ~470
       # jobs. A pull request's pass can overlap a push's; it is rarer and a
       # PR's own group holds only one. A pass takes longer, which costs nothing.
-      max-parallel: 8
+      max-parallel: 14
       matrix:
         # A shard for every thirty of the pass's mutants, so every one is
         # tested: the repo is public, and GitHub's runners cost it nothing
@@ -707,10 +708,9 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Eight at a time, beside a push pass's eight, leaves four of the
-      # account's twenty concurrent jobs for CI. (Now monthly or by
-      # hand only, so it can overlap a push pass: dispatch it when none runs.)
-      max-parallel: 8
+      # Fourteen at a time (raised from eight; monthly or by hand only, so
+      # dispatch it when no push pass runs to leave room for CI).
+      max-parallel: 14
       matrix:
         # 11,138 mutants on 2026-10-03, about 116 a shard at ninety-six,
         # dealt round-robin so no shard takes one slow file whole. The first

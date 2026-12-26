@@ -6,6 +6,7 @@ should have run and did not. So each rule is held here on a repository
 small enough to read, and quick.py's union with the name map is held to
 choose never fewer tests than the name map alone."""
 
+import argparse
 import gzip
 import json
 import os
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import textwrap
 
+import coverage
 import pytest
 import yaml
 
@@ -346,10 +348,236 @@ class TestTheWorkflow:
         names = [s["with"]["name"] for s in steps if "upload-artifact" in s.get("uses", "")]
         assert names == [ti.ARTIFACT + "${{ steps.merge.outputs.sha }}"]
 
-    def test_two_jobs_at_most_build_at_once(self):
+    def test_sharded_builders_are_bounded_and_all_parts_reach_merge(self):
         jobs = self.WF["jobs"]
         assert set(jobs) == {"rust", "python", "map"}
-        assert not any("strategy" in j for j in jobs.values())
+        assert "strategy" not in jobs["map"]
+        for key, n_shards in (("rust", 4), ("python", 6)):
+            strat = jobs[key]["strategy"]
+            assert strat["fail-fast"] is False
+            assert strat["matrix"]["shard"] == list(range(1, n_shards + 1))
+            assert 1 <= strat["max-parallel"] <= n_shards
+            runs = " ".join(str(s.get("run", "")) for s in jobs[key]["steps"])
+            assert f"build-{key} " in runs and f"part {key} " in runs
+            assert f"--shard ${{{{ matrix.shard }}}}/{n_shards}" in runs
+            uploads = [s for s in jobs[key]["steps"] if "upload-artifact" in str(s.get("uses", ""))]
+            assert [u["with"]["name"] for u in uploads] == [
+                f"test-impact-part-{key}-${{{{ matrix.shard }}}}"
+            ]
+        rust_max = jobs["rust"]["strategy"]["max-parallel"]
+        py_max = jobs["python"]["strategy"]["max-parallel"]
+        assert rust_max + py_max <= 10
+        merge_run = next(
+            str(s.get("run", "")) for s in jobs["map"]["steps"] if "merge" in str(s.get("run", ""))
+        )
+        assert "part-rust-{1..4}.json.gz" in merge_run
+        assert "part-python-{1..6}.json.gz" in merge_run
+
+
+class TestSharding:
+    """Sharding (`--shard I/N`) produces a disjoint, exhaustive partition whose
+    merged map matches the unsharded build."""
+
+    def test_parse_shard_valid_and_invalid(self):
+        assert ti.parse_shard("1/4") == (1, 4)
+        assert ti.parse_shard("6/6") == (6, 6)
+        for bad in ("0/4", "5/4", "1/0", "a/b", "1", "1/2/3", "-1/4"):
+            with pytest.raises(argparse.ArgumentTypeError):
+                ti.parse_shard(bad)
+
+    @pytest.mark.parametrize("total", [0, 1, 7, 25])
+    @pytest.mark.parametrize("shards", [1, 4, 6])
+    def test_shard_items_are_disjoint_exhaustive_and_balanced(self, total, shards):
+        items = [f"tests/test_{k:03d}.py" for k in range(total)]
+        parts = [ti.shard_items(items, (i, shards)) for i in range(1, shards + 1)]
+        combined = [x for part in parts for x in part]
+        assert len(combined) == len(set(combined)) == len(items)
+        assert set(combined) == set(items)
+        sizes = [len(p) for p in parts]
+        assert max(sizes) - min(sizes) <= 1
+
+    def test_build_rust_passes_partition_only_when_sharded(self, tmp_path, monkeypatch):
+        cmds = []
+
+        def fake_run(cmd, **_kw):
+            cmds.append(cmd)
+            if "list" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout='{"rust-suites":{}}')
+            return subprocess.CompletedProcess(cmd, 0, stdout="")
+
+        monkeypatch.setattr(ti, "REPO", tmp_path)
+        monkeypatch.setattr(ti, "_cov_env", lambda: {})
+        monkeypatch.setattr(ti, "_profdata", lambda: "llvm-profdata")
+        monkeypatch.setattr(ti, "_host", lambda: "x86_64-unknown-linux-gnu")
+        monkeypatch.setattr(subprocess, "run", fake_run)
+
+        ti.build_rust(tmp_path / "out", 4)
+        assert not any("--partition" in c for c in cmds)
+        assert (tmp_path / "out" / "rust" / "run.json").is_file()
+
+        cmds.clear()
+        ti.build_rust(tmp_path / "out", 4, shard=(2, 4))
+        run_cmds = [c for c in cmds if "--no-fail-fast" in c]
+        assert len(run_cmds) == 1 and "--partition" in run_cmds[0]
+        assert run_cmds[0][run_cmds[0].index("--partition") + 1] == "count:2/4"
+        assert (tmp_path / "out" / "rust-2" / "run.json").is_file()
+
+    def test_sharded_parts_merge_identically_to_unsharded(self, tmp_path, monkeypatch):
+        root = tmp_path / "repo"
+        (root / "python" / "rheon").mkdir(parents=True)
+        (root / "python" / "rheon" / "mod.py").write_text(
+            textwrap.dedent(
+                """\
+                def alpha():
+                    return 1
+
+                def beta():
+                    return 2
+                """
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(ti, "REPO", root)
+        monkeypatch.setattr(ti, "git", lambda *args, **_kw: "deadbeef" * 5 + "\n")
+
+        spans_by_symbol = {
+            "fn_a": ("crates/c/src/a.rs", 10, 20),
+            "fn_b": ("crates/c/src/b.rs", 30, 40),
+            "fn_ext": ("crates/p/src/ext.rs", 5, 15),
+        }
+        monkeypatch.setattr(ti, "_rust_spans", lambda *_a, **_kw: spans_by_symbol)
+
+        rust_tests = [
+            ("c::t0", "0.10", ["fn_a"]),
+            ("c::t1", "0.20", ["fn_b"]),
+            ("c::t2", "0.15", ["fn_a", "fn_b"]),
+            ("c::t3", "0.05", []),
+            ("c::t4", "0.30", ["fn_a"]),
+        ]
+        py_files = [
+            ("tests/test_alpha.py", "tests/test_alpha.py::test_one", 2, ["fn_ext"]),
+            ("tests/test_beta.py", "tests/test_beta.py::test_two", 5, []),
+            ("tests/test_gamma.py", "tests/test_gamma.py::test_three", 2, ["fn_ext"]),
+        ]
+
+        def populate_rust(
+            base: pathlib.Path, subset: list[tuple[str, str, list[str]]], shard_str: str | None
+        ) -> None:
+            for sub in ("hits", "keep"):
+                (base / sub).mkdir(parents=True, exist_ok=True)
+            (base / "list.json").write_text(
+                json.dumps(
+                    {
+                        "rust-suites": {
+                            "c": {
+                                "binary-path": "/bin/c",
+                                "testcases": {t[0]: {} for t in rust_tests},
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            run_d: dict[str, object] = {"build_secs": 1.0, "run_secs": 2.0, "rc": 0}
+            if shard_str is not None:
+                run_d["shard"] = shard_str
+            (base / "run.json").write_text(json.dumps(run_d), encoding="utf-8")
+            (base / "keep" / "c.profraw").write_text("stub", encoding="utf-8")
+            for tid, secs, syms in subset:
+                fname = tid.replace(":", "~").replace(" ", "~")
+                (base / "hits" / f"{fname}.txt").write_text(
+                    f"# {tid}\n# rc 0 start 1.000 end {1.0 + float(secs):.3f}\n"
+                    + "".join(f"{s}\n" for s in syms),
+                    encoding="utf-8",
+                )
+
+        def populate_python(
+            base: pathlib.Path,
+            subset: list[tuple[str, str, int, list[str]]],
+            shard_str: str | None,
+        ) -> None:
+            for sub in ("hits", "res", "keep"):
+                (base / sub).mkdir(parents=True, exist_ok=True)
+            has_ext = any(syms for *_rest, syms in subset)
+            if has_ext:
+                (base / "keep" / "ext.profraw").write_text("stub", encoding="utf-8")
+            run_d: dict[str, object] = {
+                "build_secs": 1.0,
+                "run_secs": 2.0,
+                "extension": "/lib/_rheon.so",
+                "files": {t: {"rc": 0, "secs": 0.25} for t, *_ in subset},
+            }
+            if shard_str is not None:
+                run_d["shard"] = shard_str
+            (base / "run.json").write_text(json.dumps(run_d), encoding="utf-8")
+            mod_file = str(root / "python" / "rheon" / "mod.py")
+            for tfile, nodeid, lineno, syms in subset:
+                name = tfile.replace("/", "~")
+                (base / "hits" / f"{name}.txt").write_text(
+                    f"# {tfile}\n" + "".join(f"{s}\n" for s in syms), encoding="utf-8"
+                )
+                (base / "res" / f"{name}.json").write_text(
+                    json.dumps({f"{nodeid}[0]": {"secs": 0.125, "outcome": "passed"}}),
+                    encoding="utf-8",
+                )
+                cov = coverage.CoverageData(basename=str(base / "res" / f"{name}.coverage"))
+                cov.set_context(nodeid)
+                cov.add_lines({mod_file: [lineno]})
+                cov.write()
+
+        # Unsharded build + merge
+        whole_dir = tmp_path / "whole"
+        populate_rust(whole_dir / "rust", rust_tests, None)
+        populate_python(whole_dir / "python", py_files, None)
+        p_rust = ti.part(whole_dir, "rust")
+        p_py = ti.part(whole_dir, "python")
+        assert p_rust == whole_dir / "part-rust.json.gz"
+        assert p_py == whole_dir / "part-python.json.gz"
+        whole_map_path = ti.merge([p_rust, p_py], tmp_path / "whole.json.gz")
+        whole_map = ti.Map.load(whole_map_path)
+
+        # Sharded build (3 rust shards, 2 python shards) + merge
+        sharded_dir = tmp_path / "sharded"
+        part_paths = []
+        seen_ids: list[str] = []
+        for i in range(1, 4):
+            sub_rust = ti.shard_items(rust_tests, (i, 3))
+            populate_rust(sharded_dir / f"rust-{i}", sub_rust, f"{i}/3")
+            pr = ti.part(sharded_dir, "rust", shard=(i, 3))
+            assert pr == sharded_dir / f"part-rust-{i}.json.gz"
+            with gzip.open(pr, "rt", encoding="utf-8") as f:
+                seen_ids.extend(t["id"] for t in json.load(f)["tests"])
+            part_paths.append(pr)
+        for j in range(1, 3):
+            sub_py = ti.shard_items(py_files, (j, 2))
+            populate_python(sharded_dir / f"python-{j}", sub_py, f"{j}/2")
+            pp = ti.part(sharded_dir, "python", shard=(j, 2))
+            assert pp == sharded_dir / f"part-python-{j}.json.gz"
+            with gzip.open(pp, "rt", encoding="utf-8") as f:
+                seen_ids.extend(t["id"] for t in json.load(f)["tests"])
+            part_paths.append(pp)
+
+        # Every shard's tests are strictly disjoint and exhaustive.
+        assert len(seen_ids) == len(set(seen_ids)) == len(whole_map.tests)
+        assert set(seen_ids) == set(whole_map.ids())
+
+        sharded_map_path = ti.merge(part_paths, tmp_path / "sharded.json.gz")
+        sharded_map = ti.Map.load(sharded_map_path)
+        assert (sharded_map.commit, sharded_map.tests, sharded_map.files, sharded_map.sets) == (
+            whole_map.commit,
+            whole_map.tests,
+            whole_map.files,
+            whole_map.sets,
+        )
+        assert sharded_map.meta["rust"]["shards"] == ["1/3", "2/3", "3/3"]
+        assert sharded_map.meta["python"]["shards"] == ["1/2", "2/2"]
+
+        # Mismatched commits are refused.
+        bad_part = tmp_path / "bad.json.gz"
+        with gzip.open(bad_part, "wt", encoding="utf-8") as f:
+            json.dump({"commit": "0" * 40, "tests": [], "meta": {}, "hits": {}}, f)
+        with pytest.raises(SystemExit, match="different commits"):
+            ti.merge([p_rust, bad_part], tmp_path / "bad-map.json.gz")
 
 
 @pytest.mark.skipif(

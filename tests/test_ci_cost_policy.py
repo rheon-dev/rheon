@@ -185,6 +185,14 @@ class TestEveryJobIsBounded:
         superseded release run may be midway through publishing to PyPI."""
         assert ALL["release.yml"]["concurrency"].get("cancel-in-progress") is False
 
+    def test_test_impact_shards_are_bounded_in_parallel(self):
+        """The coverage-map builders run sharded after CI on main and nightly,
+        and cap their concurrent jobs so half the twenty-runner pool stays free."""
+        jobs = ALL["test-impact.yml"]["jobs"]
+        rust = jobs["rust"]["strategy"]["max-parallel"]
+        python = jobs["python"]["strategy"]["max-parallel"]
+        assert 1 <= rust <= 4 and 1 <= python <= 6 and rust + python <= 10, (rust, python)
+
 
 class TestTheMatrixDefaultsToCheap:
     def test_lint_never_leaves_linux(self):
@@ -1373,16 +1381,16 @@ class TestMutationTesting:
 
     def test_push_passes_queue_one_at_a_time_and_lose_no_diff(self):
         """Every push to main shares one group, and nothing cancels a running
-        pass: at most one push pass runs, in at most eight runners, and the
-        whole-crate pass takes at most eight, so four of the account's twenty
-        jobs stay for CI even on the 1st (2026-12-21; several passes
-        at once held every runner for a day). GitHub keeps one pending run a
-        group and cancels an older pending one; that loses nothing, because a
-        push's pass tests what the ledger says no pass has, not its own
-        push's. A pass that continues one is in the same group. A pull request's runs
-        share one group and the newer commit cancels the older, since it
-        lists the whole pull request's diff again (task 219); the schedule
-        and a dispatch keep one group each."""
+        pass: at most one push pass runs, in at most fourteen runners, leaving
+        six of the account's twenty jobs free for CI on a normal push (the
+        whole-crate pass runs only monthly or by hand, and takes at most
+        fourteen too; on 2026-12-21 several passes at once held every runner
+        for a day). GitHub keeps one pending run a group and cancels an older
+        pending one; that loses nothing, because a push's pass tests what the
+        ledger says no pass has, not its own push's. A pass that continues one
+        is in the same group. A pull request's runs share one group and the
+        newer commit cancels the older, since it lists the whole pull request's
+        diff again (task 219); the schedule and a dispatch keep one group each."""
         main = "refs/heads/main"
         shas = ("a1" * 20, "b2" * 20, "c3" * 20)
         pushes = {self._group("push", main, sha) for sha in shas}
@@ -1404,10 +1412,10 @@ class TestMutationTesting:
         assert dispatch == f"mutants-workflow_dispatch-{main}-selection"
         assert dispatch != self._group("workflow_dispatch", main, "f6" * 20, tests="full")
 
-    def test_mutants_never_holds_more_than_sixteen_runners(self):
+    def test_mutants_never_holds_more_than_fourteen_runners_per_pass(self):
         push = self.MUT["jobs"]["changed"]["strategy"]["max-parallel"]
         whole = self.MUT["jobs"]["weekly"]["strategy"]["max-parallel"]
-        assert push <= 8 and whole <= 8 and push + whole <= 16, (push, whole)
+        assert push <= 14 and whole <= 14 and push + whole <= 28, (push, whole)
 
     def test_one_job_writes_the_ledger_from_the_reports_verdict(self):
         """`scripts/mutants_ledger.py record` alone writes the two refs, in

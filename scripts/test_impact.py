@@ -1,11 +1,11 @@
 """The test-impact map: which tests run which functions, and the tests a
 change can reach.
 
-    python scripts/test_impact.py build-rust   --out DIR [--jobs N]
-    python scripts/test_impact.py build-python --out DIR [--jobs N]
-    python scripts/test_impact.py part rust    --out DIR
-    python scripts/test_impact.py part python  --out DIR
-    python scripts/test_impact.py merge DIR/part-rust.json.gz DIR/part-python.json.gz [--map FILE]
+    python scripts/test_impact.py build-rust   --out DIR [--jobs N] [--shard I/N]
+    python scripts/test_impact.py build-python --out DIR [--jobs N] [--shard I/N]
+    python scripts/test_impact.py part rust    --out DIR [--shard I/N]
+    python scripts/test_impact.py part python  --out DIR [--shard I/N]
+    python scripts/test_impact.py merge DIR/part-*.json.gz [--map FILE]
     python scripts/test_impact.py fetch        [--base REF]
     python scripts/test_impact.py show         [--map FILE]
 
@@ -56,6 +56,7 @@ import subprocess
 import sys
 import time
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -479,9 +480,32 @@ def _host() -> str:
     return re.search(r"^host: (\S+)", out, re.M).group(1)  # type: ignore[union-attr]
 
 
-def build_rust(out: Path, jobs: int, extended: bool = True) -> None:
-    """Every Rust test once, each one's functions kept under `out/rust`."""
-    d = out.resolve() / "rust"
+def parse_shard(spec: str) -> tuple[int, int]:
+    """Parse a 1-based shard spec ``I/N`` into ``(I, N)``."""
+    parts = spec.split("/")
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        raise argparse.ArgumentTypeError(f"invalid shard {spec!r}: expected I/N (1-based)")
+    i, n = int(parts[0]), int(parts[1])
+    if not (1 <= i <= n):
+        raise argparse.ArgumentTypeError(f"invalid shard {spec!r}: expected 1 <= I <= N")
+    return i, n
+
+
+def shard_items[T](items: Sequence[T], shard: tuple[int, int] | None) -> list[T]:
+    """The elements belonging to ``shard`` (1-based ``(I, N)``), dealt round-robin."""
+    if shard is None:
+        return list(items)
+    i, n = shard
+    if not (1 <= i <= n):
+        raise ValueError(f"invalid shard {shard!r}: expected 1 <= I <= N")
+    return list(items[i - 1 :: n])
+
+
+def build_rust(
+    out: Path, jobs: int, extended: bool = True, shard: tuple[int, int] | None = None
+) -> None:
+    """Every Rust test once (or shard `I/N`), each one's functions kept under `out/rust`."""
+    d = out.resolve() / (f"rust-{shard[0]}" if shard is not None else "rust")
     for sub in ("raw", "hits", "keep"):
         shutil.rmtree(d / sub, ignore_errors=True)
         (d / sub).mkdir(parents=True)
@@ -500,26 +524,29 @@ def build_rust(out: Path, jobs: int, extended: bool = True) -> None:
         cwd=REPO, env=env, capture_output=True, text=True, encoding="utf-8", check=True,
     ).stdout  # fmt: skip
     (d / "list.json").write_text(listing, encoding="utf-8")
+    part_args = ["--partition", f"count:{shard[0]}/{shard[1]}"] if shard is not None else []
     res = subprocess.run(
         ["cargo", "nextest", "run", *common, "--no-fail-fast", "--test-threads", str(jobs),
          "--run-ignored", "all" if extended else "default", "--failure-output", "never",
-         "--success-output", "never"],
+         "--success-output", "never", *part_args],
         cwd=REPO, env=env, check=False,
     )  # fmt: skip
-    (d / "run.json").write_text(
-        json.dumps(
-            {"build_secs": built - start, "run_secs": time.time() - built, "rc": res.returncode}
-        ),
-        encoding="utf-8",
-    )
+    run_meta: dict[str, object] = {
+        "build_secs": built - start,
+        "run_secs": time.time() - built,
+        "rc": res.returncode,
+    }
+    if shard is not None:
+        run_meta["shard"] = f"{shard[0]}/{shard[1]}"
+    (d / "run.json").write_text(json.dumps(run_meta), encoding="utf-8")
 
 
-def build_python(out: Path, jobs: int) -> None:
-    """Every Python test file in a process of its own, on an instrumented
+def build_python(out: Path, jobs: int, shard: tuple[int, int] | None = None) -> None:
+    """Every Python test file (or shard `I/N`) in a process of its own, on an instrumented
     `dev-wheel` build in a venv of its own: each test's lines under its own
     context, each file's Rust in its own counters."""
     out = out.resolve()
-    d = out / "python"
+    d = out / (f"python-{shard[0]}" if shard is not None else "python")
     shutil.rmtree(d, ignore_errors=True)
     for sub in ("raw", "res", "hits", "keep"):
         (d / sub).mkdir(parents=True)
@@ -549,7 +576,8 @@ def build_python(out: Path, jobs: int) -> None:
         cwd=REPO, env=env, check=True,
     )  # fmt: skip
     built = time.time()
-    files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
+    all_files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
+    files = shard_items(all_files, shard)
     profdata = _profdata()
 
     def one(test: str) -> tuple[str, int, float]:
@@ -604,17 +632,15 @@ def build_python(out: Path, jobs: int) -> None:
         if os.name != "nt"
         else None
     )
-    (d / "run.json").write_text(
-        json.dumps(
-            {
-                "build_secs": built - start,
-                "run_secs": time.time() - built,
-                "files": {t: {"rc": rc, "secs": s} for t, rc, s in runs},
-                "extension": str(so) if so else None,
-            }
-        ),
-        encoding="utf-8",
-    )
+    py_meta: dict[str, object] = {
+        "build_secs": built - start,
+        "run_secs": time.time() - built,
+        "files": {t: {"rc": rc, "secs": s} for t, rc, s in runs},
+        "extension": str(so) if so else None,
+    }
+    if shard is not None:
+        py_meta["shard"] = f"{shard[0]}/{shard[1]}"
+    (d / "run.json").write_text(json.dumps(py_meta), encoding="utf-8")
 
 
 def _binary_id(profdata: str, raw: Path) -> str:
@@ -673,9 +699,10 @@ def _rust_spans(
     return spans
 
 
-def python_spans(root: Path = REPO / "python" / "rheon") -> dict[str, list[tuple[int, int]]]:
+def python_spans(root: Path | None = None) -> dict[str, list[tuple[int, int]]]:
     """Every function and method of the package: `path -> [(first, last)]`,
     the first line its decorators' or its `def`'s."""
+    root = root if root is not None else REPO / "python" / "rheon"
     out: dict[str, list[tuple[int, int]]] = {}
     for p in sorted(root.rglob("*.py")):
         rel = p.relative_to(REPO).as_posix()
@@ -711,29 +738,36 @@ def _read_hits(path: Path) -> tuple[str, dict[str, str], list[str]]:
     return tid, info, names
 
 
-def part(out: Path, kind: str) -> Path:
-    """One half of the map, from what `build-rust` or `build-python` left in
-    `out`: each test and the spans of the functions it ran, written to
-    `out/part-<kind>.json.gz`. Spans are read here, beside the binaries."""
+def part(out: Path, kind: str, shard: tuple[int, int] | None = None) -> Path:
+    """One half of the map (or one shard of it), from what `build-rust` or
+    `build-python` left in `out`: each test and the spans of the functions it
+    ran, written to `out/part-<kind>.json.gz` (or `part-<kind>-<i>.json.gz`).
+    Spans are read here, beside the binaries."""
     out = out.resolve()
     hits: dict[str, set[tuple[str, int, int]]] = defaultdict(set)
     tests: list[dict] = []
     meta: dict = {}
     t0 = time.time()
-    rust = out / "rust"
+    suffix = f"-{shard[0]}" if shard is not None else ""
+    rust = out / f"rust{suffix}"
     if kind == "rust":
         listing = json.loads((rust / "list.json").read_text(encoding="utf-8"))
         objects = sorted({b["binary-path"] for b in listing["rust-suites"].values()})
         exe = REPO / "target" / "impact" / "test-opt"
-        objects += sorted(str(p) for p in exe.iterdir() if p.is_file() and os.access(p, os.X_OK))
-        objects += sorted(
-            str(p)
-            for p in (exe / "examples").glob("*")
-            if p.is_file() and os.access(p, os.X_OK) and "-" not in p.name
-        )
-        spans = _rust_spans(objects, sorted((rust / "keep").rglob("*.profraw")), rust)
+        if exe.is_dir():
+            objects += sorted(
+                str(p) for p in exe.iterdir() if p.is_file() and os.access(p, os.X_OK)
+            )
+            objects += sorted(
+                str(p)
+                for p in (exe / "examples").glob("*")
+                if p.is_file() and os.access(p, os.X_OK) and "-" not in p.name
+            )
+        hit_files = sorted((rust / "hits").glob("*.txt"))
+        profiles = sorted((rust / "keep").rglob("*.profraw"))
+        spans = _rust_spans(objects, profiles, rust) if (hit_files or profiles) else {}
         unknown = set()
-        for f in sorted((rust / "hits").glob("*.txt")):
+        for f in hit_files:
             tid, info, names = _read_hits(f)
             tid = f"rust:{tid}"
             secs = float(info.get("end", 0)) - float(info.get("start", 0))
@@ -747,12 +781,13 @@ def part(out: Path, kind: str) -> Path:
         meta["rust"] = json.loads((rust / "run.json").read_text(encoding="utf-8"))
         meta["rust"]["names_without_span"] = len(unknown)
         meta["rust"]["listed"] = sum(len(b["testcases"]) for b in listing["rust-suites"].values())
-    py = out / "python"
+    py = out / f"python{suffix}"
     if kind == "python":
         run = json.loads((py / "run.json").read_text(encoding="utf-8"))
         meta["python"] = {k: v for k, v in run.items() if k != "files"}
         ext = run.get("extension")
-        spans = _rust_spans([ext], sorted((py / "keep").rglob("*.profraw")), py) if ext else {}
+        profiles = sorted((py / "keep").rglob("*.profraw"))
+        spans = _rust_spans([ext], profiles, py) if ext and profiles else {}
         pyspans = python_spans()
         import coverage
 
@@ -792,7 +827,7 @@ def part(out: Path, kind: str) -> Path:
                         if ctx and f"py:{ctx}" in hits:
                             hits[f"py:{ctx}"].add((rel, span[0], span[1]))
     meta[f"{kind}_part_secs"] = time.time() - t0
-    dest = out / f"part-{kind}.json.gz"
+    dest = out / f"part-{kind}{suffix}.json.gz"
     with gzip.open(dest, "wt", encoding="utf-8") as f:
         json.dump(
             {"commit": git("rev-parse", "HEAD").strip(), "tests": tests, "meta": meta,
@@ -802,23 +837,45 @@ def part(out: Path, kind: str) -> Path:
     return dest
 
 
+def _merge_meta(meta: dict, incoming: dict) -> None:
+    """Fold a part's `meta` into the merged map's `meta`, summing shard timings."""
+    for k, v in incoming.items():
+        if k in ("rust_part_secs", "python_part_secs") and k in meta:
+            meta[k] = float(meta[k]) + float(v)
+        elif k in ("rust", "python") and isinstance(meta.get(k), dict) and isinstance(v, dict):
+            cur = meta[k]
+            for sum_key in ("build_secs", "run_secs", "names_without_span"):
+                if sum_key in cur and sum_key in v:
+                    cur[sum_key] = cur[sum_key] + v[sum_key]
+            for max_key in ("rc", "listed"):
+                if max_key in cur and max_key in v:
+                    cur[max_key] = max(cur[max_key], v[max_key])
+            if "shard" in v:
+                shards = cur.setdefault("shards", [cur.pop("shard")] if "shard" in cur else [])
+                shards.append(v["shard"])
+        else:
+            meta[k] = dict(v) if isinstance(v, dict) else v
+
+
 def merge(parts: list[Path], dest: Path | None) -> Path:
     """The map from its parts, which must share a commit."""
-    tests: list[dict] = []
-    hits: dict[str, set[tuple[str, int, int]]] = {}
+    by_id: dict[str, dict] = {}
+    hits: dict[str, set[tuple[str, int, int]]] = defaultdict(set)
     meta: dict = {"built": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "platform": sys.platform}
     commits = set()
     for path in parts:
         with gzip.open(path, "rt", encoding="utf-8") as f:
             d = json.load(f)
         commits.add(d["commit"])
-        tests += d["tests"]
-        meta.update(d["meta"])
+        for t in d["tests"]:
+            by_id.setdefault(t["id"], t)
+        _merge_meta(meta, d["meta"])
         for t, spans in d["hits"].items():
-            hits[t] = {tuple(s) for s in spans}  # type: ignore[misc]
+            hits[t].update(tuple(s) for s in spans)  # type: ignore[misc]
     if len(commits) != 1:
         raise SystemExit(f"the parts were built on different commits: {sorted(commits)}")
     (commit,) = commits
+    tests = [by_id[tid] for tid in sorted(by_id)]
     m = map_from(hits, tests, commit, meta)
     dest = dest or CACHE / "maps" / f"{commit}.json.gz"
     m.save(dest)
@@ -847,6 +904,12 @@ def main() -> int:
         p = sub.add_parser(name)
         p.add_argument("--out", type=Path, default=REPO / "target" / "impact-run")
         p.add_argument("--jobs", type=int, default=4)
+        p.add_argument(
+            "--shard",
+            type=parse_shard,
+            default=None,
+            help="run/pack shard I of N (1-based, e.g. 1/4)",
+        )
         if name == "part":
             p.add_argument("kind", choices=["rust", "python"])
     m = sub.add_parser("merge")
@@ -858,11 +921,11 @@ def main() -> int:
     s.add_argument("--map", type=Path, default=None)
     args = ap.parse_args()
     if args.cmd == "build-rust":
-        build_rust(args.out, args.jobs)
+        build_rust(args.out, args.jobs, shard=args.shard)
     elif args.cmd == "build-python":
-        build_python(args.out, args.jobs)
+        build_python(args.out, args.jobs, shard=args.shard)
     elif args.cmd == "part":
-        print(part(args.out, args.kind))
+        print(part(args.out, args.kind, shard=args.shard))
     elif args.cmd == "merge":
         print(merge(args.parts, args.map))
     elif args.cmd == "fetch":
