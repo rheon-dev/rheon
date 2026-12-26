@@ -3316,6 +3316,9 @@ mod tests_522;
 mod tests_factor;
 
 #[cfg(test)]
+#[path = "hmm/seed_metric_tests.rs"]
+mod seed_metric_tests;
+#[cfg(test)]
 mod tests_seed;
 
 #[cfg(test)]
