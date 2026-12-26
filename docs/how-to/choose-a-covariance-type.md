@@ -1,7 +1,7 @@
 <!-- kind: how-to -->
 # Choose a covariance type
 
-Configure `ew_class` to classify streaming rows accurately at minimal compute. Pick `covariance_type` (`"full"`, `"tied"`, or `"diag"`) and apply covariance shrinkage when rows are sparse relative to features. Fix class priors for rare classes, add `window_size` when classes drift, and set `embargo` when a row's true class arrives late.
+Configure `ew_class` to classify streaming rows accurately at minimal compute. Pick `covariance_type` (`"full"`, `"tied"`, or `"diag"`) under Gaussian classification (posterior predictive Student-t by default, or plug-in Gaussian via `reg_param` / `var_smoothing`), or switch `likelihood` to discrete naive Bayes for counts, indicators, or categories. Apply covariance shrinkage when rows are sparse relative to features, fix class priors for rare classes, add `window_size` when classes drift, and set `embargo` when a row's true class arrives late.
 
 ## Prerequisites
 
@@ -9,7 +9,7 @@ Prepare the environment, stream, and base `ew_class` parameters before comparing
 
 - rheon installed with Polars, plus NumPy to generate the example streams.
 - A clock-ordered Parquet file containing numeric [feature](../GLOSSARY.md#the-model-bank-and-what-it-reads) columns and a class column, scanned via `pl.scan_parquet`.
-- An [`ew_class`](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) spec specifying the class column in `label=`, all valid class names in `classes=`, and a positive `precision_prior` ridge so every class's covariance is invertible from its first observation.
+- An [`ew_class`](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) spec specifying the class column in `label=`, all valid class names in `classes=`, and a positive `precision_prior` ridge for Gaussian classification (or `likelihood=` for count, binary, or categorical naive Bayes).
 
 ## Choose the shape of each class's covariance
 
@@ -254,7 +254,7 @@ For nonlinear decision boundaries without Gaussian class assumptions, switch to 
 
 Extend this workflow with related guides and references:
 
-- [`ew_class` in MODELS.md](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) — covariance equations, shrinkage details, and per-row complexity.
+- [`ew_class` in MODELS.md](../models/clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) — posterior predictive Student-t and discrete naive Bayes equations, shrinkage details, and per-row complexity.
 - [`ew_class` in OUTPUTS.md](../OUTPUTS.md#ew_class) — exact output field names, types, and null conditions.
 - [Forget rows past a window](forget-rows-past-a-window.md) — configure hard windows and snapshot memory budgets.
 - [Learn targets known late](learn-targets-known-late.md) — delay learning with `embargo` or `label_clock` when true labels arrive later.

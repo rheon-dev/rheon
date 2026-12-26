@@ -450,9 +450,11 @@ MEANING: dict[str, str] = {
     ),
     "state": "the most likely state for this row: the one with the largest `predicted_state<j>`",
     "factor<j>": (
-        "the filtered value of common factor `<j>` after this row's update, read from the row's "
-        "own series; an estimated factor is measured from its own weighted mean over the learned "
-        "rows, which moves a little each row"
+        "the post-target filtered value of common factor `<j>` after observing the row's target "
+        "columns (including in `ModelBank.predict(df)` without mutating state when target columns "
+        "are present), or the one-step-ahead pre-target factor in `ModelBank.predict(df)` when "
+        "target columns are omitted; an estimated factor is measured from its own weighted mean "
+        "over the learned rows, which moves a little each row"
     ),
     "smoothed_factor<j>": (
         "the fixed-lag smoothed value of common factor `<j>` at `smooth_lag` learned rows earlier, "

@@ -16,7 +16,7 @@ Fourteen models regress one or more numeric targets on feature columns, spanning
 | [`pa`](#pa--passive-aggressive-regression) | step | $O(k)$ state and per-row step | decays scaler & margin spread | refused | $O(k)$ margin steps with no learning rate to tune |
 | [`ftrl`](#ftrl--online-logistic-regression) | step | $O(k)$ state and per-row step | decays per-coordinate sums | refused | sparse $0/1$ logistic or wide L1 linear streams |
 | [`fm`](#fm--factorization-machines) | step | $`O(k\,n_f)`$ state and per-row step | decays AdaGrad's sums | refused | products of features, as a user by an item, too many to fit one weight each |
-| [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | $O(k^2)$ Gram, $O(k^3)$ Newton step | decays weighted Gram `G` | refused | counts, positive amounts, proportions, or Tweedie totals |
+| [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) | step | $O(k^2)$ Gram, $O(k^3)$ Newton step | decays weighted Gram `G` | refused | counts, positive amounts, proportions, Tweedie totals, overdispersed counts, or exposures |
 | [`tobit`](#tobit--censored-regression) | step | $O(k^2)$ information, $O(k^3)$ Newton step | decays the information `G` | refused | a target that piles up at a limit: censored below, above, or both; or known only to lie in a band (interval regression) |
 | [`isotonic`](#isotonic--a-monotone-function-of-one-feature) | solve | $O(m)$ knots, local PAV repair | clock-origin row weights | exact row or clock window | monotone calibration of one feature |
 
@@ -614,7 +614,7 @@ Related models and guides:
 
 See [The robust scale and the refit of the first rows](../explanation/robust-scale.md) for why residual scaling must be robust, 40-seed refit benchmarks, and the trade-off during abrupt level shifts.
 
-**Initial refit sizing and iteration cap.** The refit executes once, and subsequent per-row throughput stays within `2%` of normal speed. By default, `huber_refit_rows` scales at `10` rows per feature above `50` and disables itself above `100` features (where one target's buffer would exceed `0.8 MB`), though an explicit count works at any width. Passing a count smaller than the number of coefficients (such as `200` rows at `1,000` features) leaves the problem ridge-dominated and hits the `200`-pass iteration cap (~`9 s` once, logged in `solve_failures`). Although a `50`-pass cap would take ~`2 s` there, `200` passes is needed for heavy one-sided contamination. Across `3,000` streams (`50`–`500` rows, up to `45%` one-sided shifts), `50` passes hit the cap on `127` streams for `huber` versus `8` at `200` passes (slowest: `428` passes). For `sgd(loss="huber")`, those counts were `149` and `9` (all nine above `39%` contamination).
+**Initial refit sizing and iteration cap.** By default, `huber` buffers opening rows up to `max_state_bytes` (`256 KiB` default, `8 (k + 26)` bytes per row under the MAD) and tries IRLS at `max(2k, 16)` rows and each doubling. It commits once row leverages settle (`<= 1/16`, Kish count `>= 16` per degree of freedom) and the split-half chi-square agreement test passes. When `max_state_bytes` holds fewer than two rows per coefficient (from 116 features at the default cap), the default leaves the refit off and warns; an explicit `huber_refit_rows` works at any width up to `2^20` rows. Once committed, subsequent per-row throughput stays within `2%` of normal speed. Passing a count smaller than the number of coefficients (such as `200` rows at `1,000` features) leaves the problem ridge-dominated and hits the `200`-pass iteration cap (~`9 s` once, logged in `solve_failures`). Although a `50`-pass cap would take ~`2 s` there, `200` passes is needed for heavy one-sided contamination. Across `3,000` streams (`50`–`500` rows, up to `45%` one-sided shifts), `50` passes hit the cap on `127` streams for `huber` versus `8` at `200` passes (slowest: `428` passes). For `sgd(loss="huber")`, those counts were `149` and `9` (all nine above `39%` contamination).
 
 **Reference parity.** One-pass `huber` matches a NumPy reference of its exact recursion within `1e-12` of `1 + |pred|` (max observed `1.9e-15`), and its initial refit matches statsmodels' `RLM` within `1e-5`. With `huber_delta=inf`, `ridge_scale="sum"`, and solving every row, it matches `rls` (`delta=ridge`) within `1e-9` at weights all equal. Against a full-stream offline objective such as scikit-learn's `HuberRegressor`, online `huber` lands close rather than exact for two structural reasons:
 
@@ -1301,7 +1301,8 @@ Heavy-tailed features pass the bound with nothing wrong in them, mostly at a sho
 
 **Approximate, not convex.** A pair's weight is a product of parameters, so the loss has many minima: two seeds settle on two sets of latents. The fit is the one these gradient steps reach from the seed's draws, as every online factorization machine's is. When the pairs are few enough to give each its own column, [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) on those columns is exact and more accurate.
 
-### `glm` — generalized linear models: Poisson, Gamma, binomial, Tweedie
+<a id="glm--generalized-linear-models-poisson-gamma-binomial-tweedie"></a>
+### `glm` — generalized linear models
 
 *API:* [`rheon.spec.glm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.glm) — *Rust:* [`glm.rs`](../../crates/rheon-core/src/glm.rs) — *Outputs:* [fields](../OUTPUTS.md#glm)
 
@@ -1309,7 +1310,7 @@ Online generalized linear models updated via one Fisher-scoring (IRLS) Newton st
 
 | property | specification |
 |---|---|
-| **Use when** | Target variance scales with the mean — counts (`"poisson"`), positive amounts (`"gamma"`), proportions (`"binomial"`), or zero-inflated totals (`"tweedie"`); use [`sgd`](#sgd--stochastic-gradient-descent) for $O(k)$ steps. |
+| **Use when** | Target variance scales with the mean — counts (`"poisson"`), positive amounts (`"gamma"`), proportions (`"binomial"`), zero-inflated totals (`"tweedie"`), overdispersed counts (`"negative_binomial"`), or long-tailed positive amounts (`"inverse_gaussian"`), with optional `offset` or `exposure`; use [`sgd`](#sgd--stochastic-gradient-descent) for $O(k)$ steps. |
 | **Inputs & outputs** | `targets`, `features`, optional `offset` and `exposure` → `pred_<t>` (on target scale), `resid_<t>`, `coef`. |
 | **Cost & state** | $O(k^3)$ Cholesky Newton step per row per target, or two triangular solves per row between solves under `solve_every`; $O(k^2)$ Gram (+ temporary initial refit buffer). |
 | **Decay & window** | `half_life` decays weighted Gram `G` (ridge stays un-decayed); refuses `window_size`. |
@@ -1544,9 +1545,9 @@ Block values use compensated (Neumaier) sums recomputed from block points, break
 
 Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
 
-- [Forecasting, kernels, and trees](forecasting-and-trees.md) — Holt-Winters, AR, SARIMA, VAR with Granger tests, kernel ridge, and incremental regression trees.
-- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, realized covariance, audits, spectra, and nonlinear dependence.
+- [Forecasting, kernels, and trees](forecasting-and-trees.md) — Holt-Winters, AR, SARIMA, VAR with Granger tests, dynamic factors, kernel ridge, nearest neighbors, incremental trees, forests, rules, and bagging.
+- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, block and spot realized covariance, audits, spectra, and nonlinear dependence.
 - [Volatility, distributions, and sketches](volatility-and-distributions.md) — GARCH, DCC, realized jump tests, power variation, parametric densities, t-digest, and DDSketch.
-- [Clustering and classification](clustering.md) — online clusters and supervised Gaussian or tree classifiers.
-- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov regimes, sequential tests, and Hawkes processes.
+- [Clustering and classification](clustering.md) — online clusters, Gaussian and naive Bayes classifiers, multinomial and ordinal regression, nearest neighbors, incremental trees, forests, bagging, and boosting.
+- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov and Markov-switching regimes, sequential tests, and Hawkes processes.
 - [Bandits and anomaly detection](bandits-anomalies.md) — contextual bandits and streaming anomaly detectors.

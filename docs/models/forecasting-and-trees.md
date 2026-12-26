@@ -1,13 +1,13 @@
 <!-- kind: reference -->
 # Forecasting, kernels, and trees
 
-Twelve models forecast time series from their own past or a few common factors, or fit nonlinear relationships with kernels, nearest neighbors, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Fourteen models forecast time series from their own past or a few common factors, or fit nonlinear relationships with kernels, nearest neighbors, incremental decision trees, forests, and rules. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
 | [`holt`](#holt--holts-linear-trend) | step | $O(1)$ per target (+ seasonal phases) | decays level (`trend_half_life` decays trend) | refused | fast feature-free level, trend, or Holt-Winters baseline |
 | [`ar`](#ar--an-autoregression-on-the-targets-own-past) | solve | $O(d^2)$ per target, $O(d^3)$ solve | decays per-target running sums | snapshot subtraction | per-target AR(p) on internal lags plus optional features |
-| [`sarima`](#sarima--seasonal-arima-estimated-online) | step | $O(n^2 + L k)$ per target, $O(n^3)$ step | refused (equal-weight RPE) | refused | seasonal differencing and moving-average terms (SARIMAX) |
+| [`sarima`](#sarima--seasonal-arima-estimated-online) | step | $O(n^2 + L k)$ per target, $O(n^3)$ step | decays conditional likelihood & RPEM (refused beside fixed `params`) | refused | seasonal differencing and moving-average terms (SARIMAX) |
 | [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | $O((d + k)^2)$ shared, scheduled solve | decays joint running sums | snapshot subtraction | coupled series needing VAR(p), Granger tests, or IRFs |
 | [`krls`](#krls--online-kernel-regression) | solve | $O(m^2)$ factor, $O(m^2)$ or $O(m^3)$ | decays ALD sums (refused under windows) | exact row or clock window | smooth nonlinear curves or interactions in a few features |
 | [`knn_regressor`](#knn_regressor--nearest-neighbors-over-a-window) | solve | $O(W(k + T))$ rows, $O(W k)$ scan | decays each neighbor's weight | exact row or clock window (required) | a local nonlinear estimate that follows the stream as fast as its window turns over |
@@ -67,7 +67,7 @@ With `trend=False`, the line fit is inactive: `g = g_t` at every half-life and `
 
 Setting `seasonal="add"` or `"mul"` adds a cycle of `seasonal_periods` factors `S` spanning `period` clock units, and `damping_half_life` damps trend extrapolation. `start` selects initialization. `"warm"` uses the adaptive warm-start equations, and `"known"` starts from user-supplied initial states (supporting `forecast_spans` on non-seasonal, undamped fits). `"heuristic"` estimates initial states from the target's first rows (`10` rows, or `5` seasons) as statsmodels' heuristic does, then learns those rows while withholding them as `below_warm_rows` (or `below_min_weight` when `min_weight > 0`). Heuristic initialization aggregates rows in the same bucket by weighted mean. When a clock skips phases (such as Monday–Friday on a 7-day cycle), unvisited phases default to `0` (`"add"`) or `1` (`"mul"`). Any seasonal or damped fit requires `"known"` or `"heuristic"`. A known start is read as the state of a fit that has run for a long time on rows like the ones to come, one clock unit (or season bucket) before the first row. With `T` the clock since then and `A` the decayed weight of the rows learned since, the level's gain is `α = w u / A`, where `u = 1 − 0.5^(T / half_life)`. The trend's is `β = c / (λ_b V + c)`. On even steps equal to the first, at one weight, both are fixed (`α = 1 − λ_l`, `β = 1 − λ_b`). A seasonal value's weight begins, at its phase's first learned row, at the weight one bucket carries at the level's rate, `(A / u)(1 − 0.5^(P / m / half_life))`, over `1 − 0.5^(P / seasonal_half_life)`. Every phase is taken to get the same share of the rows. Every weight times a constant changes no forecast.
 
-A heuristic start is an estimate from the rows it held, and is weighed as one. Its states and its first forecast are statsmodels'. From there the level weighs what the held rows do (`u = 1`), the slope's `V` is at most the clock its line was fitted over, and a seasonal value weighs at most what its phase's held rows do. So its gains begin larger than a known start's and settle to the same ones over a few half-lives. For statsmodels' whole recursion from its heuristic states, pass those states to `start="known"`.
+A heuristic start estimates states from its buffered opening rows and weights those states accordingly. Its initial states and first forecast match statsmodels' heuristic. After row 1, the level carries only the buffered rows' weight (`u = 1`), the slope's `V` spans at most the buffered clock interval, and each seasonal phase carries at most its buffered visits' weight. Gains therefore start larger than a known start's fixed steady-state gains and settle to the same values over a few half-lives. To match statsmodels' full fixed-gain recursion from those heuristic states, pass them explicitly to `start="known"`.
 
 Steps follow Holt-Winters with phase `p` and carried level `L`:
 
@@ -142,7 +142,7 @@ Related models and guides:
 
 **Line-fit gains prevent early-row anchoring.** Plain `1/n` gains pin the trend to row `1`, letting initial noise accumulate as `ln n`. Across 50 seeds (noise `0.5`), drift reached `11` on a flat `40,000`-row stream without decay and `6.3` over `10,000` rows at `half_life=10000`. Line-fit gains held worst-case error to `0.010` and `0.026`, matching exact weighted least squares.
 
-**Reference parity.** With decay off, `holt` equals statsmodels' `WLS` on `(1, t)` to `1e-15` under any clock and weights. With finite half-lives, gains converge to statsmodels' fixed `Holt` gains within a few half-lives (from row `745` at half-lives `6` and `25`), matching statsmodels' `Holt` to `1e-12` from row `1,000` onward.
+**Reference parity.** With decay off, `holt` equals statsmodels' `WLS` on `(1, t)` to `1e-15` under any clock and weights. With finite half-lives and `start="warm"`, gains converge to statsmodels' fixed `Holt` gains within a few half-lives (from row `745` at half-lives `6` and `25`), matching statsmodels' `Holt` to `1e-12` from row `1,000` onward. Under `start="known"` on unit-weighted row clocks, the full recursion matches statsmodels' `ExponentialSmoothing` to the bit; under `start="heuristic"`, initial states and the first forecast match statsmodels while later rows adapt from the buffered rows' weight.
 
 ### `ar` — an autoregression on the target's own past
 
@@ -1167,7 +1167,7 @@ The factor noise `Q` is estimated free, then the factors are rotated back to `Q 
 
 **The level of the factors.** Adding a constant to a factor, and taking the loadings times that constant from the intercepts, leaves every `μ + Λ f` as it was. Only the factors' pull toward their mean tells the two apart. After `T` rows it fixes a factor's mean to about `1 / ((1 − φ) √T)` at a VAR coefficient `φ`: 50 times worse than a series' own mean at `φ = 0.98`, and not at all for a random walk. The one-step forecast does not need it. So the model fixes the level by a rule instead of estimating it. Each M-step puts the origin at the factors' weighted mean over the learned rows. It moves the statistics, the filter and the intercepts together, so no prediction changes.
 
-Two outputs follow from the rule. `factor<j>` is a distance from the factor's own mean over the learned rows, and that origin moves a little each row. Under a short `half_life`, a persistent factor therefore reads as its distance from its recent mean. The `intercept` in `coef` is `ȳ_i − λ_iᵀ f̄_i`, which is the series' weighted mean when every row observes it. `fit_intercept=False` holds both levels at 0, and is for series already centered on a level you know.
+Two outputs follow from this convention. `factor<j>` reports the post-target filtered common factor after observing the row's target columns, measured relative to the factor's weighted mean over learned rows. That includes `ModelBank.predict(df)` when target columns are supplied (filtering without mutating state); when target columns are omitted in `ModelBank.predict(df)`, `factor<j>` falls back to the one-step-ahead pre-target factor. Under a short `half_life`, a persistent factor reads as its distance from its recent mean. The `intercept` in `coef` is `ȳ_i − λ_iᵀ f̄_i`, matching each series's weighted mean when every row observes it. Setting `fit_intercept=False` holds both levels at 0 for already-centered series.
 
 **Each series' variance.** `h_i` is the share of a series' own observation in its fitted value, so `e_i / (1 − h_i)` is the error of predicting it from the other series and the past. `V_i − H_i` counts the residual degrees of freedom left to the series' variance, and `R_i / (V_i − H_i)` is the root of the variance's score equation. EM's own step moves toward the same root, but ever more slowly as the variance nears 0, and it never leaves 0. It is taken only where no degree of freedom is left.
 
@@ -1255,9 +1255,9 @@ The first factors are on the twenty-seventh row. At the start's first try, five 
 
 Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
 
-- [Regression models](regression.md) — ridge, RLS, lasso, Kalman filters, Huber, quantile, expectile, SGD, PA, FTRL, GLMs, and isotonic calibration.
-- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, realized covariance, audits, spectra, and nonlinear dependence.
+- [Regression models](regression.md) — ridge, RLS, lasso, Kalman filters, Huber, quantile, expectile, SGD, PA, FTRL, factorization machines, GLMs, Tobit censored regression, and isotonic calibration.
+- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, block and spot realized covariance, audits, spectra, and nonlinear dependence.
 - [Volatility, distributions, and sketches](volatility-and-distributions.md) — GARCH, DCC, realized jump tests, power variation, parametric densities, t-digest, and DDSketch.
-- [Clustering and classification](clustering.md) — online clusters and supervised Gaussian or tree classifiers.
-- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov regimes, sequential tests, and Hawkes processes.
+- [Clustering and classification](clustering.md) — online clusters, Gaussian and naive Bayes classifiers, multinomial and ordinal regression, nearest neighbors, incremental trees, forests, bagging, and boosting.
+- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov and Markov-switching regimes, sequential tests, and Hawkes processes.
 - [Bandits and anomaly detection](bandits-anomalies.md) — contextual bandits and streaming anomaly detectors.

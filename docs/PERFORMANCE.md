@@ -9,6 +9,7 @@ For explanations of what drives these numbers and how to tune a slow or memory-h
 |---|---|---|
 | [How the numbers are made](#how-the-numbers-are-made) | you want the hardware, memory metric, profiling commands, and scripts that reproduce these benchmarks | |
 | [The current figures](#the-current-figures) | you want measured throughput per model, bank overhead, query vs. eager speed, thread scaling, peak memory, or window-operator timings | [each model](#rows-a-second-for-each-model) · [the bank's work](#the-banks-work-around-a-row) · [the query](#a-query-against-the-eager-bank) · [`predict`](#serving-against-learning) · [threads](#rows-a-second-at-each-thread-count) · [peak memory](#peak-memory-of-each-way-of-running-a-bank) · [the command line's memory](#peak-memory-of-the-command-line) · [Polars' rolling](#polars-rolling-windows-against-a-specs-groups) · [window operators](#what-a-window-operator-costs) |
+| [Turning off expensive calculations](#turning-off-expensive-calculations-when-you-do-not-need-them) | you want per-model and bank-level knobs that skip heavy solves, factorizations, quadrature, or diagnostics when you do not need them | [model-specific knobs](#model-specific-compute-knobs) · [bank-level knobs](#bank-level-diagnostic-and-serving-knobs) |
 | [How cost grows with size](#how-cost-grows-with-size) | you want per-row work and state growth across features, targets, groups, specs, windows, and history, plus the tests enforcing each bound | [how a cell is measured](#how-a-cell-is-measured) · [the table](#the-table) · [specs on one stream](#specs-on-one-stream) · [what the table holds](#what-the-table-holds) |
 
 ## How the numbers are made
@@ -78,7 +79,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for benchmarking changes against these
 
 ### Rows a second for each model
 
-Throughput in rows per second for each of the twenty-two models shipped in 2.0.0 at typical settings. Newer models do not yet have cases in `scripts/benchmark.py`.
+Throughput in rows per second for the twenty-two models benchmarked in `scripts/benchmark.py` at typical settings. The remaining forty-four models—including factorization machines, censored regression, multiclass and ordinal classification, dynamic factors, nearest neighbors, incremental trees, forests, rules, and ensembles—are tracked by Linux Callgrind instruction budgets in `budgets.toml` and by the asymptotic scaling cells in [How cost grows with size](#how-cost-grows-with-size).
 
 | | |
 |---|---|
@@ -270,6 +271,44 @@ Bank memory stays constant with row count while the allocator reuses freed pages
 **Operators sharing direction (backward or forward), `half_life`, `window_size`, and `closed` share one row queue.** On the same 16M-row benchmark (measured on 2026-10-03 by `scripts/windows_bench.py`), sharing one queue cut runtime to 57% for sixteen operators and 71% for four operators compared with separate queues.
 
 **Precomputing a forward-looking target as a column runs faster, while passing a formula target directly in `targets` uses less memory.** In the column form, `with_windows(..., like=spec)` computes the target column before the bank under the same `embargo`, letting Polars overlap both stages in one query. In the native form, the bank resolves the forward window inline alongside the model, keeping one window state per group. Polars evaluates operator inputs and surrounding arithmetic once per chunk across all groups, so query count stays independent of group count, while per-group window steps execute in plain Rust. A single-group chunk runs one query of each kind. See [Check the targets the model learned](how-to/make-a-target-that-looks-ahead.md#check-the-targets-the-model-learned) for both forms side by side.
+
+## Turning off expensive calculations when you do not need them
+
+**Many models default to accuracy-first settings—per-row Cholesky solves, predictive Student-t densities, opening-row refits, or drift detectors—that you can relax or turn off once you know your workload does not need them.** Every setting here is a standard spec parameter with documented numerical trade-offs.
+
+### Model-specific compute knobs
+
+Use these spec parameters to skip the heaviest per-row or startup operations inside individual models:
+
+| model | expensive default or option | leaner setting | what you save and what you trade |
+|---|---|---|---|
+| `glm`, `expectile` | solves an $`O(k^3)`$ Cholesky system on every row by default | set `solve_every` / `max_rows_between_solves` (such as every 10 rows); `glm` refuses schedules under `"inverse"` and `"power"` links | amortizes $`O(k^3)`$ factorizations across rows; coefficients lag by up to one schedule step |
+| `ewridge`, `lasso`, `huber`, `quantile`, `vector_ar` | scheduled solves can still run often under short half-lives | widen `solve_every` and `max_rows_between_solves`; on wide `ewridge`, also set `gram_block_rows` and `gram_threads` | skips redundant Cholesky or coordinate-descent solves between rows |
+| `ew_class` | `"full"` predictive Student-t factors all $`C`$ class covariances every row ($`O(C p^3)`$) | switch to `covariance_type="tied"` (2.3× faster at $`p=20`$) or `"diag"` (4.8× faster); use discrete `likelihood=` for counts, indicators, or categories; or pass `reg_param=0.0` (on `"full"`) / `var_smoothing=0.0` (on `"diag"`) | `"tied"` shares one factor; `"diag"` and discrete likelihoods avoid matrix factorization; `reg_param=0.0` switches to cached plug-in Gaussian (re-factoring only the learned class), trading away finite-sample early-row Student-t calibration |
+| `kalman` | nonlinear `filter="ukf"` with `"merwe"` sigma points; `smooth_lag` / `emit_smoothed_se=True`; per-target `P` | keep `emit_smoothed_se=False` (default) and omit `smooth_lag`; use `ukf_rule="scalar_index"` on scalar-index nonlinear observations; set `share_p=True` on multi-target linear-Gaussian fits | `"scalar_index"` cuts UKF evaluations from $`2k + 1`$ to 3 quadrature points; `share_p=True` shares one $`k \times k`$ covariance across targets |
+| `knn_regressor`, `knn_classifier` | automatic per-window feature scaling (`scale=None`); `aggregation="rbf"` solves a local kernel system per row | pass explicit `scale=[...]` when feature units are fixed; keep `aggregation="mean"` instead of `"rbf"` | skips per-row window spread passes and local RBF solves |
+| `dist_fit` | lattice interval likelihood (`resolution=` set) integrates each bin numerically | omit `resolution` for continuous families (`"normal"`, `"lognormal"`, `"gamma"`) when data are not rounded to a coarse grid | avoids per-row CDF interval quadrature and speeds up startup optimization |
+| `rcov` | `spot_bandwidth` with `spot_kind="lag1"` and `psd=True` checks and repairs a $`k \times k`$ matrix per row ($`O(k^3)`$) | omit `spot_bandwidth` when block covariances suffice; set `spot_kind="plain"` on clean prices or `psd=False` when raw lag-1 matrices are acceptable | drops per-row $`O(k^3)`$ eigendecomposition repairs down to $`O(k^2)`$ updates |
+| `dependence` | computing all five measures (`"mi"`, `"mi_mm"`, `"spearman"`, `"kendall"`, `"xi"`) on every row | request only needed `measures` (for example `["mi"]` avoids window rank sorts); widen `rank_every_rows` or `rank_every` | drops $`O(W(k + T))`$ window scans when mutual information suffices, or amortizes rank recomputations |
+| `arf_*`, `online_bagging_*`, `online_boosting_classifier`, `hat_*`, `sgt_*`, `hoeffding_tree_*`, `amrules` | probability `calibration=True` on bagging/boosting classifiers; frequent split tests (`grace_period`); large `n_models`; linear leaf models (`"adaptive"`, `"model"`); ADWIN drift detectors | set `calibration=False` on `online_bagging_classifier` / `online_boosting_classifier`; increase `grace_period` or lower `n_models` and `max_depth`; use `leaf_prediction="majority"` / `"mean"` or `pred_type="mean"`; pass `method="oza"` or `adwin_delta=0.0` (with `warning_delta=0.0` on `arf_*`) on stationary streams | cuts per-row tree traversals, calibration grid work, leaf regressions, and drift-detector overhead |
+| `huber`, `quantile`, `glm`, `expectile`, `sgd(loss="huber")` | opening-row batch refit buffer and MAD scale sketch | pass `huber_refit_rows=0`, `quantile_refit_rows=0`, or `refit_rows=0` on clean streams; pass `huber_scale="rms"` when outliers are absent | avoids opening-row buffering and one-time batch IRLS or Newton passes; loses protection against early outlier capture |
+| `glm`, `multinomial`, `ordinal`, `ewridge`, `rls`, `kalman`, `tobit` | per-row `max_se` or `max_error_inflation` variance checks | pass `max_se=float("inf")` or `max_error_inflation=float("inf")` when warm-up gating is handled externally | skips per-row uncertainty quadratic forms and lets early rows emit immediately |
+| `corrchange` | `kind="window"` redraws `n_perm` permutations every `permute_every_rows` | pass a fixed numeric `crit`, widen `permute_every_rows`, or switch to `kind="monitor"` | removes $`O(\text{n\_perm} \cdot W k^2)`$ permutation redraws (more than 2.7× faster in benchmarks) |
+| `bocpd` | `covariance_type="full"` ($`O(\text{runs} \cdot d^3)`$) and small `prune_below=1e-6` | switch to `covariance_type="diag"` ($`O(\text{runs} \cdot d)`$), increase `prune_below` (such as `1e-4`), and cap `max_run` | trims active run-length hypotheses dramatically, especially on single-feature streams |
+| `garch`, `dcc` | `vol="figarch"` ($`O(M)`$ truncation lags per row); learned `margins` on `dcc` | use `vol="garch"` ($`O(1)`$ per row) when long memory is unnecessary; pass pre-standardized returns with `margins=None` on `dcc` | avoids $`O(M)`$ lag passes and joint GARCH margin fitting |
+| `ew_cov` | requesting `mahal`, `loglik`, `pcorr`, `cond`, or frequent `pca` | limit `stats` to the moments you read (`["mean", "var", "corr"]`) and widen `pca_every` | omits per-row $`k \times k`$ Cholesky factorizations and matrix inversions |
+| `fm` | field-aware interactions (`fields=[...]`) and high `n_factors` | omit `fields` for a plain factorization machine and keep `n_factors` modest | reduces latent state and per-row work from $`O(k F n_f)`$ to $`O(k n_f)`$ |
+
+### Bank-level diagnostic and serving knobs
+
+Bank-wide output switches and execution methods also control overhead across every spec:
+
+| setting or method | default | leaner choice | effect |
+|---|---|---|---|
+| `emit_*` diagnostics (`emit_breaks`, `emit_robust_se`, `emit_specification`, `emit_influence`, `emit_error_inflation`, `emit_feature_health`) | all off (`False`) | turn on only the diagnostics you monitor | avoids secondary Gram pairs (`break_wald`), sandwich scores (`emit_robust_se`), and per-row triangular solves |
+| `coef_every` | `None` (no per-row coefficient list) | leave `None` or set a wide cadence instead of `coef_every=0`; read final coefficients from `bank.coef()` | avoids allocating and writing a length-$`k`$ coefficient list on every output row |
+| `ModelBank.fit` vs. `fit_predict` vs. `predict` | `fit_predict` learns and builds full output structs | call `bank.fit(...)` when you only need final state or `bank.coef()`, and `bank.predict(...)` / `.rheon.predict(...)` for frozen serving | `fit` skips output struct assembly; `predict` skips state updates and solves (1.85×–2.82× faster on `ewridge`) |
+| `chunk_size` and `--output-layout flat` | `100,000` rows; nested structs | keep `chunk_size` at `100,000` or higher on wide schemas, and use `--output-layout flat` on the command line for wide Parquet outputs | amortizes per-chunk dispatch and speeds Parquet encoding |
 
 ## How cost grows with size
 

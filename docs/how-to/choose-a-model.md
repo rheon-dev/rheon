@@ -81,7 +81,7 @@ Start with `ewridge` for feature-driven numeric targets ([Regression models](../
 | `sgd` | learning each row must run in O(k) time for `k` features (supports squared, Huber, and Poisson losses) |
 | `pa` | passive-aggressive regression in O(k) time that moves coefficients only when a row misses its margin |
 | `fm` | the target depends on products of features, as a rating on a user and an item, and the pairs are too many to fit one weight each (a factorization machine; `fields` for the field-aware form) |
-| [`glm`](fit-a-generalized-linear-model.md) | the target is a count, a positive amount, or a proportion (exact IRLS; use `sgd` when you need O(k) steps) |
+| [`glm`](fit-a-generalized-linear-model.md) | the target is a count, positive amount, proportion, zero-inflated total, overdispersed count, or hazard exposure (six families, optional `offset` / `exposure`; use `sgd` for O(k) steps) |
 | `tobit` | the target piles up at a limit (zero spending, a detection limit, a capped score), so a least-squares fit is pulled toward the limit |
 | `holt` | a feature-free baseline tracking level, trend, optional trend damping, and optional additive or multiplicative seasons |
 | [`ar`](forecast-a-series-from-its-own-past.md) | the target follows its own recent lagged values |
@@ -131,7 +131,7 @@ Pick unsupervised clustering when rows arrive without classes, classification wh
 | `kmeans` | spherical clusters tracked online by nearest centroid |
 | [`gmm`](cluster-with-a-gaussian-mixture.md) | clusters with different sizes, spreads, and orientations, outputting class probabilities and log-density |
 | `micro` | arbitrarily shaped clusters built from online micro-clusters |
-| `ew_class` | supervised classification with Gaussian classes (reads `label=`) |
+| `ew_class` | supervised classification with posterior predictive Student-t Gaussian classes (QDA, LDA, Gaussian naive Bayes) or discrete naive Bayes over counts, indicators, or categories (`likelihood=`; reads `label=`) |
 | [`hoeffding_tree_classifier`](grow-a-decision-tree-on-the-stream.md) | supervised classification with nonlinear decision boundaries and interactions (reads `label=`) |
 | `amf_classifier` | supervised classification with calibrated probabilities from the first rows and nonlinear boundaries (reads `label=`) |
 | `hat_classifier` | supervised classification whose class boundaries move over the stream, so a tree must replace its stale branches (reads `label=`) |

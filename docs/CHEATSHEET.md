@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # rheon cheatsheet
 
-Quick copy-paste reference of the fifteen most common rheon streaming patterns. Every snippet uses lazy Parquet scans (`pl.scan_parquet`) and the canonical imports `import polars as pl` and `from rheon import polars as rp`. For model formulas and defaults, see [MODELS.md](MODELS.md). For error diagnosis, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+Quick copy-paste reference of the eighteen most common rheon streaming patterns. Every snippet uses lazy Parquet scans (`pl.scan_parquet`) and the canonical imports `import polars as pl` and `from rheon import polars as rp`. For model formulas and defaults, see [MODELS.md](MODELS.md). For error diagnosis, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ## Core streaming loop and surfaces
 
@@ -213,6 +213,49 @@ Run the same TOML bank directly from disk without Python via the standalone comm
 
 ```sh
 rheon --config bank.toml --save-state bank.state
+```
+
+## Classification, nonlinear models, and time-series structure
+
+These three patterns show generalized linear, multiclass, ordinal, censored, and factorization-machine models, online trees, forests, rules, and ensembles, and dynamic factors, Markov-switching regimes, and spot realized covariance.
+
+### 16. GLMs with exposures, multiclass, ordinal, censored, and factorization machines
+
+Fit Poisson hazard exposures or binomial `glm` under `se_gate="probability"`, multiclass `multinomial`, ordered-class `ordinal`, censored `tobit`, and field-aware `fm` in one bank. See [Fit a generalized linear model](how-to/fit-a-generalized-linear-model.md), [Fit a hazard model](how-to/fit-a-hazard-model.md), [Regression models](models/regression.md), and [Clustering and classification](models/clustering.md):
+
+```python
+haz = rp.spec.glm("haz", targets=["died"], features=["x0", "x1"], family="poisson", exposure="at_risk", half_life=float("inf"))
+prob = rp.spec.glm("prob", targets=["died"], features=["x0", "x1"], family="binomial", se_gate="probability", half_life=200.0)
+mc = rp.spec.multinomial("mc", features=["x0", "x1"], label="cls", classes=["a", "b", "c"], half_life=200.0)
+ord_fit = rp.spec.ordinal("ord", features=["x0", "x1"], label="grade", classes=["low", "mid", "high"], half_life=200.0)
+tob = rp.spec.tobit("tob", targets=["y"], features=["x0", "x1"], left=0.0, half_life=200.0)
+fm = rp.spec.fm("fm", targets=["y"], features=["x0", "x1", "x2"], n_factors=4, fields=["user", "user", "item"], half_life=200.0)
+```
+
+### 17. Online trees, forests, rules, nearest neighbors, and ensembles
+
+Combine adaptive random forests (`arf_*`), Hoeffding adaptive trees (`hat_*`), stochastic gradient trees (`sgt_*`), `amrules`, windowed `knn_*`, and `online_bagging` or `online_boosting` wrappers over any allowed base spec. See [Forecasting, kernels, and trees](models/forecasting-and-trees.md) and [Clustering and classification](models/clustering.md):
+
+```python
+arf = rp.spec.arf_regressor("arf", targets=["y"], features=["x0", "x1"], n_models=10, seed=0)
+hat = rp.spec.hat_classifier("hat", features=["x0", "x1"], label="cls", classes=["a", "b"])
+sgt = rp.spec.sgt_regressor("sgt", targets=["y"], features=["x0", "x1"])
+rules = rp.spec.amrules("rules", targets=["y"], features=["x0", "x1"])
+knn = rp.spec.knn_regressor("knn", targets=["y"], features=["x0", "x1"], n_neighbors=15, window_rows=500)
+bag = rp.spec.online_bagging(rp.spec.hoeffding_tree_regressor("bag", targets=["y"], features=["x0", "x1"]), method="adwin", n_models=10)
+boost = rp.spec.online_boosting(rp.spec.hoeffding_tree_classifier("boost", features=["x0", "x1"], label="cls", classes=["a", "b"]), method="bole", n_models=10)
+```
+
+### 18. Dynamic factors, Markov-switching regimes, decaying ARIMA/GARCH, and spot covariance
+
+Extract common factors with `dynamic_factor`, fit Markov-switching regressions with `hmm(target=...)`, let `sarima` or `garch` forget older dynamics via `half_life`, and track per-row noise-robust `rcov` with `spot_bandwidth`. See [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Sequential tests and regimes](models/regimes.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), and [Covariance, moments, and dependence](models/covariance-and-moments.md):
+
+```python
+dfm = rp.spec.dynamic_factor("dfm", targets=["y0", "y1", "y2", "y3"], factors=1, factor_order=1, smooth_lag=5, half_life=500.0)
+ms = rp.spec.hmm("ms", features=["x0"], target="y", n_components=2, order=1, precision_prior=0.1, half_life=500.0)
+sar = rp.spec.sarima("sar", targets=["y"], order=(1, 0, 1), half_life=500.0)
+vol = rp.spec.garch("vol", targets=["y"], vol="gjr", half_life=500.0)
+spot = rp.spec.rcov("spot", features=["r0", "r1"], clock="t", gap_cap=60.0, spot_bandwidth=300.0, spot_kind="lag1")
 ```
 
 ## Top-10 gotchas

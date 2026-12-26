@@ -167,7 +167,13 @@ Match each unexpected speed or memory observation to its underlying cause and tu
 | hard-window memory runs high | snapshot ring buffer size (per-ring cap) and bank cap | tune `snapshot_every`, `max_rows_between_snapshots`, `window_budget`, and `max_total_bytes` |
 | delay buffer memory grows | rows held in flight for `embargo` or `label_clock` | set `max_held_rows` (with `held_overflow`) and `max_total_bytes` |
 | wide `marginal` runs slow or large | quadratic pairs across all targets | trim `cross_lags` and `bins`, set `feature_moments="shared"`, increase `shards` |
-| `bocpd` slows down over long runs | active run-length distribution grows with stream age | cap `max_run` or increase `prune_below` |
+| `bocpd` slows down over long runs | active run-length distribution grows with stream age | cap `max_run`, increase `prune_below`, or use `covariance_type="diag"` |
+| `glm` or `expectile` slows down at higher `k` | default settings solve an $`O(k^3)`$ system on every row | set `solve_every` and `max_rows_between_solves` (plus `refit_rows=0` on clean streams) |
+| `ew_class` lags behind other classifiers | `"full"` predictive Student-t factors every class's covariance per row | switch to `"tied"`, `"diag"`, or discrete `likelihood=`, or set `reg_param=0.0` to cache plug-in Gaussian factors |
+| `kalman`, `knn_*`, `rcov`, `dependence`, or `dist_fit` runs heavy | per-row UKF sigma points, RBF solves, spot PSD checks, rank scans, or lattice quadrature | use `ukf_rule="scalar_index"` / `share_p=True`, explicit `scale` / `aggregation="mean"`, `spot_kind="plain"` / `psd=False`, fewer `measures` / wider `rank_every_rows`, or continuous `dist_fit` |
+| trees, forests, or ensembles spend heavy CPU | calibration grids, frequent split tests, linear leaf models, or ADWIN drift detectors | set `calibration=False`, increase `grace_period`, lower `n_models` / `max_depth`, use `"majority"` / `"mean"` leaves, or disable drift detection on stationary streams |
 | window operator RAM or CPU | one buffered row queue per distinct `(direction, half_life, window, closed)` group, `O(1)` work per row | align direction, half-life, window length, and `closed` across expressions so they share one queue |
 | [formula target](../GLOSSARY.md#fitting-a-model) runs slower than a precomputed column | embedded bank window core runs ~1.6× slower than column form (using less RAM) | precompute via `with_windows(..., like=spec)` when speed beats memory |
 | learning runs slower than serving | `predict` skips state updates and solves | use `predict` whenever new rows should not update the model |
+
+For the full catalog of per-model and bank-level compute switches and their accuracy trade-offs, see [Turning off expensive calculations](../PERFORMANCE.md#turning-off-expensive-calculations-when-you-do-not-need-them).

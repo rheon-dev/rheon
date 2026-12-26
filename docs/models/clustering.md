@@ -1,7 +1,7 @@
 <!-- kind: reference -->
 # Clustering and classification
 
-Thirteen models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
+Fourteen models assign each row to a cluster discovered from features alone or to a supervised class learned from a `label` column. Every assignment, distance, and class probability is computed strictly before learning the row so predictions remain out-of-sample. Shared notation, stream parameters, warm-up gates, and memory caps live in [Models](../MODELS.md).
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
@@ -283,21 +283,22 @@ Covariance matrices estimated from few rows are singular, yet density and Mahala
 
 `precision_prior` is a fading diagonal ridge (in squared feature units) that enables prediction from row `1` and washes out as data accumulate. The remaining parameters apply persistent regularization or dynamic shrinkage. Models supporting multiple regularizers refuse conflicting combinations on the same matrix (such as `reg_param` alongside `var_smoothing` or `shrinkage`).
 
-### `ew_class` — Gaussian classification on `ew_cov` moments
+<a id="ew_class--gaussian-classification-on-ew_cov-moments"></a>
+### `ew_class` — Gaussian and naive Bayes classification
 
 *API:* [`rheon.spec.ew_class`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_class) — *Rust:* [`ewclass.rs`](../../crates/rheon-core/src/ewclass.rs) — *Outputs:* [fields](../OUTPUTS.md#ew_class)
 
-Supervised classifier built on per-class exponentially weighted moments: Gaussian (QDA, LDA, or Gaussian naive Bayes), or naive Bayes over counts, indicators or categories (`likelihood`).
+Supervised classifier maintaining per-class exponentially weighted moments or counts: posterior predictive Student-t Gaussian classification (QDA, LDA, or Gaussian naive Bayes), or discrete naive Bayes over counts, indicators, or categories (`likelihood`).
 
 | property | specification |
 |---|---|
-| **Use when** | You classify rows from a known `label` column with QDA (`"full"`), LDA (`"tied"`), or Gaussian naive Bayes (`"diag"`); use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for piecewise boundaries or [`hmm`](regimes.md#hmm--which-regime-are-we-in) for unlabeled regimes. |
+| **Use when** | You classify rows from a known `label` column with Gaussian QDA (`"full"`), LDA (`"tied"`), or Gaussian naive Bayes (`"diag"`), or with discrete naive Bayes (`"multinomial"`, `"bernoulli"`, `"complement"`, `"categorical"`); use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for piecewise boundaries or [`hmm`](regimes.md#hmm--which-regime-are-we-in) for unlabeled regimes. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>`, `coef`. |
-| **Cost & state** | $O(C p^3)$ Cholesky, one a class a row (`"full"`), $O(p^3)$ (`"tied"`) or $O(C p)$ (`"diag"`); $O(C p^2)$ or $O(C p)$ per-class moments. |
-| **Decay & window** | `half_life` decays per-class moments and class shares; supports snapshot-based `window_size`. |
-| **Warm-up & gates** | Default `min_weight` equals `p + 1`; fading `precision_prior` enables prediction once a class is seen. |
+| **Cost & state** | Gaussian: $O(C p^3)$ Cholesky per row (`"full"`), $O(p^3)$ (`"tied"`), or $O(C p)$ (`"diag"`); discrete naive Bayes: $O(C p)$ (or $O(C \sum m_j)$ state for `"categorical"`). |
+| **Decay & window** | `half_life` decays per-class moments, counts, and class shares; supports snapshot-based `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals `p + 1`; fading `precision_prior` or smoothing `alpha` enables prediction once a class is seen. |
 
-Use `ew_class` to classify rows against a known `label` column with declared `classes`. `covariance_type` selects quadratic discriminant analysis (`"full"`), linear discriminant analysis (`"tied"`), or Gaussian naive Bayes (`"diag"`). Use [`hmm`](regimes.md#hmm--which-regime-are-we-in) when regimes are unlabeled and sequential, and [`kmeans`](#kmeans--exponentially-weighted-k-means) for unsupervised clustering.
+Use `ew_class` to classify rows against a known `label` column with declared `classes`. Under the default `likelihood="gaussian"`, `covariance_type` selects quadratic discriminant analysis (`"full"`), linear discriminant analysis (`"tied"`), or Gaussian naive Bayes (`"diag"`), scored by each class's posterior predictive Student-t density (or scikit-learn's plug-in Gaussian when `reg_param` or `var_smoothing` is set). For count, binary, or integer-coded categorical features, set `likelihood` to `"multinomial"`, `"bernoulli"`, `"complement"`, or `"categorical"`. Use [`hmm`](regimes.md#hmm--which-regime-are-we-in) when regimes are unlabeled and sequential, and [`kmeans`](#kmeans--exponentially-weighted-k-means) for unsupervised clustering.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_class), and output fields in [OUTPUTS.md](../OUTPUTS.md#ew_class). It takes `label` instead of `targets`. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 
@@ -321,7 +322,7 @@ s_c &\leftarrow s_c \frac{\lambda n_c}{\lambda n_c + w} \quad \text{(on the row'
 
 `"diag"` is `"full"` at one feature, a feature at a time.
 
-**The first rows.** A Gaussian at the running moments takes them for the truth: while a class has few rows its covariance has next to no spread in some direction, and the class that occurs can be given less than one in a million. `t_ν` is the class's posterior predictive density, a multivariate Student t: the Gaussian averaged over the means and covariances the class's rows leave open (Murphy, 2007, *Conjugate Bayesian analysis of the Gaussian distribution*). It is wide while the rows are few and the Gaussian once they are many, and nothing switches at a row. The prior behind it is worth `p + 2` rows, the fewest at which it alone predicts a finite variance. It stands at the covariance the classes share (`P`), taken to the class's own size (`τ_c`), so that a class much tighter than the others is not swamped by them. The size has 3 rows of prior at the pool's, on its log, so a tight class and a wide one are drawn to the pool alike. It is a noisier estimate than the pool's on heavy-tailed or skewed features: at a half-life of 20 and 12 lognormal features the log loss from row 200 on is 1.21 with it and 1.18 without. A declared class not yet seen has `1/C` of one row's share, whatever the features. `"diag"` still takes the features as independent, so it stays overconfident where they are correlated.
+**The first rows.** Plugging running moments directly into a Gaussian density treats noisy early estimates as exact truth. While a class has few rows, its sample covariance can collapse along some direction and assign the true class near-zero probability. `t_ν` is each class's posterior predictive density, a multivariate Student t averaging the Gaussian over means and covariances consistent with the class's rows (Murphy, 2007, *Conjugate Bayesian analysis of the Gaussian distribution*). It stays wide when a class has few rows and converges smoothly to the Gaussian as rows accumulate, with no hard switch. Its inverse-Wishart prior carries `p + 2` degrees of freedom—the minimum giving finite predictive variance on a single row (`ν = 3`)—centered at the pooled covariance `P` scaled to the class's own spread `τ_c`. On `"full"` at high dimension `p`, that `(p + 2) τ_c P` scale term widens young classes proportionally to `p + 2` until `κ_c` grows past `p`, keeping early probabilities conservative. The spread factor `τ_c` carries 3 rows of prior toward the pool on its log scale so tight and wide classes shrink symmetrically. On heavy-tailed or skewed features it adds slight noise: at a half-life of 20 and 12 lognormal features, log loss from row 200 onward is 1.21 with it versus 1.18 without. A declared class not yet seen keeps `1/C` of one row's share regardless of features. `"diag"` still assumes independent features, so it stays overconfident when features are correlated.
 
 **A far row.** The class with the fewest rows has the density with the heaviest tails, so a row far from every class goes to it. With 3,000 rows of two classes, one at 3% of them, a row 10 standard deviations out gives the rare class 0.9999 under `"full"`. A wild value that is learned widens the matrix the classes share, and so every class's, until it decays. Over the 200 rows after one of 1e4, at 3 features and a half-life of 100, 53% are called rightly where the plug-in Gaussians call 56%, at half their log loss. `"tied"` moves by less than half a point. Winsorize features that can do this first.
 
@@ -1107,9 +1108,9 @@ boost classed right: 0.974
 
 Return to [Models](../MODELS.md) for shared spec parameters, notation, and warm-up gates, or check [OUTPUTS.md](../OUTPUTS.md) for every field each model writes.
 
-- [Regression models](regression.md) — ridge, RLS, lasso, Kalman filters, Huber, quantile, expectile, SGD, PA, FTRL, GLMs, and isotonic calibration.
-- [Forecasting, kernels, and trees](forecasting-and-trees.md) — Holt-Winters, AR, SARIMA, VAR with Granger tests, kernel ridge, and incremental regression trees.
-- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, realized covariance, audits, spectra, and nonlinear dependence.
+- [Regression models](regression.md) — ridge, RLS, lasso, Kalman filters, Huber, quantile, expectile, SGD, PA, FTRL, factorization machines, GLMs, Tobit censored regression, and isotonic calibration.
+- [Forecasting, kernels, and trees](forecasting-and-trees.md) — Holt-Winters, AR, SARIMA, VAR with Granger tests, dynamic factors, kernel ridge, nearest neighbors, incremental trees, forests, rules, and bagging.
+- [Covariance, moments, and dependence](covariance-and-moments.md) — EW covariance, streaming PCA, higher-order moments, wide screening, equicorrelation, block and spot realized covariance, audits, spectra, and nonlinear dependence.
 - [Volatility, distributions, and sketches](volatility-and-distributions.md) — GARCH, DCC, realized jump tests, power variation, parametric densities, t-digest, and DDSketch.
-- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov regimes, sequential tests, and Hawkes processes.
+- [Sequential tests and regimes](regimes.md) — changepoints, hidden Markov and Markov-switching regimes, sequential tests, and Hawkes processes.
 - [Bandits and anomaly detection](bandits-anomalies.md) — contextual bandits and streaming anomaly detectors.

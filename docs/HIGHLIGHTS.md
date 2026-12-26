@@ -409,7 +409,7 @@ read every 0.1: 0.01, 0.02, 0.02
 
 ## Capabilities
 
-Look up any capability here to jump straight to the step that demonstrates it or the dedicated guide that documents it. For a one-line reference to every model, function, and parameter in rheon, see [the feature index](FEATURES.md).
+Look up any capability here to jump straight to the step that demonstrates it or the dedicated guide that documents it. The same streaming bank, clock, embargo, and resume machinery powers all sixty-six models across seven families. Those families span regression, GLMs, censored and factorization-machine models, multiclass and ordinal classification, online trees, forests, rules, ensembles, dynamic factors, Markov-switching regimes, volatility, and spot covariance ([MODELS.md](MODELS.md) and [Choose a model](how-to/choose-a-model.md)). For a one-line reference to every model, function, and parameter in rheon, see [the feature index](FEATURES.md).
 
 | capability | what it gives you | shown in | guide |
 |---|---|---|---|
