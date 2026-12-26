@@ -213,19 +213,21 @@ for guided examples.
 ``max_error_inflation``
     Upper bound on expected prediction-error inflation from estimation noise,
     ``sqrt(1 + estimation variance / noise)``, accepted by ``ewridge``, ``rls``,
-    ``kalman``, ``lasso``, ``glm``, ``ar``, ``vector_ar``, and ``hawkes``. Must
-    exceed ``1``; set to ``float("inf")`` to disable. Predictions are withheld
-    whenever the inflation factor is at or above this limit:
+    ``kalman``, ``lasso``, ``glm``, ``tobit``, ``ar``, ``vector_ar``, and
+    ``hawkes``. Must exceed ``1``; set to ``float("inf")`` to disable.
+    Predictions are withheld whenever the inflation factor is at or above this
+    limit:
 
     .. code-block:: text
 
-        ewridge   sqrt(1 + edf / (n_kish - edf - 1))     default sqrt(2)
+        ewridge   sqrt(1 + edf / (n_kish - edf - 1))            default sqrt(2)
                   sqrt(1 + max(edf / (n_kish - edf - 1), h(x)))
-                                                         under window_size
-        rls       sqrt(1 + e / (N - e - 1))              default sqrt(2), until it opens
-        lasso     sqrt(1 + df / n_kish)                  off unless set, per path point
-        kalman    sqrt(1 + e / (N - e - 1))              the same, linear-Gaussian
-        glm       sqrt(1 + W(η̂(x)) ρ x̃'(G+P)⁻¹x̃)        off unless set, per row
+                                                                under window_size
+        rls       sqrt(1 + e / (N - e - 1))                     default sqrt(2), until it opens
+        lasso     sqrt(1 + df / n_kish)                         off unless set, per path point
+        kalman    sqrt(1 + e / (N - e - 1))                     the same, linear-Gaussian
+        glm       sqrt(1 + W(η̂(x)) ρ x̃'(G+P)⁻¹x̃)               off unless set, per row
+        tobit     sqrt(1 + max(q / (n_g - q - 1), 2 R_Tobit))   default sqrt(2)
 
     Here ``edf`` is effective degrees of freedom at the last solve (at most
     ``k_total``), ``df`` is the active coefficient count plus intercept, and
@@ -249,8 +251,10 @@ for guided examples.
     ``max_error_inflation`` sets the limit of the same
     gate. ``glm``, and ``kalman`` under ``error_inflation_form =
     "per_row"``, evaluate exact per-row inflation from their working Fisher
-    information or posterior. Because the gate reads ``n_kish``, unequal row
-    weights or extra features extend warm-up automatically.
+    information or posterior, and ``tobit`` combines its Fisher-equivalent
+    scale sample count ``n_g`` with its row-level predictive Tobit KL
+    divergence ``R_Tobit`` (:func:`tobit`). Because the gate reads ``n_kish``,
+    unequal row weights or extra features extend warm-up automatically.
 ``error_inflation_form``
     Selects the noise-gate statistic and initial residual-scale convention for
     ``ewridge``, ``ar``, ``vector_ar``, and ``hawkes``: ``"bound"`` (the
@@ -546,7 +550,7 @@ A standard regression spec writes (for each target ``<t>``):
     ``above_max_error_inflation``. When all stream gates pass, model-specific
     reasons appear: ``below_warm_rows`` (seeding or initial warm-up rows in
     ``kmeans``, ``hmm``, ``bocpd``, ``kalman``, ``garch``, ``deco``, ``holt``,
-    ``ar``, ``vector_ar``, ``sarima``, ``dynamic_factor``, ``rcov``,
+    ``ar``, ``vector_ar``, ``sarima``, ``dynamic_factor``, ``tobit``,
     tree/anomaly models, or a nearest-neighbor model whose window holds fewer
     than ``n_neighbors`` rows),
     ``ill_conditioned`` (singular or near-singular system in ``ewridge``,
@@ -554,7 +558,8 @@ A standard regression spec writes (for each target ``<t>``):
     ``not_identified`` (insufficient rank, separation, support, or IRLS fallback
     in ``glm``, ``multinomial``, ``ordinal``, ``tobit``, ``quantile``,
     ``garch``, ``dcc``, ``vector_ar``, ``isotonic``, ``krls``, ``hawkes``,
-    ``gmm``, ``sarima``, ``ewridge``, or ``knn_regressor``'s RBF), ``scale_ratio_moved``
+    ``gmm``, ``sarima``, ``dynamic_factor``, ``ewridge``, spot ``rcov``, or
+    ``knn_regressor``'s RBF), ``scale_ratio_moved``
     (``corrchange`` scale shift), ``not_separated`` (``gmm`` or ``pca``),
     ``level_beyond_sample`` (``tdigest`` or ``ddsketch`` extreme quantile),
     ``feature_negative`` (negative feature in ``garch``/``gjr``, or a negative
@@ -566,11 +571,12 @@ A standard regression spec writes (for each target ``<t>``):
     ``target_not_positive`` (non-positive multiplicative ``holt`` row, which
     still emits its prediction while skipping learning), ``not_converged``
     (unconverged start in ``gmm``, ``garch``, ``dcc``, ``ar``, ``vector_ar``,
-    ``sarima``, ``dynamic_factor``, or ``dist_fit``), ``above_max_state_bytes``
-    (``gmm``, ``sarima``, or ``dynamic_factor`` start buffer hitting cap),
-    ``outside_link_range`` (``glm`` ``eta`` outside the link domain),
-    ``on_bound`` (``sarima`` parameter on its boundary), and
-    ``level_collapsed`` (``ddsketch`` quantile inside a collapsed bucket).
+    ``sarima``, ``dynamic_factor``, ``tobit``, or ``dist_fit``),
+    ``above_max_state_bytes`` (``gmm`` or ``sarima`` start buffer hitting cap),
+    ``outside_link_range`` (``glm`` ``eta`` outside the link domain, or crossed
+    ``tobit`` limits), ``on_bound`` (``sarima`` parameter on its boundary, or
+    unstable ``dynamic_factor`` start VAR), and ``level_collapsed``
+    (``ddsketch`` quantile inside a collapsed bucket).
 ``support_coef``
     Per-coefficient data share ``1 - ridge * (S^-1)_jj`` in ``[0, 1]`` on
     ``coef`` rows for ``ewridge``, ``huber``, and ``quantile``, measuring how

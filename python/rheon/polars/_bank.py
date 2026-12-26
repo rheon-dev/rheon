@@ -2486,8 +2486,9 @@ class ModelBank:
             the batch fit of the same rows. The model keeps the buffer cap and
             freezes its oldest rows into quadratic sums until the two agree
             (or, under ``half_life``, until prior try rows fade to 7.5% of
-            their weight; under ``glm``'s inverse and power links, refitting
-            ends there). Emits one :class:`~rheon.ReadinessWarning`.
+            their weight; under ``glm``'s ``"inverse"``, ``"power"``,
+            ``"identity"``, and ``"sqrt"`` links, refitting ends there). Emits
+            one :class:`~rheon.ReadinessWarning`.
         ``labels_missing``, ``labels_dropped``, ``labels_outside_window``
             Under ``label_clock``: non-skipped rows with null ``label_clock``,
             held rows evicted by ``held_overflow="drop_oldest"`` or resets,
