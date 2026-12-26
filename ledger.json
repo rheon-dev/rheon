@@ -168,6 +168,18 @@
    "run": 51423636622,
    "untested": 1
   },
+  "crates/rheon-core/src/hoeffding_tree_regressor.rs": {
+   "failed": 36,
+   "head": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
+   "run": 51745960145,
+   "untested": 0
+  },
+  "crates/rheon-core/src/hoeffding_tree_regressor/drift.rs": {
+   "failed": 27,
+   "head": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
+   "run": 51745960145,
+   "untested": 0
+  },
   "crates/rheon-core/src/leaf_linear.rs": {
    "failed": 1,
    "head": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
@@ -204,6 +216,7 @@
   "crates/rheon-core/src/fm.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-core/src/gaps.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-core/src/garch/review_tests.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
+  "crates/rheon-core/src/glm/adaptive.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-core/src/glm/cadence.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-core/src/glm/cadence_tests.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-core/src/glm/cost_tests.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
@@ -261,6 +274,7 @@
   "crates/rheon-polars/src/bank/assembly.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-polars/src/bank/refit_reserved_tests.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-polars/src/column.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
+  "crates/rheon-polars/src/spec/hat.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-polars/src/stream/gate_reach.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-polars/src/stream/label_delay.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
   "crates/rheon-polars/src/windows/far_tests.rs": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e"
