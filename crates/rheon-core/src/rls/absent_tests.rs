@@ -763,3 +763,76 @@ fn a_column_with_no_pivot_is_held_in_the_bread() {
     assert!(m.bread_penalty_into(0, 1.0, &mut out));
     assert_eq!(out, [0.0, 0.0, f64::INFINITY, 0.0]);
 }
+
+/// In bare mode (`delta = 0.0`), a huge `R` whose `sum(R^2)` overflows to `+inf`
+/// followed by a `lam == 0.0` decay step (both learning and non-learning rows)
+/// must never compute `0.0 * inf = NaN` in `self.trace.0`, silently disable
+/// `absent::is_rounding`, or diverge from a saved/reloaded state.
+#[test]
+fn bare_trace_never_turns_nan_across_zero_decay_with_huge_factor_and_matches_reload() {
+    for non_learning_gap in [false, true] {
+        let mut base_m = model(2, 1.0);
+        // Single row so `kish == 1.0`, then give `R` a valid finite entry `1e154`
+        // whose `2.0 * absent::trace(&r)` overflows to `+inf` (as accumulated
+        // from extreme valid inputs) and reload so `trace.0` starts `None`.
+        base_m.step(&[1.0, 2.0], &[Some(1.0)], 0.0, 1.0);
+        base_m.r[0] = 1e154;
+        let bytes = rmp_serde::to_vec_named(&base_m.state()).unwrap();
+        let state: State = rmp_serde::from_slice(&bytes).unwrap();
+        let mut m = Rls::restore(&state).unwrap();
+        let mut saved = Rls::restore(&state).unwrap();
+        assert!(m.trace.0.is_none());
+
+        // Long gap (`d_clock = 2000`, `half_life = 1`): `plain == 0.0` and `kish == 1.0`
+        // so `floored_decay` returns `lam == 0.0`.
+        if non_learning_gap {
+            // First step at `d_clock = 0` so `trace` overflows to `+inf` and must store `None`
+            // (not `Some(+inf)`), then a non-learning row at `lam == 0.0`.
+            m.step(&[1.0, 2.0], &[Some(1.0)], 0.0, 1.0);
+            saved.step(&[1.0, 2.0], &[Some(1.0)], 0.0, 1.0);
+            assert!(
+                m.trace.0.is_none(),
+                "overflowed trace must store None: {:?}",
+                m.trace.0
+            );
+            m.step(&[1.0, 2.0], &[None], 2000.0, 1.0);
+            saved.step(&[1.0, 2.0], &[None], 2000.0, 1.0);
+            assert!(
+                !m.trace.0.is_some_and(f64::is_nan),
+                "trace turned NaN on non-learning lam=0: {:?}",
+                m.trace.0
+            );
+        }
+        // Subsequent strictly collinear rows (`x1 = 2 * x0`): `is_rounding` must keep
+        // column 2's pivot at exact 0.0, and uninterrupted `m` must match `saved` bit for bit.
+        let mut s = 17u64;
+        for i in 0..40 {
+            s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let x0 = ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0;
+            let x = [x0, 2.0 * x0];
+            let y = 1.5 + 3.0 * x0;
+            let dt = if i == 0 && !non_learning_gap {
+                2000.0
+            } else {
+                0.0
+            };
+            let a = m.step(&x, &[Some(y)], dt, 1.0);
+            let b = saved.step(&x, &[Some(y)], dt, 1.0);
+            assert!(
+                m.trace.0.is_some_and(f64::is_finite),
+                "non_learning={non_learning_gap} row {i}: {:?}",
+                m.trace.0
+            );
+            assert_eq!(a.pred.len(), b.pred.len());
+            for (pa, pb) in a.pred.iter().zip(&b.pred) {
+                assert_eq!(
+                    pa.to_bits(),
+                    pb.to_bits(),
+                    "non_learning={non_learning_gap} row {i}: {pa} vs {pb}"
+                );
+            }
+        }
+        assert_eq!(pivots(&m)[2], 0.0, "non_learning={non_learning_gap}");
+        assert_eq!(m, saved, "non_learning={non_learning_gap}");
+    }
+}

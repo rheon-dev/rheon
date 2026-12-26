@@ -1701,7 +1701,7 @@ impl Rcov {
             return;
         };
         out.n_eff = s.weight();
-        out.withheld = s.read_kept(self.cfg.n_features, flag, &mut out.pred);
+        out.withheld = s.read_kept(self.cfg.n_features, cfg.bandwidth, flag, &mut out.pred);
         s.step(cfg, x, d_clock, learn);
     }
 }
@@ -1753,15 +1753,19 @@ impl crate::OnlineModel for Rcov {
             return refused;
         }
         let mut pred = Vec::new();
-        let withheld = self.spot.as_ref().map_or(crate::Reason::None, |s| {
-            let k = self.cfg.n_features;
-            s.read(
-                k,
-                self.cfg.spot_may_repair(),
-                &mut spot::Work::default(),
-                &mut pred,
-            )
-        });
+        let withheld = self.cfg.spot.as_ref().zip(self.spot.as_ref()).map_or(
+            crate::Reason::None,
+            |(cfg, s)| {
+                let k = self.cfg.n_features;
+                s.read(
+                    k,
+                    cfg.bandwidth,
+                    self.cfg.spot_may_repair(),
+                    &mut spot::Work::default(),
+                    &mut pred,
+                )
+            },
+        );
         crate::Step {
             withheld,
             target_n_eff: Vec::new(),

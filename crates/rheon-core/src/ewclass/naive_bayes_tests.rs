@@ -362,3 +362,59 @@ fn each_setting_is_refused_where_its_likelihood_does_not_read_it() {
         "reads no class prior",
     );
 }
+
+/// With a single feature, every complement log-weight is `ln(1) = 0` so
+/// `lsum == 0`: `norm = true` must tie seen classes uniformly instead of
+/// emitting `0 / 0 = NaN`, while `n_features >= 2` still normalizes by `lsum`.
+#[test]
+fn complement_norm_with_one_feature_is_finite_and_uniform() {
+    let make = |n_features: usize, norm: bool| {
+        let mut lk = nb(Likelihood::Complement);
+        lk.norm = norm;
+        EwClass::with_opts(
+            cfg(n_features, 3, Decay::Halflife(f64::INFINITY)),
+            EwClassOpts {
+                naive_bayes: Some(lk),
+                ..EwClassOpts::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut normed = make(1, true);
+    let mut plain = make(1, false);
+    for (x, y) in [(&[2.0][..], 0.0), (&[5.0][..], 1.0), (&[3.0][..], 2.0)] {
+        let a = normed.step(x, &[Some(y)], 1.0, 1.0);
+        let b = plain.step(x, &[Some(y)], 1.0, 1.0);
+        assert_eq!(a.withheld, b.withheld);
+        for (pa, pb) in a.pred.iter().zip(&b.pred) {
+            assert!(
+                (pa.is_nan() && pb.is_nan()) || (*pa - *pb).abs() < 1e-15,
+                "a={:?} b={:?}",
+                a.pred,
+                b.pred
+            );
+        }
+    }
+    let out = normed.predict(&[4.0], 1.0);
+    assert_eq!(out.withheld, crate::Reason::None);
+    assert!(out.pred.iter().all(|v| v.is_finite()), "{:?}", out.pred);
+    for &p in &out.pred[1..] {
+        assert!((p - 1.0 / 3.0).abs() < 1e-15, "{:?}", out.pred);
+    }
+
+    // With two features `lsum != 0`, so `norm = true` differs from `norm = false`.
+    let mut n2 = make(2, true);
+    let mut p2 = make(2, false);
+    for (x, y) in [
+        (&[10.0, 1.0][..], 0.0),
+        (&[1.0, 10.0][..], 1.0),
+        (&[5.0, 5.0][..], 2.0),
+    ] {
+        n2.step(x, &[Some(y)], 1.0, 1.0);
+        p2.step(x, &[Some(y)], 1.0, 1.0);
+    }
+    let sn = n2.predict(&[8.0, 1.0], 1.0);
+    let sp = p2.predict(&[8.0, 1.0], 1.0);
+    assert!(sn.pred.iter().all(|v| v.is_finite()));
+    assert!((sn.pred[1] - sp.pred[1]).abs() > 1e-3, "{sn:?} vs {sp:?}");
+}

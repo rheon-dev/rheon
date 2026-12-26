@@ -160,7 +160,7 @@ const AUDIT: &[Entry] = &[
         path: "rheon-core/src/clock.rs",
         case: Case::BytesCompared,
         fns: &["exp2", "pow"],
-        note: "Decay::portable_factor only: for values serialized verbatim in held Arrow bytes (bytes compared), and for tdigest_model's decay factor, a weight that decides a merge (a discrete outcome at the rounding, named in that module's docs)",
+        note: "Decay::portable_factor only: for values serialized verbatim in held Arrow bytes (bytes compared), and for tdigest_model's and isotonic's decay factors, weights that decide discrete merges at the rounding (named in those modules' docs)",
     },
     Entry {
         path: "rheon-core/src/cluster/gmm.rs",
@@ -231,7 +231,7 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/dist_fit/gamma.rs",
         case: Case::DiscreteOutcome,
-        fns: &["ceil", "exp", "log", "log1p", "sqrt"],
+        fns: &["ceil", "exp", "expm1", "log", "log1p", "sqrt"],
         note: "Gamma MLE shape solver, density, and lattice start/Fisher steps (Case 1 + Case 2)",
     },
     Entry {
@@ -509,6 +509,12 @@ const AUDIT: &[Entry] = &[
         case: Case::NoPlatformCounterpart,
         fns: &["exp2", "frexp", "pow", "scalbn", "tgamma"],
         note: "frexp/scalbn/tgamma have no f64 counterpart; per-row pow queued for macOS fixture refresh",
+    },
+    Entry {
+        path: "rheon-core/src/rcov/spot.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp"],
+        note: "spot kernel decay feeds discrete NotIdentified (v < d^2) and psd_clipped threshold checks",
     },
     Entry {
         path: "rheon-core/src/realized/series.rs",

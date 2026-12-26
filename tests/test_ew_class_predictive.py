@@ -130,3 +130,77 @@ def test_a_window_scores_by_the_rows_inside_it(shape, half_life):
         )
         np.testing.assert_allclose(got[i], want, rtol=1e-8, err_msg=f"row {i}")
     assert single > 10  # the window held classes of one row
+
+
+def test_complement_nb_norm_one_feature_is_finite_and_uniform():
+    """Single-feature ``likelihood="complement", norm=True`` must emit uniform
+    finite ties across seen classes instead of silent ``0 / 0 = NaN``."""
+    df = pl.DataFrame({"x": [2.0, 5.0, 3.0, 4.0], "y": ["a", "b", "c", "a"]})
+    s_norm = rp.spec.ew_class(
+        "m",
+        features=["x"],
+        label="y",
+        classes=CLASSES,
+        covariance_type="diag",
+        likelihood="complement",
+        norm=True,
+        half_life=float("inf"),
+        min_weight=0.0,
+    )
+    s_plain = rp.spec.ew_class(
+        "m",
+        features=["x"],
+        label="y",
+        classes=CLASSES,
+        covariance_type="diag",
+        likelihood="complement",
+        norm=False,
+        half_life=float("inf"),
+        min_weight=0.0,
+    )
+    out_norm = rp.ModelBank([s_norm]).fit_predict(df)["m"].struct.unnest()
+    out_plain = rp.ModelBank([s_plain]).fit_predict(df)["m"].struct.unnest()
+    assert out_norm.equals(out_plain, null_equal=True)
+    probs = out_norm.select([f"p_{c}" for c in CLASSES]).to_numpy()
+    np.testing.assert_allclose(probs[1], [1.0, 0.0, 0.0], atol=1e-15)
+    np.testing.assert_allclose(probs[2], [0.5, 0.5, 0.0], atol=1e-15)
+    np.testing.assert_allclose(probs[3], [1 / 3, 1 / 3, 1 / 3], atol=1e-15)
+    assert out_norm["class"].null_count() == 1  # only row 0 before any data
+
+
+@pytest.mark.parametrize("shape", ["full", "tied", "diag"])
+@pytest.mark.parametrize(
+    "priors",
+    [
+        [1e-7, 0.5, 0.500_000_4],  # sum = 1.0000005 (valid): 1 - unseen < 0
+        [1e-17, 0.5, 0.5],  # sum = 1.0: 1 - unseen == 0.0
+        [1e-7, 0.5, 0.499_999_4],  # sum = 0.9999995: 6x tolerance distortion
+    ],
+)
+def test_fixed_priors_with_unseen_classes_avoid_cancellation_and_nan(shape, priors):
+    """Valid fixed ``priors`` with unseen classes must preserve exact normalized
+    shares without ``(1 - unseen).ln()`` cancellation, ``-inf``, or ``NaN``."""
+    df = pl.DataFrame(
+        {
+            "x0": [1.0, 1.5, 1.2],
+            "x1": [-1.0, -0.5, -0.8],
+            "y": ["a", "a", "a"],
+        }
+    )
+    s = rp.spec.ew_class(
+        "m",
+        features=["x0", "x1"],
+        label="y",
+        classes=CLASSES,
+        covariance_type=shape,
+        precision_prior=PRECISION_PRIOR,
+        priors=priors,
+        half_life=float("inf"),
+        min_weight=0.0,
+    )
+    out = rp.ModelBank([s]).fit_predict(df)["m"].struct.unnest()
+    want = np.asarray(priors, float) / sum(priors)
+    got = out.select([f"p_{c}" for c in CLASSES]).to_numpy()[2]
+    assert np.all(np.isfinite(got))
+    np.testing.assert_allclose(got, want, rtol=1e-12)
+    assert out["class"][2] is not None

@@ -34,14 +34,14 @@ fn a_mixture_is_formed_only_while_a_class_is_unseen() {
     }
 }
 
-/// The mixture is `ln(Σ_seen e^ell) − ln(1 − Σ_unseen share)` added to each
+/// The mixture is `ln(Σ_seen e^ell) − ln(Σ_seen share)` added to each
 /// unseen class's log share, about the largest of the seen: one far below it,
 /// read last, is no base.
 #[test]
 fn an_unseen_class_takes_the_mixture_of_the_seen() {
     let (a, b) = (-5.0_f64, -1005.0_f64);
     let mut ell = [a, 0.1_f64.ln(), b];
-    share_unseen(&[1.0, 0.0, 1.0], &mut ell);
+    share_unseen(&[1.0, 0.0, 1.0], None, &mut ell);
     let want = 0.1_f64.ln() + a.exp().ln() - (1.0 - 0.1_f64).ln();
     assert!((ell[1] - want).abs() < 1e-12, "{} {want}", ell[1]);
     assert_eq!([ell[0], ell[2]], [a, b]);
@@ -111,4 +111,97 @@ fn a_log_is_taken_only_where_a_product_would_leave_the_doubles() {
     assert_eq!(1.0 * (1.0 / at) * 0.25, 1e100);
     assert_eq!(logs_taken(&[1.0], &[at]).1, 0);
     assert_eq!(logs_taken(&[1.0, 1.0], &[at, 1.0]).1, 0);
+}
+
+/// Fixed `priors` valid within `1e-6` of 1, or with a tiny seen class share
+/// (`1e-17`), must never cancel `1 - unseen` to `<= 0` (`NaN`/`-inf`) or
+/// distort the seen mass; every unseen class keeps its exact normalized prior.
+#[test]
+fn fixed_priors_with_unseen_classes_avoid_cancellation_and_nan() {
+    let cases = [
+        // Sum = 1.0000005 (passes validation): `1 - unseen = -4e-7` previously gave NaN.
+        [1e-7, 0.5, 0.500_000_4],
+        // Sum = 1.0: `1 - 1.0 = 0.0` previously gave `-inf` -> NaN.
+        [1e-17, 0.5, 0.5],
+        // Sum = 0.9999995: `1 - unseen = 6e-7` previously distorted class 0 by 6x.
+        [1e-7, 0.5, 0.499_999_4],
+    ];
+    for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
+        for priors in cases {
+            let sum: f64 = priors.iter().sum();
+            let mut m = EwClass::with_opts(
+                EwClassCfg {
+                    n_features: 2,
+                    n_classes: 3,
+                    decay: Decay::Halflife(f64::INFINITY),
+                    min_weight: 0.0,
+                    covariance,
+                    precision_prior: 0.1,
+                    window: None,
+                    window_every: None,
+                    max_rows_between_snapshots: None,
+                    shrinkage: None,
+                },
+                EwClassOpts {
+                    priors: Some(priors.to_vec()),
+                    ..EwClassOpts::default()
+                },
+            )
+            .unwrap();
+            // Teach only class 0, leaving classes 1 and 2 unseen.
+            m.step(&[1.0, -1.0], &[Some(0.0)], 0.0, 1.0);
+            m.step(&[1.5, -0.5], &[Some(0.0)], 1.0, 1.0);
+            let out = m.predict(&[1.2, -0.8], 1.0);
+            assert_eq!(
+                out.withheld,
+                crate::Reason::None,
+                "{covariance:?} {priors:?}"
+            );
+            assert!(
+                out.pred.iter().all(|v| v.is_finite()),
+                "{covariance:?} {priors:?}: {:?}",
+                out.pred
+            );
+            for c in 0..3 {
+                let want = priors[c] / sum;
+                let got = out.pred[1 + c];
+                assert!(
+                    (got - want).abs() <= 1e-12 * want,
+                    "{covariance:?} {priors:?} c={c}: got={got:e} want={want:e}"
+                );
+            }
+        }
+    }
+    // Two seen classes + one unseen class with tiny seen share: unseen keeps its prior,
+    // seen classes split the remaining mass by their predictive densities.
+    let priors = [1e-7, 1e-7, 0.999_999_8];
+    let mut m = EwClass::with_opts(
+        EwClassCfg {
+            n_features: 1,
+            n_classes: 3,
+            decay: Decay::Halflife(f64::INFINITY),
+            min_weight: 0.0,
+            covariance: Covariance::Full,
+            precision_prior: 0.1,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            shrinkage: None,
+        },
+        EwClassOpts {
+            priors: Some(priors.to_vec()),
+            ..EwClassOpts::default()
+        },
+    )
+    .unwrap();
+    for x in [-5.0, -4.5, -5.5] {
+        m.step(&[x], &[Some(0.0)], 1.0, 1.0);
+    }
+    for x in [5.0, 4.5, 5.5] {
+        m.step(&[x], &[Some(1.0)], 1.0, 1.0);
+    }
+    let out = m.predict(&[-5.0], 1.0);
+    assert_eq!(out.withheld, crate::Reason::None);
+    assert!((out.pred[3] - priors[2]).abs() < 1e-12, "{:?}", out.pred);
+    assert!(out.pred[1] > out.pred[2] && (out.pred[1] + out.pred[2] - 2e-7).abs() < 1e-15);
 }

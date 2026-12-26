@@ -503,3 +503,61 @@ fn a_row_of_weight_0_leaves_the_reading() {
         }
     }
 }
+
+/// Tiny valid `spot_bandwidth` (e.g. `1e-169`, `1e-300`) must not underflow
+/// `dt * dt` and `D * D` to `0.0 >= 0.0`: readings must match a unit-scaled
+/// clock on the exact same rows and values (scaled by `h_ref / h_tiny`).
+#[test]
+fn tiny_bandwidth_does_not_underflow_and_matches_unit_scale() {
+    let (ts, xs) = stream(2, 60, 21);
+    for (scale_h, scale_x) in [(1e-170, 1e-85), (1e-300, 1e-150)] {
+        for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+            let mut unit = model(2, H, kind);
+            let mut tiny = model(2, H * scale_h, kind);
+            let mut unwithheld = 0;
+            for i in 0..60 {
+                let d = if i == 0 { 0.0 } else { ts[i] - ts[i - 1] };
+                let x_tiny: Vec<f64> = xs[i].iter().map(|&v| v * scale_x).collect();
+                let u = feed(&mut unit, ts[i], d, &xs[i]);
+                let t = feed(&mut tiny, ts[i] * scale_h, d * scale_h, &x_tiny);
+                assert_eq!(t.withheld, u.withheld, "{scale_h:e} {kind:?} row {i}");
+                if u.withheld == Reason::None {
+                    unwithheld += 1;
+                    let ratio = (scale_x * scale_x) / scale_h;
+                    for (gt, gu) in t.pred.iter().zip(&u.pred).take(3) {
+                        assert!(
+                            near(*gt, *gu * ratio, (gu * ratio).abs().max(1e-300)),
+                            "{scale_h:e} {kind:?} row {i}: {gt:e} vs {:e}",
+                            gu * ratio
+                        );
+                    }
+                }
+            }
+            assert!(unwithheld > 30, "{scale_h:e} {kind:?}: {unwithheld}");
+        }
+    }
+}
+
+/// Non-finite entries in `Spot::s` or `Spot::prev` must be rejected by
+/// `Spot::has_shape` / `Rcov::restore`.
+#[test]
+fn non_finite_spot_sums_or_prev_are_refused_on_restore() {
+    let (ts, xs) = stream(2, 20, 29);
+    let mut m = model(2, H, RcovSpotKind::Lag1);
+    for i in 0..20 {
+        let d = if i == 0 { 0.0 } else { ts[i] - ts[i - 1] };
+        feed(&mut m, ts[i], d, &xs[i]);
+    }
+    assert!(!m.spot.as_ref().unwrap().prev.is_empty());
+    let broken: [fn(&mut Rcov); 4] = [
+        |m| m.spot.as_mut().unwrap().s[0] = f64::NAN,
+        |m| m.spot.as_mut().unwrap().s[1] = f64::INFINITY,
+        |m| m.spot.as_mut().unwrap().prev[0] = f64::NAN,
+        |m| m.spot.as_mut().unwrap().prev[1] = f64::NEG_INFINITY,
+    ];
+    for (i, damage) in broken.into_iter().enumerate() {
+        let mut bad = m.clone();
+        damage(&mut bad);
+        assert!(Rcov::restore(&bad.state()).is_err(), "case {i}");
+    }
+}
