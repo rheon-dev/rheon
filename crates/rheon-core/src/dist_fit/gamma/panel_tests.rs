@@ -190,6 +190,14 @@ fn large_shape_quadrature_matches_high_precision_without_cancellation() {
             0.383_094_809_204_973_24,
         ),
         (
+            5e4,
+            49_505.0,
+            49_800.0,
+            -1.757_928_696_223_181_5,
+            -302.555_523_956_783_6,
+            -303.032_493_493_406_8,
+        ),
+        (
             1e6,
             999_500.0,
             1_000_500.0,
@@ -237,27 +245,35 @@ fn large_shape_quadrature_matches_high_precision_without_cancellation() {
         );
     }
 
+    // Seam-adjacent single-panel bin (`h` down to `-0.00995` inside `|h| < 1e-2`):
+    // 8-point GL truncation error is 2.99e-12; 4-term Horner pushed error to 5.86e-12.
+    let (ln_p, g_lns, g_lna) = gamma_positive_bin_gl(5e4, 49_505.0, 50_000.0).unwrap();
+    assert!((ln_p - (-0.718_730_691_077_264_4)).abs() <= 4e-12);
+    assert!((g_lns - (-167.499_767_096_165_39)).abs() <= 2e-8);
+    assert!((g_lna - (-167.422_912_389_648_1)).abs() <= 2e-8);
+
     // Pin both branches, the `< 1e-2` boundary (`0.01` takes `libm::expm1`),
-    // and every Horner term of `expm1_and_minus` against 50-digit exact values.
+    // and every Horner term of `expm1_and_minus` against 100-digit exact values.
     let (eh_at, em_at) = expm1_and_minus(0.01);
     assert!((eh_at - 0.010_050_167_084_168_058).abs() <= 1e-16);
     assert!(
-        (em_at - 5.016_708_416_805_754e-5).abs() <= 1e-17,
+        (em_at - 5.016_708_416_805_754e-5).abs() <= 1.5e-18,
         "at 0.01: em={em_at:e}"
     );
     for (h, want_eh_m1, want_em) in [
         (0.009, 0.009_040_621_773_867_814, 4.062_177_386_781_406e-5),
         (-0.009, -0.008_959_621_227_116_337, 4.037_877_288_366_216e-5),
+        (1e-10, 1.000_000_000_05e-10, 5.000_000_000_166_667e-21),
         (0.02, 0.020_201_340_026_755_81, 2.013_400_267_558_101_8e-4),
         (-0.02, -0.019_801_326_693_244_7, 1.986_733_067_553_022_2e-4),
     ] {
         let (eh_m1, em) = expm1_and_minus(h);
         assert!(
-            (eh_m1 - want_eh_m1).abs() <= 1e-13 * want_eh_m1.abs(),
+            (eh_m1 - want_eh_m1).abs() <= 1e-15 * want_eh_m1.abs(),
             "h={h}: eh_m1={eh_m1:e} want={want_eh_m1:e}"
         );
         assert!(
-            (em - want_em).abs() <= 1e-10 * want_em.abs(),
+            (em - want_em).abs() <= 1e-13 * want_em.abs(),
             "h={h}: em={em:e} want={want_em:e}"
         );
     }

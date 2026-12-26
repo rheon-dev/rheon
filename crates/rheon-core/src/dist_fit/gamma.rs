@@ -166,7 +166,7 @@ pub(super) fn solve_shape(s: f64) -> Option<f64> {
 /// Cancellation-free `(e^h − 1, e^h − 1 − h)` for finite `h`.
 fn expm1_and_minus(h: f64) -> (f64, f64) {
     if h.abs() < 1e-2 {
-        let em = h * h * (0.5 + h * (1.0 / 6.0 + h * (1.0 / 24.0 + h / 120.0)));
+        let em = h * h * (0.5 + h * (1.0 / 6.0 + h * (1.0 / 24.0 + h * (1.0 / 120.0 + h / 720.0))));
         (h + em, em)
     } else {
         let eh_m1 = libm::expm1(h);
@@ -467,8 +467,7 @@ fn gamma_positive_bin_gl_large(
         let half = 0.5 * step;
         for &(node, wt) in &GL8 {
             let dx = half * node;
-            for sign in [-1.0, 1.0] {
-                let u = mid + sign * dx;
+            for u in [mid - dx, mid + dx] {
                 let h = u - u_star;
                 let (eh_m1, em) = expm1_and_minus(h);
                 let eu_minus_star = z_star * eh_m1;
