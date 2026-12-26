@@ -178,7 +178,7 @@ fn cases() -> Vec<Case> {
             "a feature beside a constant, its mean 5 deviations",
             ar,
             0.6,
-            [YES, YES, YES, YES],
+            [YES, YES, NO, NO],
             0,
             made(200, 1, |_, e| vec![5.0 + e(), 1.0]),
         ),
@@ -194,23 +194,31 @@ fn cases() -> Vec<Case> {
             "two near constants",
             ar,
             0.6,
-            [YES, YES, NO, YES],
-            1,
+            [YES, YES, YES, YES],
+            0,
             made(200, 3, |_, e| vec![1.0 + 1e-3 * e(), 1.0 + 1e-3 * e()]),
         ),
         case(
-            "a balanced feature alone",
-            [0, 0, 0, 1],
-            0.3,
-            [NO, YES, NO, NO],
+            "a feature of mean 0 at these weights, alone",
+            ar,
+            0.8,
+            [YES, NO, NO, NO],
             0,
-            made(201, 4, |t, _| vec![if t / 4 % 2 == 0 { 1.0 } else { -1.0 }]),
+            made(204, 4, |t, _| vec![if t / 2 % 2 == 0 { 1.0 } else { -1.0 }]),
+        ),
+        case(
+            "a mean and a spread, the level read under its bound",
+            ar,
+            -0.8,
+            [NO, NO, NO, NO],
+            1,
+            made(200, 5, |_, e| vec![1.0 + 0.3 * e()]),
         ),
         case(
             "a constant, the level read at less than its size",
             [0, 0, 1, 0],
             0.6,
-            [NO, YES, NO, YES],
+            [NO, YES, NO, NO],
             0,
             constant(200, 0.3),
         ),
@@ -218,7 +226,7 @@ fn cases() -> Vec<Case> {
             "a constant, an autoregression below 0",
             ar,
             -0.8,
-            [NO, NO, NO, NO],
+            [NO, NO, NO, YES],
             1,
             constant(200, 0.3),
         ),
@@ -226,7 +234,7 @@ fn cases() -> Vec<Case> {
             "a constant, a seasonal autoregression below 0",
             [0, 0, 1, 0],
             -0.6,
-            [NO, NO, NO, NO],
+            [NO, NO, NO, YES],
             1,
             constant(200, 1.0),
         ),
@@ -234,7 +242,7 @@ fn cases() -> Vec<Case> {
             "a constant, a moving average below 0",
             [0, 1, 0, 0],
             -0.5,
-            [NO, NO, NO, NO],
+            [NO, NO, NO, YES],
             1,
             constant(200, 1.0),
         ),
@@ -242,7 +250,7 @@ fn cases() -> Vec<Case> {
             "a constant, a seasonal moving average below 0",
             [0, 0, 0, 1],
             -0.5,
-            [NO, NO, NO, NO],
+            [NO, NO, NO, YES],
             1,
             constant(200, 1.0),
         ),
@@ -250,7 +258,7 @@ fn cases() -> Vec<Case> {
             "two indicators that sum to 1",
             ar,
             0.6,
-            [YES, NO, NO, YES],
+            [NO, YES, NO, YES],
             0,
             made(200, 7, |_, e| {
                 let on = f64::from(u8::from(e() > 0.0));
@@ -261,7 +269,7 @@ fn cases() -> Vec<Case> {
             "beside a regressor that is always 0",
             ar,
             0.6,
-            [NO, YES, NO, YES],
+            [NO, YES, YES, NO],
             0,
             made(200, 6, |_, e| vec![1.0 + 0.5 * e(), 0.0]),
         ),
@@ -642,7 +650,11 @@ fn the_reading_keeps_its_digits_at_a_high_persistence() {
         vec![on, 1.0 - on]
     });
     let beside = made(400, 22, |_, e| vec![1.0, 0.2 + e()]);
-    let shape = shape(2, [1, 0, 0, 0]);
+    // With the transform on, 0.999 is on the bound.
+    let shape = Shape {
+        stationary: false,
+        ..shape(2, [1, 0, 0, 0])
+    };
     for x in [indicators, beside] {
         for phi in [0.8, 0.98, 0.999] {
             let n = (x.len() - 1) as f64;
