@@ -1,6 +1,19 @@
 [[tolerated]]
 file = "crates/rheon-core/src/robust.rs"
 function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace > with >="
+line_has = "if teaches && aged > 0.0 {"
+kind = "input-bound"
+why = """within `WEIGHT_FLOOR` (`1e-100..1e100`), `aged == 0.0` closes `row_band` \
+so only `RowUpdate::Fit` runs with `a = aged / wj_new = 0.0`, which zeroes prior \
+`cross[j][i]` regardless of `clear_still_features` (at most flipping zero's sign \
+bit under `!fit_intercept`); keeping `row_band` open at `aged == 0.0` requires \
+weights near `5e-324`, past the input bound (matching `if nudge.is_finite() && \
+aged > 0.0` below)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
 mutation = "replace && with ||"
 line_has = "if nudge.is_finite() && aged > 0.0 {"
 kind = "input-bound"

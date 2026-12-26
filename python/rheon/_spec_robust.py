@@ -471,6 +471,10 @@ def quantile(
         |e| >= h:  no weight added to band Gram; add w * s * psi(e) * z to
                    cross-moment (step capped at |e| / (1 + u' * A^(-1) * u))
 
+    If a row outside the band moves a feature with no spread in the band, it
+    enters the band Gram at weight ``w * s * |psi(e)| / |e|`` and target ``y``,
+    and that target is solved immediately.
+
     With ``k`` coefficients, ``n = (sum v)^2 / sum v^2`` Kish's size of the
     rows' decayed weights ``v``, ``Phi`` and ``phi`` the standard normal's
     distribution and density, and ``q = Phi^-1(tau)``:

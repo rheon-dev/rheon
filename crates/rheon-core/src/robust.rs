@@ -75,6 +75,14 @@
 //! band by the bandwidth alone would hold a few rows at its edge, has either
 //! a band wide enough to step on or least-squares rows.
 //!
+//! **A feature that has stood still.** Rows outside the band leave the Gram
+//! as it is, so a feature that has had one value in the band has no curvature
+//! there when a row outside it moves the feature. That row enters the Gram,
+//! at the check loss's secant weight and its own target, and the target is
+//! solved on it ([`Robust::gives_first_spread`]; task 1129). About one row
+//! a feature is taken so; as the weight of every row, the secant is what the
+//! first paragraphs refuse.
+//!
 //! **What is served.** Least squares fits the mean, and a Newton fit the
 //! smoothed loss under a normal reference, so the prediction served is the
 //! fit's plus the constant that puts its residuals at their `tau`-quantile
@@ -236,6 +244,7 @@ use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFac
 mod bread_penalty;
 mod norms;
 mod older_squares;
+mod own_curvature;
 mod quantile_band;
 mod quantile_centre;
 mod quantile_level;
@@ -4387,57 +4396,6 @@ impl Robust {
         if intercept { 1.0 + q } else { q }
     }
 
-    /// What the rows since the last solve have left of `resid`, a nudged
-    /// row's residual at the fit it was scored with, for its own step.
-    ///
-    /// Those rows were all scored at that one fit, and each step was held to
-    /// its own row's residual there. After a lasting shift of a feature they
-    /// are the same row over again, every step the whole of the same
-    /// residual, and the solve takes their sum: `m` rows bring the fit's
-    /// error `e` to `(1 - m) e`, which grows without end from three rows a
-    /// solve up. So the step is held to the residual at the fit the sums, as
-    /// they stand, solve to,
-    ///
-    /// ```text
-    /// y - (y_mean + u' A^-1 c)    (y - u' A^-1 (c + m y_mean) through the origin)
-    /// ```
-    ///
-    /// `c` the scaled cross-moment, and to nothing where that fit is past the
-    /// target already. A step so held is at most the projection, in `A`'s
-    /// norm, of the fit as it stands onto the fits that meet the row's target:
-    /// it brings its row to its target at most, however many rows the solve
-    /// takes together. The caller reads it only where copies of the row's own
-    /// step over the weight since the solve would pass the target. A row of a
-    /// smaller step is one term of the score as before, though rows of greater
-    /// leverage may have passed its target already
-    /// (`copies_that_only_reach_the_target_leave_the_step_its_own`).
-    ///
-    /// `A^-1 u` is what [`Self::nudge_movement`] has just solved for.
-    fn left_of_residual(&self, j: usize, y: f64, resid: f64) -> f64 {
-        let Some(sys) = self.systems.0[j].as_ref() else {
-            return resid.abs();
-        };
-        let (cov, cross) = (&self.cov[j], &self.cross[j]);
-        let ybar = self.ybar[j];
-        let solved = sys.keep.iter().zip(self.nudge.work.solution());
-        let left = if self.cfg.fit_intercept {
-            let slopes: f64 = solved.map(|(&i, &v)| v * (cross[i + 1] / sys.s[i])).sum();
-            crate::comp::dev(y, ybar, self.ybar_lo[j]) - slopes
-        } else {
-            let fit: f64 = solved
-                .map(|(&i, &v)| v * ((cross[i] + cov.mean(i) * ybar) / sys.s[i]))
-                .sum();
-            y - fit
-        };
-        let toward = if resid.is_sign_negative() {
-            -left
-        } else {
-            left
-        };
-        // One that is not a number is a fit that cannot be read: no step.
-        toward.max(0.0).min(resid.abs())
-    }
-
     /// The step a row inside the band makes to target `j`'s kept band
     /// system, read before the Gram moves: `v` with `A' = a·A + v vᵀ` before
     /// any rescaling, or `None` where no move is exact or wanted (task 170).
@@ -4970,6 +4928,9 @@ impl OnlineModel for Robust {
         // Targets whose level passes on this row from the rows held to its
         // store, the refit waiting for more ([`Self::level_reads_rows`]).
         let mut stores: Vec<usize> = Vec::new();
+        // Targets solved on this row, alone, since it gives a feature its
+        // first spread from outside the band ([`Self::gives_first_spread`]).
+        let mut firsts: Vec<usize> = Vec::new();
         for j in 0..m {
             // `σ²`'s weight ages on every row, as `wj` does, and a row adds to
             // it only with a target, a weight and a prediction to measure the
@@ -5082,7 +5043,35 @@ impl OnlineModel for Robust {
             };
             // The share of the row's weight its level takes it at.
             let taken;
-            match self.row_update(yj, pj, scale, weight, band) {
+            let mut update = self.row_update(yj, pj, scale, weight, band);
+            // The weight the row brings the band: none from outside it.
+            let mut in_band = weight;
+            // How far a unit step moves a row outside the band.
+            let mut movement = f64::INFINITY;
+            if teaches && aged > 0.0 {
+                match update {
+                    RowUpdate::Nudge { nudge } if nudge.is_finite() => {
+                        movement = self.nudge_movement(j);
+                        let w = nudge.abs() / (yj - pj).abs();
+                        if self.may_lack_spread(j, movement) && self.gives_first_spread(j, aged, w)
+                        {
+                            self.clear_still_features(j);
+                            update = RowUpdate::Fit { w, target: yj };
+                            in_band = 0.0;
+                            if !due {
+                                firsts.push(j);
+                            }
+                        }
+                    }
+                    RowUpdate::Fit { w, .. }
+                        if self.may_have_stood_still(j) && self.gives_first_spread(j, aged, w) =>
+                    {
+                        self.clear_still_features(j);
+                    }
+                    _ => {}
+                }
+            }
+            match update {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.
                 // It is a usable row that fails, and counted as present above;
@@ -5151,7 +5140,7 @@ impl OnlineModel for Robust {
                     self.cov[j].update(&self.zbuf, lam_t, w);
                     self.wj[j] = wj_new;
                     if let Some(wb) = self.wband.get_mut(j) {
-                        *wb = aged_band + weight;
+                        *wb = aged_band + in_band;
                     }
                     // Defer `refresh_spread_scale(j)` until a solve, nudge,
                     // rejected fit, refit, or save reads `spread_scale[j]`.
@@ -5210,7 +5199,6 @@ impl OnlineModel for Robust {
                         // 2026-09-26, G2). The leverage was the Gram's
                         // diagonal reading, which correlated features take
                         // far below the solve's (review 2026-10-05, TC1b).
-                        let movement = self.nudge_movement(j);
                         let raw = nudge / aged;
                         let resid = yj - pj;
                         // The rows since the last solve on this row's side of
@@ -5293,6 +5281,10 @@ impl OnlineModel for Robust {
             (0..self.level.len()).for_each(|j| self.level_follows(j));
             self.first_period_by_share &= !(first && explicit);
             period.put_back(&mut self.since_solve, &mut self.rows_since_solve);
+        }
+        for &j in &firsts {
+            self.resolve_target(j, self.fitted(j));
+            self.level_follows(j);
         }
         // The refits, after the row's own update, scale and solve: the row
         // was predicted before any of them, so it stays out of sample (hard
@@ -5790,3 +5782,7 @@ mod served_tests;
 #[cfg(test)]
 #[path = "robust/summed_steps_tests.rs"]
 mod summed_steps_tests;
+
+#[cfg(test)]
+#[path = "robust/still_feature_tests.rs"]
+mod still_feature_tests;
