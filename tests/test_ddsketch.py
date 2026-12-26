@@ -218,6 +218,13 @@ class TestCrick:
             assert abs(q - theirs) <= 2 * ALPHA * abs(theirs) + (hi - lo), (p, q, theirs)
 
 
+def test_ddsketch_reads_ignores_zero_weight_rows() -> None:
+    """Hard rule 9: zero-weight rows teach nothing, so a sketch fed only
+    zero-weight non-zero values stays empty (``None``)."""
+    assert native.ddsketch_reads([1.0], [0.0], 0.01, [0.5]) == [None]
+    assert native.ddsketch_reads([-1.0], [0.0], 0.01, [0.5]) == [None]
+
+
 # --- The ddsketch kind through the bank. ---
 
 
