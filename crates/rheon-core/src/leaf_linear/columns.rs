@@ -42,6 +42,8 @@ struct PerceptronCols {
     x_s: Vec<f64>,
     y_mean: Vec<f64>,
     y_s: Vec<f64>,
+    #[serde(default, skip_serializing_if = "crate::own_size::unit")]
+    own_size: Vec<f64>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -59,6 +61,8 @@ struct RidgeCols {
     coef: Vec<f64>,
     prior_coef_len: Vec<u32>,
     prior_coef: Vec<f64>,
+    #[serde(default, skip_serializing_if = "crate::own_size::unit")]
+    own_size: Vec<f64>,
 }
 
 fn put(v: &[f64], lens: &mut Vec<u32>, flat: &mut Vec<f64>) {
@@ -93,6 +97,7 @@ impl LinearCols {
                 put(&p.x_s, &mut c.x_s_len, &mut c.x_s);
                 c.y_mean.push(p.y_mean);
                 c.y_s.push(p.y_s);
+                c.own_size.push(p.own_size);
             }
             LeafLinearInner::Ridge(r) => {
                 self.kind.push(Some(RIDGE));
@@ -105,6 +110,7 @@ impl LinearCols {
                 c.intercept.push(r.intercept);
                 put(&r.coef, &mut c.coef_len, &mut c.coef);
                 put(&r.prior_coef, &mut c.prior_coef_len, &mut c.prior_coef);
+                c.own_size.push(r.own_size);
             }
         }
     }
@@ -141,7 +147,8 @@ impl LinearCols {
                 p.y_mean.len(),
                 p.y_s.len(),
             ],
-        ) {
+        ) || (!p.own_size.is_empty() && p.own_size.len() != n_p)
+        {
             return bad("the perceptron columns differ in length");
         }
         let r = &self.ridge;
@@ -157,7 +164,8 @@ impl LinearCols {
                 r.coef_len.len(),
                 r.prior_coef_len.len(),
             ],
-        ) {
+        ) || (!r.own_size.is_empty() && r.own_size.len() != n_r)
+        {
             return bad("the ridge columns differ in length");
         }
         let mut p_weights = Lists::new(&p.weights_len, &p.weights, "perceptron weights")?;
@@ -186,6 +194,7 @@ impl LinearCols {
                     x_s: p_x_s.take(p.x_s_len[i])?.to_vec(),
                     y_mean: p.y_mean[i],
                     y_s: p.y_s[i],
+                    own_size: p.own_size.get(i).copied().unwrap_or(1.0),
                 })
             } else {
                 let i = ir;
@@ -199,6 +208,7 @@ impl LinearCols {
                     intercept: r.intercept[i],
                     coef: r_coef.take(r.coef_len[i])?.to_vec(),
                     prior_coef: r_prior.take(r.prior_coef_len[i])?.to_vec(),
+                    own_size: r.own_size.get(i).copied().unwrap_or(1.0),
                 })
             };
             out.push(Some(LeafLinear {

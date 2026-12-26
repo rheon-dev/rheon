@@ -740,11 +740,14 @@ def hoeffding_tree_regressor(
     variances use the reliability-weight form ``S / (W - sum w² / W)`` and the
     Bonferroni t-test uses ``t² = (n_l n_r / n) (y_bar_l - y_bar_r)² /
     ((S_l n_l / W_l + S_r n_r / W_r) / (n - 2))`` with ``n = n_l + n_r`` in
-    Kish counts. The standardized perceptron uses an implicit proximal step
-    that never diverges for any learning rate; ``leaf_standardize=False`` uses
-    river's explicit raw SGD step
-    ``b <- b + 2 eta w_row (y - y_hat)``,
-    ``w <- w + eta (2 w_row (y - y_hat) x - l2 w)``.
+    Kish counts. Linear leaves normalize each row's weight ``w`` by the leaf's
+    running mean single-row weight ``m`` (``w_rel = w / m``, equal to ``w`` at
+    unit weights), so multiplying every weight by a positive constant leaves
+    both perceptron and ridge fits invariant. The standardized perceptron uses
+    an implicit proximal step that never diverges for any learning rate;
+    ``leaf_standardize=False`` uses river's explicit raw SGD step
+    ``b <- b + 2 eta w_rel (y - y_hat)``,
+    ``w <- w + eta (2 w_rel (y - y_hat) x - l2 w)``.
 
     **Band-bounded leaf sketches and normalized conformal intervals.** Under
     ``leaf_interval_kind="quantile"``, each leaf starts an empty DDSketch on
@@ -764,8 +767,8 @@ def hoeffding_tree_regressor(
     **State sizing and leaf deactivation.** Per-target tree state takes
     ``40 + 20 * B + 43 * L + k * (obs_hdr + 48 * max_slots) * L_active`` bytes
     (``obs_hdr = 11`` under ``radius=None``, ``2`` under explicit ``radius``),
-    plus per-leaf model bytes (``80 + 24 * k`` standardized perceptron,
-    ``64 + 8 * k`` raw perceptron, ``72 + 32 * k + 4 * k * (k + 1)`` ridge)
+    plus per-leaf model bytes (``88 + 24 * k`` standardized perceptron,
+    ``72 + 8 * k`` raw perceptron, ``80 + 32 * k + 4 * k * (k + 1)`` ridge)
     and either up to ``64 + 20 * leaf_max_bins`` bytes per leaf sketch or
     ``48 + 16 * leaf_conformal_window_rows`` bytes per target conformal window.
     At the cap, trees pause splitting and rank leaves by ``S_L`` every

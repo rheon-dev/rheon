@@ -353,8 +353,8 @@ def online_bagging_regressor(
         one feature set.
         A key it leaves out takes the base's own default:
         a tree without ``leaf_prediction`` grows adaptive leaves, whose
-        perceptron step scales with the row's weight, so a weight's scale
-        reaches its predictions.
+        linear models normalize steps and ridge penalties by each leaf's
+        running mean single-row weight.
     ``method``
         ``"oza"`` (default, Oza and Russell's bagging, no detectors),
         ``"adwin"`` (a drift detector on each member) or ``"leveraging"``

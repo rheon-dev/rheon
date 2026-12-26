@@ -169,7 +169,7 @@ pub(super) fn cases() -> Vec<Case> {
                     max_depth: Some(3),
                     ..reg_cfg()
                 };
-                let cap = cfg.min_state_bytes() + 12_000;
+                let cap = cfg.min_state_bytes() + 12_500;
                 Box::new(DriftingReg(
                     HatRegressor::new(HatRegressorCfg {
                         max_state_bytes: Some(cap),

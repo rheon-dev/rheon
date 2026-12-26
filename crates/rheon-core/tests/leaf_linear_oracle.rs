@@ -65,8 +65,9 @@ fn ridge_leaf_matches_exact_batch_ridge_lu_oracle() {
             }
         }
     }
+    let mean_w = w_tot / ws.len() as f64;
     for i in 0..k {
-        a[(i, i)] += ridge;
+        a[(i, i)] += ridge * mean_w;
     }
     let beta = a.partial_piv_lu().solve(&b);
     let intercept = y_mean - (0..k).map(|j| beta[(j, 0)] * x_mean[j]).sum::<f64>();
@@ -116,7 +117,8 @@ fn standardized_ridge_oracle(
     for v in &mut s {
         *v = v.sqrt();
     }
-    let pen = ridge / w_tot;
+    let mean_w = w_tot / ws.len() as f64;
+    let pen = ridge / (w_tot / mean_w);
     let mut a = Mat::<f64>::zeros(k, k);
     let mut b = Mat::<f64>::zeros(k, 1);
     for ((x, &y), &w) in xs.iter().zip(ys).zip(ws) {
@@ -422,5 +424,136 @@ proptest! {
             }
         }
         prop_assert!(lc.sound());
+    }
+}
+
+/// End-to-end weight-scale invariance (`c = 1e-6` and `c = 1e6`) across tree
+/// and rule learners backed by [`LeafLinear`]: `HoeffdingTreeRegressor` (both
+/// ridge and perceptron leaves), `AmRules`, and `ArfRegressor`.
+#[test]
+fn leaf_linear_models_are_weight_scale_invariant_end_to_end() {
+    use rheon_core::{AmRules, AmRulesCfg, ArfRegressor, ArfRegressorCfg};
+
+    let mut s = 0x1234_ABCD_5678_u64;
+    let rows: Vec<([f64; 3], f64, f64)> = (0..60)
+        .map(|i| {
+            let x = [lcg(&mut s) * 2.0, lcg(&mut s) * 2.0, lcg(&mut s) * 2.0];
+            let y = 1.0 + 2.5 * x[0] - 1.5 * x[1] + 0.5 * x[2] + 0.05 * lcg(&mut s);
+            let w = 0.5 + 0.5 * f64::from((i as u32) % 4);
+            (x, y, w)
+        })
+        .collect();
+    let probe = [0.6, -0.4, 0.3];
+
+    // 1. HoeffdingTreeRegressor (Ridge & Perceptron, Model prediction)
+    for kind in [LeafLinearKind::Ridge, LeafLinearKind::Perceptron] {
+        let build = || {
+            HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+                n_features: 3,
+                n_targets: 1,
+                grace_period: 1e9, // isolate leaf-learner invariance cleanly
+                leaf_prediction: RegLeafPrediction::Model,
+                leaf_model: LeafLinearCfg {
+                    kind,
+                    ridge: 2.0,
+                    learning_rate: 0.05,
+                    l2: 0.1,
+                    standardize: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let run = |scale: f64| {
+            let mut m = build();
+            for &(x, y, w) in &rows {
+                m.step(&x, &[Some(y)], 1.0, w * scale);
+            }
+            m.predict(&probe, 1.0).pred[0]
+        };
+        let base = run(1.0);
+        for scale in [1e-6, 1e6] {
+            let got = run(scale);
+            assert!(
+                (got - base).abs() <= 1e-10 * (1.0 + base.abs()),
+                "HTR {kind:?} scale={scale:e}: got={got}, base={base}"
+            );
+        }
+    }
+
+    // 2. AmRules (Ridge & Perceptron default rule)
+    for kind in [LeafLinearKind::Ridge, LeafLinearKind::Perceptron] {
+        let build = || {
+            AmRules::new(AmRulesCfg {
+                n_features: 3,
+                n_targets: 1,
+                n_min: 1e9,
+                pred_type: RegLeafPrediction::Model,
+                pred_model: LeafLinearCfg {
+                    kind,
+                    ridge: 2.0,
+                    learning_rate: 0.05,
+                    l2: 0.1,
+                    standardize: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let run = |scale: f64| {
+            let mut m = build();
+            for &(x, y, w) in &rows {
+                m.step(&x, &[Some(y)], 1.0, w * scale);
+            }
+            m.predict(&probe, 1.0).pred[0]
+        };
+        let base = run(1.0);
+        for scale in [1e-6, 1e6] {
+            let got = run(scale);
+            assert!(
+                (got - base).abs() <= 1e-10 * (1.0 + base.abs()),
+                "AmRules {kind:?} scale={scale:e}: got={got}, base={base}"
+            );
+        }
+    }
+
+    // 3. ArfRegressor (Ridge & Perceptron leaves)
+    for kind in [LeafLinearKind::Ridge, LeafLinearKind::Perceptron] {
+        let build = || {
+            ArfRegressor::new(ArfRegressorCfg {
+                n_features: 3,
+                n_targets: 1,
+                n_models: 3,
+                grace_period: 1e9,
+                leaf_prediction: RegLeafPrediction::Model,
+                leaf_model: LeafLinearCfg {
+                    kind,
+                    ridge: 2.0,
+                    learning_rate: 0.05,
+                    l2: 0.1,
+                    standardize: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let run = |scale: f64| {
+            let mut m = build();
+            for &(x, y, w) in &rows {
+                m.step(&x, &[Some(y)], 1.0, w * scale);
+            }
+            m.predict(&probe, 1.0).pred[0]
+        };
+        let base = run(1.0);
+        for scale in [1e-6, 1e6] {
+            let got = run(scale);
+            assert!(
+                (got - base).abs() <= 1e-10 * (1.0 + base.abs()),
+                "ArfRegressor {kind:?} scale={scale:e}: got={got}, base={base}"
+            );
+        }
     }
 }

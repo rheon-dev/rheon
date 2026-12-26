@@ -2129,6 +2129,69 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`ew_class` eliminates `O(p)` NIW prior covariance inflation on full and
+  diagonal Gaussian predictive densities.** Under `covariance_type="full"`, the
+  NIW prior previously set `nu_0 = k + 2` and `Psi_0 = (k + 2) * tau_c * P`,
+  whose prior covariance expectation `Psi_0 / (nu_0 - k - 1) = (k + 2) * tau_c
+  * P` inflated the prior variance by `k + 2` (`52x` at `k = 50`), penalizing a
+  small class drawn from the same distribution by `-12.97` nats at typical
+  draws (`||x||^2 = k`) and `-20.99` nats at the origin. The prior now sets
+  `nu_0 = 2k + 2` and `Psi_0 = (k + 1) * tau_c * P` (`E[Sigma] = tau_c * P`
+  for every `k >= 1`, predictive Student-t degrees of freedom `nu = n + k + 2`),
+  matching `covariance_type="diag"` (`nu_0 = 4, Psi_0 = 2 * tau_c * P, nu = n
+  + 3`) identically at `k = 1`, with pooled within-class scatter debiased by
+  `N / max(N - C_active, 1)` while keeping `precision_prior` unscaled. At
+  `k = 50` (`n_0 = 5` vs `n_1 = 500`), the population log-likelihood gap drops
+  from `-12.97` to `-0.45` nats at `||x||^2 = k` (and from `-13.45` to `-4.77`
+  nats on empirical `N(0, I_50)` draws, matching the irreducible `-4.51`-nat
+  mean-estimation Bayes factor). Moves: `ew_class.class`, `ew_class.p_*`.
+
+- **Linear tree and rule leaves normalize steps and ridge penalties by each
+  leaf's running mean single-row weight (`own_size`).** `PerceptronLeaf` and
+  `RidgeLeaf` (shared by `hoeffding_tree_regressor`, `hat_regressor`,
+  `arf_regressor`, `amrules`, and `online_bagging_regressor`) previously
+  applied raw row weights to proximal/SGD steps, standardized variance
+  denominators, and ridge penalties. Each leaf now tracks its running mean
+  single-row weight `m` (preserving Poisson resampling multiplicity via
+  `w2_row / w`), making all five learners invariant to uniform positive weight
+  rescaling (`2^+-10` bit-identical in `test_unit_sweep.py`). Per-leaf packed
+  state accounting increases by 8 bytes (`88 + 24k` standardized perceptron,
+  `72 + 8k` raw perceptron, `80 + 32k + 4k(k + 1)` ridge); on `arf_regressor`'s
+  50-seed drift grid under the default 256 KiB forest cap, mean tail MAE stays
+  `0.193` against river's `0.61` and `p95` stays `0.274` (`0.272` before), while
+  one seed's cap boundary shifts `worst` from `0.2805` to `0.3236`. Saved
+  pre-76 states load with `own_size = 1.0`, continuing unit-weight streams to
+  the bit and non-unit weighted streams under the normalized rule (Rule 5
+  Exception 116). Moves: `hoeffding_tree_regressor.pred_*`,
+  `hoeffding_tree_regressor.resid_*`.
+
+- **`hmm` switching regressions normalize priors by the stream's decayed mean
+  row weight.** `precision_prior`, `prior_rows`, and `transition_prior` in
+  switching-regression HMMs now scale by `own_size`, so scaling every row's
+  weight by any positive constant leaves regime probabilities, regression
+  coefficients, and predictions invariant across warm-up, online learning, and
+  state restore.
+
+- **`dynamic_factor` Kalman covariance update avoids high-SNR digit
+  cancellation.** The filter update now writes `P_ff = S^-1` and
+  `P_{lag,f} = G_lag * S^-1` directly instead of subtracting
+  `P^- - G * (P^-_ff - S^-1) * G^T`, preserving positive-definiteness and
+  full precision against 100-digit exact Joseph updates even at `s2 = 1e-16`
+  where the subtraction form lost all digits.
+
+- **Diagonal covariance (`ew_cov` / `ew_class` with `covariance_type="diag"`)
+  preserves Kish effective sample size across deep decay gaps.** `EwCovDiag`
+  now stores squared weights in exponent-scaled `KishSum` (matching full
+  `EwCov`), so `n_kish()` matches `EwCov::n_kish()` to the bit across >600
+  half-lives of idle decay instead of underflowing to `0.0` and collapsing to
+  `1.0`. Pre-76 states load cleanly and continue to the bit.
+
+- **Defensive polish in `glm` refusals and `rheon-polars` atomic state writes.**
+  `glm`'s `emit_se_eta` refusal now names all four gated links (`log`, `logit`,
+  `probit`, or `cloglog`), and atomic state-file temp cleanup keys its
+  already-cleared directory cache by parent directory rather than full file
+  path so long-lived daemons writing distinct filenames hold bounded memory.
+
 - **Saved-bank load notes no longer name settings that do not exist.** When a
   saved bank carries a moved internal pin with no spec keyword (bandit scaling,
   initial refit rule, default conformal p-value window span, diagnostic memory

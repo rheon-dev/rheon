@@ -47,10 +47,10 @@ fn moments(v: &[(f64, f64)]) -> (f64, f64, f64) {
     (w, m, s)
 }
 
-/// `sqrt(S / (W - 1))` where `W > 1` and `S > 0`, else 0.
-fn sd_of(s: f64, w: f64) -> f64 {
-    if w > 1.0 && s > 0.0 {
-        (s / (w - 1.0)).sqrt()
+/// `sqrt(S / (W - u))` where `W > u` and `S > 0`, else 0.
+fn sd_of(s: f64, w: f64, u: f64) -> f64 {
+    if w > u && s > 0.0 {
+        (s / (w - u)).sqrt()
     } else {
         0.0
     }
@@ -79,12 +79,13 @@ fn the_standardized_perceptron_takes_the_proximal_step() {
         let past = &rows[..t];
         let z_and_scale = (!past.is_empty()).then(|| {
             let (n, my, sy) = moments(&past.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>());
-            let y_sd = sd_of(sy, n);
+            let u = n / past.len() as f64;
+            let y_sd = sd_of(sy, n, u);
             let z: Vec<f64> = (0..k)
                 .map(|j| {
                     let col: Vec<_> = past.iter().map(|r| (r.0[j], r.2)).collect();
                     let (n, m, s) = moments(&col);
-                    let sd = sd_of(s, n);
+                    let sd = sd_of(s, n, u);
                     if sd > 0.0 { (x[j] - m) / sd } else { 0.0 }
                 })
                 .collect();
@@ -98,11 +99,12 @@ fn the_standardized_perceptron_takes_the_proximal_step() {
             if *y_sd > 0.0 {
                 let err = (y - my) / y_sd - z_hat;
                 let norm2 = 1.0 + z.iter().map(|v| v * v).sum::<f64>();
-                let ew = 2.0 * lr * w;
                 // Cut to the row's own target, read in the spread it leaves.
                 let after = &rows[..=t];
                 let (n, _, sy) = moments(&after.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>());
-                let reach = sd_of(sy, n) / y_sd * (ew / (1.0 + ew * norm2)) * norm2;
+                let u_after = n / after.len() as f64;
+                let ew = 2.0 * lr * (w / u_after);
+                let reach = sd_of(sy, n, u_after) / y_sd * (ew / (1.0 + ew * norm2)) * norm2;
                 let step = ew / (1.0 + ew * norm2) / reach.max(1.0) * err;
                 bias += step;
                 for (wj, zj) in weights.iter_mut().zip(z) {
@@ -179,7 +181,8 @@ fn the_raw_perceptron_takes_the_sgd_step() {
         if t > 0 {
             assert!(close(leaf.predict(&x).unwrap(), y_hat, 1e-9), "{t}");
         }
-        let g = (2.0 * (y_hat - y) * w).clamp(-1e12, 1e12);
+        let u = (total + w) / (t + 1) as f64;
+        let g = (2.0 * (y_hat - y) * (w / u)).clamp(-1e12, 1e12);
         bias -= lr * g;
         for j in 0..k {
             weights[j] -= lr * (g * x[j] + l2 * weights[j]);
@@ -237,13 +240,15 @@ fn the_raw_step_stays_finite_at_the_input_bound() {
 /// constant feature moves no weight.
 #[test]
 fn the_standardizing_guards() {
-    assert_eq!(PerceptronLeaf::std_of(2.0, 1.0), 0.0);
-    assert_eq!(PerceptronLeaf::std_of(2.0, 0.5), 0.0);
-    assert_eq!(PerceptronLeaf::std_of(0.0, 3.0), 0.0);
-    assert_eq!(PerceptronLeaf::std_of(-1.0, 3.0), 0.0);
-    assert_eq!(PerceptronLeaf::std_of(8.0, 3.0), 2.0);
-    assert_eq!(PerceptronLeaf::std_of(f64::INFINITY, 3.0), 0.0);
-    assert_eq!(PerceptronLeaf::std_of(f64::MIN_POSITIVE, 1e300), 0.0);
+    assert_eq!(PerceptronLeaf::std_of(2.0, 1.0, 1.0), 0.0);
+    assert_eq!(PerceptronLeaf::std_of(2.0, 0.5, 1.0), 0.0);
+    assert_eq!(PerceptronLeaf::std_of(0.0, 3.0, 1.0), 0.0);
+    assert_eq!(PerceptronLeaf::std_of(-1.0, 3.0, 1.0), 0.0);
+    assert_eq!(PerceptronLeaf::std_of(8.0, 3.0, 1.0), 2.0);
+    let sc = 2f64.powi(-20);
+    assert_eq!(PerceptronLeaf::std_of(8.0 * sc, 3.0 * sc, sc), 2.0);
+    assert_eq!(PerceptronLeaf::std_of(f64::INFINITY, 3.0, 1.0), 0.0);
+    assert_eq!(PerceptronLeaf::std_of(f64::MIN_POSITIVE, 1e300, 1.0), 0.0);
     // A constant target keeps the mean, with no weights moved.
     let cfg = LeafLinearCfg::default();
     let mut leaf = PerceptronLeaf::new(1, true);
@@ -328,7 +333,8 @@ fn closed_ridge(
                 / w
         })
         .collect();
-    let pen = ridge / w;
+    let mean_w = w / rows.len() as f64;
+    let pen = ridge / (w / mean_w);
     let spread = |i: usize| standardize && c[i * k + i] > 1e-24;
     let d: Vec<f64> = (0..k)
         .map(|i| {
@@ -446,14 +452,17 @@ fn a_fit_that_cannot_be_made_is_the_mean() {
     none.update(&[], 2.0, 1.0, &cfg);
     none.update(&[], 4.0, 1.0, &cfg);
     assert_eq!(none.predict(&[]), Some(3.0));
-    // A penalty of `ridge / W` past the doubles.
+    // A penalty of `ridge / (W / own_size)` past the doubles.
     let tiny = LeafLinearCfg {
         ridge: 1e200,
         ..cfg.clone()
     };
     let mut leaf = RidgeLeaf::new(1);
-    leaf.update(&[1.0], 2.0, 1e-200, &tiny);
-    leaf.update(&[2.0], 4.0, 1e-200, &tiny);
+    leaf.update(&[1.0], 2.0, 1.0, &tiny);
+    leaf.update(&[2.0], 4.0, 1.0, &tiny);
+    leaf.w_sum = 1e-200;
+    leaf.own_size = 1.0;
+    leaf.solve_fit(&tiny);
     assert_eq!(leaf.coef, [0.0]);
     assert_eq!(leaf.intercept, leaf.y_mean);
 }
@@ -667,9 +676,9 @@ fn the_leaf_bytes() {
         ..LeafLinearCfg::default()
     };
     use LeafLinearKind::{Perceptron, Ridge};
-    assert_eq!(c(Perceptron, true).leaf_bytes(3), 80 + 24 * 3);
-    assert_eq!(c(Perceptron, false).leaf_bytes(3), 64 + 8 * 3);
-    assert_eq!(c(Ridge, true).leaf_bytes(3), 72 + 32 * 3 + 8 * 6);
+    assert_eq!(c(Perceptron, true).leaf_bytes(3), 88 + 24 * 3);
+    assert_eq!(c(Perceptron, false).leaf_bytes(3), 72 + 8 * 3);
+    assert_eq!(c(Ridge, true).leaf_bytes(3), 80 + 32 * 3 + 8 * 6);
     assert_eq!(
         LeafQuantileCfg {
             relative_accuracy: 0.02,
@@ -1265,9 +1274,9 @@ fn a_row_of_enormous_weight_takes_the_limit_step() {
     let (bias, weight) = (leaf.bias, leaf.weights[0]);
     let (x, y) = (1e150, 30.0);
     leaf.update(&[x], y, 1e300, &cfg);
-    let z = (x - x_mean) / sd_of(x_s, w_sum);
+    let z = (x - x_mean) / sd_of(x_s, w_sum, 1.0);
     let norm2 = 1.0 + z * z;
-    let err = (y - y_mean) / sd_of(y_s, w_sum) - (bias + weight * z);
+    let err = (y - y_mean) / sd_of(y_s, w_sum, 1.0) - (bias + weight * z);
     let step = err / norm2;
     assert!(close(leaf.bias, bias + step, 1e-12), "{}", leaf.bias);
     assert!(
@@ -1295,11 +1304,11 @@ fn a_feature_of_no_spread_takes_no_step_when_it_moves() {
     let (y_mean, y_s) = (leaf.y_mean, leaf.y_s);
     let (x, y) = (5.0, 6.0);
     leaf.update(&[x, 9.0], y, 1.0, &cfg);
-    let z = (x - x_mean) / sd_of(x_s, w_sum);
-    let err = (y - y_mean) / sd_of(y_s, w_sum) - (bias + w0 * z);
+    let z = (x - x_mean) / sd_of(x_s, w_sum, 1.0);
+    let err = (y - y_mean) / sd_of(y_s, w_sum, 1.0) - (bias + w0 * z);
     // The row widens the spread by more than its step leaves of the residual,
     // so the step is cut to the row's own target.
-    let step = sd_of(y_s, w_sum) / sd_of(leaf.y_s, leaf.w_sum) / (1.0 + z * z) * err;
+    let step = sd_of(y_s, w_sum, 1.0) / sd_of(leaf.y_s, leaf.w_sum, 1.0) / (1.0 + z * z) * err;
     assert!(step.abs() < err.abs() / (2.0 + z * z));
     assert!(close(leaf.bias, bias + step, 1e-12), "{}", leaf.bias);
     assert!(close(leaf.weights[0], w0 + step * z, 1e-12));

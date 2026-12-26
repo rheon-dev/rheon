@@ -38,8 +38,10 @@ pub struct EwCovDiag {
     k: usize,
     /// EW sum of weights (the `n_eff` count), as [`EwCov`]'s.
     w_sum: f64,
-    /// EW sum of squared weights under `lam²`, as [`EwCov`]'s.
-    q_sum: Option<f64>,
+    /// EW sum of squared weights under `lam²`, kept beside its power-of-four
+    /// scale as [`EwCov`]'s ([`crate::sqsum::KishSum`]).
+    #[serde(default)]
+    q_sum: crate::sqsum::KishSum,
     /// Product of every decay applied so far.
     prior_scale: f64,
     /// EW means, length `k`.
@@ -67,13 +69,13 @@ pub struct EwCovDiag {
     q_lo: Option<f64>,
 }
 
-/// The sum of squared weights' add, `λ² Q + w²`, with its low part where
-/// one is kept.
-#[inline]
-fn add_square(q: &mut f64, lo: &mut Option<f64>, lam: f64, w: f64) {
+/// The sum of squared weights' add, `λ² Q + w²`, at its own power-of-four
+/// scale with its low part where one is kept, as [`EwCov`]'s.
+#[inline(always)]
+fn add_square(q: &mut f64, s: &mut i32, lo: &mut Option<f64>, lam: f64, w: f64) {
     match lo {
-        None => *q = lam * lam * *q + w * w,
-        Some(lo) => crate::sqsum::add_pair_plain(q, lo, lam, w),
+        None => crate::sqsum::add(q, s, lam, w),
+        Some(lo) => crate::sqsum::add_pair(q, s, lo, lam, w),
     }
 }
 
@@ -90,7 +92,7 @@ impl EwCovDiag {
         Ok(Self {
             k,
             w_sum: 0.0,
-            q_sum: Some(0.0),
+            q_sum: crate::sqsum::KishSum::of(Some(0.0)),
             q_lo: None,
             prior_scale: 1.0,
             m: vec![0.0; k],
@@ -114,7 +116,7 @@ impl EwCovDiag {
             w_sum,
             // Unknown behind a given weight, as in `from_moments` (review
             // 584, M11-11 (f)).
-            q_sum: (w_sum <= 0.0).then_some(0.0),
+            q_sum: crate::sqsum::KishSum::of((w_sum <= 0.0).then_some(0.0)),
             q_lo: None,
             prior_scale: 1.0,
             m: means.to_vec(),
@@ -155,7 +157,7 @@ impl EwCovDiag {
         ew.w_sum = w_sum;
         // Unknown squared weights, as [`EwCov::from_moments`] says.
         if w_sum > 0.0 {
-            ew.q_sum = None;
+            ew.q_sum = crate::sqsum::KishSum::of(None);
         }
         ew.m.copy_from_slice(means);
         ew.v.copy_from_slice(variances);
@@ -171,8 +173,8 @@ impl EwCovDiag {
         Self {
             k,
             w_sum: cov.w_sum,
-            q_sum: cov.q_sum(),
-            q_lo: cov.q_lo(),
+            q_sum: cov.q_sum,
+            q_lo: cov.q_lo,
             prior_scale: cov.prior_scale,
             m: cov.m.clone(),
             v: (0..k).map(|i| cov.c.get(k, i, i)).collect(),
@@ -220,8 +222,9 @@ impl EwCovDiag {
             && non_neg(self.prior_scale)
             && non_neg(self.precision_prior)
             && non_neg(self.precision_scale)
-            && self.q_sum.is_none_or(non_neg)
+            && self.q_sum.q.is_none_or(non_neg)
             && self.q_lo.is_none_or(f64::is_finite)
+            && crate::sqsum::scale_fits(self.q_sum.s)
     }
 
     #[inline]
@@ -229,17 +232,35 @@ impl EwCovDiag {
         self.w_sum
     }
 
+    /// Kish's effective sample size, `(Σw)² / Σw²`, read at the sum's own
+    /// scale as [`EwCov::n_kish`].
+    #[inline]
+    pub fn n_kish(&self) -> Option<f64> {
+        let s = self.q_sum.s;
+        self.q_sum
+            .q
+            .and_then(|q| crate::sqsum::count(self.w_sum, q, s))
+    }
+
     /// `Σw²` behind these moments, as [`EwCov::q_sum`].
     #[inline]
     pub fn q_sum(&self) -> Option<f64> {
-        self.q_sum
+        let s = self.q_sum.s;
+        self.q_sum.q.map(|q| crate::sqsum::value(q, s))
     }
 
-    /// What [`Self::q_sum`]'s adds left out, as [`EwCov::q_lo`].
+    /// [`Self::q_sum`] in parts, `(q, s)` of `q · 4^s`, as [`EwCov::q_parts`].
+    #[inline]
+    pub(crate) fn q_parts(&self) -> Option<(f64, i32)> {
+        self.q_sum.q.map(|q| (q, self.q_sum.s))
+    }
+
+    /// What [`Self::q_sum`]'s adds left out, at its scale, as [`EwCov::q_lo`].
     #[inline]
     pub fn q_lo(&self) -> Option<f64> {
-        self.q_sum?;
-        self.q_lo
+        self.q_sum.q?;
+        let s = self.q_sum.s;
+        self.q_lo.map(|lo| crate::sqsum::value(lo, s))
     }
 
     /// [`EwCov::keep_square_lo`].
@@ -367,8 +388,9 @@ impl EwCovDiag {
             self.precision_scale * a
         };
         self.w_sum = w_new;
-        if let Some(q) = self.q_sum.as_mut() {
-            add_square(q, &mut self.q_lo, lam, w);
+        let crate::sqsum::KishSum { q, s } = &mut self.q_sum;
+        if let Some(q) = q.as_mut() {
+            add_square(q, s, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -376,11 +398,9 @@ impl EwCovDiag {
     /// Age the accumulator without adding data, as [`EwCov::decay`].
     pub fn decay(&mut self, lam: f64) {
         self.w_sum *= lam;
-        if let Some(q) = self.q_sum.as_mut() {
-            *q *= lam * lam;
-            if let Some(lo) = self.q_lo.as_mut() {
-                *lo *= lam * lam;
-            }
+        let crate::sqsum::KishSum { q, s } = &mut self.q_sum;
+        if let Some(q) = q.as_mut() {
+            add_square(q, s, &mut self.q_lo, lam, 0.0);
         }
         self.prior_scale *= lam;
     }
@@ -412,8 +432,9 @@ impl EwCovDiag {
             }
         }
         self.w_sum = w_new;
-        if let Some(q) = self.q_sum.as_mut() {
-            add_square(q, &mut self.q_lo, lam, w);
+        let crate::sqsum::KishSum { q, s } = &mut self.q_sum;
+        if let Some(q) = q.as_mut() {
+            add_square(q, s, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -453,8 +474,9 @@ impl EwCovDiag {
             self.precision_scale * a
         };
         self.w_sum = w_new;
-        if let Some(q) = self.q_sum.as_mut() {
-            add_square(q, &mut self.q_lo, lam, w);
+        let crate::sqsum::KishSum { q, s } = &mut self.q_sum;
+        if let Some(q) = q.as_mut() {
+            add_square(q, s, &mut self.q_lo, lam, w);
         }
         self.prior_scale *= lam;
     }
@@ -470,7 +492,7 @@ impl EwCovDiag {
         self.m_lo.resize(self.k, 0.0);
         self.v.copy_from_slice(variances);
         self.w_sum = w_sum;
-        self.q_sum = q_sum;
+        self.q_sum = crate::sqsum::KishSum::of(q_sum);
         self.q_lo = self.q_lo.map(|_| 0.0);
         self.runs.forget();
     }
@@ -537,7 +559,7 @@ impl EwCovDiag {
         self.m_lo.fill(0.0);
         self.v.copy_from_slice(variances);
         self.w_sum = w_sum;
-        self.q_sum = q_sum;
+        self.q_sum = crate::sqsum::KishSum::of(q_sum);
         // A window's view: no snapshot is taken of it.
         self.q_lo = None;
     }
@@ -581,6 +603,12 @@ mod tests {
             diag.q_sum().map(f64::to_bits),
             cov.q_sum().map(f64::to_bits)
         );
+        assert_eq!(
+            diag.n_kish().map(f64::to_bits),
+            cov.n_kish().map(f64::to_bits),
+            "{what}: n_kish"
+        );
+        assert_eq!(diag.q_parts(), cov.q_parts(), "{what}: q_parts");
     }
 
     /// The diagonal accumulator is the full one's diagonal to the bit, every
@@ -685,6 +713,83 @@ mod tests {
         assert!(EwCovDiag::with_precision_prior(k, 0.0).is_err());
         assert!(EwCovDiag::with_precision_prior(k, f64::INFINITY).is_err());
         assert!(diag.has_shape(3) && !diag.has_shape(2));
+    }
+
+    /// Across more than 600 half-lives of pure decay (past the 537-half-life
+    /// threshold where plain `lam^2 * q` underflows to `0.0`), `EwCovDiag`
+    /// preserves its exponent-scaled `KishSum` and matches `EwCov::n_kish()`
+    /// to the bit without collapsing to `1.0`, including across serde roundtrip
+    /// and with `keep_square_lo()` enabled.
+    #[test]
+    fn long_gap_decay_keeps_kish_matching_ewcov_to_the_bit() {
+        for keep_lo in [false, true] {
+            let mut cov = EwCov::with_precision_prior(2, 0.25).unwrap();
+            let mut diag = EwCovDiag::with_precision_prior(2, 0.25).unwrap();
+            if keep_lo {
+                cov.keep_square_lo();
+                diag.keep_square_lo();
+            }
+            for i in 0..10 {
+                let x = [f64::from(i) * 0.5, -f64::from(i) * 0.25];
+                let w = 1.0 + 0.1 * f64::from(i % 4);
+                cov.update(&x, 1.0, w);
+                diag.update(&x, 1.0, w);
+            }
+            let n_before = diag.n_kish().expect("n_kish before gap");
+            assert!(n_before > 9.0, "expected ~10 rows, got {n_before}");
+            assert_eq!(n_before.to_bits(), cov.n_kish().unwrap().to_bits());
+
+            // Decay by 650 half-lives (`lam = 2^-650`, `lam^2` underflows to 0).
+            let lam = libm::exp2(-650.0);
+            assert_eq!(lam * lam, 0.0, "lam^2 must underflow to 0.0");
+            cov.decay(lam);
+            diag.decay(lam);
+            assert!(diag.n_eff() > 0.0);
+            assert_eq!(diag.q_sum(), Some(0.0));
+            assert_eq!(
+                diag.n_kish().map(f64::to_bits),
+                cov.n_kish().map(f64::to_bits)
+            );
+            let n_after = diag.n_kish().expect("n_kish after 650 half-lives");
+            assert!(
+                (n_after / n_before - 1.0).abs() < 1e-12,
+                "n_kish collapsed across 650 half-lives: before={n_before}, after={n_after}"
+            );
+            assert_eq!(diag.q_parts(), cov.q_parts());
+            assert_eq!(diag, EwCovDiag::of(&cov));
+
+            // Serde roundtrip preserves scaled KishSum and `n_kish` to the bit.
+            let bytes = rmp_serde::to_vec_named(&diag).unwrap();
+            let loaded: EwCovDiag = rmp_serde::from_slice(&bytes).unwrap();
+            assert_eq!(loaded, diag);
+            assert!(loaded.has_valid_weights());
+            assert_eq!(
+                loaded.n_kish().map(f64::to_bits),
+                cov.n_kish().map(f64::to_bits)
+            );
+        }
+
+        // Extreme tiny weights (`1e-100`) with `keep_square_lo()` exercise
+        // `q_lo()` scaling (`s != 0`) and match `EwCov` to the bit.
+        let mut cov = EwCov::with_precision_prior(2, 0.25).unwrap();
+        let mut diag = EwCovDiag::with_precision_prior(2, 0.25).unwrap();
+        cov.keep_square_lo();
+        diag.keep_square_lo();
+        for w in [1e-100, 1e-110, 3e-100] {
+            cov.update(&[1.0, 2.0], 1.0, w);
+            diag.update(&[1.0, 2.0], 1.0, w);
+        }
+        assert_ne!(diag.q_parts().unwrap().1, 0);
+        assert_eq!(
+            diag.q_sum().map(f64::to_bits),
+            cov.q_sum().map(f64::to_bits)
+        );
+        assert_eq!(diag.q_lo().map(f64::to_bits), cov.q_lo().map(f64::to_bits));
+        assert_eq!(
+            diag.n_kish().map(f64::to_bits),
+            cov.n_kish().map(f64::to_bits)
+        );
+        assert_eq!(diag, EwCovDiag::of(&cov));
     }
 }
 

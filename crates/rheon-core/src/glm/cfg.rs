@@ -161,7 +161,8 @@ impl GlmCfg {
     }
 
     /// Whether the gate reads the error of the linear predictor: under
-    /// `standardize = true` beside an intercept, with the log or logit link.
+    /// `standardize = true` beside an intercept, with the log, logit, probit
+    /// or cloglog link.
     pub fn uses_gate(&self) -> bool {
         self.keeps_means() && self.link.defined_at_zero()
     }
@@ -354,7 +355,7 @@ impl GlmCfg {
             no.refuse(
                 "glm: emit_se_eta emits the standard error that decides which predictions are \
                  withheld, which is read only under standardize=True beside an intercept with \
-                 the log or logit link. Set those, or leave emit_se_eta out.",
+                 the log, logit, probit or cloglog link. Set those, or leave emit_se_eta out.",
             );
         }
         if self.se_gate == GlmSeGate::Probability {

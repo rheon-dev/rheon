@@ -256,12 +256,26 @@ pub fn update(
         *ai += d;
     }
     let uq: f64 = w.u.iter().zip(&w.su).map(|(a, b)| a * b).sum();
-    // P −= G D Gᵀ, D = P⁻_ff − S⁻¹.
+    // Current-factor block: P_ff = S⁻¹ directly (avoids P⁻_ff − (P⁻_ff − S⁻¹) cancellation).
+    for i in 0..r {
+        for j in 0..r {
+            p[i * m + j] = w.sinv[i * r + j];
+        }
+    }
+    // Lag-by-current cross block: P_{lag,f} = G_lag S⁻¹ (and symmetric transpose).
+    for i in r..m {
+        for j in 0..r {
+            let v: f64 = (0..r).map(|k| w.g[i * r + k] * w.sinv[k * r + j]).sum();
+            p[i * m + j] = v;
+            p[j * m + i] = v;
+        }
+    }
+    // Lag-by-lag block: P_{lag,lag} −= G_lag (P⁻_ff − S⁻¹) G_lagᵀ.
     w.d.clear();
     w.d.extend(w.pff.iter().zip(&w.sinv).map(|(a, b)| a - b));
     lin::mul(&w.g, &w.d, m, r, r, &mut w.gd);
-    for i in 0..m {
-        for j in 0..m {
+    for i in r..m {
+        for j in r..m {
             let v: f64 = (0..r).map(|k| w.gd[i * r + k] * w.g[j * r + k]).sum();
             p[i * m + j] -= v;
         }

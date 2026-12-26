@@ -63,7 +63,7 @@
 //!    entries) and solves the centered ridge normal equations via jittered
 //!    Cholesky:
 //!    ```text
-//!    (C_xx + (ridge / W) * I) * beta = C_xy,    intercept = mean_y - beta^T mean_x
+//!    (C_xx + (ridge / (W / own_size)) * I) * beta = C_xy,    intercept = mean_y - beta^T mean_x
 //!    ```
 //!    (or in standardized correlation coordinates when `standardize = true`,
 //!    rescaling `beta_j = beta_z_j / sd_j` while zeroing constant features).
@@ -117,16 +117,16 @@ pub const LEAF_QUANTILE_DEFAULT_RELATIVE_ACCURACY: f64 = 0.02;
 const RAW_GRAD_CLIP: f64 = 1e12;
 
 /// Packed base bytes of a [`PerceptronLeaf`] with standardization enabled
-/// (`w_sum`, `bias`, `y_mean`, `y_s`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const PERCEPTRON_STD_HEADER_BYTES: u64 = 80;
+/// (`w_sum`, `bias`, `y_mean`, `y_s`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_STD_HEADER_BYTES: u64 = 88;
 
 /// Packed base bytes of an unstandardized [`PerceptronLeaf`]
-/// (`w_sum`, `bias`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const PERCEPTRON_RAW_HEADER_BYTES: u64 = 64;
+/// (`w_sum`, `bias`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_RAW_HEADER_BYTES: u64 = 72;
 
 /// Packed base bytes of a [`RidgeLeaf`]
-/// (`w_sum`, `y_mean`, `intercept`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const RIDGE_HEADER_BYTES: u64 = 72;
+/// (`w_sum`, `y_mean`, `intercept`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const RIDGE_HEADER_BYTES: u64 = 80;
 
 /// Packed base bytes of a [`LeafQuantiles`] sketch header.
 const LEAF_QUANTILE_HEADER_BYTES: u64 = 64;
@@ -365,6 +365,45 @@ impl LeafQuantileCfg {
     }
 }
 
+fn default_unit_size() -> f64 {
+    1.0
+}
+
+fn is_unit_size(v: &f64) -> bool {
+    *v == 1.0
+}
+
+/// Running mean single-copy row weight after adding total weight `w` composed
+/// of copies each weighing `row_w` (`w = k * row_w`, `w2 = k * row_w^2` under
+/// Poisson resampling). For a single row (`row_w == w`), agrees with
+/// [`crate::own_size::after`] to the bit; for resampled copies (`k > 1`),
+/// tracks the single-row weight `row_w` so Poisson multiplicity `k` is
+/// preserved (`w / own_size == k` at unit weights) while scaling all input
+/// weights by any positive constant remains invariant.
+#[inline]
+fn own_size_after_copies(m: f64, held: f64, w: f64, row_w: f64) -> f64 {
+    if row_w == m {
+        return m;
+    }
+    if !(row_w > 0.0 && row_w.is_finite()) {
+        return m;
+    }
+    if held.is_nan() || held <= 0.0 {
+        return row_w;
+    }
+    let copies = w / row_w;
+    if !(copies > 0.0 && copies.is_finite()) {
+        return crate::own_size::after(m, held, w);
+    }
+    let count = held / m + copies;
+    let next = m + copies * (row_w - m) / count;
+    if next >= 0.5 * m {
+        next
+    } else {
+        (held + w) / count
+    }
+}
+
 /// Online perceptron leaf (standardized proximal SGD or unstandardized SGD).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct PerceptronLeaf {
@@ -379,6 +418,10 @@ struct PerceptronLeaf {
     y_mean: f64,
     #[serde(default)]
     y_s: f64,
+    /// Running mean row weight ([`crate::own_size`]), keeping step sizes, L2
+    /// shrinkage, and sample standard deviations invariant to weight scaling.
+    #[serde(default = "default_unit_size", skip_serializing_if = "is_unit_size")]
+    own_size: f64,
 }
 
 impl PerceptronLeaf {
@@ -399,6 +442,7 @@ impl PerceptronLeaf {
             },
             y_mean: 0.0,
             y_s: 0.0,
+            own_size: 1.0,
         }
     }
 
@@ -408,9 +452,9 @@ impl PerceptronLeaf {
     }
 
     #[inline]
-    fn std_of(s: f64, w_sum: f64) -> f64 {
-        if w_sum > 1.0 && s > 0.0 {
-            let v = s / (w_sum - 1.0);
+    fn std_of(s: f64, w_sum: f64, own_size: f64) -> f64 {
+        if w_sum > own_size && s > 0.0 {
+            let v = s / (w_sum - own_size);
             if v.is_finite() && v > 0.0 {
                 v.sqrt()
             } else {
@@ -424,10 +468,10 @@ impl PerceptronLeaf {
     /// The target's spread once a row of target `y` and weight `w` is
     /// learned: what [`Self::update`]'s own moments come to after it.
     #[inline]
-    fn y_sd_after(&self, y: f64, w: f64) -> f64 {
+    fn y_sd_after(&self, y: f64, w: f64, next_unit: f64) -> f64 {
         let n = sat_add(self.w_sum, w);
         let mean = welford_mean(self.y_mean, y, w / n);
-        Self::std_of(welford_s(self.y_s, self.y_mean, mean, y, w), n)
+        Self::std_of(welford_s(self.y_s, self.y_mean, mean, y, w), n, next_unit)
     }
 
     #[allow(clippy::needless_range_loop)]
@@ -443,13 +487,13 @@ impl PerceptronLeaf {
             }
             return sum.is_finite().then_some(sum);
         }
-        let y_sd = Self::std_of(self.y_s, self.w_sum);
+        let y_sd = Self::std_of(self.y_s, self.w_sum, self.own_size);
         if y_sd == 0.0 {
             return self.y_mean.is_finite().then_some(self.y_mean);
         }
         let mut z_hat = self.bias;
         for j in 0..k {
-            let x_sd = Self::std_of(self.x_s[j], self.w_sum);
+            let x_sd = Self::std_of(self.x_s[j], self.w_sum, self.own_size);
             if x_sd > 0.0 {
                 let zj = (x[j] - self.x_mean[j]) / x_sd;
                 if zj.is_finite() {
@@ -461,14 +505,22 @@ impl PerceptronLeaf {
         pred.is_finite().then_some(pred)
     }
 
-    #[allow(clippy::needless_range_loop)]
+    #[cfg(test)]
     fn update(&mut self, x: &[f64], y: f64, w: f64, cfg: &LeafLinearCfg) {
+        self.update_copies(x, y, w, w, cfg);
+    }
+
+    #[allow(clippy::needless_range_loop)]
+    fn update_copies(&mut self, x: &[f64], y: f64, w: f64, row_w: f64, cfg: &LeafLinearCfg) {
         if w < f64::MIN_POSITIVE {
             return;
         }
+        let next_unit = own_size_after_copies(self.own_size, self.w_sum, w, row_w);
+        let w_rel = w / next_unit;
         let k = self.weights.len();
         if !self.standardized() {
-            // Unstandardized SGD matching river's LinearRegression(SGD(lr), l2=l2).
+            // Unstandardized SGD matching river's LinearRegression(SGD(lr), l2=l2),
+            // normalized by `own_size` so uniform weight scaling leaves fits invariant.
             let y_hat = if self.w_sum > 0.0 {
                 let mut s = self.bias;
                 for j in 0..k {
@@ -478,7 +530,7 @@ impl PerceptronLeaf {
             } else {
                 0.0
             };
-            let raw_g = 2.0 * (y_hat - y) * w;
+            let raw_g = 2.0 * (y_hat - y) * w_rel;
             let loss_grad = if raw_g.is_finite() {
                 raw_g.clamp(-RAW_GRAD_CLIP, RAW_GRAD_CLIP)
             } else if y_hat > y {
@@ -519,6 +571,7 @@ impl PerceptronLeaf {
                 }
             }
             self.w_sum = sat_add(self.w_sum, w);
+            self.own_size = next_unit;
             return;
         }
 
@@ -526,14 +579,14 @@ impl PerceptronLeaf {
         // first row (seed mean only), or predict with pre-row moments then
         // take the exact implicit squared-loss step and update moments.
         if self.w_sum > 0.0 {
-            let y_sd = Self::std_of(self.y_s, self.w_sum);
+            let y_sd = Self::std_of(self.y_s, self.w_sum, self.own_size);
             if y_sd > 0.0 {
                 let y_std = (y - self.y_mean) / y_sd;
                 if y_std.is_finite() {
                     let mut z_hat = self.bias;
                     let mut norm2 = 1.0;
                     for j in 0..k {
-                        let x_sd = Self::std_of(self.x_s[j], self.w_sum);
+                        let x_sd = Self::std_of(self.x_s[j], self.w_sum, self.own_size);
                         if x_sd > 0.0 {
                             let zj = ((x[j] - self.x_mean[j]) / x_sd).clamp(-1e150, 1e150);
                             if zj.is_finite() {
@@ -545,7 +598,7 @@ impl PerceptronLeaf {
                     if z_hat.is_finite() {
                         let err = y_std - z_hat;
                         let eta = 2.0 * cfg.learning_rate;
-                        let ew = eta * w;
+                        let ew = eta * w_rel;
                         // Closed-form implicit SGD step: alpha = ew / (1 + ew * norm2).
                         let alpha = if ew.is_finite() && (ew * norm2).is_finite() {
                             ew / (1.0 + ew * norm2)
@@ -557,7 +610,7 @@ impl PerceptronLeaf {
                         // The step is read in the spread this row leaves: where
                         // that alone carries the prediction past the row's
                         // own target, it is cut to reach it (the module docs).
-                        let reach = self.y_sd_after(y, w) * (alpha * norm2);
+                        let reach = self.y_sd_after(y, w, next_unit) * (alpha * norm2);
                         let alpha = if reach > y_sd {
                             alpha * (y_sd / reach)
                         } else {
@@ -571,7 +624,7 @@ impl PerceptronLeaf {
                             }
                             let shrink = 1.0 + eta * cfg.l2;
                             for j in 0..k {
-                                let x_sd = Self::std_of(self.x_s[j], self.w_sum);
+                                let x_sd = Self::std_of(self.x_s[j], self.w_sum, self.own_size);
                                 let zj = if x_sd > 0.0 {
                                     ((x[j] - self.x_mean[j]) / x_sd).clamp(-1e150, 1e150)
                                 } else {
@@ -601,6 +654,7 @@ impl PerceptronLeaf {
             self.x_s[j] = welford_s(self.x_s[j], m_old, m_new, x[j], w);
         }
         self.w_sum = n_new;
+        self.own_size = next_unit;
     }
 
     fn sound(&self, k: usize, standardize: bool) -> bool {
@@ -609,7 +663,9 @@ impl PerceptronLeaf {
             && self.bias.is_finite()
             && self.y_mean.is_finite()
             && self.y_s.is_finite()
-            && self.y_s >= 0.0)
+            && self.y_s >= 0.0
+            && self.own_size.is_finite()
+            && self.own_size > 0.0)
         {
             return false;
         }
@@ -643,6 +699,10 @@ struct RidgeLeaf {
     /// (empty at the root = zero prior).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     prior_coef: Vec<f64>,
+    /// Running mean row weight ([`crate::own_size`]), scaling `cfg.ridge` into
+    /// the leaf's own weight units so uniform weight scaling leaves fits invariant.
+    #[serde(default = "default_unit_size", skip_serializing_if = "is_unit_size")]
+    own_size: f64,
 }
 
 #[inline]
@@ -667,6 +727,7 @@ impl RidgeLeaf {
             intercept: 0.0,
             coef: vec![0.0; k],
             prior_coef: Vec::new(),
+            own_size: 1.0,
         }
     }
 
@@ -689,6 +750,7 @@ impl RidgeLeaf {
             } else {
                 Vec::new()
             },
+            own_size: 1.0,
         }
     }
 
@@ -703,13 +765,19 @@ impl RidgeLeaf {
         s.is_finite().then_some(s)
     }
 
-    #[allow(clippy::needless_range_loop)]
+    #[cfg(test)]
     fn update(&mut self, x: &[f64], y: f64, w: f64, cfg: &LeafLinearCfg) {
+        self.update_copies(x, y, w, w, cfg);
+    }
+
+    #[allow(clippy::needless_range_loop)]
+    fn update_copies(&mut self, x: &[f64], y: f64, w: f64, row_w: f64, cfg: &LeafLinearCfg) {
         if w < f64::MIN_POSITIVE {
             return;
         }
         let k = self.coef.len();
         if self.w_sum == 0.0 {
+            self.own_size = own_size_after_copies(self.own_size, 0.0, w, row_w);
             self.w_sum = w;
             self.y_mean = y;
             self.x_mean[..k].copy_from_slice(&x[..k]);
@@ -779,6 +847,7 @@ impl RidgeLeaf {
             let ny = keep * self.c_xy[i] + inc_y;
             self.c_xy[i] = if ny.is_finite() { ny } else { 0.0 };
         }
+        self.own_size = own_size_after_copies(self.own_size, self.w_sum, w, row_w);
         self.w_sum = n_new;
 
         self.solve_fit(cfg);
@@ -792,7 +861,8 @@ impl RidgeLeaf {
             self.intercept = self.y_mean;
             return;
         }
-        let pen = cfg.ridge / self.w_sum;
+        let n_rows = self.w_sum / self.own_size;
+        let pen = cfg.ridge / n_rows;
         if !pen.is_finite() {
             self.coef.fill(0.0);
             self.intercept = self.y_mean;
@@ -914,7 +984,9 @@ impl RidgeLeaf {
         if !(self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.y_mean.is_finite()
-            && self.intercept.is_finite())
+            && self.intercept.is_finite()
+            && self.own_size.is_finite()
+            && self.own_size > 0.0)
         {
             return false;
         }
@@ -1196,7 +1268,7 @@ impl LeafLinear {
         mode: RegLeafPrediction,
         cfg: &LeafLinearCfg,
     ) {
-        self.update_w2(x, y, w, w * w, mean_pred, has_mean, mode, cfg);
+        self.update_inner(x, y, w, w * w, w, mean_pred, has_mean, mode, cfg);
     }
 
     /// [`Self::update`] with an explicit squared-weight increment `w2_row`
@@ -1208,6 +1280,31 @@ impl LeafLinear {
         y: f64,
         w: f64,
         w2_row: f64,
+        mean_pred: f64,
+        has_mean: bool,
+        mode: RegLeafPrediction,
+        cfg: &LeafLinearCfg,
+    ) {
+        if w < f64::MIN_POSITIVE {
+            return;
+        }
+        let row_w = if w2_row > 0.0 && w2_row.is_finite() {
+            let u = w2_row / w;
+            if u > 0.0 && u.is_finite() { u } else { w }
+        } else {
+            w
+        };
+        self.update_inner(x, y, w, w2_row, row_w, mean_pred, has_mean, mode, cfg);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_inner(
+        &mut self,
+        x: &[f64],
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        row_w: f64,
         mean_pred: f64,
         has_mean: bool,
         mode: RegLeafPrediction,
@@ -1236,8 +1333,8 @@ impl LeafLinear {
             }
         }
         match &mut self.inner {
-            LeafLinearInner::Perceptron(p) => p.update(x, y, w, cfg),
-            LeafLinearInner::Ridge(r) => r.update(x, y, w, cfg),
+            LeafLinearInner::Perceptron(p) => p.update_copies(x, y, w, row_w, cfg),
+            LeafLinearInner::Ridge(r) => r.update_copies(x, y, w, row_w, cfg),
         }
     }
 
@@ -1637,12 +1734,13 @@ mod tests {
             leaf.update(&x, y, w, 0.0, i > 0, RegLeafPrediction::Model, &cfg);
         }
         let w_tot: f64 = data.iter().map(|d| d.2).sum();
+        let mean_w = w_tot / data.len() as f64;
         let xm0 = data.iter().map(|d| d.2 * d.0[0]).sum::<f64>() / w_tot;
         let xm1 = data.iter().map(|d| d.2 * d.0[1]).sum::<f64>() / w_tot;
         let ym = data.iter().map(|d| d.2 * d.1).sum::<f64>() / w_tot;
-        let mut a00 = cfg.ridge;
+        let mut a00 = cfg.ridge * mean_w;
         let mut a01 = 0.0;
-        let mut a11 = cfg.ridge;
+        let mut a11 = cfg.ridge * mean_w;
         let mut b0 = 0.0;
         let mut b1 = 0.0;
         for &(x, y, w) in &data {
@@ -2003,6 +2101,223 @@ mod tests {
         let mut unweighted = leaf.clone();
         unweighted.resid_w2 = 0.0;
         assert!(!unweighted.sound(1, &cfg));
+    }
+
+    /// Scaling every row weight by any positive constant `c` (`1e-6`, `1e6`,
+    /// `2^-20`, `2^20`) leaves `RidgeLeaf` and `PerceptronLeaf` (both
+    /// standardized and unstandardized, with L2/ridge penalties and across
+    /// split inheritance and serde roundtrips) invariant.
+    #[test]
+    fn leaf_linear_is_weight_scale_invariant_across_ridge_and_perceptron() {
+        let mut s = 0x05EE_D788_u64;
+        let mut next = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let rows: Vec<([f64; 3], f64, f64)> = (0..40)
+            .map(|i| {
+                let x = [next() * 2.0, next() * 0.5 + 1.0, next() * 3.0 - 2.0];
+                let y = 1.5 + 2.0 * x[0] - 1.2 * x[1] + 0.7 * x[2] + 0.1 * next();
+                let w = 0.5 + 0.5 * f64::from((i as u32) % 4);
+                (x, y, w)
+            })
+            .collect();
+        let probe = [0.4, 1.1, -0.8];
+
+        let configs = [
+            LeafLinearCfg {
+                kind: LeafLinearKind::Ridge,
+                ridge: 2.0,
+                standardize: true,
+                ..Default::default()
+            },
+            LeafLinearCfg {
+                kind: LeafLinearKind::Ridge,
+                ridge: 2.0,
+                standardize: false,
+                ..Default::default()
+            },
+            LeafLinearCfg {
+                kind: LeafLinearKind::Perceptron,
+                learning_rate: 0.05,
+                l2: 0.1,
+                standardize: true,
+                ..Default::default()
+            },
+            LeafLinearCfg {
+                kind: LeafLinearKind::Perceptron,
+                learning_rate: 0.01,
+                l2: 0.1,
+                standardize: false,
+                ..Default::default()
+            },
+        ];
+
+        for cfg in &configs {
+            let run = |scale: f64, roundtrip_at: Option<usize>| {
+                let mut leaf = LeafLinear::new(3, cfg);
+                for (i, &(x, y, w)) in rows.iter().enumerate() {
+                    if roundtrip_at == Some(i) {
+                        let bytes = rmp_serde::to_vec_named(&leaf).unwrap();
+                        leaf = rmp_serde::from_slice(&bytes).unwrap();
+                    }
+                    leaf.update(&x, y, w * scale, 0.0, i > 0, RegLeafPrediction::Model, cfg);
+                }
+                let pred = leaf.predict_model(&probe).unwrap();
+                // Inherit across a split and learn 10 child rows.
+                let mut child = leaf.inherit();
+                for (i, &(x, y, w)) in rows.iter().take(10).enumerate() {
+                    child.update(
+                        &x,
+                        y + 0.5,
+                        w * scale,
+                        0.0,
+                        i > 0,
+                        RegLeafPrediction::Model,
+                        cfg,
+                    );
+                }
+                let child_pred = child.predict_model(&probe).unwrap();
+                (leaf, pred, child_pred)
+            };
+
+            let (_, base_pred, base_child) = run(1.0, None);
+            for scale in [1e-6, 1e6, 2f64.powi(-20), 2f64.powi(20)] {
+                let (leaf, pred, child_pred) = run(scale, Some(20));
+                assert!(leaf.sound(3, cfg));
+                let tol = if scale.log2().fract() == 0.0 {
+                    1e-12
+                } else {
+                    1e-10
+                };
+                assert!(
+                    (pred - base_pred).abs() <= tol * (1.0 + base_pred.abs()),
+                    "{cfg:?} scale={scale:e}: pred got={pred}, want={base_pred}"
+                );
+                assert!(
+                    (child_pred - base_child).abs() <= tol * (1.0 + base_child.abs()),
+                    "{cfg:?} scale={scale:e}: child got={child_pred}, want={base_child}"
+                );
+            }
+        }
+
+        // Unit-weight leaves omit `own_size`; scaled leaves serialize it; bad
+        // `own_size` fails `sound()`.
+        for kind in [LeafLinearKind::Ridge, LeafLinearKind::Perceptron] {
+            let cfg = LeafLinearCfg {
+                kind,
+                standardize: true,
+                ..Default::default()
+            };
+            let mut unit = LeafLinear::new(2, &cfg);
+            let mut scaled = LeafLinear::new(2, &cfg);
+            for i in 0..5 {
+                let x = [f64::from(i), -f64::from(i) * 0.5];
+                unit.update(
+                    &x,
+                    f64::from(i),
+                    1.0,
+                    0.0,
+                    i > 0,
+                    RegLeafPrediction::Model,
+                    &cfg,
+                );
+                scaled.update(
+                    &x,
+                    f64::from(i),
+                    1e-6,
+                    0.0,
+                    i > 0,
+                    RegLeafPrediction::Model,
+                    &cfg,
+                );
+            }
+            let unit_bytes = rmp_serde::to_vec_named(&unit).unwrap();
+            let scaled_bytes = rmp_serde::to_vec_named(&scaled).unwrap();
+            assert!(!unit_bytes.windows(8).any(|w| w == b"own_size"));
+            assert!(scaled_bytes.windows(8).any(|w| w == b"own_size"));
+            let back: LeafLinear = rmp_serde::from_slice(&scaled_bytes).unwrap();
+            assert_eq!(back, scaled);
+            for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+                let mut dmg = scaled.clone();
+                match &mut dmg.inner {
+                    LeafLinearInner::Perceptron(p) => p.own_size = bad,
+                    LeafLinearInner::Ridge(r) => r.own_size = bad,
+                }
+                assert!(!dmg.sound(2, &cfg), "{kind:?} bad own_size={bad}");
+            }
+        }
+    }
+
+    /// Under Poisson resampling (`update_w2` with `w = k * u`, `w2 = k * u^2`),
+    /// `own_size` tracks the single-row weight `u` rather than `k * u`, so
+    /// leveraging-bagging multiplicity `k` stays active at unit weights while
+    /// uniform scaling of `u` by `1e-6` or `1e6` leaves predictions invariant.
+    #[test]
+    fn poisson_resampled_copies_preserve_multiplicity_and_weight_scale_invariance() {
+        let rows: Vec<([f64; 2], f64, f64, f64)> = (0..25)
+            .map(|i| {
+                let x = [f64::from(i % 7) - 3.0, f64::from((i * 3) % 5) - 2.0];
+                let y = 1.0 + 2.0 * x[0] - 1.5 * x[1];
+                let u = 0.5 + 0.5 * f64::from((i as u32) % 3);
+                let k = f64::from(1 + (i as u32 * 5) % 9);
+                (x, y, u, k)
+            })
+            .collect();
+        let probe = [0.7, -0.4];
+        for kind in [LeafLinearKind::Perceptron, LeafLinearKind::Ridge] {
+            let cfg = LeafLinearCfg {
+                kind,
+                ridge: 2.0,
+                learning_rate: 0.05,
+                l2: 0.1,
+                standardize: true,
+                ..Default::default()
+            };
+            // Unit-weight Poisson copies (`u = 1, k = 6`) keep `own_size == 1.0`.
+            let mut unit_bag = LeafLinear::new(2, &cfg);
+            for (i, &(x, y, _, k)) in rows.iter().enumerate() {
+                unit_bag.update_w2(&x, y, k, k, 0.0, i > 0, RegLeafPrediction::Model, &cfg);
+            }
+            let own = match &unit_bag.inner {
+                LeafLinearInner::Perceptron(p) => p.own_size,
+                LeafLinearInner::Ridge(r) => r.own_size,
+            };
+            assert_eq!(
+                own, 1.0,
+                "{kind:?}: unit-weight bagging must keep own_size=1"
+            );
+
+            // Scaling varying single-row weight `u` by `1e-6` or `1e6` leaves
+            // predictions invariant under arbitrary copy counts `k`.
+            let run = |scale: f64| {
+                let mut leaf = LeafLinear::new(2, &cfg);
+                for (i, &(x, y, u, k)) in rows.iter().enumerate() {
+                    let su = u * scale;
+                    leaf.update_w2(
+                        &x,
+                        y,
+                        k * su,
+                        k * su * su,
+                        0.0,
+                        i > 0,
+                        RegLeafPrediction::Model,
+                        &cfg,
+                    );
+                }
+                leaf.predict_model(&probe).unwrap()
+            };
+            let base = run(1.0);
+            for scale in [1e-6, 1e6] {
+                let got = run(scale);
+                assert!(
+                    (got - base).abs() <= 1e-10 * (1.0 + base.abs()),
+                    "{kind:?} bagging scale={scale:e}: got={got}, base={base}"
+                );
+            }
+        }
     }
 }
 

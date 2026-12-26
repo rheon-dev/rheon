@@ -149,33 +149,37 @@ fn open_for_stale_probe(path: &Path, _meta: &fs::Metadata) -> io::Result<File> {
     fs::OpenOptions::new().read(true).open(path)
 }
 
+/// Directories already swept for stale temporaries by this process. Keyed by
+/// parent directory rather than destination filename so long-lived daemons
+/// writing uniquely named or dated state files keep bounded memory.
+static CLEARED: Mutex<Option<std::collections::HashSet<PathBuf>>> = Mutex::new(None);
+
 /// Remove the temporaries in `dest`'s directory that a killed writer left:
 /// each `.name.tmp*` sibling of `dest` and each tokened temporary
 /// `.<other>.tmp<pid>-<token>-<seq>` (including from earlier dated files in the
 /// same directory) unmodified for [`STALE_AFTER`], provided no live writer
 /// holds an advisory lock on the file (`File::try_lock`).
-/// Once per destination per process, so a process saving often reads its
-/// folder once; errors are passed over, since litter left is no failure of
-/// the save.
+/// Once per parent directory per process, so a process saving often (including
+/// under uniquely named state files) reads its folder once and keeps bounded
+/// memory; errors are passed over, since litter left is no failure of the save.
 fn clear_stale(dest: &Path) {
-    static CLEARED: Mutex<Option<std::collections::HashSet<PathBuf>>> = Mutex::new(None);
+    let Some(name) = dest.file_name() else { return };
+    let dir = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     {
         let mut cleared = CLEARED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !cleared
             .get_or_insert_with(Default::default)
-            .insert(dest.to_path_buf())
+            .insert(dir.to_path_buf())
         {
             return;
         }
     }
-    let Some(name) = dest.file_name() else { return };
     let prefix = format!(".{}.tmp", name.to_string_lossy());
-    let dir = dest
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -1399,7 +1403,16 @@ mod tests {
         };
         assert!(live_tmp.exists() && orphan_tmp.exists());
 
-        // Another writer in the same directory sweeps stale temps.
+        // Another writer (simulated by clearing the per-process directory memo)
+        // in the same directory sweeps stale temps.
+        {
+            let mut cleared = CLEARED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(set) = cleared.as_mut() {
+                set.remove(&dir);
+            }
+        }
         let other = dir.join("other.state");
         write(&other, b"other").unwrap();
 
@@ -1416,6 +1429,44 @@ mod tests {
         drop(live_file);
         live_guard.commit().unwrap();
         assert_eq!(fs::read(&dest_live).unwrap(), b"still-writing");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Repeated writes to distinct filenames in the same parent directory keep
+    /// `CLEARED` bounded to one entry for that directory.
+    #[test]
+    fn repeated_writes_to_distinct_names_keep_cleared_bounded() {
+        let dir = std::env::temp_dir().join(format!("rheon-atomic-bounded-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        for i in 0..10 {
+            let dest = dir.join(format!("state-{i}.bin"));
+            write(&dest, format!("payload-{i}").as_bytes()).unwrap();
+        }
+        // A stale temp created after the directory was already swept is left
+        // alone on further writes to distinct names in the same directory.
+        let later = dir.join(".state-late.bin.tmp99999-0123456789abcdef-0");
+        let f = File::create(&later).unwrap();
+        f.set_modified(
+            std::time::SystemTime::now() - STALE_AFTER - std::time::Duration::from_secs(60),
+        )
+        .unwrap();
+        write(&dir.join("state-10.bin"), b"payload-10").unwrap();
+        assert!(later.exists(), "directory should be swept only once");
+
+        let cleared = CLEARED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let set = cleared.as_ref().expect("CLEARED initialized");
+        let under_dir = set.iter().filter(|p| p.starts_with(&dir)).count();
+        assert_eq!(
+            under_dir, 1,
+            "CLEARED must keep exactly 1 entry per parent directory"
+        );
+        assert!(set.contains(&dir));
+        drop(cleared);
+
         fs::remove_dir_all(&dir).unwrap();
     }
 }

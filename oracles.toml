@@ -9642,7 +9642,7 @@ p95 = 0.0614286
 [case."arf_regressor.flip.tail_mae_above_the_noise"]
 ideal = 0.0
 n = 50
-worst = 0.280529
+worst = 0.323621
 p95 = 0.2719
 
 [group."online_bagging_classifier.flip"]
@@ -15932,3 +15932,11 @@ to = 0.0733333
 date = 2026-12-26
 reason = "PLAN 903 (d2ef435af: 359539a91, 4eae086b4, a07d3de39, afcff444a, oracle_hashes 85f0b894) replaced SGT's split rules with unit-invariant Kish counts, two one-sided F-tests, and bin retention across leaf steps (p95 tightened 0.0626667 -> 0.06 on the same 50-seed binary rule grid while the single worst seed moved 0.0706667 -> 0.0733333; PLAN 1076 left binary lambda_value=0.1 unchanged); CI Oracles run 51931178042 at 447827b5f"
 changelog = "On a two-level rule with 5% of labels flipped the tail accuracy is 0.92 against river's 0.73"
+
+[[raised]]
+key = "arf_regressor.flip.tail_mae_above_the_noise.worst"
+from = 0.280529
+to = 0.323621
+date = 2026-12-26
+reason = "Adding per-leaf own_size (f64) for weight-scale invariance in leaf_linear.rs increases PERCEPTRON_STD_HEADER_BYTES by +8 B/leaf (80 -> 88). Unit-weight arithmetic is bit-identical, mean tail MAE is 0.1927 (river 0.61), and p95 is 0.2743 (within 0.9% of 0.2719), while seed 27 crosses one 256 KiB forest-cap leaf deactivation boundary (measured on darwin-arm64; +2 KB cap gives 0.2719, 10 MB cap gives 0.3469)"
+changelog = "one seed's cap boundary shifts `worst` from `0.2805` to `0.3236`"

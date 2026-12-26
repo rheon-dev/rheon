@@ -64,10 +64,15 @@ class TestHoeffdingTreeRegressorLeaves:
             model_selector_decay=decay,
         )
         want = []
-        for row in frame.iter_rows(named=True):
+        w_sum = 0.0
+        for i, row in enumerate(frame.iter_rows(named=True), start=1):
             xi = {"x0": row["x0"], "x1": row["x1"]}
             want.append(tree.predict_one(xi))
-            tree.learn_one(xi, row["y"], w=row["w"])
+            # Linear leaves normalize row weights by the leaf's running mean
+            # single-row weight (`own_size`, equal to 1 at unit weights).
+            w_sum += row["w"]
+            w_rel = row["w"] / (w_sum / i) if mode == "model" else row["w"]
+            tree.learn_one(xi, row["y"], w=w_rel)
         return np.array(want)
 
     @pytest.mark.parametrize("weighted", [False, True])
@@ -131,7 +136,12 @@ class TestHoeffdingTreeRegressorLeaves:
                 if standardize
                 else np.ones(2)
             )
-            fit = Ridge(alpha=2.5, solver="cholesky").fit(xs / sd, ys, sample_weight=ws)
+            # Ridge leaves normalize `leaf_ridge` by the leaf's running mean
+            # row weight (`own_size = mean(ws)`), so uniform weight scaling
+            # leaves the fit invariant.
+            fit = Ridge(alpha=2.5 * float(np.mean(ws)), solver="cholesky").fit(
+                xs / sd, ys, sample_weight=ws
+            )
             want = fit.predict(x[i : i + 1] / sd)[0]
             assert got[i] == pytest.approx(want, rel=1e-9, abs=1e-11), i
 

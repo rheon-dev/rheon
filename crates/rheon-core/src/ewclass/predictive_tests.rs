@@ -142,10 +142,35 @@ fn definition(rows: &[Row], (x, d): (&[f64], f64), cfg: &EwClassCfg) -> Option<V
         true => bare(c, i, i) + cfg.precision_prior * held[c][0].0 / weight(c),
         false => bare(c, i, j),
     };
-    let whole =
-        |i: usize, j: usize| seen.iter().map(|&c| weight(c) * own(c, i, j)).sum::<f64>() / total;
+    let means: f64 = (seen.iter())
+        .map(|&c| weight(c) / total * n_all / n(c))
+        .sum();
+    let tied = cfg.covariance == Covariance::Shared;
+    let debias = if tied {
+        1.0
+    } else {
+        n_all / (n_all - means).max(1.0)
+    };
+    let whole = |i: usize, j: usize| {
+        seen.iter()
+            .map(|&c| {
+                let ridge = if i == j {
+                    cfg.precision_prior * held[c][0].0 / weight(c)
+                } else {
+                    0.0
+                };
+                weight(c) * (bare(c, i, j) * debias + ridge)
+            })
+            .sum::<f64>()
+            / total
+    };
     let diagonal = cfg.covariance == Covariance::Diagonal;
-    let h = if diagonal { 3.0 } else { k as f64 + 2.0 };
+    let dim = if diagonal { 1 } else { k };
+    let h = if tied {
+        k as f64 + 2.0
+    } else {
+        dim as f64 + 1.0
+    };
     let pooled = |i: usize, j: usize| match i == j {
         true => whole(i, i),
         false => whole(i, j) * n_all / (n_all + h),
@@ -165,10 +190,6 @@ fn definition(rows: &[Row], (x, d): (&[f64], f64), cfg: &EwClassCfg) -> Option<V
         }
     };
     let share = |c: usize| (n_all * weight(c) / total + 1.0 / 3.0) / (n_all + 1.0);
-    let means: f64 = (seen.iter())
-        .map(|&c| weight(c) / total * n_all / n(c))
-        .sum();
-    let tied = cfg.covariance == Covariance::Shared;
     let ell: Vec<f64> = (0..3)
         .map(|c| {
             if held[c].is_empty() {
@@ -176,7 +197,11 @@ fn definition(rows: &[Row], (x, d): (&[f64], f64), cfg: &EwClassCfg) -> Option<V
             }
             let nc = n(c);
             let d: Vec<f64> = (0..k).map(|i| x[i] - mean(c, i)).collect();
-            let nu = if tied { n_all - means + 3.0 } else { nc + 2.0 };
+            let nu = if tied {
+                (n_all - means + 3.0).max(3.0)
+            } else {
+                (nc + dim as f64 + 2.0).max(dim as f64 + 3.0)
+            };
             let size = size(c);
             let entry = |i: usize, j: usize| {
                 let scatter = match tied {
@@ -528,6 +553,121 @@ fn the_diagonal_density_is_the_features_own_in_any_units() {
                 assert!(
                     (got - want).abs() <= 1e-11 * (1.0 + want.abs()),
                     "unit {unit} k={k} far={far} nu={nu}: {got} {want}"
+                );
+            }
+        }
+    }
+}
+
+/// With `ν₀ = 2p + 2` and `Ψ₀ = (p + 1) τ_c P`, the prior covariance mean is
+/// `τ_c P` identically for all `p ≥ 1`: at `p = 50` on two identical
+/// `N(0, I_p)` classes (`n₀ = 5, n₁ = 500`, equal priors), a small class no
+/// longer suffers the `-22` nat `O(p)` variance-inflation penalty.
+#[test]
+fn full_niw_prior_has_no_dimension_inflation_at_p50() {
+    let p = 50;
+    let cfg = EwClassCfg {
+        n_features: p,
+        n_classes: 2,
+        decay: Decay::Halflife(f64::INFINITY),
+        min_weight: 0.0,
+        covariance: Covariance::Full,
+        precision_prior: 1e-12,
+        window: None,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        shrinkage: None,
+    };
+    let opts = EwClassOpts {
+        priors: Some(vec![0.5, 0.5]),
+        ..Default::default()
+    };
+    // 1. Exact population moments (`M₀ = M₁ = I_50`, `n₀ = 5`, `n₁ = 500`):
+    // log density difference at origin stays within ~1 nat (was -22.02 nats).
+    let mut exact = EwClass::with_opts(cfg.clone(), opts.clone()).unwrap();
+    let zero = vec![0.0; p];
+    let mut eye = vec![0.0; p * p];
+    for i in 0..p {
+        eye[i * p + i] = 1.0;
+    }
+    exact.classes[0].set_moments(&zero, &eye, 5.0, Some(5.0));
+    exact.classes[1].set_moments(&zero, &eye, 500.0, Some(500.0));
+    exact.n_eff = 505.0;
+    let out = exact.predict(&zero, 0.0).pred;
+    let (p0, p1) = (out[1], out[2]);
+    let log_odds = (p0 / p1).ln();
+    assert!(
+        log_odds.abs() < 1.0,
+        "p=50 exact-moment log-odds should be within 1 nat, got {log_odds:.3} (p0={p0:e}, p1={p1:e})"
+    );
+
+    // 2. Real `N(0, I_50)` samples (`n₀ = 5`, `n₁ = 500`): mean log-odds stays
+    // near the exact known-Σ Bayes mean-uncertainty penalty (~-4.51 nats), not
+    // the old ~-15 nats.
+    let mut s = 12345u64;
+    let mut std_norm = || {
+        let u = 1.0 - lcg(&mut s);
+        let v = lcg(&mut s);
+        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    };
+    let mut sampled = EwClass::with_opts(cfg, opts).unwrap();
+    for _ in 0..5 {
+        let x: Vec<f64> = (0..p).map(|_| std_norm()).collect();
+        sampled.step(&x, &[Some(0.0)], 1.0, 1.0);
+    }
+    for _ in 0..500 {
+        let x: Vec<f64> = (0..p).map(|_| std_norm()).collect();
+        sampled.step(&x, &[Some(1.0)], 1.0, 1.0);
+    }
+    let mut sum_lo = 0.0;
+    let n_eval = 200;
+    for _ in 0..n_eval {
+        let x: Vec<f64> = (0..p).map(|_| std_norm()).collect();
+        let pred = sampled.predict(&x, 0.0).pred;
+        sum_lo += (pred[1] / pred[2]).ln();
+    }
+    let mean_lo = sum_lo / n_eval as f64;
+    assert!(
+        mean_lo > -7.5 && mean_lo < -1.0,
+        "p=50 sampled mean log-odds expected near -4.51, got {mean_lo:.3}"
+    );
+}
+
+/// At `k = 1`, `"full"` (`ν₀ = 2k + 2 = 4, h = 2`) and `"diag"` (`ν₀ = 4, h = 2`)
+/// agree identically on every row.
+#[test]
+fn full_and_diag_agree_identically_at_k_one() {
+    let make = |covariance| {
+        EwClass::new(EwClassCfg {
+            n_features: 1,
+            n_classes: 3,
+            decay: Decay::Halflife(15.0),
+            min_weight: 2.0,
+            covariance,
+            precision_prior: 0.2,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            shrinkage: None,
+        })
+        .unwrap()
+    };
+    let mut full = make(Covariance::Full);
+    let mut diag = make(Covariance::Diagonal);
+    let mut s = 77u64;
+    for i in 0..40 {
+        let c = (i % 3) as f64;
+        let x = [c * 1.1 + lcg(&mut s) - 0.5];
+        let w = 0.5 + lcg(&mut s);
+        let a = full.step(&x, &[Some(c)], 1.0, w).pred;
+        let b = diag.step(&x, &[Some(c)], 1.0, w).pred;
+        for (j, (av, bv)) in a.iter().zip(&b).enumerate() {
+            if av.is_nan() {
+                assert!(bv.is_nan(), "row {i} slot {j}: {av} vs {bv}");
+            } else {
+                assert!(
+                    (av - bv).abs() <= 1e-13 * (1.0 + av.abs()),
+                    "row {i} slot {j}: full={av} diag={bv}"
                 );
             }
         }

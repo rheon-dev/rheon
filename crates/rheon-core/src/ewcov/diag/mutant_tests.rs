@@ -9,13 +9,14 @@ fn the_diagonals_weights_are_checked() {
     let mut d = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
     d.update(&[1.0], 1.0, 1.0);
     assert!(d.has_valid_weights());
-    let bad: [fn(&mut EwCovDiag); 6] = [
+    let bad: [fn(&mut EwCovDiag); 7] = [
         |d| d.w_sum = -1.0,
         |d| d.prior_scale = -1.0,
         |d| d.precision_prior = -1.0,
         |d| d.precision_scale = -1.0,
-        |d| d.q_sum = Some(-1.0),
+        |d| d.q_sum = crate::sqsum::KishSum::of(Some(-1.0)),
         |d| d.q_lo = Some(f64::NAN),
+        |d| d.q_sum.s = i32::MAX,
     ];
     for (i, f) in bad.iter().enumerate() {
         let mut b = d.clone();
