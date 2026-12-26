@@ -559,6 +559,29 @@ and why:
   mean and mean square, so there the constant is the regressor whose variance
   is the least share of its mean square, where the share is one the running
   mean's rounding could leave, `(kish + 1) 2^-52`.
+- **The level is held as the one-step prediction reads it** (PLAN 1133's
+  rework, R1; decided, not yet in the code, which holds the point above):
+  `|g| sqrt(m' C m) <= max_se`, with `g = A(1) / C(1)`, `A(1) = (1 - sum
+  phi)(1 - sum Phi)`, `C(1) = (1 + sum theta)(1 + sum Theta)`, `m` the
+  differenced regressors' means and `C = cov(beta) / sigma2`. The reason:
+  an error `b` in `beta` moves the one-step prediction by `(A(B) / C(B))
+  x' b`, and of a regressor's mean, which every slot repeats, the filter
+  passes `g`: the prediction errs by `g m' b` where the level errs by `m' b`
+  (a fifth of it at an AR(1) of 0.8). Holding `m' b` itself takes `1 / g^2`
+  times the rows, for a precision no one-step prediction uses.
+  - *It is stable where `C(1)` nears 0 and `g` grows without bound.* A row's
+    information on `beta` is `g^2 m m' + S`, `S` that of the regressors about
+    their means (the cross terms are the first rows' transient). So `C = (g^2
+    m m' + S)^-1 / n` at Kish's count `n`, and `g^2 m' C m <= 1 / n` for every
+    `g`, `m` and `S`: what the prediction reads more of, the rows tell more
+    of. As `g` goes to 0 the reading goes to 0, and the level is not held,
+    since the prediction does not read it.
+  - *The bound is on one slot ahead only.* After a gap of `h` slots the
+    prediction reads more of the level, `1 - phi^h` of it for an AR(1), all
+    of it in the end. A constant beside an AR(1), at the start's opening: the
+    squared error beyond the best forecast's, over that forecast's variance,
+    is 1.5% one slot ahead and 7% at 50 slots at 0.8, 0.7% and 6% at 0.95
+    (48 seeds, a prototype).
 
 **State** (msgpack, 9 bytes a double), per target past its start: the
 differencing ring and the run, `9 (n + 2 + n^2 + L (6 + 2k))` for `n = k +
