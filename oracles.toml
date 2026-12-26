@@ -868,8 +868,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.0556111
-p95 = 0.0556111
+worst = 0.0547
+p95 = 0.0547
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_steady"]
@@ -886,20 +886,20 @@ n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_300_to_600"]
 ideal = 0.05
-worst = 0.0659444
-p95 = 0.0659444
+worst = 0.0634778
+p95 = 0.0634778
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_steady"]
 ideal = 0.05
-worst = 0.0799937
-p95 = 0.0799937
+worst = 0.0632042
+p95 = 0.0632042
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_young"]
 ideal = 0.05
-worst = 0.0564
-p95 = 0.0564
+worst = 0.05431111
+p95 = 0.05431111
 n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_300_to_600"]
@@ -2789,14 +2789,14 @@ floor = 3.8e-10
 
 [case."convergence.lasso.cauchy_500_at_8000"]
 ideal = 0.0
-worst = 0.32595
-p95 = 0.286709
+worst = 0.00348875
+p95 = 0.00343
 n = 50
 
 [case."convergence.lasso.cauchy_inf_at_8000"]
 ideal = 0.0
-worst = 0.324345
-p95 = 0.32202
+worst = 0.00262098
+p95 = 0.00193792
 n = 50
 
 [case."convergence.lasso.consistency_at_2000"]
@@ -2843,26 +2843,26 @@ floor = 2.4e-10
 
 [case."convergence.lasso.outliers_500_at_8000"]
 ideal = 0.0
-worst = 0.311508
-p95 = 0.286379
+worst = 0.00348858
+p95 = 0.00346593
 n = 50
 
 [case."convergence.lasso.outliers_inf_at_8000"]
 ideal = 0.0
-worst = 0.326029
-p95 = 0.294963
+worst = 0.00129638
+p95 = 0.00127349
 n = 50
 
 [case."convergence.lasso.shift_500_at_8000"]
 ideal = 0.0
-worst = 0.311522
-p95 = 0.286051
+worst = 0.00349302
+p95 = 0.00343701
 n = 50
 
 [case."convergence.lasso.shift_inf_at_8000"]
 ideal = 0.0
-worst = 0.338812
-p95 = 0.299553
+worst = 0.00121159
+p95 = 0.00112695
 n = 50
 
 [case."convergence.lasso.start_200_at_3200"]
@@ -2881,26 +2881,26 @@ floor = 1.5e-09
 
 [case."convergence.lasso.t2_500_at_8000"]
 ideal = 0.0
-worst = 0.311711
-p95 = 0.286729
+worst = 0.00350237
+p95 = 0.00346104
 n = 50
 
 [case."convergence.lasso.t2_inf_at_8000"]
 ideal = 0.0
-worst = 0.316908
-p95 = 0.310937
+worst = 0.00341227
+p95 = 0.0032883
 n = 50
 
 [case."convergence.lasso.wild_500_at_8000"]
 ideal = 0.0
-worst = 0.334526
-p95 = 0.300715
+worst = 0.00201751
+p95 = 0.00198916
 n = 50
 
 [case."convergence.lasso.wild_inf_at_8000"]
 ideal = 0.0
-worst = 0.319565
-p95 = 0.311096
+worst = 0.181722
+p95 = 8.20428e-05
 n = 50
 
 [case."convergence.pa.break_level_at_12"]
@@ -3229,8 +3229,8 @@ n = 50
 
 [case."convergence.quantile.outliers_inf_at_8000"]
 ideal = 0.0
-worst = 0.013859
-p95 = 0.0103551
+worst = 0.0126227
+p95 = 0.00795181
 n = 50
 
 [case."convergence.quantile.shift_500_at_8000"]
@@ -3253,20 +3253,20 @@ n = 50
 
 [case."convergence.quantile.start_inf_truth_at_2000"]
 ideal = 0.0
-worst = 44.791
-p95 = 44.7607
+worst = 5.21978
+p95 = 5.20925
 n = 50
 
 [case."convergence.quantile.start_inf_truth_at_32000"]
 ideal = 0.0
-worst = 0.0730921
-p95 = 0.0610295
+worst = 0.0642432
+p95 = 0.0552102
 n = 50
 
 [case."convergence.quantile.start_inf_truth_at_500"]
 ideal = 0.0
-worst = 45.9084
-p95 = 45.8789
+worst = 5.09573
+p95 = 5.05164
 n = 50
 
 [case."convergence.quantile.start_inf_truth_at_8000"]
@@ -4699,8 +4699,8 @@ tolerance = 0.0
 
 [case."convergence_iterations.lasso_descent.descents_at_the_cap"]
 ideal = 0.0
-worst = 15.0
-p95 = 15.0
+worst = 6.0
+p95 = 6.0
 n = 1
 tolerance = 0.0
 
@@ -5120,66 +5120,66 @@ n = 50
 [case."oracles.quantile_eps.eps_0_1_n_5000_from_the_smoothed_fit"]
 ideal = 0.0
 worst = 0.0412473
-p95 = 0.0326486
+p95 = 0.0307084
 n = 50
 
 [case."oracles.quantile_eps.eps_0_1_n_80000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.00520384
-p95 = 0.00407013
+worst = 0.00390083
+p95 = 0.00370217
 n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_20000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.00951546
-p95 = 0.00598326
+worst = 0.00697552
+p95 = 0.00499969
 n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.0230553
-p95 = 0.0189561
+worst = 0.0197344
+p95 = 0.0144957
 n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_80000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.00278963
+worst = 0.00228975
 p95 = 0.00193725
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_quantreg_se"]
 ideal = 0.0
-worst = 0.299262
-p95 = 0.255016
+worst = 0.0519575
+p95 = 0.0407135
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_slopes"]
 ideal = 0.0
 worst = 2.1185e-09
-p95 = 2.11033e-09
+p95 = 2.05363e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed"]
 ideal = 0.0
-worst = 0.00302432
+worst = 0.00280892
 p95 = 0.00262566
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.14211
+worst = 0.12967
 p95 = 0.121902
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_5000_quantreg_se"]
 ideal = 0.0
-worst = 0.536271
-p95 = 0.390197
+worst = 0.0944973
+p95 = 0.045271
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_5000_slopes"]
 ideal = 0.0
-worst = 2.2813e-09
+worst = 2.18101e-09
 p95 = 2.15611e-09
 n = 50
 
@@ -5197,8 +5197,8 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_80000_quantreg_se"]
 ideal = 0.0
-worst = 0.35978
-p95 = 0.256873
+worst = 0.257488
+p95 = 0.108725
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_80000_slopes"]
@@ -5221,14 +5221,14 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se"]
 ideal = 0.0
-worst = 0.480564
-p95 = 0.387384
+worst = 0.0516939
+p95 = 0.0403942
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_slopes"]
 ideal = 0.0
-worst = 2.28936e-09
-p95 = 2.22724e-09
+worst = 2.17735e-09
+p95 = 2.1308e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed"]
@@ -5245,38 +5245,38 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_quantreg_se"]
 ideal = 0.0
-worst = 0.56761
-p95 = 0.452992
+worst = 0.0888999
+p95 = 0.050977
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_slopes"]
 ideal = 0.0
-worst = 2.50115e-09
-p95 = 2.41125e-09
+worst = 2.41254e-09
+p95 = 2.22571e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed"]
 ideal = 0.0
-worst = 0.0165015
+worst = 0.0148829
 p95 = 0.013235
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.285343
+worst = 0.232502
 p95 = 0.217116
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_quantreg_se"]
 ideal = 0.0
-worst = 0.415744
-p95 = 0.315203
+worst = 0.228045
+p95 = 0.0908681
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_slopes"]
 ideal = 0.0
-worst = 2.15472e-09
-p95 = 2.09286e-09
+worst = 2.08123e-09
+p95 = 2.07041e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed"]
@@ -5288,7 +5288,7 @@ n = 50
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed_in_se"]
 ideal = 0.0
 worst = 0.235738
-p95 = 0.15398
+p95 = 0.148706
 n = 50
 
 [case."oracles.quantile_mixed_scales.tau_0_5_standardized_se"]
@@ -5300,8 +5300,8 @@ tolerance = 0.06
 
 [case."oracles.quantile_mixed_scales.tau_0_9_standardized_se"]
 ideal = 0.0
-worst = 0.775465
-p95 = 0.505111
+worst = 0.601712
+p95 = 0.457462
 n = 50
 
 [case."truth_recovery.bocpd_tcpd.nile_f1"]
@@ -9597,14 +9597,14 @@ dataset = ""
 [case."sgt_classifier.rule.tail_accuracy_below_the_rules"]
 ideal = 0.0
 n = 50
-worst = 0.0706667
-p95 = 0.0626667
+worst = 0.0733333
+p95 = 0.06
 
 [case."sgt_regressor.river_parity.tail_mae_relative_to_rivers"]
 ideal = 0.0
 n = 50
 worst = -0.486856
-p95 = -0.35758
+p95 = -0.349305
 
 [group."amrules.pieces"]
 tests = [
@@ -9642,8 +9642,8 @@ p95 = 0.0614286
 [case."arf_regressor.flip.tail_mae_above_the_noise"]
 ideal = 0.0
 n = 50
-worst = 0.310257
-p95 = 0.294717
+worst = 0.280529
+p95 = 0.2719
 
 [group."online_bagging_classifier.flip"]
 tests = [
@@ -9825,8 +9825,8 @@ dataset = ""
 [case."dynamic_factor.panel.excess_mse_over_the_truth"]
 ideal = 0.0
 n = 50
-worst = 0.0090714
-p95 = 0.00882069
+worst = 0.00567323
+p95 = 0.00442205
 
 [group."second_opinion_multinomial.mnlogit"]
 tests = [
@@ -9890,38 +9890,56 @@ p95 = 0.859922
 [case."convergence.quantile.start_inf_at_32000"]
 ideal = 0.0
 n = 50
+worst = 0.0629338
+p95 = 0.0554195
 
 [case."convergence.quantile.start_inf_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.244391
+p95 = 0.21223
 
 [case."convergence.quantile.start_inf_level_at_32000"]
 ideal = 0.0
 n = 50
+worst = 0.00941147
+p95 = 0.00659279
 
 [case."convergence.quantile.start_inf_level_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.0377834
+p95 = 0.0273166
 
 [case."convergence.quantile.start_inf_slopes_at_32000"]
 ideal = 0.0
 n = 50
+worst = 0.0651562
+p95 = 0.0573041
 
 [case."convergence.quantile.start_inf_slopes_at_8000"]
 ideal = 0.0
 n = 50
+worst = 0.246196
+p95 = 0.236725
 
 [case."oracles.quantile_eps.eps_0_3_n_20000_from_the_smoothed_fit"]
 ideal = 0.0
 n = 50
+worst = 0.00938807
+p95 = 0.00783199
 
 [case."oracles.quantile_eps.eps_0_3_n_5000_from_the_smoothed_fit"]
 ideal = 0.0
 n = 50
+worst = 0.0262482
+p95 = 0.018484
 
 [case."oracles.quantile_eps.eps_0_3_n_80000_from_the_smoothed_fit"]
 ideal = 0.0
 n = 50
+worst = 0.0038444
+p95 = 0.00299376
 
 [group."dynamic_factor.persistent"]
 tests = [
@@ -9938,26 +9956,38 @@ dataset = ""
 [case."dynamic_factor.persistent.phi_60"]
 ideal = 0.0
 n = 16
+worst = 0.00154334
+p95 = 0.00154334
 
 [case."dynamic_factor.persistent.phi_98"]
 ideal = 0.0
 n = 16
+worst = 0.00101729
+p95 = 0.00101729
 
 [case."dynamic_factor.persistent.phi_98_and_phi_50"]
 ideal = 0.0
 n = 16
+worst = 0.00200249
+p95 = 0.00200249
 
 [case."dynamic_factor.persistent.phi_99"]
 ideal = 0.0
 n = 16
+worst = 0.00111364
+p95 = 0.00111364
 
 [case."dynamic_factor.persistent.random_walk"]
 ideal = 0.0
 n = 16
+worst = 0.00345947
+p95 = 0.00345947
 
 [case."dynamic_factor.persistent.random_walk_and_phi_50"]
 ideal = 0.0
 n = 16
+worst = 0.00361976
+p95 = 0.00361976
 
 [case."second_opinion_ets.holtwinters_heuristic.add_add_start"]
 ideal = 0.0
@@ -15894,3 +15924,11 @@ to = 0.0167709
 date = 2026-12-24
 reason = "PLAN 905, taken back in the same branch: raised by hand while a start could leave a series between two and four residual degrees of freedom (seed 40 of 50), then returned to 0.0090714 with the floor of four, under which seed 40 reads 0.0018. The entry stays because the ledger's history holds the raise"
 changelog = "start that leaves a series four or fewer waits"
+
+[[raised]]
+key = "sgt_classifier.rule.tail_accuracy_below_the_rules.worst"
+from = 0.0706667
+to = 0.0733333
+date = 2026-12-26
+reason = "PLAN 903 (d2ef435af: 359539a91, 4eae086b4, a07d3de39, afcff444a, oracle_hashes 85f0b894) replaced SGT's split rules with unit-invariant Kish counts, two one-sided F-tests, and bin retention across leaf steps (p95 tightened 0.0626667 -> 0.06 on the same 50-seed binary rule grid while the single worst seed moved 0.0706667 -> 0.0733333; PLAN 1076 left binary lambda_value=0.1 unchanged); CI Oracles run 51931178042 at 447827b5f"
+changelog = "On a two-level rule with 5% of labels flipped the tail accuracy is 0.92 against river's 0.73"
