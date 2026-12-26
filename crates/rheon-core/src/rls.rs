@@ -501,6 +501,9 @@ thread_local! {
     /// The steps on this thread that left the cheap test for the floor's
     /// arithmetic ([`floored_decay`]).
     static FLOORS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The rotations on this thread that left the trace cut for the exact
+    /// rounding check ([`absent::is_rounding`]).
+    static ROUNDING_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 thread_local! {
@@ -837,12 +840,14 @@ fn fold_bare<const DECAY: bool>(
     // Twice the bound of the exact test, for the rounding of `trace`.
     let cut = 2.0 * f64::EPSILON * trace;
     let mut at = [0, NONE];
-    loop {
+    for _ in 0..=k {
         let i = fold_from::<DECAY, true>(r, zbuf, u, ybuf, root, at, cut);
         if i == k {
             return;
         }
         at = [i, i];
+        #[cfg(test)]
+        ROUNDING_READS.with(|c| c.set(c.get() + 1));
         if absent::is_rounding(r, k, i, root * r[base(k, i) + i], &zbuf[..=i], folds) {
             zbuf[i] = 0.0;
         }
