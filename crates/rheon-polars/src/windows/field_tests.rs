@@ -161,8 +161,8 @@ fn a_point_mean_looking_ahead_is_the_weighted_mean_of_the_rows_in_the_window() {
 }
 
 /// A variance segment with no mass joined to one with rows adds its row
-/// count and its sums of squares and of pairs, from either side: `M2 = M2_a
-/// + M2_b` and `e = e_a + e_b` where one side's `V1` is 0, and the mean and
+/// count and its sums of squares and of pairs, from either side: where one
+/// side's `V1` is 0, `M2 = M2_a + M2_b` and `e = e_a + e_b`, and the mean and
 /// mass are the other side's.
 #[test]
 fn a_variance_segment_of_no_mass_adds_its_counts_and_squares() {
