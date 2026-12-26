@@ -480,6 +480,23 @@ def test_quick_runs_the_serial_tests_alone_after_a_parallel_run(extended):
     assert one_ok == {0, 5}
 
 
+def test_the_binaries_the_tests_run_are_built_once_before_several_processes_start():
+    """Built by the first test that asks, they keep every other process at
+    one lock: 639 s from an empty `target/debug` (2026-12-25)."""
+    quick = _load("quick")
+    assert quick.runs_a_binary(quick.Plan(tests={"tests/test_holt.py", "tests/test_group_flag.py"}))
+    assert quick.runs_a_binary(quick.Plan(nodes={"tests/test_rust_bank.py::test_one"}))
+    assert not quick.runs_a_binary(quick.Plan(tests={"tests/test_holt.py"}))
+    build = GATE.index("python tests/cargo_build.py")
+    assert GATE.index('step "maturin develop"') < build < GATE.index('step "pytest" ')
+
+
+def test_waiting_openmp_threads_sleep():
+    """XGBoost's and LightGBM's would spin, and several processes' hold each
+    other up; `tests/conftest.py` says so before either library loads."""
+    assert os.environ["OMP_WAIT_POLICY"].upper() == "PASSIVE"
+
+
 def test_quick_runs_everything_for_a_helper_every_test_runs_under():
     quick = _load("quick")
     every = set(quick._test_files())

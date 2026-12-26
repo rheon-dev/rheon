@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +11,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 REPO = Path(__file__).resolve().parent.parent
+
+# XGBoost's and LightGBM's OpenMP threads sleep while they wait. By default a
+# waiting thread spins, and where pytest runs in several processes on a few
+# cores they hold each other up: tests/test_gbdt_margin.py took 433 s in three
+# processes on four cores, and 9 s asleep, with the same numbers. An OpenMP
+# library reads this once, as it loads, so it is set before any test imports one.
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 
 # pyarrow is unimportable in this session, as it is for a user of the

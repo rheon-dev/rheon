@@ -281,6 +281,10 @@ else
 $(tail -25 "$maturin_log" | sed 's/^/    /')"
     fi
 fi
+# The binaries the tests run, once, before pytest starts: built by the first
+# test that asks for one, every other process waits for its lock, ten minutes
+# after the caches were cleared. With nothing to build it takes two seconds.
+step "test binaries" uv run --no-sync python tests/cargo_build.py
 if [ -n "$serial" ]; then
     step "pytest"       uv run --no-sync pytest -q -m "$marks and not static"
 else

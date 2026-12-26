@@ -862,6 +862,14 @@ def needs_extension(p: Plan) -> bool:
     return bool(p.tests or p.guards or p.nodes)
 
 
+def runs_a_binary(p: Plan) -> bool:
+    """Whether a test file of the plan runs a binary cargo builds: the command
+    line (`rheon_cli`) or an example (`built_executable`). They are built once
+    before several processes start, which would else wait for one build's lock."""
+    files = {*p.tests, *(n.split("::")[0] for n in p.nodes)}
+    return any(re.search(r"\brheon_cli\b|\bbuilt_executable\b", _text(f)) for f in files)
+
+
 def run(p: Plan, args: argparse.Namespace) -> int:
     """Run the plan: the static checks, the Rust tests, the extension's
     build, pytest. 1 on the first failure."""
@@ -907,6 +915,8 @@ def run(p: Plan, args: argparse.Namespace) -> int:
                 encoding="utf-8",
                 check=True,
             ).stdout.strip()
+        if workers and runs_a_binary(p):
+            runs.append((["uv", "run", "--no-sync", "python", "tests/cargo_build.py"], {0}, {}))
         runs += [(s, ok, {}) for s, ok in pytest_steps(p, extended=args.extended, workers=workers)]
     for step, ok, extra in runs:
         shown = "".join(f"{k}={v} " for k, v in extra.items())
