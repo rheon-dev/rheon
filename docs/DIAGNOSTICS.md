@@ -732,7 +732,7 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 |---|---|
 | `min_settled_frac` | `below_min_settled_frac` |
 | `min_weight` | `below_min_weight` |
-| `max_error_inflation` (`ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, `kalman`, `lasso`, `glm`) | `above_max_error_inflation` |
+| `max_error_inflation` (`ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, `kalman`, `lasso`, `glm`, `tobit`) | `above_max_error_inflation` |
 | `warm_rows` (`kmeans`, `hmm`, `bocpd`, `half_space_trees` learned bounds, Hoeffding trees, Mondrian forests; `kalman` initial target prior sizing; `garch`, `dcc`, and `dist_fit` startup buffers; `deco` standardizer before exceeding 5 effective rows; `holt` heuristic start) | `below_warm_rows` |
 | numerical conditioning (`ewridge` normal equations past conditioning limit, see [`ewridge`](models/regression.md#ewridge--exponentially-weighted-ridge-regression); `krls` kernel system; `gmm` covariance failing Cholesky even with `reg_covar`, which resets from that row) | `ill_conditioned` |
 | legacy learning-rate divergence (`sgd` states saved before per-step rate capping, where mean squared step gain exceeded twice mean gain) | `unstable_rate` |
@@ -746,10 +746,10 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 | non-positive multiplicative target (`holt` with multiplicative seasonality when target, level, or seasonal factor falls to `0` or below — prediction stands, row is not learned) | `target_not_positive` |
 | unconverged initialization (`gmm` buffer refit shifting log-likelihood by more than `3 p / n` for `p` parameters and effective size `n`; `garch`, `dcc`, or `dist_fit` start above Newton-decrement tolerance) | `not_converged` |
 | initialization buffer cap (`gmm` buffer hitting `max_state_bytes` before starting, never forced) | `above_max_state_bytes` |
-| link-domain overflow (`glm` or nonlinear `kalman` prediction outside its inverse-link range) | `outside_link_range` |
-| coefficient bound reached (`glm` fit stopped on an active coefficient bound) | `on_bound` |
-| collapsed quantile bucket (`ddsketch` or `hoeffding_tree_regressor` quantile query landing inside a collapsed tail or center bucket) | `level_collapsed` |
-| unclosed or empty look-ahead window (formula-target row whose look-ahead window has not closed or held no valid rows) | `inherited_label_window` |
+| link-domain overflow or crossed limits (`glm` prediction outside its inverse-link range, or `tobit` lower limit at or above upper limit) | `outside_link_range` |
+| boundary or unstable start (`sarima` boundary parameter, or unstable `dynamic_factor` start VAR) | `on_bound` |
+| collapsed quantile bucket (`ddsketch` quantile query landing inside a collapsed tail or center bucket) | `level_collapsed` |
+| inherited label-time window (a windowed model under `label_clock` loaded from an earlier release's state whose window still holds rows kept by label time) | `inherited_label_window` |
 
 Reasons are checked and reported in this precedence order. `max_error_inflation` defaults to `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `tobit`, `rls`, and linear-Gaussian `kalman` (off elsewhere). `emit_error_inflation` outputs each row's own `error_inflation_<t>`, which grows whenever a row projects onto an under-explored feature direction. On `rls` and `kalman` the default gate counts the rows since the fit started and stays open once passed, so a row can be served while that field, or the summary's `error_inflation`, is above the limit.
 

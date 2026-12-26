@@ -452,9 +452,9 @@ MEANING: dict[str, str] = {
     "factor<j>": (
         "the post-target filtered value of common factor `<j>` after observing the row's target "
         "columns (including in `ModelBank.predict(df)` without mutating state when target columns "
-        "are present), or the one-step-ahead pre-target factor in `ModelBank.predict(df)` when "
-        "target columns are omitted; an estimated factor is measured from its own weighted mean "
-        "over the learned rows, which moves a little each row"
+        "are present), or the one-step-ahead pre-target factor when target columns are omitted in "
+        "`ModelBank.predict(df)` or all targets on the row are null; an estimated factor is "
+        "measured from its own weighted mean over the learned rows, which moves a little each row"
     ),
     "smoothed_factor<j>": (
         "the fixed-lag smoothed value of common factor `<j>` at `smooth_lag` learned rows earlier, "
