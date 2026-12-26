@@ -4427,6 +4427,13 @@ functions or window operators, outside the `Moves:` grammar.
   takes 1.8 to 2.0, 0.01 3.4 to 3.8, `1e-4` 6.4 to 7.8 and 0 16 to 20. A path
   of 0.3, 0.1, 0.03 and 0.01 takes 1.0 times as long there. No state grows.
 
+- **Wide `lasso` (`500` features, `3` penalties, `2,000` rows) runs `8.0%`
+  slower on arm64** (`scripts/wide_benchmark.py`, release wheels vs `2.2.0`
+  at load `3.9–4.2`: `1,998` to `1,855` rows/s, and `1,994–1,999` to
+  `1,823–1,843` rows/s across four alternating rounds; `k=200`, `800` rows
+  went `5,246` to `5,551` rows/s), from PLAN 908 (SLV-02)'s exact face-step
+  convergence and correlation factorization.
+
 - **`kalman`'s nonlinear filters cost a little less a row** (PLAN 1028, 1030),
   their steps held to the link's range included: under Callgrind 1.8% to 2.6% at
   5 features and 0.9% to 1.2% at 20, `ekf` and `ukf`, on Poisson, binomial and
