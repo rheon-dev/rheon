@@ -247,6 +247,94 @@ fn a_pivot_at_the_rounding_of_the_matrix_is_refused() {
     }
 }
 
+/// PLAN 1056: scale-invariant RBF kernels give the same interpolant across
+/// wide (`300`, `1e4`), unit (`1`), tiny (`1e-6`), and subnormal-kernel
+/// (`1e-105` for cubic) neighbor spacings, and `k = 1, degree = 0` with an
+/// all-zero kernel block (`k_max == 0`) still returns the constant value.
+#[test]
+fn kernel_block_scaling_handles_wide_tiny_subnormal_and_zero_spacings() {
+    let base_z = [0.0, 1.0, 2.0, 3.0, 4.0];
+    let base_y = [1.0, 2.5, 1.8, 3.2, 2.9];
+    let base_q = 2.4;
+
+    for (kernel, spacings) in [
+        // 3e-104 gives max |K| = (4 * 3e-104)^3 ≈ 1.73e-309 < f64::MIN_POSITIVE (subnormal).
+        (RbfKernel::Cubic, &[1.0, 300.0, 1e4, 1e-6, 3e-104][..]),
+        (RbfKernel::ThinPlateSpline, &[1.0, 300.0, 1e4, 1e-6][..]),
+        (RbfKernel::Quintic, &[1.0, 300.0, 1e4, 1e-6][..]),
+        (RbfKernel::Linear, &[1.0, 300.0, 1e6, 1e-12][..]),
+    ] {
+        let c = RbfCfg {
+            kernel,
+            epsilon: None,
+            degree: None,
+            smoothing: 0.0,
+        };
+        let mut w = Work::new();
+        c.powers(1, &mut w.powers);
+        let mut unit_ref: Option<f64> = None;
+        for &s in spacings {
+            w.z = base_z.iter().map(|&v| v * s).collect();
+            w.zq = vec![base_q * s];
+            w.y = base_y.to_vec();
+            w.lambda = vec![0.0; base_y.len()];
+            let got = w
+                .interpolate(&c, 1)
+                .unwrap_or_else(|| panic!("{kernel:?} at spacing {s:e} returned None"));
+            if let Some(want) = unit_ref {
+                assert!(
+                    (got - want).abs() < 1e-10,
+                    "{kernel:?} at spacing {s:e}: got {got}, want {want}"
+                );
+            } else {
+                unit_ref = Some(got);
+            }
+        }
+    }
+
+    // All-zero kernel block (`k = 1, degree = 0`, `phi(0) = 0`, `smoothing = 0`):
+    // `k_max == 0` falls through to `scale = 1.0` and solves `[[0, 1], [1, 0]]`.
+    let c = RbfCfg {
+        kernel: RbfKernel::Linear,
+        epsilon: None,
+        degree: Some(0),
+        smoothing: 0.0,
+    };
+    let mut w = Work::new();
+    c.powers(1, &mut w.powers);
+    w.z = vec![42.0];
+    w.zq = vec![43.0];
+    w.y = vec![7.25];
+    w.lambda = vec![0.0];
+    assert_eq!(w.interpolate(&c, 1), Some(7.25));
+
+    // Smoothing-dominated diagonal (`lambda = 1e14` >> off-diagonal `phi ~ 1`):
+    // `k_max` must include `lambda` so the scaled diagonal doesn't trip pivoting.
+    let c_sm = RbfCfg {
+        kernel: RbfKernel::Cubic,
+        epsilon: None,
+        degree: Some(1),
+        smoothing: 1e14,
+    };
+    let mut w_sm = Work::new();
+    c_sm.powers(1, &mut w_sm.powers);
+    w_sm.z = base_z.to_vec();
+    w_sm.zq = vec![base_q];
+    w_sm.y = base_y.to_vec();
+    w_sm.lambda = vec![1e14; base_y.len()];
+    let got_sm = w_sm.interpolate(&c_sm, 1).expect("large smoothing solves");
+    // Heavy smoothing approaches the ordinary least-squares line through (z, y).
+    let mean_y: f64 = base_y.iter().sum::<f64>() / base_y.len() as f64;
+    let slope: f64 = base_z
+        .iter()
+        .zip(&base_y)
+        .map(|(&z, &y)| (z - 2.0) * (y - mean_y))
+        .sum::<f64>()
+        / base_z.iter().map(|&z| (z - 2.0).powi(2)).sum::<f64>();
+    let ols = mean_y + slope * (base_q - 2.0);
+    assert!((got_sm - ols).abs() < 1e-6, "got {got_sm}, ols {ols}");
+}
+
 /// The refusal offers -1 for no polynomial only to a kernel that needs none.
 #[test]
 fn a_degree_refusal_offers_no_polynomial_only_where_it_may() {
