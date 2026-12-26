@@ -79,7 +79,7 @@ To downweight volatile rows automatically from the target's robust scale instead
 
 | model | how it reads a row's weight |
 |---|---|
-| `rls` | the sums read weight `k` as `k` copies, and `delta` counts rows of the learned rows' decayed mean weight, to which a row of weight `k` is one row: weights times a constant give the same fit, and every row at weight `k` is `k` copies of every row under `delta·k`; at uneven weights the two differ by the prior's share, which fades with it. `ewridge`'s default `ridge_scale="mean"` keeps both properties |
+| `rls` | the sums read weight `k` as `k` copies, and `delta`, where one is given, counts rows of the learned rows' decayed mean weight, to which a row of weight `k` is one row: weights times a constant give the same fit, and every row at weight `k` is `k` copies of every row under `delta·k`; at uneven weights the two differ by the prior's share, which fades with it. `ewridge`'s default `ridge_scale="mean"` keeps both properties |
 | `ewridge` under `ridge_scale="sum"` | as `rls`, with `ridge` in rows of each target's decayed mean weight: `k` copies of every row under `ridge·k` |
 | `glm` | one observation per row, its weight how much it counts: information read at the weights over their own size and `ridge` in rows of their mean weight, so weights times a constant give the same fit; a row standing for many observations (trials, exposure) reads as one |
 | `krls` | sample weight scaling the data term, `ridge` in rows of the rows' mean weight `m`, matching scikit-learn's `KernelRidge(alpha=ridge·m, sample_weight=...)` |

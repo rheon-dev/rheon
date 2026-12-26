@@ -208,6 +208,7 @@ pub(super) fn profile_def(
         quantile: op.quantile,
         harmonics: params.harmonics,
         ties: op.ties,
+        center: op.quantile_center,
     };
     if def.bytes() > def.cap {
         let (what, fewer) = if def.harmonics > 0 {

@@ -1958,8 +1958,9 @@ pub trait OnlineModel: Sized {
     /// `λ` on the means is `λ w` on each slope, `λ w d²` under
     /// `standardize` (`d²` the fit's scale of the feature), and a ridge on
     /// the sums is the ridge left after the decays it has aged by, the
-    /// intercept penalized too. `false`, with `out` unread, for a model
-    /// with no penalty, before a fit, or for a slot it does not have.
+    /// intercept penalized too. An infinite one is a coefficient the fit holds
+    /// where it is, whatever the rows say. `false`, with `out` unread, for a
+    /// model with no penalty, before a fit, or for a slot it does not have.
     fn bread_penalty_into(&self, _slot: usize, _w: f64, _out: &mut Vec<f64>) -> bool {
         false
     }

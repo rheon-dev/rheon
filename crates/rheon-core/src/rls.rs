@@ -263,6 +263,8 @@ use crate::own_size::{Resized, TakenOut};
 use crate::solve::dot_aug;
 use crate::start_gate::StartGate;
 
+pub(crate) mod absent;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RlsCfg {
     pub n_features: usize,
@@ -270,7 +272,8 @@ pub struct RlsCfg {
     pub fit_intercept: bool,
     pub decay: Decay,
     /// Prior strength: `A_0 = delta m I`, `delta` rows of the learned rows'
-    /// mean weight `m`, in the units of `Σ w z zᵀ` (the module docs).
+    /// mean weight `m`, in the units of `Σ w z zᵀ` (the module docs); 0 is
+    /// no prior.
     pub delta: f64,
     /// Initial coefficients per target (length `k_total`), default zeros.
     pub coef_prior: Option<Vec<Vec<f64>>>,
@@ -299,13 +302,20 @@ impl RlsCfg {
         ));
         // Finite too, as the spec layer has it: at `inf` every rotation is
         // skipped and every coefficient is 0 (review 2026-10-06, CA6).
-        if !(self.delta.is_finite() && self.delta > 0.0) {
+        if !(self.delta.is_finite() && self.delta >= 0.0) {
             no.refuse(format!(
-                "rls: delta must be finite and above 0, but it is {}. Set delta to a \
-                 positive value, such as the default 1: the larger it is, the longer the \
-                 coefficients stay near their prior.",
+                "rls: delta must be finite and at least 0, but it is {}. Set delta to 0, the \
+                 default, for a fit with no prior, or to a positive value: the larger it is, \
+                 the longer the coefficients stay near their prior.",
                 self.delta
             ));
+        }
+        if self.delta == 0.0 && self.coef_prior.is_some() {
+            no.refuse(
+                "rls: coef_prior is given with delta = 0, which gives it no weight. Set delta \
+                 to the rows the prior counts for, such as 1, or leave out coef_prior."
+                    .to_string(),
+            );
         }
         no.take(crate::model::check_min_weight("rls", self.min_weight));
         if let Some(c) = &self.coef_prior {
@@ -408,6 +418,27 @@ pub struct Rls {
     /// of the state: a caller reads it on the row's own step.
     #[serde(skip)]
     started_again: bool,
+    /// Without a prior, the folds whose rounding the factor's entries carry
+    /// ([`absent`], `D`); 0, and not written, with one.
+    #[serde(default, skip_serializing_if = "is_none_folded")]
+    folds: f64,
+    /// Without a prior, a bound on `tr A`; not part of the state.
+    #[serde(skip)]
+    trace: TraceBound,
+}
+
+/// A number no smaller than `tr A = ‖R‖²_F`, past its rounding, carried from
+/// row to row so that a rotation tells an entry well above its column's
+/// rounding with one comparison ([`absent`]). It decides only whether the
+/// exact test is made, so no output turns on it, and two models are equal
+/// whatever they hold. `None` in a model just built or loaded, which forms it.
+#[derive(Debug, Clone, Copy, Default)]
+struct TraceBound(Option<f64>);
+
+impl PartialEq for TraceBound {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// `rls`'s prior in rows of the stream's own size: the rows' decayed mean
@@ -418,6 +449,11 @@ pub struct Rls {
 pub(crate) struct PriorUnit {
     pub(crate) mean: f64,
     pub(crate) sized: f64,
+}
+
+/// Whether no fold is counted ([`Rls::folds`]).
+fn is_none_folded(folds: &f64) -> bool {
+    *folds == 0.0
 }
 
 /// Whether [`ProjCache`] holds the projection against the factor `r` as it
@@ -782,12 +818,95 @@ fn fold<const DECAY: bool>(
     ybuf: &mut [f64],
     root: f64,
 ) {
+    fold_from::<DECAY, false>(r, zbuf, u, ybuf, root, [0, NONE], 0.0);
+}
+
+/// [`fold`] without a prior: an entry that is its column's rounding is 0
+/// ([`absent`]). The rotations stop at an entry small enough to be one, and
+/// go on from it once the exact test has been made.
+#[inline(never)]
+fn fold_bare<const DECAY: bool>(
+    r: &mut [f64],
+    zbuf: &mut [f64],
+    u: &mut [Vec<f64>],
+    ybuf: &mut [f64],
+    root: f64,
+    (trace, folds): (f64, f64),
+) {
     let k = zbuf.len();
-    let mut zi = zbuf.first().copied().unwrap_or(0.0);
+    // Twice the bound of the exact test, for the rounding of `trace`.
+    let cut = 2.0 * f64::EPSILON * trace;
+    let mut at = [0, NONE];
+    loop {
+        let i = fold_from::<DECAY, true>(r, zbuf, u, ybuf, root, at, cut);
+        if i == k {
+            return;
+        }
+        at = [i, i];
+        if absent::is_rounding(r, k, i, root * r[base(k, i) + i], &zbuf[..=i], folds) {
+            zbuf[i] = 0.0;
+        }
+    }
+}
+
+/// `Σ v²` in four sums side by side, for the bound on `tr A` alone, whose
+/// rounding decides nothing.
+#[inline]
+fn sum_squares(v: &[f64]) -> f64 {
+    let (fours, rest) = v.as_chunks::<4>();
+    let mut acc = [0.0; 4];
+    for c in fours {
+        for (a, x) in acc.iter_mut().zip(c) {
+            *a += x * x;
+        }
+    }
+    rest.iter().fold(acc.iter().sum(), |a, x| a + x * x)
+}
+
+/// Whether a sum of squares is a normal finite number: one comparison of its
+/// bits, which order as the numbers do from 0 up, with a NaN past infinity.
+#[inline(always)]
+fn is_normal_square(v: f64) -> bool {
+    const LEAST: u64 = f64::MIN_POSITIVE.to_bits();
+    v.to_bits().wrapping_sub(LEAST) < f64::INFINITY.to_bits() - LEAST
+}
+
+/// Whether entry `i` is not the one [`fold_from`] has been told of. A call, so
+/// that a rotation makes the one comparison that seldom holds.
+#[cold]
+#[inline(never)]
+fn untested(i: usize, at: [usize; 2]) -> bool {
+    i != at[1]
+}
+
+/// No entry of a row.
+const NONE: usize = usize::MAX;
+
+/// The rotations of [`fold`] from the first of `at` on. Under `BARE` each
+/// leaves its sine in the entry it takes to 0, and one whose entry's square
+/// is within `cut` is not made: its index is returned, unless it is the second
+/// of `at`, the entry that has been tested. `k` once every one is made.
+#[inline(always)]
+fn fold_from<const DECAY: bool, const BARE: bool>(
+    r: &mut [f64],
+    zbuf: &mut [f64],
+    u: &mut [Vec<f64>],
+    ybuf: &mut [f64],
+    root: f64,
+    at: [usize; 2],
+    cut: f64,
+) -> usize {
+    let k = zbuf.len();
+    let from = if BARE { at[0] } else { 0 };
+    let mut zi = zbuf.get(from).copied().unwrap_or(0.0);
     // Row `i` is `k - i` entries, from its diagonal, and the next row
     // follows it: each is cut off the front of what is left.
-    let mut rest = r;
-    for i in 0..k {
+    let mut rest = if BARE {
+        &mut r[base(k, from) + from..]
+    } else {
+        r
+    };
+    for i in from..k {
         let (row, tail) = std::mem::take(&mut rest).split_at_mut(k - i);
         rest = tail;
         // The entry the next rotation starts from, as the rotations
@@ -798,13 +917,16 @@ fn fold<const DECAY: bool>(
             if zi == 0.0 {
                 break 'rotation None;
             }
+            if BARE && zi * zi <= cut && untested(i, at) {
+                return i;
+            }
             let mut rii = row[0];
             if DECAY {
                 rii *= root;
             }
             let squares = rii * rii + zi * zi;
             let mut rho = squares.sqrt();
-            if !(squares >= f64::MIN_POSITIVE && squares.is_finite()) {
+            if !is_normal_square(squares) {
                 // Squares that overflowed (inputs beyond 1e154), or that
                 // are subnormal or 0 (below 1e-154), where the plain root
                 // has lost its bits or is 0/0: `hypot` scales internally
@@ -825,12 +947,15 @@ fn fold<const DECAY: bool>(
                 for u in u.iter_mut() {
                     u[i] *= root;
                 }
+                if BARE {
+                    absent::clear_if_out(row, u, i);
+                }
             }
             zi = znext;
             continue;
         };
         row[0] = rho;
-        zrow[0] = 0.0;
+        zrow[0] = if BARE { s } else { 0.0 };
         if i + 1 < k {
             // The first entry of the row, apart: its working entry is
             // the next rotation's.
@@ -865,6 +990,7 @@ fn fold<const DECAY: bool>(
         }
         zi = znext;
     }
+    k
 }
 
 impl Rls {
@@ -927,6 +1053,8 @@ impl Rls {
             start: StartGate::default(),
             row_age: Default::default(),
             started_again: false,
+            folds: 0.0,
+            trace: TraceBound::default(),
             cfg,
         })
     }
@@ -965,6 +1093,9 @@ impl Rls {
         out.seen = seen;
         out.min_weight_kish = template.min_weight_kish;
         out.set_inflation_form(template.inflation_form);
+        if out.bare() && seen {
+            out.folds = absent::FOLDS_OF_A_SUM;
+        }
         out.solve();
         out
     }
@@ -1058,7 +1189,10 @@ impl Rls {
         }
         let m = crate::own_size::next(m0, held, weight, late);
         let mut sized = sized;
-        if let Some(t) = self.faded {
+        if self.bare() {
+            // No prior to size.
+            sized = m;
+        } else if let Some(t) = self.faded {
             let delta = self.cfg.delta;
             let rows = self.w_target.first().copied().unwrap_or(0.0) / m;
             if crate::own_size::resize_due(delta, t, m, sized, rows) {
@@ -1080,6 +1214,7 @@ impl Rls {
     /// its sums go with them, since the weight a row reports, and every
     /// floor and gate, are of the rows the fit is read from.
     fn start_again(&mut self) {
+        debug_assert!(!self.bare());
         self.prior_alone(1.0, 1.0);
         for (j, beta) in self.beta.iter_mut().enumerate() {
             match &self.cfg.coef_prior {
@@ -1245,6 +1380,9 @@ impl Rls {
         } else {
             self.fold_row::<false>(1.0);
         }
+        if self.bare() {
+            self.folds = absent::folds_after(self.folds, held, weight);
+        }
         if !self.learn_unit(held, weight, late) {
             return false;
         }
@@ -1293,10 +1431,54 @@ impl Rls {
         }
     }
 
+    /// Whether the fit has no prior ([`absent`]).
+    #[inline]
+    fn bare(&self) -> bool {
+        self.cfg.delta == 0.0
+    }
+
+    /// Without a prior, what a pass of decay took out of the normal doubles
+    /// is a direction the fit no longer holds ([`absent::ran_out`]).
+    fn clear_run_out(&mut self) {
+        let k = self.cfg.k_total();
+        let mut cleared = false;
+        for i in 0..k {
+            let at = base(k, i);
+            cleared |= absent::clear_if_out(&mut self.r[at + i..at + k], &mut self.u, i);
+        }
+        if cleared {
+            self.solve();
+        }
+    }
+
+    /// The factor the constraints are met in ([`absent::metric`]).
+    fn metric(&self) -> std::borrow::Cow<'_, [f64]> {
+        if self.bare() {
+            absent::metric(&self.r, self.cfg.k_total())
+        } else {
+            (&self.r[..]).into()
+        }
+    }
+
     /// Folds the working row (`zbuf`, `ybuf`) into `R` and `u` ([`fold`]).
     fn fold_row<const DECAY: bool>(&mut self, root: f64) {
         self.proj.state = ProjState::Stale;
         let k = self.cfg.k_total();
+        if self.bare() {
+            let row = sum_squares(&self.zbuf[..k]);
+            let held = self.trace.0.unwrap_or_else(|| 2.0 * absent::trace(&self.r));
+            let trace = root * root * held + row;
+            self.trace.0 = Some(trace);
+            fold_bare::<DECAY>(
+                &mut self.r,
+                &mut self.zbuf[..k],
+                &mut self.u,
+                &mut self.ybuf,
+                root,
+                (trace, self.folds),
+            );
+            return;
+        }
         fold::<DECAY>(
             &mut self.r,
             &mut self.zbuf[..k],
@@ -1315,7 +1497,8 @@ impl Rls {
         let z: Vec<usize> = (0..k).collect();
         let s = vec![1.0; k];
         let c_mat = system_constraint_matrix(lc, &z, &s, off)?;
-        ConstraintProj::from_upper_packed(&self.r, k, c_mat, lc.rhs.clone(), lc.n_constraints())
+        let r = self.metric();
+        ConstraintProj::from_upper_packed(&r, k, c_mat, lc.rhs.clone(), lc.n_constraints())
     }
 
     /// `f` on the constraint projection against `r` as it stands: the one
@@ -1336,8 +1519,13 @@ impl Rls {
             return;
         };
         let k = self.cfg.k_total();
+        let r = if self.cfg.delta == 0.0 {
+            absent::metric(&self.r, k)
+        } else {
+            (&self.r[..]).into()
+        };
         if let Some(proj) = self.proj.proj.as_mut() {
-            self.proj.state = if proj.refresh_upper_packed(&self.r, sc) {
+            self.proj.state = if proj.refresh_upper_packed(&r, sc) {
                 ProjState::Fresh
             } else {
                 ProjState::Singular
@@ -1348,7 +1536,7 @@ impl Rls {
         let z: Vec<usize> = (0..k).collect();
         let s = vec![1.0; k];
         let built = system_constraint_matrix(lc, &z, &s, off).and_then(|c_mat| {
-            ConstraintProj::from_upper_packed(&self.r, k, c_mat, lc.rhs.clone(), lc.n_constraints())
+            ConstraintProj::from_upper_packed(&r, k, c_mat, lc.rhs.clone(), lc.n_constraints())
         });
         self.proj.state = if built.is_some() {
             ProjState::Fresh
@@ -1411,6 +1599,7 @@ impl Rls {
     /// factor, `Rᵀ v = z`. Infinite where `z` leans on a direction whose
     /// pivot is 0 -- one no row has excited since the prior decayed away --
     /// and NaN where `z` is not a number.
+    #[cfg(test)]
     fn leverage(&self, z: &[f64]) -> f64 {
         self.leverage_in(z, &mut Vec::new())
     }
@@ -1420,6 +1609,7 @@ impl Rls {
         let k = self.cfg.k_total();
         v.clear();
         v.resize(k, 0.0);
+        let mut h = 0.0;
         for i in 0..k {
             let mut acc = z[i];
             // Column `i` of each row above: `base(k, m) + i`, and `base`
@@ -1430,10 +1620,48 @@ impl Rls {
                 at += k - m - 1;
             }
             let d = self.r[at];
+            if self.bare() && self.leans_on_rounding(i, acc, d, h) {
+                continue;
+            }
             if d > 0.0 {
                 v[i] = acc / d;
             } else if acc != 0.0 {
                 return f64::INFINITY;
+            }
+            h += v[i] * v[i];
+        }
+        h
+    }
+
+    /// Without a prior, whether what is left of a row at pivot `i` is its
+    /// column's rounding ([`absent`]), asked where it is more than the pivot
+    /// `d`: under that it adds less than a row's own share to the leverage.
+    #[inline]
+    fn leans_on_rounding(&self, i: usize, acc: f64, d: f64, h: f64) -> bool {
+        acc.abs() > d && absent::is_rounding_at(&self.r, self.cfg.k_total(), i, acc, h, self.folds)
+    }
+
+    /// `diag(A⁻¹)_i = ‖R⁻ᵀ e_i‖²`, the unit row formed in `e`. Without a
+    /// prior it is the fit's without the directions no row has excited,
+    /// whose coefficients are held at 0: infinite for one of those.
+    fn inverse_diagonal(&self, i: usize, e: &mut Vec<f64>, v: &mut Vec<f64>) -> f64 {
+        let k = self.cfg.k_total();
+        e.clear();
+        e.resize(k, 0.0);
+        e[i] = 1.0;
+        if !self.bare() {
+            return self.leverage_in(e, v);
+        }
+        if self.r[base(k, i) + i] <= 0.0 {
+            return f64::INFINITY;
+        }
+        v.clear();
+        v.resize(k, 0.0);
+        for j in i..k {
+            let d = self.r[base(k, j) + j];
+            if d > 0.0 {
+                let acc = (i..j).fold(e[j], |a, m| a - self.r[base(k, m) + j] * v[m]);
+                v[j] = acc / d;
             }
         }
         v.iter().map(|vi| vi * vi).sum()
@@ -1447,6 +1675,7 @@ impl Rls {
         let k = self.cfg.k_total();
         v.clear();
         v.resize(k, 0.0);
+        let mut h = 0.0;
         for i in 0..k {
             let mut acc = z[i];
             let mut at = i;
@@ -1455,13 +1684,16 @@ impl Rls {
                 at += k - m - 1;
             }
             let d = self.r[at];
+            if self.bare() && self.leans_on_rounding(i, acc, d, h) {
+                continue;
+            }
             if d > 0.0 {
                 v[i] = acc / d;
             } else if acc != 0.0 {
                 return None;
             }
+            h += v[i] * v[i];
         }
-        let h: f64 = v.iter().map(|vi| vi * vi).sum();
         if !h.is_finite() {
             return None;
         }
@@ -1655,7 +1887,7 @@ impl OnlineModel for Rls {
                         Some(p) => {
                             a.clear();
                             a.resize(k, 0.0);
-                            if solve_upper_t_packed(&self.r, k, z, a) {
+                            if solve_upper_t_packed(&self.metric(), k, z, a) {
                                 (1.0 + p.projected_quad_from_whitened_in(a, &mut proj.t) * r).sqrt()
                             } else {
                                 f64::INFINITY
@@ -1718,11 +1950,12 @@ impl OnlineModel for Rls {
                 // projected one, `A_c⁻¹ = R⁻¹ (I − W Wᵀ) R⁻ᵀ`, as the error
                 // inflation and the coefficients' variance read it: the plain
                 // `A⁻¹` would count the directions the constraints fix.
+                let r = self.metric();
                 return self.with_proj(|proj| {
                     let Some(proj) = proj else {
                         return true;
                     };
-                    let Some(h_raw) = proj.projected_solve_upper_in(&self.r, z, sc, u) else {
+                    let Some(h_raw) = proj.projected_solve_upper_in(&r, z, sc, u) else {
                         return true;
                     };
                     let h = h_raw / lam;
@@ -1730,7 +1963,7 @@ impl OnlineModel for Rls {
                         h_unit.fill(h);
                     }
                     if need_vec {
-                        proj.projected_inverse_diagonal_upper_fixed_in(&self.r, sc, diag);
+                        proj.projected_inverse_diagonal_upper_fixed_in(&r, sc, diag);
                         for t in 0..m {
                             let off = t * k;
                             for i in 0..k {
@@ -1756,13 +1989,9 @@ impl OnlineModel for Rls {
             if h.is_finite() {
                 h_unit.fill(h);
             }
-            e.clear();
-            e.resize(k, 0.0);
             diag.clear();
             for i in 0..k {
-                e.fill(0.0);
-                e[i] = 1.0;
-                diag.push(self.leverage_in(e, v) / lam);
+                diag.push(self.inverse_diagonal(i, e, v) / lam);
             }
             for t in 0..m {
                 let off = t * k;
@@ -1783,6 +2012,16 @@ impl OnlineModel for Rls {
         };
         out.clear();
         out.resize(self.cfg.k_total(), self.cfg.delta * p * self.prior_unit().1);
+        // Without a prior a column with no pivot has its coefficient held at
+        // 0 ([`absent`]); under constraints they place it.
+        if self.bare() && self.cfg.constraints.is_none() {
+            let k = self.cfg.k_total();
+            for (i, p) in out.iter_mut().enumerate() {
+                if self.r[base(k, i) + i] == 0.0 {
+                    *p = f64::INFINITY;
+                }
+            }
+        }
         true
     }
 
@@ -1791,18 +2030,14 @@ impl OnlineModel for Rls {
         let k = self.cfg.k_total();
         let diag: Vec<f64> = if self.cfg.constraints.is_some() {
             let proj = self.constraint_proj()?;
-            proj.projected_inverse_diagonal_upper(&self.r)
+            proj.projected_inverse_diagonal_upper(&self.metric())
                 .into_iter()
                 .map(|v| v * r)
                 .collect()
         } else {
-            let mut e = vec![0.0; k];
+            let (mut e, mut v) = (Vec::new(), Vec::new());
             (0..k)
-                .map(|i| {
-                    e.fill(0.0);
-                    e[i] = 1.0;
-                    self.leverage(&e) * r
-                })
+                .map(|i| self.inverse_diagonal(i, &mut e, &mut v) * r)
                 .collect()
         };
         Some(crate::CoefVariance::PerNoise(vec![
@@ -1875,6 +2110,7 @@ impl OnlineModel for Rls {
             }
         } else if decays {
             self.proj.state = ProjState::Stale;
+            self.trace.0 = self.trace.0.map(|t| lam * t);
             for v in &mut self.r {
                 *v *= root;
             }
@@ -1882,6 +2118,9 @@ impl OnlineModel for Rls {
                 for v in u.iter_mut() {
                     *v *= root;
                 }
+            }
+            if self.bare() {
+                self.clear_run_out();
             }
         }
     }
@@ -1959,8 +2198,8 @@ impl OnlineModel for Rls {
                 // Weights, pivots, and factor entries (review 2026-11-23,
                 // STATE-3): every weight is finite and at least 0; diagonal
                 // pivots are finite and >= 0 under decay (where an unexcited
-                // direction legitimately underflows to 0) and strictly > 0
-                // without decay; every entry of R, u, and beta is finite.
+                // direction legitimately underflows to 0) or without a prior
+                // (where it has none) and strictly > 0 otherwise; every entry of R, u, and beta is finite.
                 let non_neg = |v: f64| v.is_finite() && v >= 0.0;
                 if !non_neg(m.w_sum) || !m.w_target.iter().copied().all(non_neg) {
                     return Err(crate::model::damaged(
@@ -1968,10 +2207,10 @@ impl OnlineModel for Rls {
                         "its saved weights hold a value no stream writes",
                     ));
                 }
-                let decays = m.cfg.decay.factor(1.0) < 1.0;
+                let may_be_absent = m.cfg.decay.factor(1.0) < 1.0 || m.bare();
                 let pivots_ok = (0..k).all(|i| {
                     let d = m.r[base(k, i) + i];
-                    d.is_finite() && if decays { d >= 0.0 } else { d > 0.0 }
+                    d.is_finite() && if may_be_absent { d >= 0.0 } else { d > 0.0 }
                 });
                 let beta_ok = if m.cfg.constraints.is_some() {
                     m.beta.iter().all(|row| {
@@ -1995,6 +2234,12 @@ impl OnlineModel for Rls {
                     return Err(crate::model::damaged(
                         "rls",
                         "its saved mean weight is not a positive number",
+                    ));
+                }
+                if !non_neg(m.folds) {
+                    return Err(crate::model::damaged(
+                        "rls",
+                        "its count of the rows behind its rounding is not a number of at least 0",
                     ));
                 }
                 m.ensure_buffers();
@@ -2618,10 +2863,11 @@ mod tests {
             &|c| c.n_targets = 0,
             "needs at least one feature and one target",
         );
-        // delta sets P0 = I/delta, so zero would be an infinite prior variance.
-        bad(&|c| c.delta = 0.0, "delta must be finite and above 0");
-        bad(&|c| c.delta = -1.0, "delta must be finite and above 0");
-        bad(&|c| c.delta = f64::NAN, "delta must be finite and above 0");
+        bad(&|c| c.delta = -1.0, "delta must be finite and at least 0");
+        bad(
+            &|c| c.delta = f64::NAN,
+            "delta must be finite and at least 0",
+        );
         // coef_prior is one vector per target, each of length k_total (2 + intercept).
         bad(
             &|c| c.coef_prior = Some(vec![vec![0.0; 3], vec![0.0; 3]]),
@@ -2649,13 +2895,13 @@ mod tests {
 
         // Every problem at once, each a line of its own.
         let mut two = rls_cfg(2, 1, 100.0, 1.0);
-        two.delta = 0.0;
+        two.delta = -0.5;
         two.min_weight = -1.0;
         let e = two.validate().unwrap_err();
         let lines: Vec<&str> = e.lines().collect();
         assert_eq!(lines.len(), 2, "{e}");
         assert!(
-            lines[0].starts_with("rls: delta must be finite and above 0"),
+            lines[0].starts_with("rls: delta must be finite and at least 0"),
             "{e}"
         );
         assert!(
@@ -3908,6 +4154,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod absent_tests;
 #[cfg(test)]
 mod floor_tests;
 #[cfg(test)]

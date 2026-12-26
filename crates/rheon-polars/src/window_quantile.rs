@@ -493,7 +493,11 @@ impl QSide {
 
     /// The buckets a row of value `x` would add to `back` were it pushed
     /// now: what it would cost before it is taken.
-    pub(crate) fn growth(&self, x: f64) -> usize {
+    pub(crate) fn growth(&self, center: QuantileCenter, x: f64) -> usize {
+        let c = match center {
+            QuantileCenter::Fixed(c) => c,
+            QuantileCenter::First => self.origin.unwrap_or(x),
+        };
         let grow = |arm: &Arm, k: i32| match arm.octaves() {
             None => BINS as usize,
             Some((first, last)) => {
@@ -501,7 +505,7 @@ impl QSide {
                 (first - o).max(o - last).max(0) as usize * BINS as usize
             }
         };
-        match Key::of(x) {
+        match Self::key_at(c, x) {
             Key::Zero => 0,
             Key::Neg(k) => grow(&self.back.neg, k),
             Key::Pos(k) => grow(&self.back.pos, k),

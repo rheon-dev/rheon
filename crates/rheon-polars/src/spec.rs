@@ -989,8 +989,10 @@ pub enum ModelKind {
     Rls {
         /// Prior strength: `A0 = delta I`, i.e. `P0 = I / delta`, the
         /// classic RLS name; `ew_ridge`'s `ridge` under `ridge_scale =
-        /// "sum"`, not its `ridge` (docs/PLAN.md task 195, N11). Default 1.
-        /// Scalar only (baked into the state).
+        /// "sum"`, not its `ridge` (docs/PLAN.md task 195, N11). Default 0,
+        /// no prior; 1 where `coef_prior` is given
+        /// ([`Spec::rls_delta_or_default`]). Scalar only (baked into the
+        /// state).
         #[serde(default)]
         delta: Option<f64>,
         #[serde(default)]

@@ -114,6 +114,46 @@ functions or window operators, outside the `Moves:` grammar.
   `power_variation`, `pca`, `random_cut_forest` and `bandit` say where a level
   or a column's units matter, and what to do.
 
+- **`rls` fits with no prior unless one is given** (PLAN 906, SLV-01). The
+  default `delta` was 1: one row in which every feature is 1 and the target 0,
+  which is a statement about the units. With features in ten-thousandths the
+  slopes stayed at 0 for a whole undecayed stream, and with a target at a level
+  of 100 the prediction was `100 / (n + 1)` low, both served. On three features
+  over rows 20 to 100 the error was 23 and 51 standard deviations of the noise.
+  It is now 0.29 on both, as on the same stream in its own units, where it was
+  0.69. The default is plain decayed least squares, the same fit in any units;
+  `delta=1.0` gives the old one, to the bit, and `coef_prior` without a `delta`
+  still counts for one row.
+  - A feature the rows say nothing of, one that never moved or repeats others,
+    has a coefficient of 0 and a null `se_coef`. What such a feature leaves in
+    a row is rounding, and is set to 0 where it is within the rounding of the
+    rows behind the fit. Rotated in, it built a pivot of up to 1,925 units in
+    the last place at a half-life of 1,000 rows. The saved state holds one more
+    number, the rows whose rounding the sums still carry: `n W / (W + w) + 1`
+    after a row of weight `w` beside a held weight `W`. The weight itself does
+    not say, since a gap in the clock takes it and leaves the rounding.
+  - A feature is read down to a spread of about 1e-12 of its level with 100
+    rows held, so a trend on epoch seconds at a half-life of 10 is as good as
+    on seconds from the start.
+  - The row after a feature first moves is predicted from that one row's
+    slope, as in `ewridge`: 12 standard deviations of the noise rms over 400
+    streams, 1.7 on the row after that and under the noise from the third.
+  - A feature that goes quiet keeps its slope, where under a prior it wanders
+    past 1e13 after some 50 half-lives; past some 2,100 half-lives its sums
+    leave the doubles and it has no coefficient until it moves.
+  - Shards merged without a prior read a feature as constant under a spread of
+    1.5e-8 of its level: a merge sums squares, which hold half the digits.
+  - The noise gate credits no prior, so it withholds 10 rows at three features
+    where it withheld 9.
+  - `emit_robust_se` leaves out such a feature too: its errors are null, and
+    the others' are those of the fit without it.
+  - `check()` holds `rls` to no level or scale of its features unless a prior
+    is given.
+
+  A bank saved by 2.2.0 or earlier keeps its prior of one row, for the groups
+  it holds and those it meets later (`rls_delta` in its pinned defaults). Moves:
+  `rls.*`, and `online_bagging_regressor.*` with that base.
+
 - **`multinomial` and `ordinal` judge a row by what its probabilities are
   expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
   prediction while any one class was not placed, though the other classes'
@@ -967,6 +1007,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`rp.ops.ewm_profile(stat="quantile")` takes a `center`** (PLAN 906,
+  SKT-02), as `ewm_quantile` does: a number, or `"first"` for each bin's own
+  first value. A bin's quantile is within 0.78% of its distance from the
+  center, and the center was 0, so a profile of 0.2 at a level of 100 came out
+  flat, off by up to 0.8. About `"first"` the error is a share of the bin's own
+  spread, under 0.0031 on that stream. The default stays 0.0, and every output
+  and saved byte at it is as before: with a center among the values a bin holds
+  7 to 15 KB where it held 0.5, so 24 bins pass the default `max_state_bytes`
+  once a bin has some hundreds of rows. The cap counts what a row would add
+  about the center in force.
 - **`glm`'s binomial can judge a row by its probability's error:
   `se_gate="probability"`** (PLAN 864). The gate withholds a row whose
   log-odds has a standard error above `max_se`, which withholds first the rows
@@ -3126,8 +3176,8 @@ functions or window operators, outside the `Moves:` grammar.
   first row it learns it is put on the clock, from the clock the fit has
   seen and that row's step: exactly, on even steps. A slope that short steps
   had already thrown when it was saved is forgotten at the trend's
-  half-life. A state whose trend weight is not a number is refused. Moves:
-  `holt.pred_*`, `holt.resid_*`, `holt.coef`, `holt.forecast_*`.
+  half-life. A state whose trend weight is not a number is refused. What is
+  read from the residuals moves with them. Moves: `holt.*`.
 
 - **`holt`'s known and heuristic starts read neither the clock's unit nor the
   weights' into their level.** A known start is the state of a fit that has
@@ -4211,6 +4261,25 @@ functions or window operators, outside the `Moves:` grammar.
   features, and no state. Reading what is left of the residual at every row
   outside the band cost 0.5% to 1.5%, so it is read where the steps could have
   passed the row's target.
+
+- **`rls` with a prior: 4 to 5% fewer instructions a row** (PLAN 906). Whether
+  a rotation's sum of squares is a normal number is now one comparison of its
+  bits, with the same answer. Counted by Callgrind on the step alone, x86-64:
+  1,266 for 1,315 at 2 features, 1,995 for 2,098 at 5 and 7,662 for 8,035 at
+  20.
+
+- **`rls` at its default costs more than it did** (PLAN 906). Without a prior
+  each rotated entry is compared with its column's rounding, and one that may
+  be rounding is tested exactly, which for a feature that never moves is every
+  row. Instructions a row, counted as above, against the old default's:
+
+  | features | 2 | 5 | 20 |
+  |---|---|---|---|
+  | `delta=1`, 2.2.0's default | 1,315 | 2,098 | 8,035 |
+  | no prior, every feature moving | 1,388 (+5.6%) | 2,176 (+3.7%) | 8,124 (+1.1%) |
+  | no prior, one feature that never moves | 1,706 (+30%) | 2,543 (+21%) | 8,720 (+9%) |
+
+  A default that learns nothing in small units is the worse fault.
 
 - **`quantile` pays for the level it serves** (PLAN 889). Every prediction
   reads the level from the residuals of the rows learned: after the first rows

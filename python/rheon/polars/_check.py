@@ -307,7 +307,8 @@ _GRAMMED = frozenset(["ewridge", "lasso", "ew_cov"])
 #: penalty under ``standardize = True`` with an intercept (scale-free, keeping
 #: an uncentred Gram up to L = 1e6), penalizes raw slopes under
 #: ``standardize = False``, and penalizes raw mean squares under legacy
-#: ``standardize = None`` or ``fit_intercept = False``; ``rls`` never centres.
+#: ``standardize = None`` or ``fit_intercept = False``; ``rls`` never centres,
+#: and its limits are those of a prior ``delta`` above 0.
 _UNCENTRED_LIMITS: dict[str, tuple[float, float]] = {
     "ftrl": (0.5, 1.5),
     "kalman": (2.0, 2.0),
@@ -392,8 +393,9 @@ _GLM_LEGACY_LEVEL = 10.0
 #: ``rls``'s level limit is this times ``sqrt(W / delta_left)``, ``W`` the
 #: weight its fit holds and ``delta_left`` the part of its prior ``delta I``
 #: that has not decayed: ``delta (1 - settled_frac)``, all of ``delta``
-#: without decay. A level costs ``rls`` only through that prior, which pulls
-#: the slope and the intercept in raw units; the R^2 it lost over a stream's
+#: without decay, and none at the default, which has no such limit. A level
+#: costs ``rls`` only through that prior, which pulls the slope and the
+#: intercept in raw units; the R^2 it lost over a stream's
 #: last tenth was one curve in ``(|mean| / std) sqrt(delta_left / W)`` at
 #: half-lives of 200, 2,000 and infinite, over 2,000 and 20,000 rows, and at
 #: most 0.05 at 0.9 (review 6, G-8).
@@ -669,6 +671,10 @@ def _spec_findings(
         cols_by_group.setdefault(row["group"], []).append(row)
     uncentred = _uncentred(spec)
     resolved = _resolved(bank, i)
+    # Without a prior ``rls`` is least squares in whatever units it is given.
+    rls_prior = kind == "rls" and float(resolved["model"]["delta"]) > 0.0
+    if kind == "rls" and not rls_prior:
+        uncentred = None
     brackets = {
         t["name"] for t in spec.get("targets") or [] if isinstance(t, dict) and "lower_bound" in t
     }
@@ -676,7 +682,7 @@ def _spec_findings(
         for key, k in bank._native.row_kinds()[i]:
             if key in wanted:
                 _tobit_rows(spec, key, k, add)
-    prior_limit = _rls_level_limits(summary, resolved) if kind == "rls" else {}
+    prior_limit = _rls_level_limits(summary, resolved) if rls_prior else {}
     for g, rows in cols_by_group.items():
         feats = []
         for r in rows:
@@ -749,6 +755,9 @@ def _spec_findings(
                             "is not identified, so it withholds"
                             if kind == "tobit"
                             else "so it is collinear with the intercept and its "
+                            "coefficient is held at 0, not read from the data"
+                            if kind == "rls" and not rls_prior
+                            else "so it is collinear with the intercept and its "
                             "coefficient is set by the prior, not the data"
                             if kind in _REGRESSIONS
                             else "so it has no spread to correlate or cluster on"
@@ -761,10 +770,10 @@ def _spec_findings(
             feats.append(r)
             ratio = abs(mean) / std
             limit = uncentred[0] if uncentred else LEVEL_INFO
-            if kind == "rls":
+            if rls_prior:
                 limit = prior_limit.get(g, math.inf)
             if ratio > limit and ratio * math.sqrt(r["count"]) >= SIGMAS:
-                if kind == "rls":
+                if rls_prior:
                     add(
                         "warning",
                         "level_over_spread",
@@ -834,6 +843,9 @@ def _spec_findings(
                         f"{kind} fits without an intercept and does not centre it, so "
                         "arithmetic on its raw values may lose precision"
                         if no_int
+                        else "rls does not centre it, and keeps as few in telling its "
+                        "slope from the intercept"
+                        if kind == "rls"
                         else f"{kind} centres it and loses nothing, but arithmetic on its "
                         "raw values elsewhere may"
                     )

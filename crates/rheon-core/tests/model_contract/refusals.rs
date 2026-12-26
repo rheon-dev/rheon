@@ -633,14 +633,14 @@ fn every_core_validate_refuses_what_the_spec_refuses() {
                 delta: inf,
                 ..rls_cfg()
             }),
-            "rls: delta must be finite and above 0, but it is inf.",
+            "rls: delta must be finite and at least 0, but it is inf.",
         ),
         (
             rls(RlsCfg {
                 delta: nan,
                 ..rls_cfg()
             }),
-            "rls: delta must be finite and above 0, but it is NaN.",
+            "rls: delta must be finite and at least 0, but it is NaN.",
         ),
         (
             rls(RlsCfg {

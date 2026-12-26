@@ -94,6 +94,48 @@ fn a_bread_that_does_not_factor_does_under_a_penalty() {
     assert!(se.iter().all(|v| v.is_finite() && *v > 0.0), "{se:?}");
 }
 
+/// A coefficient held by an infinite penalty has no error, and the others'
+/// are the fit's without it, to the bit: with and without lags, and of each
+/// kind that counts the coefficients.
+#[test]
+fn a_held_coefficient_is_left_out_of_the_bread() {
+    let mut rows = rows(300, 90);
+    // A copy of the first feature, whose bread is singular to rounding.
+    for (x, _) in &mut rows {
+        *x = vec![x[0], 1.7 * x[0], x[1]];
+    }
+    let mut s = Sandwich::new(3, true, 2);
+    for (x, e) in &rows {
+        s.update(x, *e, 1.0, 1.0);
+    }
+    let pen = [0.0, 0.0, f64::INFINITY, 0.0];
+    let all = [0, 1, 2];
+    let bits = |v: Option<Vec<f64>>| v.map(|v| v.iter().map(|e| e.to_bits()).collect::<Vec<_>>());
+    for hac in [false, true] {
+        let got = s.standard_errors_penalized(&all, hac, Some(&pen));
+        let v = got.clone().unwrap();
+        assert!(
+            v[2].is_nan() && [v[0], v[1], v[3]].iter().all(|e| *e > 0.0),
+            "{v:?}"
+        );
+        assert_eq!(bits(got), bits(s.standard_errors(&[0, 2], hac)));
+    }
+    let (plain, lagged) = s.standard_errors_both(&all, true, Some(&pen));
+    assert_eq!(bits(plain), bits(s.standard_errors(&[0, 2], false)));
+    assert_eq!(bits(lagged), bits(s.standard_errors(&[0, 2], true)));
+    let hc0 = RobustSeType::Hc0;
+    assert_eq!(
+        bits(s.standard_errors_of_penalized(&all, hc0, Some(&pen))),
+        bits(s.standard_errors_of(&[0, 2], hc0))
+    );
+    // Every feature held: the intercept's error alone.
+    let pen = [0.0, f64::INFINITY, f64::INFINITY, f64::INFINITY];
+    let v = s
+        .standard_errors_penalized(&all, false, Some(&pen))
+        .unwrap();
+    assert!(v[0] > 0.0 && v[1..].iter().all(|e| e.is_nan()), "{v:?}");
+}
+
 /// The weight sum is kept beside the bread where asked, at its decay; with
 /// an intercept and a plain bread it is the bread's first entry, to the bit.
 #[test]

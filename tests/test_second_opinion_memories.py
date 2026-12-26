@@ -142,15 +142,24 @@ class TestAnInfiniteMemoryIsTheRunOnceOracle:
             np.testing.assert_allclose(out["ljung_box_y"][t], want, rtol=1e-10)
 
     @pytest.mark.parametrize(
-        "build",
+        ("build", "extra"),
         [
-            pytest.param(rp.spec.ewridge, id="ewridge"),
+            pytest.param(rp.spec.ewridge, {}, id="ewridge"),
             pytest.param(
-                rp.spec.rls, id="rls", marks=pytest.mark.extended(reason="a grid over the models")
+                rp.spec.rls,
+                {},
+                id="rls",
+                marks=pytest.mark.extended(reason="a grid over the models"),
+            ),
+            pytest.param(
+                rp.spec.rls,
+                {"delta": 1.0},
+                id="rls_prior",
+                marks=pytest.mark.extended(reason="a grid over the models"),
             ),
         ],
     )
-    def test_the_sandwich_is_statsmodels_kernel(self, build):
+    def test_the_sandwich_is_statsmodels_kernel(self, build, extra):
         import statsmodels.api as sm
         from statsmodels.stats.sandwich_covariance import S_hac_simple
 
@@ -158,7 +167,7 @@ class TestAnInfiniteMemoryIsTheRunOnceOracle:
         df = _rows(1_500, 2784)
         out = _run(
             build,
-            {},
+            extra,
             df,
             emit_robust_se=True,
             robust_se_half_life=INF,
@@ -175,8 +184,8 @@ class TestAnInfiniteMemoryIsTheRunOnceOracle:
             # The bread is every learned row's, the first ones too, with the
             # penalty the fit inverts beside it (review 1211, LIN-02): the
             # default ridge of 1e-6 on the means, times the bread's rows, on
-            # the slopes; `rls`'s prior of 1 times the decays it has aged by,
-            # at its own memory, on every coefficient. The meat, folded from
+            # the slopes; `rls`'s `delta`, 0 unless given, times the decays it
+            # has aged by, at its own memory, on every coefficient. The meat, folded from
             # readiness, is read over its share of the rows.
             if build is rp.spec.ewridge:
                 # Default variance-relative ridge reads the fit's own decayed
@@ -188,7 +197,7 @@ class TestAnInfiniteMemoryIsTheRunOnceOracle:
                 var = w @ ((xf - mu) ** 2)
                 pen = np.diag([0.0, *(1e-6 * var * (t + 1))])
             else:
-                pen = 0.5 ** (t / HALF_LIFE) * np.eye(3)
+                pen = extra.get("delta", 0.0) * 0.5 ** (t / HALF_LIFE) * np.eye(3)
             bi = np.linalg.inv(X[: t + 1].T @ X[: t + 1] + pen)
             share = (t + 1) / k.sum()
             for nlags, field in ((0, "se_coef_hc0"), (lags, "se_coef_hac")):

@@ -51,6 +51,17 @@ impl BaseTable {
     pub fn table(&self) -> &Map<String, Value> {
         &self.table
     }
+
+    /// `rls`'s `delta` given in the table, which the model is read from; any
+    /// other base is left as it is.
+    pub(super) fn put_rls_delta(&mut self, v: f64) {
+        if let Ok(m) = &mut self.model
+            && let ModelKind::Rls { delta, .. } = &mut **m
+        {
+            *delta = Some(v);
+            self.table.insert("delta".into(), v.into());
+        }
+    }
 }
 
 impl std::ops::Deref for BaseTable {

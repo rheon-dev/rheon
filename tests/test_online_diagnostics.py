@@ -602,7 +602,8 @@ def test_feature_health_zero_weights_and_a_save():
 def test_a_held_feature_goes_quiet_long_before_rls_winds_up():
     """docs/DATA-QUALITY.md's frozen feed: ``x1`` held from row 300 at a
     half-life of 20. ``spread_ratio_x1`` falls below 0.5 within three
-    half-lives; ``rls``'s slope passes 1 after about fifty."""
+    half-lives; the slope of an ``rls`` given a prior passes 1 after about
+    fifty, and at its default, with none, stays where it was."""
     rng = np.random.default_rng(3)
     n = 3_500
     t = np.arange(n, dtype=float)
@@ -610,8 +611,7 @@ def test_a_held_feature_goes_quiet_long_before_rls_winds_up():
     y = x0 + 0.5 * x1 + 0.2 * rng.standard_normal(n)
     held = (t >= 300) & (t < 3_300)
     df = pl.DataFrame({"t": t, "x0": x0, "x1": np.where(held, x1[299], x1), "y": y})
-    spec = rp.spec.rls(
-        "m",
+    kw = dict(
         targets=["y"],
         features=["x0", "x1"],
         clock="t",
@@ -620,7 +620,13 @@ def test_a_held_feature_goes_quiet_long_before_rls_winds_up():
         coef_every=1,
         emit_feature_health=True,
     )
-    out = _run(df, spec)
+    bare = _run(df, rp.spec.rls("m", **kw))["coef"].list.get(2).to_numpy()[300:3_300]
+    # The target follows the feed's true values, which the fit does not see,
+    # so the exact fit's slope is some way off too: 0.30 to 0.39 here.
+    assert np.abs(bare).max() < 0.6
+    # Moved by the other coefficients for some half-lives, then not at all.
+    assert np.abs(bare[1_000:] - bare[1_000]).max() < 1e-9
+    out = _run(df, rp.spec.rls("m", delta=1.0, **kw))
     quiet = int(np.flatnonzero((t >= 300) & (out["spread_ratio_x1"].to_numpy() < 0.5))[0])
     wound = int(np.flatnonzero((t >= 300) & (out["coef"].list.get(2).abs().to_numpy() > 1.0))[0])
     assert quiet - 300 < 3 * 20 < 40 * 20 < wound - 300, (quiet, wound)

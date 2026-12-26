@@ -540,9 +540,9 @@ def _registrations() -> list[Registration]:
             builder="rls",
             build=_spec("rls"),
             stream=linear,
-            oracle=ridge_on_sums(1.0),
+            oracle=ridge_on_sums(0.0),
             classes=lin,
-            limit="the batch fit with RLS's prior delta I, which fades as 1/n against the rows",
+            limit="the batch least-squares fit of every row at its weight, exactly: no prior",
             other=OTHER_LINEAR,
         ),
         Registration(

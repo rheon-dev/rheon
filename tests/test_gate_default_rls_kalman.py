@@ -100,21 +100,23 @@ def first_served(pred: np.ndarray) -> np.ndarray:
 )
 @pytest.mark.parametrize("k", [5, 10])
 def test_the_first_rows_served_read_under_the_noise(model, kw, k):
-    groups = 40
+    # Least squares on n rows of k normal features errs by (n + 1) (n - 2) / (n
+    # (n - k - 2)) - 1 of the noise on average: 0.74 over these three rows at
+    # k = 5, with a heavy tail, so over many streams.
+    groups = 400
     df, mu = make(groups, 6 * (k + 1), k, seed=k)
     pred, reasons, told = fit(model, df, k, **kw)
     assert not told
-    # Undecayed and of unit weights, Kish's size before row i is i: without
-    # prior credit the gate withholds through n = 2 k_total + 1 and serves
-    # row 2 k_total + 2. ``rls``'s default ``delta = 1`` earns about a row of
-    # credit, opening slightly earlier while still reading under the noise.
+    # Undecayed and of unit weights, Kish's size before row i is i: with no
+    # prior to credit, ``rls``'s default or ``kalman``, the gate withholds
+    # through n = 2 k_total + 1 and serves row 2 k_total + 2.
     k_total = k + 1
     first = first_served(pred)
-    if model == "kalman":
-        assert (first == 2 * k_total + 2).all(), first
-    else:
-        assert (first <= 2 * k_total + 2).all(), first
-        assert first.mean() < 2 * k_total + 2, first.mean()
+    assert (first == 2 * k_total + 2).all(), first
+    if model == "rls":
+        # A prior of a row's weight earns about a row of credit.
+        some, _, _ = fit(model, df, k, delta=1.0, **kw)
+        assert first_served(some).mean() < 2 * k_total + 2
     assert all(r[0] is not None for r in reasons)
     assert {r[f - 1] for r, f in zip(reasons, first, strict=True)} == {INFLATION}
     rows = first[:, None] + np.arange(3)

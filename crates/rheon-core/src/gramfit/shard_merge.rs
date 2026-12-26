@@ -1430,6 +1430,12 @@ pub fn merge_lassos(shards: &[&Lasso]) -> Result<Lasso, String> {
 /// `b = R^T u`), subtracting each shard's prior once and adding the prior back
 /// once before re-factoring via Cholesky. Bit-identical under any permutation
 /// of `shards`.
+///
+/// The sum is one of squares, so it holds half the digits of the factors it
+/// came from. Without a prior a feature whose spread is under `√ε`, `1.5e-8`,
+/// of its level has no pivot in the merged fit, whatever each shard had read,
+/// and the merged fit goes on taking an entry that small for rounding until
+/// new rows outweigh the sum (`rls::absent`, `FOLDS_OF_A_SUM`).
 pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
     let Some((&first, rest)) = shards.split_first() else {
         return Err("rls: cannot merge an empty slice of shards. Pass at least one shard.".into());
@@ -1510,8 +1516,14 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
     }
 
     // Factor `A = L L^T` so `R = L^T` is upper triangular (`R^T R = A`).
+    // Without a prior a direction no shard's rows excited has a pivot of 0.
     let mut l_mat = a_full.clone();
-    if !cholesky_lower_in_place(&mut l_mat, k) {
+    let factored = if delta == 0.0 {
+        crate::rls::absent::cholesky_lower_semidefinite(&mut l_mat, k)
+    } else {
+        cholesky_lower_in_place(&mut l_mat, k)
+    };
+    if !factored {
         return Err(
             "rls: merged information matrix is not positive definite after Cholesky \
              factorization. Raise delta or check for corrupted shard states."

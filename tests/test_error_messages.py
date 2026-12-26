@@ -507,7 +507,7 @@ VALUES = [
         "l2 must be finite and at least 0, but it is -1. Set l2 to 0 for no L2 penalty, "
         "or to a finite positive value.",
     ),
-    (rp.spec.rls, dict(delta=-1.0), "delta must be finite and above 0, but it is -1"),
+    (rp.spec.rls, dict(delta=-1.0), "delta must be finite and at least 0, but it is -1"),
     (
         rp.spec.kmeans,
         dict(features=["x0", "y"], targets=None, n_clusters=2, split_merge=-1.0),
