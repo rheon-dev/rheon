@@ -78,4 +78,25 @@ fn a_window_holding_enough_rows_is_told_the_half_life_that_reaches_the_need() {
         "{at_83_both:?}"
     );
     assert!(told("8.64", both).is_empty());
+
+    // Extreme short half-life where `lam = 2^(-1/half_life)` underflows to 0.0:
+    // `window_size = 1` (0 learned rows) must still announce (no `inf * 0 = NaN`),
+    // and `window_size = 40` (39 learned rows) must still suggest `half_life > 8.72`.
+    let underflow_40 = told("1e-10", "");
+    assert_eq!(underflow_40.len(), 1, "{underflow_40:?}");
+    assert!(
+        underflow_40[0].contains("Increase half_life above 8.72 "),
+        "{underflow_40:?}"
+    );
+    let features: Vec<String> = (0..10).map(|j| format!("\"x{j}\"")).collect();
+    let mut zero_win: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "m", "model": {{"type": "ewridge", "window_size": 1}}, "targets": ["y"],
+            "features": [{}], "half_life": 1e-10}}"#,
+        features.join(", ")
+    ))
+    .unwrap();
+    zero_win.check().unwrap();
+    let underflow_1 = unreachable_gate_notices(&zero_win);
+    assert_eq!(underflow_1.len(), 1, "{underflow_1:?}");
+    assert!(underflow_1[0].contains("at or below 0,"), "{underflow_1:?}");
 }

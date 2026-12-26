@@ -216,8 +216,8 @@ impl TDigestModelCfg {
             // reaches 0.0 well below `u32::MAX` (PLAN 1011).
             let mut lo = self.compression as u64;
             let mut hi = u64::from(u32::MAX);
-            while hi - lo > 1 {
-                let mid = lo + (hi - lo) / 2;
+            for _ in 0..32 {
+                let mid = lo.midpoint(hi);
                 if TDigest::resolved_from(mid as f64) > side {
                     lo = mid;
                 } else {

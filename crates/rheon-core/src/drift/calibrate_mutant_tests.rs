@@ -338,6 +338,9 @@ fn small_delta_and_seam_roots_are_cancellation_free() {
         (1e-5, 1e-11, 9.354_467_415_378_586e4, 1e-13),
         (1e-9, 1e-19, 9.354_418_325_776_219e8, 1e-13),
         (1e-9, 1e-30, 7.519_884_828_407_138e-3, 1e-13),
+        // Tiny cap below 1e-103 where unnormalized O(cap^3) q_finite underflowed:
+        (1e-110, 1e-230, 7.519_884_825_306_718e100, 1e-13),
+        (1e-150, 1e-310, 7.519_884_825_306_718e140, 1e-12),
         (50.0, 1e-10, 5.503_876_787_162_405e-10, 1e-13),
         (50.0, 49.0, 6.205_018_899_525_793e3, 1e-12),
         (1e200, 1e-6, 5.503_870_729_648_774e-6, 1e-13),
@@ -391,17 +394,19 @@ fn small_delta_and_seam_roots_are_cancellation_free() {
         page_hinkley_wald_exponent(f64::INFINITY, 0.125 * q_inf(0.125)),
         Some(0.125)
     );
-    for &(theta, c, want) in &[
-        (0.0, 1e-9, 1.329_807_600_542_334_2e-28),
-        (1e-10, 1e-9, 1.329_807_600_542_341e-28),
-        (0.25, 4.0, 0.192_140_185_048_218_1),
+    for &(tb, c, want) in &[
+        (0.0_f64, 1e-9_f64, 0.132_980_760_054_233_42),
+        (1e-10, 1e-110, 0.132_980_760_130_486_37),
+        (0.25, 0.5, 0.090_229_883_090_585_9),
+        (1.0, 4.0, 0.003_002_190_391_378_407_6),
     ] {
+        let b = c.min(10.0);
         let mu = page_hinkley_capped_mean(c);
         let cmm = cap_minus_mu(c);
-        let got = q_finite(theta, c, mu, cmm);
+        let got = q_finite_scaled(tb, b, c, mu, cmm);
         assert!(
             (got / want - 1.0).abs() < 1e-13,
-            "q_finite({theta}, {c}): {got:.16e} vs {want:.16e}"
+            "q_finite_scaled({tb}, {c}): {got:.16e} vs {want:.16e}"
         );
     }
     // Moderate `theta > cap` across both `cap <= 1.0` and `cap > 1.0` (including

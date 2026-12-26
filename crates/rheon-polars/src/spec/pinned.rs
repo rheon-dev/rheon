@@ -17,13 +17,14 @@
 //! models' own defaults that this release changes (`ridge`, `ftrl`'s `l2`
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
-//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
+//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior` and
+//! `prior_level`, `ew_cov`'s and `ew_class`'s `shrinkage_target`,
 //! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, `rls`'s
 //! `delta` (`rls_delta`), and
 //! `hoeffding_tree_classifier`'s `split_test`),
-//! and choices that have no keyword yet, held so the keyword's
-//! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
-//! target and `bocpd`'s prior level. Left to the code, each for its reason: a setting of the run, not
+//! and internal defaults that have no spec keyword (`bandit_scale`,
+//! `refit_rule`, `conformal_p_window_span`, `memory_multiples`,
+//! `window_lags_origin`). Left to the code, each for its reason: a setting of the run, not
 //! of the fit (`max_state_bytes`, the window and refit budgets, `shards`,
 //! `gram_threads`, `max_held_rows`), which the load already takes from the
 //! caller; a setting whose absence is a form of its own, not a value

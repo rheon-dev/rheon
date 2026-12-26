@@ -50,6 +50,8 @@ fn the_ceilings_are_kish_of_the_rows_summed() {
         assert_eq!(stream_kish(lam, None), geometric_kish(lam));
     }
     assert_eq!(stream_kish(1.0, Some(23.0)), 23.0);
+    assert_eq!(stream_kish(0.0, Some(0.0)), 0.0);
+    assert_eq!(stream_kish(0.0, Some(39.0)), 1.0);
     assert!(geometric_kish(1.0).is_infinite());
 }
 

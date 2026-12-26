@@ -169,26 +169,29 @@ fn cap_minus_mu(cap: f64) -> f64 {
     }
 }
 
-/// `(E[exp(theta * (min(|Z|, cap) - mu_c))] - 1) / theta^2`, strictly positive
-/// everywhere and cancellation-free as `theta -> 0` (PLAN 1058).
-fn q_finite(theta: f64, cap: f64, mu_c: f64, cap_m_mu: f64) -> f64 {
-    let b = cap.min(10.0);
-    let half_b = 0.5 * b;
+/// `(E[exp(theta * (min(|Z|, cap) - mu_c))] - 1) / (theta^2 * b^3)` where
+/// `b = cap.min(10.0)` and `tb = theta * b <= 1.0`: strictly positive, `O(1)`
+/// even for tiny `cap` (avoiding `O(cap^3)` underflow below `1e-103`), and
+/// cancellation-free as `theta -> 0` (PLAN 1058).
+fn q_finite_scaled(tb: f64, b: f64, cap: f64, mu_c: f64, cap_m_mu: f64) -> f64 {
+    let tail_r = cap_m_mu / b;
+    let mu_over_b = mu_c / b;
     let mut sum = 0.0;
     for &(x, w) in &GL32_HALF {
-        for z in [half_b * (1.0 - x), half_b * (1.0 + x)] {
-            let diff = if cap <= 1.0 {
-                cap_m_mu - (cap - z)
+        for u in [0.5 * (1.0 - x), 0.5 * (1.0 + x)] {
+            let d = if cap <= 1.0 {
+                tail_r - (1.0 - u)
             } else {
-                z - mu_c
+                u - mu_over_b
             };
-            sum += w * diff * diff * psi(theta * diff) * libm::exp(-0.5 * z * z);
+            let z = b * u;
+            sum += w * d * d * psi(tb * d) * libm::exp(-0.5 * z * z);
         }
     }
-    let integral = libm::sqrt(2.0 / PI) * half_b * sum;
+    let integral = libm::sqrt(2.0 / PI) * 0.5 * sum;
     let tail_prob = libm::erfc(cap / SQRT_2);
     let tail = if tail_prob > 0.0 {
-        cap_m_mu * cap_m_mu * psi(theta * cap_m_mu) * tail_prob
+        tail_r * (tail_r / b) * psi(tb * tail_r) * tail_prob
     } else {
         0.0
     };
@@ -235,11 +238,13 @@ fn page_hinkley_log_mgf_over_theta(
         }
         return 0.5 * theta + libm::log1p(libm::erf(theta / SQRT_2)) / theta - (mu_c + delta);
     }
-    if theta * cap.min(10.0) <= 1.0 {
-        let q = q_finite(theta, cap, mu_c, cap_m_mu);
-        let w = theta * theta * q;
+    let b = cap.min(10.0);
+    let tb = theta * b;
+    if tb <= 1.0 {
+        let q_scaled = q_finite_scaled(tb, b, cap, mu_c, cap_m_mu);
+        let w = tb * tb * b * q_scaled;
         let ratio = if w > 0.0 { libm::log1p(w) / w } else { 1.0 };
-        return theta * q * ratio - delta;
+        return ((tb * b) * (q_scaled * ratio)) * b - delta;
     }
     if theta <= cap {
         let d = cap - theta;
@@ -304,8 +309,8 @@ pub fn page_hinkley_wald_exponent(cap: f64, delta: f64) -> Option<f64> {
     // 63 evaluations, with `g(0+) = -delta < 0 <= g(f64::MAX)`.
     let mut lo: u64 = 0;
     let mut hi: u64 = f64::MAX.to_bits();
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
+    for _ in 0..63 {
+        let mid = lo.midpoint(hi);
         if g(f64::from_bits(mid)) < 0.0 {
             lo = mid;
         } else {

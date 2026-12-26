@@ -195,6 +195,21 @@ class TestRemedies:
         self.opens(ewridge(10, half_life=8.3, window_size=w), every_row=False)
         self.opens(ewridge(10, half_life=8.3, window_size=w, ridge=0.0), every_row=False)
 
+    def test_windowed_underflow_half_life_is_announced_and_remedy_opens(self):
+        """A half-life so small that ``lam`` underflows to ``0.0`` still
+        announces both a 0-learned-row window (``window_size=1.0``) and a
+        wider window (``window_size=40.0``), and names the opening half-life."""
+        df = frame(200, 10)
+        reasons_1, told_1 = run(ewridge(10, half_life=1e-10, window_size=1.0), df)
+        assert len(told_1) == 1, told_1
+        assert None not in reasons_1
+        reasons_40, told_40 = run(ewridge(10, half_life=1e-10, window_size=40.0), df)
+        assert len(told_40) == 1, told_40
+        assert set(reasons_40) == {"above_max_error_inflation"}
+        h = figure(told_40[0], r"ncrease half_life above ([0-9.]+[0-9])")
+        assert h == pytest.approx(8.72)
+        self.opens(ewridge(10, half_life=h, window_size=40.0), every_row=False)
+
 
 class TestOtherModels:
     def test_ar(self):

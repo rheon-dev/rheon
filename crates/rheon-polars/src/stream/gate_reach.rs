@@ -299,6 +299,7 @@ pub(super) fn geometric_kish(lam: f64) -> f64 {
 pub(super) fn stream_kish(lam: f64, rows: Option<f64>) -> f64 {
     match rows {
         None => geometric_kish(lam),
+        Some(r) if r <= 0.0 => 0.0,
         Some(r) if lam >= 1.0 => r,
         Some(r) => {
             let a = -lam.ln();
@@ -430,9 +431,11 @@ impl Shut<'_> {
             None => Some(1.0 / -((need - 1.0) / (need + 1.0)).log2()),
             Some(r) if r <= need => None,
             Some(r) => {
-                // `stream_kish` rises from 1 to `r` as `a` falls to 0: bisect
-                // on `a` between the decay's own and 0.
-                let (mut lo, mut hi) = (0.0, -self.lam.ln());
+                // `stream_kish` falls from `r > need` at `a = 0` to below
+                // `coth(1) ≈ 1.313 < 2 < need` at `a = 2` (for every `p >= 1`
+                // and `max > 1`), so `[0, 2]` always brackets the finite root
+                // even when `self.lam` underflowed to `0.0`.
+                let (mut lo, mut hi) = (0.0, 2.0_f64);
                 for _ in 0..200 {
                     let mid = 0.5 * (lo + hi);
                     if stream_kish((-mid).exp(), Some(r)) > need {
