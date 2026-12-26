@@ -8,7 +8,7 @@ Keep a streaming model silent during [warm-up](../GLOSSARY.md#warm-up-and-readin
 Before running these steps, make sure you have:
 
 - rheon installed with Polars, plus NumPy for generating the example streams.
-- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) that supports readiness gates. `min_weight` applies to every predictive model, `min_settled_frac` applies whenever `half_life` is finite or `lam` is below 1, and `max_error_inflation` applies to `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, `kalman`, and `lasso`. See [Warm-up gates](../MODELS.md#warm-up-gates) in `MODELS.md` for each gate's default and backing field.
+- A [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) that supports readiness gates. `min_weight` applies to every predictive model, `min_settled_frac` applies whenever `half_life` is finite or `lam` is below 1, and `max_error_inflation` applies to `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, `kalman`, `lasso`, `glm`, and `tobit`. See [Warm-up gates](../MODELS.md#warm-up-gates) in `MODELS.md` for each gate's default and backing field.
 
 ## Read why a prediction is withheld
 
@@ -16,7 +16,7 @@ A [gate](../GLOSSARY.md#warm-up-and-readiness) withholds predictions without sto
 
 1. **Run the query and inspect `withheld_reason` on each row.** This Polars `Categorical` column names the gate that held the row back, or a fit condition that makes the row unsafe to serve (such as `ill_conditioned`). [Is it ready?](../DIAGNOSTICS.md#is-it-ready) lists every code in precedence order, and the script in [Choose a gate](#choose-a-gate) summarizes `withheld_reason` counts across gates.
 2. **Inspect `weight_sum` and `settled_frac` alongside it.** Those two fields are the exact quantities checked by `min_weight` and `min_settled_frac`.
-3. **Enable `emit_error_inflation=True` when tuning `max_error_inflation` on `ewridge`, `rls`, or `kalman`.** Each row gains `error_inflation_<t>`, measuring how much estimation error inflates prediction error above the noise floor at that row's feature vector.
+3. **Enable `emit_error_inflation=True` when tuning `max_error_inflation` on `ewridge`, `rls`, `kalman`, `glm`, or `tobit`.** Each row gains `error_inflation_<t>`, measuring how much estimation error inflates prediction error above the noise floor at that row's feature vector.
 
 ## Choose a gate
 
@@ -24,7 +24,7 @@ Pick a gate based on whether you prioritize predicting early or keeping early ac
 
 | gate | what it waits for | choose it when |
 |---|---|---|
-| default `max_error_inflation=sqrt(2)` (on `ewridge`, `ar`, `vector_ar`, `hawkes`) | estimation error to inflate prediction error over the noise floor by at most `sqrt(2)` | getting predictions on nearly every row matters most |
+| default `max_error_inflation=sqrt(2)` (on `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, linear-Gaussian `kalman`, `tobit`) | estimation error to inflate prediction error over the noise floor by at most `sqrt(2)` | getting predictions on nearly every row matters most |
 | `max_error_inflation` lowered toward 1 (such as `1.05`) | estimation error to inflate prediction error by at most 5% | early predictions must be nearly as accurate as late ones |
 | `min_settled_frac` (such as `0.5`) | that fraction of steady state (`0.5` equals one half-life of the clock) | the half-life spans regimes or seasons that shorter history would misrepresent |
 | `min_weight` (such as `100.0`) | at least that much `weight_sum` | every prediction must rest on a fixed minimum weight |
@@ -142,8 +142,8 @@ Configure readiness thresholds and inspect per-row estimation-error inflation wi
 |---|---|---|
 | `min_weight` | model default (see [`MODELS.md`](../MODELS.md#warm-up-gates)) | Minimum `weight_sum` required before predictions emit; applies to every predictive model. |
 | `min_settled_frac` | `0.0` (off) | Minimum fraction of steady state (`settled_frac`) required before emitting; applies under finite `half_life` or `lam < 1`. |
-| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls` and a linear-Gaussian `kalman`; off on `lasso` | Maximum allowed inflation of a fresh row's error over the noise floor, `sqrt(1 + edf / (n_kish - edf - 1))` on the first six (`sqrt(1 + edf / n_kish)` under `error_inflation_form="in_sample"` and on `lasso`; each row's own `sqrt(1 + z' P⁻ z / R)` on `kalman` under `"per_row"`); on `rls` and `kalman` read at the rows since the fit started and open for good once met; lowers toward `1.0` for stricter warm-up. |
-| `emit_error_inflation` | `False` | Add per-row `error_inflation_<t>` on `ewridge`, `rls`, and `kalman` to inspect leverage and estimation noise directly. |
+| `max_error_inflation` | `sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, linear-Gaussian `kalman`, and `tobit`; off on `lasso` and `glm` | Maximum allowed inflation of a fresh row's error over the noise floor (for the exact per-model formulas, including `error_inflation_form`, `glm`, and `tobit`, see [Warm-up gates](../MODELS.md#warm-up-gates)); on `rls` and `kalman`, read at the rows since the fit started and open for good once met; lower toward `1.0` for stricter warm-up. |
+| `emit_error_inflation` | `False` | Add per-row `error_inflation_<t>` on `ewridge`, `rls`, `kalman`, `glm`, and `tobit` to inspect leverage and estimation noise directly. |
 
 ## Check that it worked
 
@@ -153,7 +153,7 @@ Inspect `withheld_reason` and the first predicted row after adjusting your gates
 |---|---|---|
 | no predictions on any row, plus a readiness warning | the gate floor exceeds what the stream can reach | apply the warning's remedy as shown in [Act on a readiness warning](#act-on-a-readiness-warning) |
 | no predictions on any row, and no warning yet | the stream is still young: warnings wait until the model reaches 95% of steady state and withholds every row for another full half-life | feed more rows, or compare `weight_sum` and `settled_frac` against the gate |
-| `above_max_error_inflation` long after warm-up | on `ewridge` or `lasso`, Kish's effective sample size fell relative to degrees of freedom (such as after a clock gap or uneven weights); on `rls` or `kalman`, whose gate stays open once passed, a session or drift reset started the fit again; on `kalman` under `error_inflation_form="per_row"`, the row projects onto a rarely seen feature direction or follows a long gap | inspect `error_inflation` in `bank.summary()`, and enable `emit_error_inflation=True` on `ewridge`, `rls`, or `kalman` to read per-row `error_inflation_<t>` |
+| `above_max_error_inflation` long after warm-up | on `ewridge`, `lasso`, `glm`, or `tobit`, Kish's effective sample size or Fisher information fell relative to degrees of freedom (such as after a clock gap, uneven weights, or a censored stretch); on `rls` or `kalman`, whose gate stays open once passed, a session or drift reset started the fit again; on `kalman` under `error_inflation_form="per_row"`, the row projects onto a rarely seen feature direction or follows a long gap | inspect `error_inflation` in `bank.summary()`, and enable `emit_error_inflation=True` on `ewridge`, `rls`, `kalman`, `glm`, or `tobit` to read per-row `error_inflation_<t>` |
 | early predictions with much higher error than later ones | the gate opens before estimation error has dropped | lower `max_error_inflation`, or increase `min_settled_frac` or `min_weight` |
 | `target_not_positive` alongside a prediction | a multiplicative `holt` season encountered a non-positive target (or a step that would drive its level or seasonal factor to 0 or below) and skipped learning that row | switch to `seasonal="add"` for series that can reach 0 or go negative |
 | `ill_conditioned`, `not_identified`, `scale_ratio_moved`, `level_beyond_sample`, `feature_negative`, `not_converged`, `above_max_state_bytes`, or legacy `unstable_rate` | the fit itself is unsafe on that row: a near-singular `ewridge` solve or unfactorizable `gmm` covariance (`ill_conditioned`), an unidentified `garch`/`dcc` start (`not_identified`), a `corrchange` monitor span whose column scale ratio shifted (`scale_ratio_moved`), a `tdigest`/`ddsketch` quantile beyond sample range (`level_beyond_sample`), a negative `garch` input (`feature_negative`), an unconverged or cap-limited `gmm` start (`not_converged`, `above_max_state_bytes`), or `unstable_rate` (legacy states only: since 2.1.0, `sgd` caps each step's rate to prevent overshoot, so `unstable_rate` appears only when continuing a pre-2.1.0 saved state) | check [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for each code's exact trigger and remedy |

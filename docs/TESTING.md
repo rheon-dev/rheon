@@ -6,26 +6,25 @@ what the test suite proves and which tests hold each guarantee. [How the library
 tested](explanation/how-the-library-is-tested.md) explains the same
 guarantees for a user deciding whether to trust the numbers.
 
-**The suite has 2,653 Rust tests and 7,211 pytest cases, counted on
-2026-10-24.** The Rust count is the lines ending in `: test` from
-`cargo test --workspace --exclude rheon-py -- --list`, including extended
-tests and doctests. The pytest count is what `pytest --collect-only -q`
-collects outside the soak tests. Each model is held to a reference it
-cannot share a bug with. The bank is held to its core invariants: identical
-numbers across one chunk or many, one thread or eight, and mid-stream save
-and resume. The suite runs on three operating systems at every push to
-`main` and every pull request ([Where the suite runs](#where-the-suite-runs)).
-The coverage figures are from 2026-09-27 ([Measured
-coverage](#measured-coverage)).
+**The suite has 14,323 Rust tests and 35,638 pytest cases, counted on
+2026-12-26.** The Rust count is the `#[test]` attributes across `crates/`.
+The pytest count is what `uv run pytest --collect-only -q -m "not soak"`
+collects outside the soak tests (29,330 local cases and 6,308 `oracle_grid`
+cases). Each model is held to a reference it cannot share a bug with. The
+bank is held to its core invariants: identical numbers across one chunk or
+many, one thread or eight, and mid-stream save and resume. The suite runs on
+Linux and Windows at every push to `main` and every pull request, and weekly
+on macOS ([Where the suite runs](#where-the-suite-runs)). The coverage
+figures are from 2026-09-27 ([Measured coverage](#measured-coverage)).
 
-**The 45 opt-in soak tests are outside every count.** They include two
-10M-row soak cases and eight 1e8-row long-run stability cases
-(`tests/test_long_run_soak.py`, about ten minutes). They include nine
-robust-model contamination sweeps (`tests/test_convergence_soak.py`) and
-26 worst-seed grids for clustering and changepoint parameters
-(`tests/test_family_f_grids.py`, about 15 seconds, alongside five cheap
-cases in the essentials). Run them with `pytest -m soak`, and the weekly
-leak-check workflow runs them automatically.
+**The 39 opt-in soak tests are outside every count.** They include two
+10M-row soak cases (`tests/test_soak.py`) and eight 1e8-row long-run
+stability cases (`tests/test_long_run_soak.py`, about ten minutes). They
+also include nine robust-model contamination sweeps
+(`tests/test_convergence_soak.py`) and 20 worst-seed grids for clustering
+and changepoint parameters (`tests/test_family_f_grids.py`, about 15
+seconds, alongside cheap cases in the essentials). Run them with
+`pytest -m soak`, and the weekly leak-check workflow runs them automatically.
 
 Common local test commands:
 
@@ -180,13 +179,13 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `pa` | river's `PARegressor`, without an intercept, at unit weight and at `eps = 0`, river's tube being in the target's units and ours in the target's own EW std (`TestPassiveAggressiveIsRivers`) | 1e-12 |
 | `sgd` | scikit-learn's `SGDRegressor`, one per group (`tests/test_sgd.py`) | R² within 0.03 |
 | `sgd`'s `l2` and `clip_gradient` | `sgd_ref` with the ridge on the slopes and the per-coordinate clip, on a case where the clip binds on more than 1,000 coordinates under every schedule (`test_the_clip_and_the_ridge_bind`) | 1e-12, relative |
-| `holt` | statsmodels' `Holt` once the weight saturates, and its state-space `ExponentialSmoothing` across a missing observation (`TestHoltAcrossAMissingObservation`); without decay, statsmodels' `WLS` on `(1, t)` before every row (`TestHoltWithoutDecayIsTheWeightedLineFit`); without a trend, statsmodels' `DescrStatsW` and pandas' `ewm(times=)` (`TestALevelOnlyHoltIsAnEwMean`); on uneven steps, the error against statsmodels' `KalmanFilter` given the true variances (`tests/test_holt_uneven_clock.py`) | 1e-12 and 1e-9; 1e-12; 1e-12 and 1e-8; within 5% of its error |
+| `holt` | statsmodels' `Holt` once the weight saturates, and its state-space `ExponentialSmoothing` across a missing observation (`TestHoltAcrossAMissingObservation`); under `start="known"`, statsmodels' `ExponentialSmoothing` recursion and seasonal starts (`tests/test_holt_seasonal_start.py`), and under `start="heuristic"`, statsmodels' initial states and first forecast with weight-scale invariance; without decay, statsmodels' `WLS` on `(1, t)` before every row (`TestHoltWithoutDecayIsTheWeightedLineFit`); without a trend, statsmodels' `DescrStatsW` and pandas' `ewm(times=)` (`TestALevelOnlyHoltIsAnEwMean`); on uneven steps, the error against statsmodels' `KalmanFilter` given the true variances (`tests/test_holt_uneven_clock.py`) | 1e-12 and 1e-9; bit-exact under `start="known"` on Linux x86-64; 1e-12; 1e-12 and 1e-8; within 5% of its error |
 | the plain `sigma` and `zscore` | the weighted EW root mean square of the residuals before the row (`tests/test_oracles_sigma.py`) | 8.1e-16 |
 | `EwCov` | `river.stats.Mean` / `Var` / `Cov` / `PearsonCorr` | 1e-9 |
 | `ew_cov`'s `mean`, `var`, `cov` and `corr` | pandas' `ewm` on a row-count clock, at offsets up to 1e8 (`TestTheEwMomentsArePandas`) | 1e-12 |
 | EW mean/var | `river.stats.EWMean` / `EWVar` | in the limit |
 | `ew_cov`'s lagged co-moments | the unrolled sum over the raw rows at the last row, AR(1) data with zero weights (`test_the_last_row_is_the_unrolled_sum_over_the_raw_rows`) | 1e-9 |
-| `ew_class`; `ew_cov`'s `mahal` and components, under a window | scipy's `multivariate_normal` and `mahalanobis`, and numpy's `eigh`, on the rows the window keeps (`TestWindowedGaussian`) | 1e-9 |
+| `ew_class`; `ew_cov`'s `mahal` and components, under a window | default posterior predictive Student-t probabilities against `scipy.stats.multivariate_t` (`tests/test_ew_class_predictive.py`); plug-in Gaussian (`reg_param` / `var_smoothing`) against scikit-learn's `QuadraticDiscriminantAnalysis` / `GaussianNB` and scipy's `multivariate_normal` (`tests/test_ew_class.py`, `TestWindowedGaussian`); discrete `likelihood=` modes against scikit-learn's `MultinomialNB`, `BernoulliNB`, `ComplementNB`, and `CategoricalNB` (`tests/test_second_opinion_naive_bayes.py`); `ew_cov`'s `mahal` and components against scipy's `mahalanobis` and numpy's `eigh` | 1e-9 (predictive Student-t, plug-in Gaussian, and discrete naive Bayes) |
 | `marginal`'s bins and best split | scipy's `binned_statistic`; a scikit-learn `DecisionTreeRegressor` stump, whose gain bounds the split's from above (`TestTheBinsAgainstScipyAndAStump`) | 1e-9 |
 | `marginal`'s serial count | statsmodels' `acf` and `weights_bartlett` (`TestTheBartlettSerialFactor`) | 0.02 |
 | `bocpd` | the `bayesian_changepoint_detection` package, at levels up to 1e8 (`TestBocpdAtALevel`) | 1e-9, and `run_mode` exactly |
@@ -197,7 +196,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | a target with gaps | numpy's `lstsq` on the target's own rows, pandas' pairwise `cov`, and statsmodels' `WLS`, ridge and elastic net (`TestATargetWithGaps`) | 1e-10 to 1e-8; the elastic net 1e-7 |
 | `kalman`'s explicit `q`, `obs_var` with `p0`, a `coef_half_life` per coefficient with `inf` pinning, and no intercept under `standardize` | filterpy's `KalmanFilter`, the last on rows scaled by each feature's EW root mean square from numpy (`TestKalmanSettingsAreFilterpy`) | 1e-11 (1.0e-14 measured) |
 | `sgd`'s squared, epsilon-insensitive (at `eps = 0`, its tube being in the target's own EW std) and logistic losses under `"constant"`, weighted or not; `"inv_scaling"` at unit weights; the Huber cut is `sgd_ref`'s | scikit-learn's `SGDRegressor` and `SGDClassifier(loss="log_loss")`, `partial_fit` one row at a time (`TestSgdIsScikitLearnsSgd`) | 1e-12 (1.0e-15 measured) |
-| `hmm` at fixed parameters | hmmlearn's `GaussianHMM`: the filtered and predicted probabilities, and each row's log-likelihood (`TestHmmIsHmmlearns`) | 1e-10 (1.4e-13 measured) |
+| `hmm` at fixed parameters (Gaussian and Markov-switching regression) | hmmlearn's `GaussianHMM` (`TestHmmIsHmmlearns`) and statsmodels' `MarkovRegression.filter` for switching regressions with `target=` (including `exog_tvtp`) | 1e-10 (1.4e-13 measured); 1e-14 (2.3e-12 under `exog_tvtp`) |
 | `rls` | padasip's `FilterRLS`, at unit weights on a row clock (`TestRlsIsPadasips`) | 1e-11 (1.6e-14 measured) |
 | `realized` | the papers' estimators in numpy (`tests/reference_realized.py`) on simulated days and Binance's data; `hfvol` on RV, BV and the jump variation; R's `highfrequency` (`rRVar`, `rBPCov`, `rMPVar`, `rTPQuar`, `BNSjumpTest`, `intradayJumpTest`) and `yuima` (`bns.test`) in `tests/r_oracle/`, their small-sample factors divided out | a few ulps (RV, BV, `lm`), 64 ulps (TV, TQ), 64 units of `cond · ε` (the ratio test) |
 | `power_variation` | the definitions in numpy (`tests/reference_power_variation.py`) on simulated returns with a bid-ask bounce and ETCUSDT's trades; `arch`'s kernel long-run covariances (plain and centered) and `hfhd`'s `krvm` (flat-top Parzen) and `tsrc` (two scales, composed in Polars); R's `yuima` (`mpv`, any powers), `highfrequency` (`rMPVar`, `rKernelCov`) and `sandwich` (`kernHAC`) in `tests/r_oracle/`, their conventions divided out | 16 ulps (one pass, windows), 256 under a decay; 9 ulps (`mpv`, `rMPVar`); 3 ulps (`krvm`, `tsrc`); 4 to 8 ε of a kernel sum's scale `(2H + 1) Σ r²` (`arch`, `rKernelCov`, `kernHAC`) |
@@ -205,14 +204,25 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `glm` | the recursion written longhand with statsmodels' own family objects, after every row; the converged fit against statsmodels' `GLM(freq_weights=)` and glum with the ridge matched (`tests/test_second_opinion_glm.py`) | row by row exact; 0.20 to 0.25 of the batch fit's standard error at 5 coefficients and 10,000 rows |
 | `expectile` | statsmodels' `RLM` with `MQuantileNorm` on the refit's rows and on every window's, `WLS` at `tau = 0.5`, and `scipy.stats.expectile` for a constant (`tests/test_second_opinion_expectile.py`) | 1e-12, relative; 4 ulps for the constant |
 | `garch` | `arch`'s batch maximum likelihood on the same rows: each parameter's gap in `arch`'s standard errors, the likelihood-ratio gap and the out-of-sample excess (`tests/test_second_opinion_garch.py`) | statistical |
-| `dcc` | Engle's (2002) second-stage quasi-likelihood written by hand, maximised by scipy's SLSQP and certified row by row by `multivariate_normal.logpdf` (`tests/test_second_opinion_dcc.py`) | statistical; the likelihood 1e-10 |
-| `hawkes` | tick's least-squares Hawkes contrast, its exact minimiser read from tick's own gradient (`tests/test_second_opinion_hawkes.py`) | 1e-12 to 1e-10 |
+| `dcc` | Engle's (2002) second-stage quasi-likelihood written by hand, maximized by scipy's SLSQP and certified row by row by `multivariate_normal.logpdf` (`tests/test_second_opinion_dcc.py`) | statistical; the likelihood 1e-10 |
+| `hawkes` | tick's least-squares Hawkes contrast, its exact minimizer read from tick's own gradient (`tests/test_second_opinion_hawkes.py`) | 1e-12 to 1e-10 |
 | `pca` | scikit-learn's `IncrementalPCA` after every row and `PCA` on the decay-weighted rows; scipy's `eigh` of the weighted covariance; CCIPCA and Oja's rule by `subspace_angles` (`tests/test_second_opinion_pca.py`) | 1e-11; the two approximate rules statistical |
 | `spectral` | scipy's `periodogram` with the decay's amplitudes as the window, and `lombscargle` with them as weights, over every row or a window's (`tests/test_spectral.py`) | 1e-9 |
 | `tdigest` | the `tdigest` package and exact ranks, at compression 100 and 200 (`tests/test_tdigest.py`) | 3.8e-3 and 1.8e-3 in rank |
 | `ddsketch` | the `ddsketch` package's buckets and reads, `crick`, and the exact quantiles within the sketch's `relative_accuracy` (`tests/test_ddsketch.py`) | every bucket exactly; reads within 2 ulps |
 | `hoeffding_tree_classifier` | `river`'s `HoeffdingTreeClassifier` across binary and multiclass streams, information gain and Gini, majority / naive Bayes / adaptive naive Bayes leaf predictions, plus a 50-seed oracle-ledger grid (`tests/test_hoeffding_tree_classifier.py`) | ~1e-12 on standard non-capping streams (pure-Rust `libm::erf` vs platform `math.erf`) |
 | `hoeffding_tree_regressor` | independent longhand bounded-QO reference, `river`'s `VarianceReductionSplitCriterion` component parity, and a 50-seed oracle-ledger tail-MAE grid against `river`'s `HoeffdingTreeRegressor(splitter=TEBSTSplitter())` (`tests/test_hoeffding_tree_regressor.py`) | 1e-13 against the fixed-QO definition; beats or stays within band of unbounded TE-BST |
+| `amf_classifier`, `amf_regressor` | Context Tree Weighting brute-force sum over all prunings in `crates/rheon-core/tests/amf_oracle.rs`, plus paired 50-seed grids against `river`'s `forest.AMFClassifier` and `forest.AMFRegressor` (`tests/test_second_opinion_amf.py`, `tests/test_amf_classifier.py`) | exact against brute-force CTW; paired tail log-loss / error band against river |
+| `hat_classifier`, `hat_regressor` | `crates/rheon-core/tests/hat_oracle.rs` plus 50-seed drifting-stream oracle-ledger grids against `river`'s `HoeffdingAdaptiveTreeClassifier` and `HoeffdingAdaptiveTreeRegressor` (`tests/test_hat_classifier.py`, `tests/test_hat_regressor.py`) | paired tail accuracy and relative MAE bands against river |
+| `sgt_classifier`, `sgt_regressor` | longhand gradient/Hessian statistics and F-test loss reduction (`crates/rheon-core/tests/sgt_oracle.rs`), scipy's one-sample t-test on leaf updates, and second opinions against `river`'s `SGTClassifier` and `SGTRegressor` (`tests/test_sgt_classifier.py`, `tests/test_sgt_regressor.py`) | exact test-threshold parity; statistical band against river and scikit-learn trees |
+| `amrules` | longhand Cantelli anomaly score and variance-ratio equations (`crates/rheon-core/tests/amrules_oracle.rs`) and 50-seed oracle-ledger grids beside `river`'s `AMRules` (`tests/test_amrules.py`) | exact against equations; tail MAE band beside river |
+| `arf_classifier`, `arf_regressor` | `crates/rheon-core/tests/arf_oracle.rs` plus 50-seed drifting-concept oracle-ledger grids beside `river`'s `ARFClassifier` and `ARFRegressor` (`tests/test_arf_classifier.py`, `tests/test_arf_regressor.py`) | paired tail error band beside river |
+| `online_bagging_classifier`, `online_bagging_regressor`, `online_boosting_classifier` | paired 50-stream log-loss checks against `river`'s `BaggingClassifier`, `ADWINBaggingClassifier`, `LeveragingBaggingClassifier`, `AdaBoostClassifier`, and `BOLEClassifier` (`tests/test_second_opinion_ensembles.py`), closed-form calibration (`crates/rheon-core/tests/ensemble_calibration.rs`), and bit-exact `weight_sum` parity with standalone base specs | within 3 paired standard errors of river; bit-exact `weight_sum` |
+| `fm` | longhand pairwise interaction equations in numpy (`tests/test_fm.py`), `river`'s factorization-machine score, and scipy's minimizer (`tests/test_second_opinion.py`) | exact step parity; reaches noise floor on user-item interactions |
+| `tobit` | Amemiya (1973) censored and interval log-likelihood maximized by `scipy.optimize` (undecayed and decayed, one- and two-limit, limit columns, brackets), `scipy.stats.norm.fit` on `CensoredData`, and a seeded oracle-ledger grid (`tests/test_tobit.py`) | within 0.013 standard errors of scipy's optimum |
+| `multinomial` | statsmodels' `MNLogit` (undecayed), scikit-learn's `LogisticRegression` and statsmodels' `GenericLikelihoodModel` at decayed weights, plus `river`'s `SoftmaxRegression` (`tests/test_second_opinion_multinomial.py`, `tests/test_multinomial.py`) | within stated standard-error bands of batch MLE; matches or beats river log-loss |
+| `ordinal` | statsmodels' `OrderedModel` across logit, probit, and complementary log-log links (undecayed) and statsmodels' `GenericLikelihoodModel` for penalized decayed likelihoods (`tests/test_second_opinion_ordinal.py`, `tests/test_ordinal.py`) | within 0.1 standard errors of batch optimum |
+| `dynamic_factor` | statsmodels' `DynamicFactor(...).filter(params)` and `.smooth(params)` at given parameters, plus `DynamicFactorMQ.fit()` and oracle-ledger grids across fast and persistent factors (`tests/test_second_opinion_dynamic_factor.py`, `tests/test_dynamic_factor.py`) | 1.3e-15 (filter), 4.4e-16 (smoother); within 0.3% MSE of `DynamicFactorMQ.fit()` |
 | `sarima` | statsmodels' `SARIMAX`: its filter at given parameters to the last bits (`test_sarima_filter.py`), and the estimator against `SARIMAX.fit` over fifty seeds (`test_sarima.py::test_fifty_seeds_are_sarimax_fit_within_the_gates_bound`) | 0 ulps (the filter); the start gate's bound |
 | `gmm` | scikit-learn's `GaussianMixture` after one pass of online EM (`test_second_opinion_gmm.py`) and over fifty seeds (`test_gmm.py::test_fifty_seeds_end_within_the_bands_of_scikit_learns_fit`); the weighted EM step under decay written out | 0.02 on weights, 0.06 on means, 0.08 on covariances |
 | `dist_fit` | scipy's weighted maxima and densities of `t`, `johnsonsu`, `norminvgauss`, `gennorm`, and arch's `SkewStudent` (`test_second_opinion_nig.py`, `test_second_opinion_skewt.py`); each field's definition at the fit (`test_dist_fit.py`) | within the start's stated bound (0.3 to 3 times χ²) |
