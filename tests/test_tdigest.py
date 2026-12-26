@@ -511,3 +511,16 @@ class TestExpectedShortfall:
         """Every row alike: each tail's mean is that value, at both tails."""
         es = native.tdigest_tail_means([2.5] * 500, 100.0, [0.01, 0.4, 0.99])
         assert es == [2.5, 2.5, 2.5]
+
+
+def test_refusal_names_exact_minimum_compression() -> None:
+    """PLAN 1011: the compression named in a t-digest refusal is always the
+    exact smallest whole compression accepted (``need`` accepted, ``need - 1``
+    refused), including ``p = 2.4757783024395186e-2`` at compression 10 -> 14."""
+    p = 2.4757783024395186e-2
+    with pytest.raises(ValueError, match=r"at least 14,"):
+        tdigest_spec("d", targets=["y"], quantiles=[p], compression=10.0)
+    with pytest.raises(ValueError, match=r"at least 14,"):
+        tdigest_spec("d", targets=["y"], quantiles=[p], compression=13.0)
+    spec = tdigest_spec("d", targets=["y"], quantiles=[p], compression=14.0)
+    assert spec["model"]["compression"] == 14.0

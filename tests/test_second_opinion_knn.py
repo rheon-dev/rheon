@@ -174,3 +174,30 @@ def test_the_rbf_is_scipys_through_the_neighbors(
             kw["degree"] = degree
         ref = RBFInterpolator(win, y[lo:i], neighbors=k, kernel=kernel, smoothing=smoothing, **kw)
         assert pred[i] == pytest.approx(ref(row)[0], rel=1e-10, abs=1e-12), i
+
+
+@pytest.mark.parametrize("kernel", ["cubic", "thin_plate_spline", "quintic"])
+@pytest.mark.parametrize("spacing", [300.0, 1e4, 1e-6])
+def test_rbf_wide_and_tiny_spacings_match_scipy(kernel: str, spacing: float) -> None:
+    """PLAN 1056: with explicit unit scale and wide (300, 1e4) or tiny (1e-6)
+    neighbor spacings, kernel-block scaling keeps the RBF system conditioned
+    and matches scipy's ``RBFInterpolator`` instead of returning null."""
+    n, k = 18, 5
+    x = np.arange(1, n + 1, dtype=float) * spacing
+    y = np.sin(np.arange(1, n + 1, dtype=float)) + 3.0
+    spec = rp.spec.knn_regressor(
+        "k",
+        targets=["y"],
+        features=["x0"],
+        n_neighbors=k,
+        aggregation="rbf",
+        kernel=kernel,
+        scale=[1.0],
+        window_rows=n,
+    )
+    pred = rp.fit_predict(pl.DataFrame({"x0": x, "y": y}), [spec]).unnest("k")["pred_y"].to_numpy()
+    for i in range(k, n):
+        assert np.isfinite(pred[i]), (kernel, spacing, i)
+        ref = RBFInterpolator(x[:i, None], y[:i], neighbors=k, kernel=kernel)
+        want = float(ref(x[i : i + 1, None])[0])
+        assert pred[i] == pytest.approx(want, rel=1e-9, abs=1e-10), (kernel, spacing, i)

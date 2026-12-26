@@ -1,14 +1,5 @@
 [[tolerated]]
 file = "crates/rheon-core/src/tdigest_model.rs"
-function = "TDigestModelCfg::validate"
-mutation = "replace += with *="
-line_has = "need += 1.0;"
-kind = "loop"
-why = """`need *= 1.0` leaves `need` where it is, so the walk up to a compression \
-that resolves the level never ends"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/tdigest_model.rs"
 function = "rows_to_identify"
 mutation = "replace += with *="
 line_has = "n += 1;"

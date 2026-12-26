@@ -35,13 +35,18 @@
 //!
 //! that is `n <= (1 + λ)/(1 - λ)`, approached by an unbroken stream of rows
 //! and never reached by a finite one. Under a hard window of `W` rows'
-//! clock units the fit holds at most `ceil(W)` rows (`closed = "right"`, a
-//! row exactly `W` old has left) or `floor(W) + 1` (`"both"`), and `n` is at
-//! most the count of rows. So the ceiling is the smaller of the two, and a
+//! clock units, every learned row is strictly earlier than the row being
+//! predicted (`age >= 1`), so the fit holds at most `R = ceil(W) - 1` rows
+//! (`closed = "right"`, `age < W`) or `R = floor(W)` (`"both"`, `age <= W`),
+//! at distinct whole ages in `{1, ..., R}`. Because `max_S (Σ w)² / Σ w² =
+//! max_{t > 0} Σ_{j=1}^R max(0, 2 t w_j - t² w_j²)` and `w_j = λ^j` falls
+//! with `j`, the maximizing subset is always a suffix `{k, ..., R}` of
+//! consecutive ages, whose Kish size is `stream_kish(λ, R - k + 1) <=
+//! stream_kish(λ, R)`. So the exact ceiling is `stream_kish(λ, R)`, and a
 //! spec whose ceiling is at or below the need can open the gate on no row
 //! and no data. A weight column can undo the decay -- weights growing as
 //! `λ^(-age)` make every row's weight equal -- so with one only the
-//! window's count bounds `n`.
+//! window's count `R = stream_kish(1, R)` bounds `n`.
 //!
 //! **Where no ceiling is certain, nothing is said.** With a clock column
 //! any number of rows can share a clock value, each at the same weight,
@@ -112,7 +117,7 @@ pub(crate) fn unreachable_gate_notices(spec: &Spec) -> Vec<String> {
             } else {
                 decay.factor(1.0)
             };
-            let ceiling = rows.unwrap_or(f64::INFINITY).min(geometric_kish(lam));
+            let ceiling = stream_kish(lam, rows);
             // At the ceiling itself the gate's ratio is the limit and the
             // row withheld, but the sums behind `n` carry roundings that
             // could put it a hair over: a spec there is not said to be shut.
@@ -265,13 +270,15 @@ fn lagged(spec: &Spec, select: bool) -> Fewest {
     }
 }
 
-/// The most rows a hard window holds, on a row clock: every row less than
-/// `window_size` old, or no older, under `closed = "both"`.
+/// The most learned rows a hard window holds when predicting on a row
+/// clock: every learned row is strictly earlier (`age >= 1`), so
+/// `closed = "right"` (`age < W`) holds at most `ceil(W) - 1` rows and
+/// `closed = "both"` (`age <= W`) holds at most `floor(W)` rows.
 fn window_rows(spec: &Spec) -> Option<f64> {
     let w = spec.model.fit_window_size()?.value();
     Some(match spec.model.window_closed() {
-        Some(ModelClosed::Both) => w.floor() + 1.0,
-        _ => w.ceil(),
+        Some(ModelClosed::Both) => w.floor(),
+        _ => w.ceil() - 1.0,
     })
 }
 
@@ -292,6 +299,7 @@ pub(super) fn geometric_kish(lam: f64) -> f64 {
 pub(super) fn stream_kish(lam: f64, rows: Option<f64>) -> f64 {
     match rows {
         None => geometric_kish(lam),
+        Some(r) if r <= 0.0 => 0.0,
         Some(r) if lam >= 1.0 => r,
         Some(r) => {
             let a = -lam.ln();
@@ -316,28 +324,34 @@ struct Shut<'a> {
 impl Shut<'_> {
     fn notice(&self) -> String {
         let (spec, max) = (self.spec, self.max);
-        // What holds the ceiling: the window where its rows are fewer than
-        // the decay's size, the decay otherwise.
-        let by_window = self.rows.is_some_and(|r| r <= geometric_kish(self.lam));
-        let held = if by_window {
-            format!(
+        let held = match self.rows {
+            Some(_) if self.lam == 1.0 => format!(
                 "window_size {} keeps the rows' effective number (Kish's size) at or below {}",
                 window_label(spec),
                 num_label(self.ceiling)
-            )
-        } else {
-            format!(
+            ),
+            Some(_) => format!(
+                "window_size {} with {} keeps the rows' effective number (Kish's size) at or below {}",
+                window_label(spec),
+                decay_label(self.decay),
+                three_figures(self.ceiling, Round::Up)
+            ),
+            None => format!(
                 "{} keeps the rows' effective number (Kish's size) below {}",
                 decay_label(self.decay),
                 three_figures(self.ceiling, Round::Up)
-            )
+            ),
         };
         let edf = (self.ceiling - 1.0) * (max * max - 1.0) / (max * max);
-        let below = format!(
-            " A ridge, or features that nearly copy one another, would meet it only by \
-             taking the fit's effective degrees of freedom below {}.",
-            three_figures(edf, Round::Down)
-        );
+        let below = if edf > 0.0 {
+            format!(
+                " A ridge, or features that nearly copy one another, would meet it only by \
+                 taking the fit's effective degrees of freedom below {}.",
+                three_figures(edf, Round::Down)
+            )
+        } else {
+            String::new()
+        };
         let remedies = self.remedies().join_or();
         format!(
             "{}max_error_inflation = {} can never be met, so every prediction stays withheld: {held}, \
@@ -353,7 +367,7 @@ impl Shut<'_> {
     /// with the value that does where one does (the module docs).
     fn remedies(&self) -> Vec<String> {
         let (p, max) = (self.fewest.p, self.max);
-        let reach = stream_kish(self.lam, self.rows);
+        let reach = self.ceiling;
         let mut out = Vec::new();
         let decay = self.decay;
         if let Some(h) = self.half_life_needed()
@@ -417,9 +431,11 @@ impl Shut<'_> {
             None => Some(1.0 / -((need - 1.0) / (need + 1.0)).log2()),
             Some(r) if r <= need => None,
             Some(r) => {
-                // `stream_kish` rises from 1 to `r` as `a` falls to 0: bisect
-                // on `a` between the decay's own and 0.
-                let (mut lo, mut hi) = (0.0, -self.lam.ln());
+                // `stream_kish` falls from `r > need` at `a = 0` to below
+                // `coth(1) ≈ 1.313 < 2 < need` at `a = 2` (for every `p >= 1`
+                // and `max > 1`), so `[0, 2]` always brackets the finite root
+                // even when `self.lam` underflowed to `0.0`.
+                let (mut lo, mut hi) = (0.0, 2.0_f64);
                 for _ in 0..200 {
                     let mid = 0.5 * (lo + hi);
                     if stream_kish((-mid).exp(), Some(r)) > need {
@@ -455,7 +471,15 @@ impl Shut<'_> {
         while stream_kish(self.lam, Some(r)) <= need {
             r += 1.0;
         }
-        Some(r)
+        // Convert learned rows held to the smallest integer `window_size`
+        // that holds them on a row clock: `closed = "right"` holds
+        // `ceil(W) - 1` learned rows (`W = r + 1`), `closed = "both"` holds
+        // `floor(W)` (`W = r`).
+        let w = match self.spec.model.window_closed() {
+            Some(ModelClosed::Both) => r,
+            _ => r + 1.0,
+        };
+        Some(w)
     }
 }
 

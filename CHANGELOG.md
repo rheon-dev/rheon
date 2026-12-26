@@ -2129,15 +2129,49 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **Saved-bank load notes no longer name settings that do not exist.** When a
+  saved bank carries a moved internal pin with no spec keyword (bandit scaling,
+  initial refit rule, default conformal p-value window span, diagnostic memory
+  scaling, or windowed-lags state-cap accounting), the notice now describes
+  what stays as saved without telling the caller to pass an internal key in the
+  spec, and `rls`'s prior pin names its real keyword `delta`.
+
+- **Unreachable noise-gate notices account for combined window and decay
+  Kish ceilings.** `unreachable_gate_notices` previously checked the window's
+  row count and `(1 + lam) / (1 - lam)` separately, missing windowed specs
+  whose combined Kish size inside the window never reached the gate and
+  suggesting a `half_life` that still stayed shut. It now judges by exact
+  windowed Kish size over the learned rows held at prediction time and names a
+  `half_life` and `window_size` that open the gate. No output moves.
+
+- **`knn_regressor` RBF interpolation no longer returns null at wide or tiny
+  neighbor spacings.** Cubic, thin-plate, quintic, and linear kernels now scale
+  the kernel block by a power of two near its largest entry (or its largest
+  entry when subnormal) before pivoting, matching `scipy.interpolate.RBFInterpolator`
+  at spacings from subnormal up to `1e4` without moving unit-scale fits.
+
+- **`tdigest` refusal messages name the exact minimum compression.** The
+  refusal for an unresolved tail level now uses binary search against the
+  digest's resolution test instead of an approximate closed form, so the named
+  minimum is always accepted and one less is always refused.
+
+- **Page-Hinkley Wald calibration avoids small-`delta` cancellation and finds
+  large roots near the cap boundary.** `page_hinkley_wald_exponent` and
+  `page_hinkley_threshold` now evaluate the shifted log-MGF without
+  cancellation for arbitrarily small `delta` (down to `1e-200`) and search the
+  full positive `f64` range via IEEE-754 bit bisection, recovering roots past
+  `1e12` near `cap - E[min(|Z|, cap)]` instead of returning `None`.
+
 - **`lasso` keeps a target's penalty on its first rows back after an absence
   longer than `window_size`.** The path point is chosen on the errors inside
-  the window. The first row of the target after such an absence, on which it is
-  not predicted yet and so folds no error, had the choice made again from what
-  rounding left of the errors the window had dropped. The choice now stands
-  until a row is scored. A saved model goes on under this from the row after
-  the load. Moves: `lasso.penalty_selected_*`, and `lasso.pred_*`,
-  `lasso.resid_*`, `lasso.coef` and `lasso.sigma_*` where the choice differs,
-  on a windowed path with a target absent for longer than its window.
+  the window. Both the first row of the target after such an absence and
+  subsequent unscored rows while the window still holds fewer rows than the
+  scoring floor had the choice made again from what subnormal rounding left of
+  the errors the window had dropped. The choice now stands until a row of the
+  target is scored. A saved model goes on under this from the row after the
+  load. Moves: `lasso.penalty_selected_*`, and `lasso.pred_*`, `lasso.resid_*`,
+  `lasso.coef` and `lasso.sigma_*` where the choice differs, on a windowed path
+  with a target absent for longer than its window.
 - **A load under too small a `max_held_rows` names that setting.** Under
   `label_clock`, a bank saved with more rows held for their labels than the
   `max_held_rows` given at the load was refused with the advice to raise

@@ -331,16 +331,39 @@ impl Work {
         };
         self.lhs.clear();
         self.lhs.resize(n * n, 0.0);
+        let mut k_max = 0.0f64;
         for i in 0..k {
-            for j in 0..k {
+            let row = &mut self.lhs[i * n..i * n + k];
+            for (j, entry) in row.iter_mut().enumerate() {
                 let r = dist(&self.z[i * p..(i + 1) * p], &self.z[j * p..(j + 1) * p]);
-                self.lhs[i * n + j] = cfg.kernel.phi(r);
+                *entry = cfg.kernel.phi(r);
             }
-            self.lhs[i * n + i] += self.lambda[i];
+            row[i] += self.lambda[i];
+            for &v in row.iter() {
+                k_max = k_max.max(v.abs());
+            }
             for l in 0..m {
                 let v = self.mono(l, p, &self.z[i * p..(i + 1) * p]);
                 self.lhs[i * n + k + l] = v;
                 self.lhs[(k + l) * n + i] = v;
+            }
+        }
+        // Scale the kernel block `K` by a power of two near `max |K|` (or by
+        // `max |K|` itself when subnormal) so `K / scale` and the `[-1, 1]`
+        // polynomial block `P` sit at the same magnitude before pivoting
+        // (`(K / scale) a_tilde + P b = y`, `P^T a_tilde = 0`, evaluated as
+        // `a_tilde · (phi / scale) + b · mono`; PLAN 1056). A power of two
+        // rounds nothing on normal scales and equals 1.0 on `[1, 2)`.
+        let scale = if k_max.is_normal() {
+            f64::from_bits(k_max.to_bits() & 0x7ff0_0000_0000_0000)
+        } else if k_max.is_subnormal() {
+            k_max
+        } else {
+            1.0
+        };
+        for row in self.lhs.chunks_mut(n).take(k) {
+            for v in &mut row[..k] {
+                *v /= scale;
             }
         }
         self.rhs.clear();
@@ -352,7 +375,7 @@ impl Work {
         let mut f = 0.0;
         for i in 0..k {
             let r = dist(&self.zq, &self.z[i * p..(i + 1) * p]);
-            f += self.rhs[i] * cfg.kernel.phi(r);
+            f += self.rhs[i] * (cfg.kernel.phi(r) / scale);
         }
         for l in 0..m {
             f += self.rhs[k + l] * self.mono(l, p, &self.zq);

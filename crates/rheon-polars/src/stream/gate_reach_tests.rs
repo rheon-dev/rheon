@@ -50,6 +50,8 @@ fn the_ceilings_are_kish_of_the_rows_summed() {
         assert_eq!(stream_kish(lam, None), geometric_kish(lam));
     }
     assert_eq!(stream_kish(1.0, Some(23.0)), 23.0);
+    assert_eq!(stream_kish(0.0, Some(0.0)), 0.0);
+    assert_eq!(stream_kish(0.0, Some(39.0)), 1.0);
     assert!(geometric_kish(1.0).is_infinite());
 }
 
@@ -111,10 +113,11 @@ fn the_message_names_the_ceiling_the_need_and_each_way_out() {
     );
 }
 
-/// A window of `W` rows' clock units holds `ceil(W)` rows, or `floor(W) +
-/// 1` under `closed = "both"`; with no decay, Kish's size is their count,
-/// and 23 rows is the need itself, which the gate's ratio meets exactly:
-/// not said, since the sums' roundings could put it a hair either way.
+/// A window of `W` rows' clock units holds `ceil(W) - 1` learned rows at
+/// prediction time (`closed = "right"`), or `floor(W)` under `closed =
+/// "both"`; with no decay, Kish's size is their count, and 23 rows is the
+/// need itself, which the gate's ratio meets exactly: not said, since the
+/// sums' roundings could put it a hair either way.
 #[test]
 fn a_window_either_side_of_the_need() {
     let flat = r#", "half_life": "inf""#;
@@ -124,19 +127,42 @@ fn a_window_either_side_of_the_need() {
         s.check().unwrap();
         unreachable_gate_notices(&s)
     };
-    let shut = at("22", "");
+    let shut = at("23", "");
     assert_eq!(shut.len(), 1);
     assert!(
         shut[0].contains(
-            "window_size 22 keeps the rows' effective number (Kish's size) at or below 22,"
-        ) && shut[0].contains("ncrease window_size to at least 24"),
+            "window_size 23 keeps the rows' effective number (Kish's size) at or below 22,"
+        ) && shut[0].contains("ncrease window_size to at least 25"),
         "{shut:?}"
     );
-    assert!(at("22.5", "").is_empty());
-    assert!(at("23", "").is_empty());
+    assert_eq!(at("22.5", "").len(), 1);
+    assert!(at("23.5", "").is_empty());
+    assert!(at("24", "").is_empty());
     let both = r#", "closed": "both""#;
-    assert_eq!(at("21", both).len(), 1);
-    assert!(at("22", both).is_empty());
+    let shut_both = at("22", both);
+    assert_eq!(shut_both.len(), 1);
+    assert!(
+        shut_both[0].contains(
+            "window_size 22 keeps the rows' effective number (Kish's size) at or below 22,"
+        ) && shut_both[0].contains("ncrease window_size to at least 24"),
+        "{shut_both:?}"
+    );
+    assert!(at("23", both).is_empty());
+    // Tiny windows (ceiling <= 1) omit the "effective degrees of freedom below" sentence.
+    for w in ["1", "2"] {
+        let tiny = at(w, "");
+        assert_eq!(tiny.len(), 1, "{w}");
+        assert!(
+            !tiny[0].contains("effective degrees of freedom below"),
+            "{w}: {tiny:?}"
+        );
+    }
+    let three = at("3", "");
+    assert_eq!(three.len(), 1);
+    assert!(
+        three[0].contains("effective degrees of freedom below 0.5."),
+        "{three:?}"
+    );
 }
 
 /// A weight column can undo the decay, so only a window bounds the size.
@@ -178,7 +204,13 @@ fn nothing_is_said_where_the_gate_is_off_or_has_no_certain_ceiling() {
             &format!(r#", "half_life": {h}, "max_error_inflation": 2"#),
         )
     };
-    assert_eq!(at_two(0.999 * h).len(), 1);
+    let at_two_below = at_two(0.999 * h);
+    assert_eq!(at_two_below.len(), 1);
+    // At max_error_inflation = 2, (max^2 - 1)/max^2 = 3/4, so edf < (15.65 - 1) * 3/4 = 10.99.
+    assert!(
+        at_two_below[0].contains("effective degrees of freedom below 10.9."),
+        "{at_two_below:?}"
+    );
     assert!(at_two(1.001 * h).is_empty());
     let hawkes = spec(r#"{"type": "hawkes", "kernel_decays": [1.0]}"#, 0, short);
     assert!(unreachable_gate_notices(&hawkes).is_empty());

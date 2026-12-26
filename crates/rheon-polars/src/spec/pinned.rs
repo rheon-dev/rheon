@@ -17,13 +17,14 @@
 //! models' own defaults that this release changes (`ridge`, `ftrl`'s `l2`
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
-//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
+//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior` and
+//! `prior_level`, `ew_cov`'s and `ew_class`'s `shrinkage_target`,
 //! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, `rls`'s
 //! `delta` (`rls_delta`), and
 //! `hoeffding_tree_classifier`'s `split_test`),
-//! and choices that have no keyword yet, held so the keyword's
-//! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
-//! target and `bocpd`'s prior level. Left to the code, each for its reason: a setting of the run, not
+//! and internal defaults that have no spec keyword (`bandit_scale`,
+//! `refit_rule`, `conformal_p_window_span`, `memory_multiples`,
+//! `window_lags_origin`). Left to the code, each for its reason: a setting of the run, not
 //! of the fit (`max_state_bytes`, the window and refit budgets, `shards`,
 //! `gram_threads`, `max_held_rows`), which the load already takes from the
 //! caller; a setting whose absence is a form of its own, not a value
@@ -1183,15 +1184,48 @@ impl Spec {
         held.iter()
             .filter_map(|(k, v)| {
                 let n = now.get(k)?;
-                (n != v).then(|| {
-                    format!(
-                        "spec {:?}: {k} goes on at {v}, the value its state was saved with; a \
-                         new bank of this spec takes {n}. Give {k} in the spec to choose.",
-                        self.name
-                    )
-                })
+                (n != v).then(|| self.moved_default_note(k, v, n))
             })
             .collect()
+    }
+
+    /// The load notice for one pin key `key` whose saved value `saved`
+    /// differs from a new bank's default `current`.
+    ///
+    /// Pins that have no user-facing spec keyword describe what stays as the
+    /// saved file had it without naming a nonexistent setting; `rls`'s prior
+    /// pin (`rls_delta`) names its real keyword `delta`.
+    fn moved_default_note(
+        &self,
+        key: &str,
+        saved: &serde_json::Value,
+        current: &serde_json::Value,
+    ) -> String {
+        let internal = match key {
+            "conformal_p_window_span" => Some("the default conformal p-value window span"),
+            "memory_multiples" => Some("the default diagnostic memory scaling"),
+            "bandit_scale" => Some("the bandit's prior and width scaling"),
+            "refit_rule" => Some("the initial refit rule"),
+            "window_lags_origin" => Some("the windowed-lags state-cap accounting"),
+            _ => None,
+        };
+        if let Some(what) = internal {
+            return format!(
+                "spec {:?}: {what} stays at {saved}, as its state was saved; a \
+                 new bank of this spec takes {current}.",
+                self.name
+            );
+        }
+        let (setting, where_) = match key {
+            "rls_delta" if matches!(self.model, ModelKind::Rls { .. }) => ("delta", "the spec"),
+            "rls_delta" => ("delta", "the base rls spec"),
+            _ => (key, "the spec"),
+        };
+        format!(
+            "spec {:?}: {setting} goes on at {saved}, the value its state was saved with; a \
+             new bank of this spec takes {current}. Give {setting} in {where_} to choose.",
+            self.name
+        )
     }
 
     // The spec's own value of each key, where it gives one.
@@ -2754,5 +2788,141 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
         let mut listed = PINNED_KEYS.to_vec();
         listed.sort_unstable();
         assert_eq!(keys, listed);
+    }
+
+    /// PLAN 1141: load notices for internal pins with no user-facing keyword
+    /// explain what stays as the saved file had it without naming a
+    /// nonexistent setting or telling the reader to pass it in the spec;
+    /// `rls_delta` names its real keyword `delta`; direct keyword pins keep
+    /// naming their keyword.
+    #[test]
+    fn load_notes_never_name_nonexistent_settings() {
+        let rls: Spec = serde_json::from_str(SPECS[1]).unwrap();
+        let bag: Spec = serde_json::from_str(
+            r#"{"name": "bag", "model": {"type": "online_bagging_regressor",
+                "base": {"type": "rls"}}, "targets": ["y"], "features": ["x"], "half_life": 9.0}"#,
+        )
+        .unwrap();
+        let v_old = serde_json::json!("old");
+        let v_new = serde_json::json!("new");
+        let internal = [
+            (
+                "conformal_p_window_span",
+                "the default conformal p-value window span",
+            ),
+            ("memory_multiples", "the default diagnostic memory scaling"),
+            ("bandit_scale", "the bandit's prior and width scaling"),
+            ("refit_rule", "the initial refit rule"),
+            (
+                "window_lags_origin",
+                "the windowed-lags state-cap accounting",
+            ),
+        ];
+        for (key, desc) in internal {
+            let note = rls.moved_default_note(key, &v_old, &v_new);
+            assert_eq!(
+                note,
+                format!(
+                    "spec \"b\": {desc} stays at \"old\", as its state was saved; a new bank of this spec takes \"new\"."
+                )
+            );
+            assert!(!note.contains(key), "{key}: {note}");
+            assert!(!note.contains("Give "), "{key}: {note}");
+        }
+        let rls_note = rls.moved_default_note(
+            "rls_delta",
+            &serde_json::json!(1.0),
+            &serde_json::json!(0.0),
+        );
+        assert_eq!(
+            rls_note,
+            "spec \"b\": delta goes on at 1.0, the value its state was saved with; a new bank of this spec takes 0.0. Give delta in the spec to choose."
+        );
+        assert!(!rls_note.contains("rls_delta"), "{rls_note}");
+        let bag_note = bag.moved_default_note(
+            "rls_delta",
+            &serde_json::json!(1.0),
+            &serde_json::json!(0.0),
+        );
+        assert_eq!(
+            bag_note,
+            "spec \"bag\": delta goes on at 1.0, the value its state was saved with; a new bank of this spec takes 0.0. Give delta in the base rls spec to choose."
+        );
+        assert!(!bag_note.contains("rls_delta"), "{bag_note}");
+        // Direct keyword pins keep naming their keyword.
+        for key in PINNED_KEYS {
+            if internal.iter().any(|(k, _)| *k == key) || key == "rls_delta" {
+                continue;
+            }
+            let note = rls.moved_default_note(key, &v_old, &v_new);
+            assert_eq!(
+                note,
+                format!(
+                    "spec \"b\": {key} goes on at \"old\", the value its state was saved with; a new bank of this spec takes \"new\". Give {key} in the spec to choose."
+                )
+            );
+        }
+        // End-to-end through `moved_defaults()` for every internal pin that
+        // differs between released and current defaults (`bandit_scale`,
+        // `refit_rule`), plus `rls_delta` and synthetic overrides of
+        // `conformal_p_window_span` and `memory_multiples`.
+        let mut bandit: Spec = serde_json::from_str(SPECS[8]).unwrap();
+        bandit.pin(Era::Released);
+        let b_notes = bandit.moved_defaults();
+        assert!(
+            b_notes.iter().any(|n| n
+                .contains("the bandit's prior and width scaling stays at \"absolute\"")
+                && !n.contains("bandit_scale")
+                && !n.contains("Give ")),
+            "{b_notes:#?}"
+        );
+        let mut huber: Spec = serde_json::from_str(SPECS[18]).unwrap();
+        huber.pin(Era::Released);
+        let h_notes = huber.moved_defaults();
+        assert!(
+            h_notes
+                .iter()
+                .any(|n| n.contains("the initial refit rule stays at \"fixed\"")
+                    && !n.contains("refit_rule")
+                    && !n.contains("Give ")),
+            "{h_notes:#?}"
+        );
+        let mut rls_rel: Spec = serde_json::from_str(SPECS[1]).unwrap();
+        rls_rel.pin(Era::Released);
+        let r_notes = rls_rel.moved_defaults();
+        assert!(
+            r_notes.iter().any(|n| n.contains("delta goes on at 1.0")
+                && n.contains("Give delta in the spec")
+                && !n.contains("rls_delta")),
+            "{r_notes:#?}"
+        );
+        let mut span_spec: Spec = serde_json::from_str(SPECS[1]).unwrap();
+        span_spec.pin(Era::Current);
+        span_spec.pinned.as_mut().unwrap().conformal_p_window_span = Some(Num(123.0));
+        let s_notes = span_spec.moved_defaults();
+        assert_eq!(
+            s_notes,
+            vec![
+                "spec \"b\": the default conformal p-value window span stays at 123.0, as its state was saved; a new bank of this spec takes 400.0."
+            ]
+        );
+        let mut mem_spec: Spec = serde_json::from_str(SPECS[0]).unwrap();
+        mem_spec.pin(Era::Current);
+        mem_spec
+            .pinned
+            .as_mut()
+            .unwrap()
+            .memory_multiples
+            .as_mut()
+            .unwrap()
+            .insert("calibration_half_life".into(), 9);
+        let m_notes = mem_spec.moved_defaults();
+        assert_eq!(m_notes.len(), 1, "{m_notes:#?}");
+        assert!(
+            m_notes[0].starts_with("spec \"a\": the default diagnostic memory scaling stays at ")
+                && !m_notes[0].contains("memory_multiples")
+                && !m_notes[0].contains("Give "),
+            "{m_notes:#?}"
+        );
     }
 }
