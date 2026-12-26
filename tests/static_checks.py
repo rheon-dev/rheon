@@ -58,6 +58,7 @@ FILES = (
     "tests/test_performance_page.py",
     "tests/test_plan_references.py",
     "tests/test_platform_calls.py",
+    "tests/test_py_mutants.py",
     "tests/test_pypi_readme.py",
     "tests/test_reference_ewm_moments.py",
     "tests/test_release_packaging.py",

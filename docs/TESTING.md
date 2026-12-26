@@ -44,7 +44,7 @@ Common local test commands:
 | [What the suite proves](#what-the-suite-proves) | [the eight test classes](#the-eight-test-classes) · [against reference implementations](#against-reference-implementations) · [an oracle, not a golden number](#an-oracle-not-a-golden-number) · [libraries the package does not depend on](#libraries-the-package-does-not-depend-on) · [the window operators and formula targets](#the-window-operators-and-formula-targets) · [resuming a run](#resuming-a-run) · [what the README's guarantees are held to](#what-the-readmes-guarantees-are-held-to) |
 | [How the suite runs](#how-the-suite-runs) | [two tiers](#two-tiers) · [iterating](#iterating) · [worktree slots](#worktree-slots) · [caches](#caches-and-when-to-clear-them) · [where the suite runs](#where-the-suite-runs) · [downloaded data in CI](#downloaded-data-in-ci) · [the machines and the CPU paths](#the-machines-and-the-cpu-paths) |
 | [Numbers that only tighten](#numbers-that-only-tighten) | [the oracle ledger](#the-oracle-ledger) · [budgets that only tighten](#budgets-that-only-tighten) |
-| [Where it is thin, and what is left](#where-it-is-thin-and-what-is-left) | [what is left](#what-is-left) · [measured coverage](#measured-coverage) · [mutation survivors](#mutation-survivors) |
+| [Where it is thin, and what is left](#where-it-is-thin-and-what-is-left) | [what is left](#what-is-left) · [measured coverage](#measured-coverage) · [mutation survivors](#mutation-survivors) · [python bindings mutation testing](#python-bindings-mutation-testing) |
 
 ## Terminology
 
@@ -1954,3 +1954,21 @@ origin, again by `faer`. The rest hold a definition written out:
 | `EwQuantile` | the exponentially weighted quantile's definition, row by row |
 | `EwAutoCorr` | a regime switch, invariance under a shift and a scale, a zero co-moment before the first pair, and `same_shape`'s bounds |
 | `SlotMetrics` | `weight_sum`'s definition and the strict 0.5 threshold |
+
+### Python bindings mutation testing
+
+**`crates/rheon-py` has no Rust unit tests, so its mutations are tested against the Python suite through `scripts/py_mutants.py`.** `cargo mutants` runs `cargo test` alone, which leaves the Python bindings untested. `scripts/py_mutants.py` lists mutants with `cargo mutants --list --json --diff -p rheon-py`, applies each diff to a scratch copy, rebuilds the extension under an incremental `pymut` profile, and runs the pytest files that enter the mutated code.
+
+**A probe build records which tests reach each function into `target/py-mutants/tests.json`.** Before testing mutants, a baseline pass instruments each mutated function and innermost block, runs every non-soak, non-grid test file in its own session, and saves the reach map. Each mutant then runs its likeliest single tests first (prioritizing previous killers and files that name the function), followed by whole reaching files in timed groups, stopping after two confirmed failures on the mutant that pass on the unmutated build. Each build embeds a unique `RHEON_PYMUT_TAG` symbol that the pytest plugin verifies against `/proc/self/maps`, ensuring the loaded `_rheon.abi3.so` matches the mutant under test.
+
+**Verdicts live in `scripts/py_mutants_verdicts/*.jsonl`, sharded and resumable.** Each completed mutant appends one JSON line keyed by `mutant` name and `src` (the 12-character SHA-256 prefix of the Rust source file). Using at least eight shards (`shard-I-of-N.jsonl`) keeps every file well below the repository's 260 KB source-file size cap and prevents merge conflicts across parallel runs. Later lines for a mutant override earlier ones, and any change to a `.rs` file invalidates prior verdicts whose `src` hash no longer matches so those mutants run again automatically.
+
+**The runner requires Linux (`/proc`, POSIX process sessions, and `fcntl` locks).** Core commands:
+
+| command | what it does |
+|---|---|
+| `.venv/bin/python scripts/py_mutants.py run --shard I/N` | run a resumable 1-based shard `I` of `N` (every `N`-th mutant) |
+| `.venv/bin/python scripts/py_mutants.py run --pilot` | run the pilot subset (`gbdt.rs`, `gw_metrics.rs`, `class_metrics.rs`, and 40 drawn from `lib.rs`) |
+| `.venv/bin/python scripts/py_mutants.py run --again missed,timeout` | re-run unsettled mutants and prior `missed` or `timeout` verdicts (with `--pilot` or `--shard I/N`) |
+| `.venv/bin/python scripts/py_mutants.py report` | print per-file verdict counts, average build/test times, and remaining non-caught mutants |
+| `.venv/bin/python scripts/py_mutants.py verify` | run known-outcome synthetic edits (`caught`, `unviable`, `missed`, `timeout`, crash, import error, stale tag) |

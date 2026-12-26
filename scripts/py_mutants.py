@@ -88,10 +88,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-if sys.platform == "win32":
-    raise SystemExit("py_mutants.py needs a POSIX system: sessions, flock and /proc")
-
-import fcntl  # noqa: E402
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # type: ignore[assignment]
 
 REPO = Path(__file__).resolve().parent.parent
 VERDICTS = REPO / "scripts" / "py_mutants_verdicts"
@@ -338,21 +338,56 @@ def sha(*parts: bytes) -> str:
     return h.hexdigest()
 
 
-def source_id(file: str) -> str:
-    return sha((REPO / file).read_bytes())[:12]
+def source_id(file: str, root: Path | None = None) -> str:
+    root = REPO if root is None else root
+    return sha((root / file).read_bytes())[:12]
 
 
-def settled() -> dict[str, dict[str, Any]]:
+def parse_shard(spec: str) -> tuple[int, int]:
+    """Parse ``I/N`` into 1-based shard index and total, raising ``Stop`` if invalid."""
+    parts = spec.split("/")
+    if len(parts) != 2:
+        raise Stop(f"--shard {spec}: expected I/N with 1 <= I <= N")
+    try:
+        i, n = int(parts[0]), int(parts[1])
+    except ValueError:
+        raise Stop(f"--shard {spec}: expected I/N with 1 <= I <= N") from None
+    if not 1 <= i <= n:
+        raise Stop(f"--shard {spec}: expected 1 <= I <= N")
+    return i, n
+
+
+def shard_mutants(mutants: list[Mutant], spec: str) -> tuple[str, list[Mutant]]:
+    """Return ``(label, slice)`` for shard ``spec`` (``I/N``)."""
+    i, n = parse_shard(spec)
+    return f"shard-{i}-of-{n}", mutants[i - 1 :: n]
+
+
+def pending_mutants(
+    chosen: list[Mutant],
+    done: dict[str, dict[str, Any]],
+    again: set[str] | None = None,
+) -> list[Mutant]:
+    """Return mutants in ``chosen`` that are unsettled or whose verdict is in ``again``."""
+    rerun = again or set()
+    return [m for m in chosen if m.name not in done or done[m.name]["verdict"] in rerun]
+
+
+def settled(
+    verdicts_dir: Path | None = None, root: Path | None = None
+) -> dict[str, dict[str, Any]]:
     """The last verdict of each mutant whose source has not changed since."""
+    verdicts_dir = VERDICTS if verdicts_dir is None else verdicts_dir
+    root = REPO if root is None else root
     out: dict[str, dict[str, Any]] = {}
     ids: dict[str, str] = {}
-    for path in sorted(VERDICTS.glob("*.jsonl")):
+    for path in sorted(verdicts_dir.glob("*.jsonl")):
         for ln in path.read_text(encoding="utf-8").splitlines():
             if ln.strip():
                 rec = json.loads(ln)
                 file = rec["mutant"].split(":", 1)[0]
                 if file not in ids:
-                    ids[file] = source_id(file)
+                    ids[file] = source_id(file, root=root)
                 if rec["src"] == ids[file]:
                     out[rec["mutant"]] = {**rec, "in": path.name}
     return out
@@ -367,6 +402,8 @@ _LIVE_LOCK = threading.Lock()
 def spawn(cmd: list[str], *, cwd: Path, env: dict[str, str], log: Path, limit: float | None):
     """Run in a session of its own, output to a file; ``(returncode, sid)``,
     the code ``None`` past the limit. Nothing it started is left running."""
+    if sys.platform == "win32":
+        raise Stop("py_mutants.py needs a POSIX system: sessions, flock and /proc")
     with log.open("wb") as fh:
         p = subprocess.Popen(
             cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=fh,
@@ -390,9 +427,10 @@ def spawn(cmd: list[str], *, cwd: Path, env: dict[str, str], log: Path, limit: f
 
 
 def on_signal(signum: int, frame: object) -> None:
-    for pid in list(_LIVE):
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(pid, signal.SIGKILL)
+    if sys.platform != "win32":
+        for pid in list(_LIVE):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(pid, signal.SIGKILL)
     print(f"stopped by signal {signum}; the same command resumes", flush=True)
     os._exit(1)
 
@@ -415,6 +453,8 @@ class Work:
         self.reach_dir = root / "reach"
         for d in (self.build, self.logs, self.reach_dir, root / "stage"):
             d.mkdir(parents=True, exist_ok=True)
+        if fcntl is None:
+            raise Stop("py_mutants.py needs a POSIX system: sessions, flock and /proc")
         self._lock = (root / "lock").open("w", encoding="utf-8")
         try:
             fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -690,7 +730,7 @@ class Copy:
         run.passed -= run.failed
         if rc is None:
             run.kind, run.culprit = "timeout", running or "(no test running)"
-        elif rc == -signal.SIGKILL:
+        elif sys.platform != "win32" and rc == -signal.SIGKILL:
             raise Stop(f"{self.name}: pytest was killed from outside (out of memory?): {log}")
         elif rc == 5 and finished and not run.culprit:
             pass  # nothing collected: soak and the oracle grids, which are opt-in
@@ -1168,10 +1208,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.pilot:
         label, chosen = "pilot", pilot(mutants)
     elif args.shard:
-        i, n = (int(v) for v in args.shard.split("/"))
-        if not 1 <= i <= n:
-            raise Stop(f"--shard {args.shard}: expected 1 <= I <= N")
-        label, chosen = f"shard-{i}-of-{n}", mutants[i - 1 :: n]
+        label, chosen = shard_mutants(mutants, args.shard)
     else:
         label, chosen = args.label, mutants
     if args.only:
@@ -1185,7 +1222,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 0
     done = settled()
     again = set(args.again.split(",")) if args.again else set()
-    todo = [m for m in chosen if m.name not in done or done[m.name]["verdict"] in again]
+    todo = pending_mutants(chosen, done, again)
     say(f"{label}: {len(chosen)} mutants, {len(chosen) - len(todo)} settled, {len(todo)} to run")
     if not todo:
         return 0
@@ -1213,9 +1250,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_report(args: argparse.Namespace) -> int:
-    mutants, _ = listed()
-    done = settled()
+def report_lines(mutants: list[Mutant], done: dict[str, dict[str, Any]]) -> list[str]:
+    """Summarize verdict counts per file, average timings, and non-caught mutants."""
     by_file: dict[str, Counter[str]] = defaultdict(Counter)
     seconds: dict[str, list[tuple[float, float]]] = defaultdict(list)
     for m in mutants:
@@ -1223,16 +1259,26 @@ def cmd_report(args: argparse.Namespace) -> int:
         by_file[Path(m.file).name][rec["verdict"] if rec else "to run"] += 1
         if rec:
             seconds[rec["verdict"]].append((rec.get("build_s", 0.0), rec.get("test_s", 0.0)))
-    for file, counts in by_file.items():
-        print(f"{file}: " + ", ".join(f"{v} {k}" for k, v in counts.most_common()))
+    lines = [
+        f"{file}: " + ", ".join(f"{v} {k}" for k, v in counts.most_common())
+        for file, counts in by_file.items()
+    ]
     for verdict, pairs in seconds.items():
         b = sum(p[0] for p in pairs) / len(pairs)
         t = sum(p[1] for p in pairs) / len(pairs)
-        print(f"{verdict}: {len(pairs)}, {b:.1f} s to build and {t:.1f} s to test, each")
+        lines.append(f"{verdict}: {len(pairs)}, {b:.1f} s to build and {t:.1f} s to test, each")
     for m in mutants:
         rec = done.get(m.name)
         if rec and rec["verdict"] not in ("caught", "unviable"):
-            print(f"{rec['verdict']}: {m.name} {rec.get('msg', '')} {rec.get('notes', '')}")
+            lines.append(f"{rec['verdict']}: {m.name} {rec.get('msg', '')} {rec.get('notes', '')}")
+    return lines
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    mutants, _ = listed()
+    done = settled()
+    for line in report_lines(mutants, done):
+        print(line)
     return 0
 
 
@@ -1301,6 +1347,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        raise SystemExit("py_mutants.py needs a POSIX system: sessions, flock and /proc")
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("command", choices=("run", "report", "verify"))
     ap.add_argument("--work", type=Path, default=REPO / "target" / "py-mutants")
