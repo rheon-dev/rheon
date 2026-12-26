@@ -987,4 +987,5 @@ release step 3 adds the row.
 
 | measured on | commit | how | against the release before |
 |---|---|---|---|
+| 2026-12-26 | `88ae690d7` | four runs of `scripts/benchmark.py --markdown` on an Apple M4 Pro, Python 3.14.6, Polars 2.1.0, load 4.7 to 5.4 | against 2.2.0, not interleaved: `ew_class` full −57% and diagonal −55% (predictive Student-t density), `quantile` −30% (centred MAD, residual level sketch, and martingale bet), `huber` −9%, `lasso` −7%, `ew_class` tied −5%, `ewridge` 5 half-lives −5%, `micro` +5% |
 | 2026-12-14 | `2a2ab6513` | the 2.2.0 build, four runs of `scripts/benchmark.py --markdown` on an Apple M4 Pro, Python 3.12.13, Polars 2.1.0, load 3.9 to 5.8 | against 2.0.0, not interleaved: `bocpd` with `max_run=200` +113%, `ew_cov` with `mahal` +32%, `kalman` with `revert_half_life` +18%, `hmm` at 20 features +13%, `ewridge` at 5 features −22% (task 746) |
