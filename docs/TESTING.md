@@ -1874,7 +1874,7 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent/` does not list. Those files hold 2599
+`scripts/mutants_equivalent/` does not list. Those files hold 2601
 entries (2026-12-26), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
@@ -1891,7 +1891,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated/`, a file a module, names 1002, in 956 entries, each
+`scripts/mutants_tolerated/`, a file a module, names 1003, in 957 entries, each
 with its kind and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 
@@ -1964,7 +1964,7 @@ origin, again by `faer`. The rest hold a definition written out:
 
 **Verdicts live in `scripts/py_mutants_verdicts/*.jsonl`, sharded and resumable.** Each completed mutant appends one JSON line keyed by `mutant` name and `src` (the 12-character SHA-256 prefix of the Rust source file). Using at least eight shards (`shard-I-of-N.jsonl`) keeps every file well below the repository's 260 KB source-file size cap and prevents merge conflicts across parallel runs. Later lines for a mutant override earlier ones, and any change to a `.rs` file invalidates prior verdicts whose `src` hash no longer matches so those mutants run again automatically.
 
-**Equivalent and tolerated `rheon-py` entries come from `scripts/mutants_equivalent/` and `scripts/mutants_tolerated/`.** `scripts/py_mutants.py` matches recorded `missed` (and `loop`-kind `timeout`) verdicts against those lists by file, function, mutation, and source line (`rheon-py-lib.toml` holds the five provably Python-unreachable `kind_errno` arms). Matched mutants are reported as `equivalent` or `tolerated` rather than open `missed`, and `--again missed` skips them so only genuine survivors re-run.
+**Equivalent and tolerated `rheon-py` entries come from `scripts/mutants_equivalent/` and `scripts/mutants_tolerated/`.** `scripts/py_mutants.py` matches recorded `missed` (and `loop`-kind `timeout`) verdicts against those lists by file, function, mutation, and source line (`scripts/mutants_equivalent/rheon-py-lib.toml` holds the provably Python-unreachable `kind_errno` arms and `run_err` guard/arm, and `scripts/mutants_tolerated/rheon-py-lib.toml` holds `save_checkpoint`'s platform-only `raw_os_error` guard). Matched mutants are reported as `equivalent` or `tolerated` rather than open `missed`, and `--again missed` skips them so only genuine survivors re-run.
 
 **The runner requires Linux (`/proc`, POSIX process sessions, and `fcntl` locks).** Core commands:
 

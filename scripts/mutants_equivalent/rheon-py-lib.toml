@@ -77,3 +77,36 @@ all 18 `os_err` call sites across `crates/rheon-py/src/` (6 `save_err`, 12 \
 `runner::check_parent`) and every synthetic `io::Error` in `rheon-polars` \
 shows only `atomic::temp_name`'s `InvalidInput` reaches `kind_errno` from \
 Python, and `sync_dir` on an open directory fd never yields `EEXIST`."""
+
+[[equivalent]]
+file = "crates/rheon-py/src/lib.rs"
+function = "run_err"
+mutation = "replace match guard filename.is_some() with true"
+line_has = "PolarsError::IO { error, .. } if filename.is_some() => os_err(error, filename, None),"
+why = """`run_err` is private and has exactly 12 call sites in `crates/rheon-py/src/lib.rs`: \
+11 pass `None` (`RefreshTime::feed_limited`, `Merge::{new,load_bytes,push,pull}`, \
+`WindowsRun::{feed,finish,settle}`, `csv_flat`, and `Bars::{feed,finish}`) and 1 passes \
+`Some(name)` (`write_frame`). Exhaustive audit of all 11 `None` callees shows none can \
+produce `PolarsError::IO`: in `rheon-polars` only `runner.rs`'s `io_err` and `write_file` \
+construct `PolarsError::IO` (`Merge::load_bytes` wraps `restore`'s `String` error in \
+`ComputeError`, `PyWindows::load_bytes` calls `refused_err`, not `run_err`), and every \
+Polars operation they invoke runs strictly on already-materialized in-memory frames (with \
+`Formula::to_expr` emitting only pure column/literal/scalar expressions, never scans or \
+sinks). Hence every `PolarsError::IO` entering `run_err` arrives from `write_frame` with \
+`filename = Some(name)`, so `filename.is_some()` is always `true` there."""
+
+[[equivalent]]
+file = "crates/rheon-py/src/lib.rs"
+function = "run_err"
+mutation = "delete match arm PolarsError::IO{error, ..}"
+line_has = "PolarsError::IO { error, .. } => os_err(error, None, Some(e.to_string())),"
+why = """`run_err` is private and has exactly 12 call sites in `crates/rheon-py/src/lib.rs`: \
+11 pass `None` (`RefreshTime::feed_limited`, `Merge::{new,load_bytes,push,pull}`, \
+`WindowsRun::{feed,finish,settle}`, `csv_flat`, and `Bars::{feed,finish}`) and 1 passes \
+`Some(name)` (`write_frame`). Exhaustive audit of all 11 `None` callees shows none can \
+produce `PolarsError::IO` (`runner.rs` is the sole constructor in `rheon-polars`, \
+`Merge::load_bytes` maps `restore` errors to `ComputeError`, `PyWindows::load_bytes` uses \
+`refused_err`, and all Polars calls operate purely in memory with no scans or sinks). Every \
+`PolarsError::IO` reaching `run_err` therefore comes from `write_frame` with `filename = \
+Some(name)` and matches the preceding `if filename.is_some()` arm, leaving this arm \
+unreachable."""

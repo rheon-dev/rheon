@@ -1,0 +1,21 @@
+[[tolerated]]
+file = "crates/rheon-py/src/lib.rs"
+function = "save_checkpoint"
+mutation = "replace match guard e.raw_os_error().is_none() with true"
+line_has = "std::io::ErrorKind::InvalidInput if e.raw_os_error().is_none() => {"
+kind = "test-build"
+why = """The guard distinguishes synthetic `ErrorKind::InvalidInput` refusals \
+(`raw_os_error().is_none()`, mapped to `ValueError`) from OS syscall `EINVAL` errors \
+(`raw_os_error().is_some()`, mapped to `OSError`). It is NOT equivalent: on macOS, \
+`save_checkpoint` on a trailing `/.` directory path (`sub/.`) creates a temporary file and \
+fails `rename(tmp, "sub/.")` with syscall `EINVAL` (`raw_os_error() == Some(22)`), raising \
+`OSError(EINVAL)` unmutated and `ValueError` under the mutant; \
+`test_save_checkpoint_trailing_dot_raises_os_error` in `tests/test_py_bindings_edges.py` \
+holds this on macOS. However, `scripts/py_mutants.py` runs only on Linux (`/proc`), where \
+no syscall in `rheon_polars::save_checkpoint` yields `EINVAL` on standard filesystems \
+(ext4/tmpfs/overlayfs): `rename(tmp, "sub/.")` returns `EBUSY` (`ResourceBusy`), \
+`atomic::commit_durable` swallows `EINVAL` from `sync_dir` (`cannot_sync_a_dir`), NUL bytes \
+fail in `CString::new` with `raw_os_error() == None`, `check_stages` and \
+`atomic::temp_name` build synthetic `InvalidInput` (`raw_os_error() == None`), and \
+`openat`/`write`/`fsync`/`fstat`/`fchmod`/`open_dir` on the newly created regular file \
+never yield `EINVAL`."""
