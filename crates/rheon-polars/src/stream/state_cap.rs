@@ -692,8 +692,8 @@ impl Stream {
             + 8 * (spec.k() + spec.held_prior_width())
             + 16 * spec.m()
             + per_instance
-            + 8 * slots.max(self.models.len() * spec.m())) as u64;
-        seen.max(spec.held_row_bytes_for(self.n_slots()))
+            + 8 * slots) as u64;
+        seen.max(spec.held_row_bytes_for(self.n_slots().saturating_sub(spec.forecast_slots())))
     }
 
     /// What the rows held for their labels are held to, in bytes, where
@@ -705,7 +705,9 @@ impl Stream {
     pub(super) fn held_rows_cap(&self, spec: &Spec) -> Option<u64> {
         spec.state_cap_given()?;
         match spec.max_held_rows.filter(|_| spec.holds_rows()) {
-            Some(n) => Some(n.saturating_mul(spec.held_row_bytes_for(self.n_slots()))),
+            Some(n) => Some(n.saturating_mul(
+                spec.held_row_bytes_for(self.n_slots().saturating_sub(spec.forecast_slots())),
+            )),
             // On the group's counter the rows are held, with the other
             // parts, to its line.
             None => match self.counter {
@@ -808,7 +810,8 @@ mod tests {
                 + 8 * (k + prior)
                 + 16 * m
                 + std::mem::size_of::<Vec<f64>>() * models;
-            let floor = spec.held_row_bytes_for(stream.n_slots());
+            let floor =
+                spec.held_row_bytes_for(stream.n_slots().saturating_sub(spec.forecast_slots()));
             // Nothing held: the walk over the settings' width.
             let empty = (fixed + 8 * (models * m)) as u64;
             assert_eq!(stream.held_row_bound(&spec), empty.max(floor));

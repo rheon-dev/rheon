@@ -197,8 +197,10 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
     for (k, col) in fy0.iter().enumerate() {
         assert!(col[1].is_none(), "holt row 1 y0 fcast {k} must be null");
     }
-    // Rows 5..12: y0 open (all 6 forecasts finite), y1 withheld (primary + all 6 null).
-    for row in 5..12 {
+    // Rows 5..14: y0 open (all 6 forecasts finite), y1 withheld (primary + all 6 null).
+    // Crucially, row 13 follows y1's first observation at row 12 (0 < target_n_eff[1] < 2.0),
+    // so `Holt` emits finite forecasts for y1 that `stream.rs` must wipe.
+    for row in 5..14 {
         assert!(py0[row].is_some(), "holt row {row} pred_y0 must be open");
         for (k, col) in fy0.iter().enumerate() {
             assert!(
@@ -216,6 +218,54 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
                 "holt row {row} y1 fcast {k} must be withheld"
             );
         }
+    }
+    // Symmetric tj = 0 check with 0 < target_n_eff[0] < min_weight[0] while tj = 1 is open:
+    // y0 has 1 observation (row 0) so `Holt` emits finite forecasts for y0 on row 3.
+    let holt_tj0_spec: Spec = serde_json::from_str(
+        r#"{"name": "h0", "model": {"type": "holt", "forecast_spans": [1.0, 2.0, 3.0]},
+            "targets": ["y0", "y1"], "features": [], "clock": "t", "gap_cap": 10.0,
+            "half_life": 20.0, "min_weight": [4.0, 2.0]}"#,
+    )
+    .unwrap();
+    let df_tj0 = df!(
+        "t" => [0.0, 1.0, 2.0, 3.0, 4.0],
+        "x" => [0.0, 1.0, -1.0, 0.5, -0.5],
+        "y0" => [Some(10.0), None, None, None, None],
+        "y1" => [Some(50.0), Some(51.0), Some(52.0), Some(53.0), Some(54.0)],
+    )
+    .unwrap();
+    let mut bh0 = Bank::new(vec![holt_tj0_spec]).unwrap();
+    let oh0 = bh0.fit_predict(&df_tj0).unwrap()[0]
+        .struct_()
+        .unwrap()
+        .clone();
+    assert!(f64_col(&oh0, "pred_y0")[3].is_none());
+    assert!(f64_col(&oh0, "pred_y1")[3].is_some());
+    for name in [
+        "forecast_h1_y0",
+        "forecast_h2_y0",
+        "forecast_h3_y0",
+        "forecast_sum_h1_y0",
+        "forecast_sum_h2_y0",
+        "forecast_sum_h3_y0",
+    ] {
+        assert!(
+            f64_col(&oh0, name)[3].is_none(),
+            "holt tj=0 {name} must be wiped"
+        );
+    }
+    for name in [
+        "forecast_h1_y1",
+        "forecast_h2_y1",
+        "forecast_h3_y1",
+        "forecast_sum_h1_y1",
+        "forecast_sum_h2_y1",
+        "forecast_sum_h3_y1",
+    ] {
+        assert!(
+            f64_col(&oh0, name)[3].is_some(),
+            "holt tj=0 {name} must stay open"
+        );
     }
     // Rows 16..n: both open, exact residuals (no cross-target y0 - pred_y1).
     for row in 16..n {
@@ -262,7 +312,8 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
     for (k, col) in kfy0.iter().enumerate() {
         assert!(col[1].is_none(), "kalman row 1 y0 fcast {k} must be null");
     }
-    for row in 5..12 {
+    // Rows 5..14 include row 13 where y1 has 1 observation (finite forecasts from Kalman).
+    for row in 5..14 {
         assert!(kpy0[row].is_some());
         for (k, col) in kfy0.iter().enumerate() {
             assert!(
@@ -284,24 +335,34 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
     }
 
     // Per-target `max_error_inflation` on 2-target kalman with forecast_spans=[1, 2]:
-    // y0 starts at row 0, y1 is null on rows 0..8 -> early rows have y0 open while
-    // y1's inflation is infinite/above threshold; later on a separate frame where
-    // y0 is null on rows 0..8 and y1 starts at row 0, target 0 is inflated while
-    // target 1 is open.
+    // With p0=10.0 and 2 parameters [1, x], after 1 observation of a target (row 13,
+    // one step after its first observation at row 12), `Kalman::write_forecasts`
+    // emits FINITE forecasts while `error_inflation[slot] > 1.5`, so `stream.rs`
+    // must wipe all 6 trailing forecast slots for the inflated target alone.
     let infl_spec: Spec = serde_json::from_str(
-        r#"{"name": "ki", "model": {"type": "kalman", "q": [0.01, 0.01], "obs_var": 1.0,
+        r#"{"name": "ki", "model": {"type": "kalman", "p0": 10.0, "q": [0.01, 0.01], "obs_var": 1.0,
             "forecast_spans": [1.0, 2.0]},
             "targets": ["y0", "y1"], "features": ["x"], "clock": "t", "gap_cap": 10.0,
-            "half_life": "inf", "min_weight": 0.0, "max_error_inflation": 1.3,
+            "half_life": "inf", "min_weight": 0.0, "max_error_inflation": 1.5,
             "emit_error_inflation": true}"#,
     )
     .unwrap();
-    // Case A: y1 withheld by inflation while y0 is open (tests slot = 1).
+    // Case A: row 13 has y1 observed once (finite Kalman forecast, inflation > 1.5 -> wiped)
+    // while y0 has 12 observations (inflation < 1.5 -> open). Tests slot = 1.
     let mut bi_a = Bank::new(vec![infl_spec.clone()]).unwrap();
     let oi_a = bi_a.fit_predict(&df).unwrap()[0].struct_().unwrap().clone();
     let a_p0 = f64_col(&oi_a, "pred_y0");
     let a_p1 = f64_col(&oi_a, "pred_y1");
-    let a_f0 = f64_col(&oi_a, "forecast_h1_y0");
+    let a_infl0 = f64_col(&oi_a, "error_inflation_y0");
+    let a_infl1 = f64_col(&oi_a, "error_inflation_y1");
+    let a_f0_all = [
+        f64_col(&oi_a, "forecast_h1_y0"),
+        f64_col(&oi_a, "forecast_h2_y0"),
+        f64_col(&oi_a, "forecast_sum_h1_y0"),
+        f64_col(&oi_a, "forecast_sum_h2_y0"),
+        f64_col(&oi_a, "forecast_var_h1_y0"),
+        f64_col(&oi_a, "forecast_var_h2_y0"),
+    ];
     let a_f1_all = [
         f64_col(&oi_a, "forecast_h1_y1"),
         f64_col(&oi_a, "forecast_h2_y1"),
@@ -310,17 +371,25 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
         f64_col(&oi_a, "forecast_var_h1_y1"),
         f64_col(&oi_a, "forecast_var_h2_y1"),
     ];
-    // Row 10: y0 has 9 observations (low inflation -> open), y1 has 0 observations (inflated -> withheld).
-    assert!(a_p0[10].is_some() && a_f0[10].is_some());
-    assert!(a_p1[10].is_none());
+    assert!(a_infl0[13].unwrap() < 1.5);
+    assert!(a_infl1[13].unwrap().is_finite() && a_infl1[13].unwrap() > 1.5);
+    assert!(a_p0[13].is_some());
+    for (k, col) in a_f0_all.iter().enumerate() {
+        assert!(
+            col[13].is_some(),
+            "inflation case A y0 fcast {k} must stay open"
+        );
+    }
+    assert!(a_p1[13].is_none());
     for (k, col) in a_f1_all.iter().enumerate() {
         assert!(
-            col[10].is_none(),
-            "inflation case A y1 fcast {k} must be null"
+            col[13].is_none(),
+            "inflation case A row 13 y1 fcast {k} must be wiped"
         );
     }
 
-    // Case B: swap y0 and y1 so y0 is withheld by inflation while y1 is open (tests slot = 0).
+    // Case B: swap y0 and y1 so row 13 has y0 observed once (finite Kalman forecast,
+    // inflation > 1.5 -> wiped) while y1 has 12 observations (open). Tests slot = 0.
     let df_swap = df!("t" => &t, "x" => &x, "y0" => &y1, "y1" => &y0).unwrap();
     let mut bi_b = Bank::new(vec![infl_spec]).unwrap();
     let oi_b = bi_b.fit_predict(&df_swap).unwrap()[0]
@@ -329,7 +398,16 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
         .clone();
     let b_p0 = f64_col(&oi_b, "pred_y0");
     let b_p1 = f64_col(&oi_b, "pred_y1");
-    let b_f1 = f64_col(&oi_b, "forecast_h1_y1");
+    let b_infl0 = f64_col(&oi_b, "error_inflation_y0");
+    let b_infl1 = f64_col(&oi_b, "error_inflation_y1");
+    let b_f1_all = [
+        f64_col(&oi_b, "forecast_h1_y1"),
+        f64_col(&oi_b, "forecast_h2_y1"),
+        f64_col(&oi_b, "forecast_sum_h1_y1"),
+        f64_col(&oi_b, "forecast_sum_h2_y1"),
+        f64_col(&oi_b, "forecast_var_h1_y1"),
+        f64_col(&oi_b, "forecast_var_h2_y1"),
+    ];
     let b_f0_all = [
         f64_col(&oi_b, "forecast_h1_y0"),
         f64_col(&oi_b, "forecast_h2_y0"),
@@ -338,12 +416,20 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
         f64_col(&oi_b, "forecast_var_h1_y0"),
         f64_col(&oi_b, "forecast_var_h2_y0"),
     ];
-    assert!(b_p1[10].is_some() && b_f1[10].is_some());
-    assert!(b_p0[10].is_none());
+    assert!(b_infl1[13].unwrap() < 1.5);
+    assert!(b_infl0[13].unwrap().is_finite() && b_infl0[13].unwrap() > 1.5);
+    assert!(b_p1[13].is_some());
+    for (k, col) in b_f1_all.iter().enumerate() {
+        assert!(
+            col[13].is_some(),
+            "inflation case B y1 fcast {k} must stay open"
+        );
+    }
+    assert!(b_p0[13].is_none());
     for (k, col) in b_f0_all.iter().enumerate() {
         assert!(
-            col[10].is_none(),
-            "inflation case B y0 fcast {k} must be null"
+            col[13].is_none(),
+            "inflation case B row 13 y0 fcast {k} must be wiped"
         );
     }
 }
@@ -591,12 +677,22 @@ fn trim_pre76_forecast_slots_covers_all_vecs_score_pred_and_schema_boundary() {
             bad_41.clone(),
             empty_0.clone(),
         ]))],
+        // Pre-76 `last_row.dfbetas`: k_total = 3 -> 3 * n_slots (15) trims to 3 * n_preds (6),
+        // while a non-multiple length (7) is untouched.
+        last_row: Some(LastRow {
+            dfbetas: vec![Some(vec![1.0; 15]), Some(vec![2.0; 7]), None],
+            ..LastRow::default()
+        }),
         ..empty_persisted()
     };
 
     restore_slots::trim_pre76_forecast_slots(&mut saved, &fresh, n_slots, fcast);
 
     assert_eq!(saved.resid_var[0].len(), n_preds);
+    assert_eq!(
+        saved.last_row.as_ref().unwrap().dfbetas,
+        vec![Some(vec![1.0; 6]), Some(vec![2.0; 7]), None]
+    );
     assert_eq!(saved.resid_w[0].len(), n_preds);
     assert_eq!(saved.drift[0].len(), n_preds);
     assert_eq!(saved.resid_q[0].len(), n_preds);
@@ -761,4 +857,149 @@ fn knn_label_clock_orders_window_rows_and_preserves_clock_window_frontier() {
     let live = df!("t" => [16.0], "x" => [0.0]).unwrap();
     let ol = bw.predict(&live).unwrap()[0].struct_().unwrap().clone();
     assert_eq!(f64_col(&ol, "pred_y")[0], Some(30.0));
+
+    // Unstamped `window_rows` k-NN (no `label_clock`) keeps `ring.stamp` empty
+    // for both regressor and classifier (zero extra state bytes).
+    for (spec_json, df) in [
+        (
+            r#"{"name": "ur", "model": {"type": "knn_regressor", "n_neighbors": 1,
+                "window_rows": 4, "scale": [1.0]},
+                "targets": ["y"], "features": ["x"], "clock": "t",
+                "gap_cap": 100.0, "min_weight": 0.0}"#,
+            df!("t" => [1.0, 2.0], "x" => [0.0, 1.0], "y" => [10.0, 20.0]).unwrap(),
+        ),
+        (
+            r#"{"name": "uc", "model": {"type": "knn_classifier", "n_neighbors": 1,
+                "classes": ["a", "b"], "window_rows": 4, "scale": [1.0]},
+                "targets": ["y"], "features": ["x"], "clock": "t",
+                "gap_cap": 100.0, "min_weight": 0.0}"#,
+            df!("t" => [1.0, 2.0], "x" => [0.0, 1.0], "y" => ["a", "b"]).unwrap(),
+        ),
+    ] {
+        let s: Spec = serde_json::from_str(spec_json).unwrap();
+        let mut b = Bank::new(vec![s]).unwrap();
+        b.fit_predict(&df).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&b.save_json_string(false).unwrap()).unwrap();
+        // Verify serialized ring stamps array is empty (no `Stamp` entries stored).
+        let text = json.to_string();
+        assert!(
+            text.contains(r#""stamp":[]"#),
+            "expected empty ring.stamp for unstamped window_rows: {text}"
+        );
+    }
+}
+
+/// `kalman` with `forecast_spans` and `emit_dfbetas = true` emits `dfbetas`
+/// sized to `n_preds * k_total` (matching `coef`), with zero trailing nulls
+/// for forecast slots.
+#[test]
+fn kalman_dfbetas_excludes_trailing_forecast_slots() {
+    let n = 25usize;
+    let t: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let x: Vec<f64> = (0..n).map(|i| (i as f64) * 0.3 - 2.0).collect();
+    let y0: Vec<f64> = x
+        .iter()
+        .enumerate()
+        .map(|(i, &xi)| 2.0 + 3.0 * xi + (i % 3) as f64 * 0.05)
+        .collect();
+    let y1: Vec<f64> = x
+        .iter()
+        .enumerate()
+        .map(|(i, &xi)| -1.0 + 0.5 * xi - (i % 4) as f64 * 0.04)
+        .collect();
+    let df = df!("t" => &t, "x" => &x, "y0" => &y0, "y1" => &y1).unwrap();
+
+    for (targets, expected_len) in [(r#"["y0"]"#, 2usize), (r#"["y0", "y1"]"#, 4usize)] {
+        let spec: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "k", "model": {{"type": "kalman", "q": [1e-4, 1e-4], "obs_var": 1e-2,
+                "forecast_spans": [1.0, 5.0]}},
+                "targets": {targets}, "features": ["x"], "clock": "t", "gap_cap": 10.0,
+                "half_life": "inf", "coef_every": 1, "emit_dfbetas": true}}"#
+        ))
+        .unwrap();
+        let mut bank = Bank::new(vec![spec]).unwrap();
+        let out = bank.fit_predict(&df).unwrap()[0].struct_().unwrap().clone();
+        let coef = out.field_by_name("coef").unwrap().list().unwrap().clone();
+        let dfb = out
+            .field_by_name("dfbetas")
+            .unwrap()
+            .list()
+            .unwrap()
+            .clone();
+        let last_coef = coef.get_as_series(n - 1).unwrap();
+        let last_dfb = dfb.get_as_series(n - 1).unwrap();
+        assert_eq!(last_coef.len(), expected_len);
+        assert_eq!(last_dfb.len(), expected_len);
+        assert_eq!(last_dfb.null_count(), 0);
+    }
+}
+
+/// `Spec::slots_per_instance`, `held_row_bytes_bound`, `Stream::held_row_bound`,
+/// `Stream::held_rows_cap`, and `conformal_p` ring caps count only primary
+/// prediction slots (`n_preds`), not trailing forecast slots.
+#[test]
+fn forecast_slots_do_not_inflate_conformal_p_or_held_row_caps() {
+    let spans: Vec<f64> = (1..=64).map(f64::from).collect();
+    let spans_json = serde_json::to_string(&spans).unwrap();
+
+    // 64 forecast_spans + emit_conformal_p under the default 256 KiB cap must build and run.
+    let holt_cp: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "h", "model": {{"type": "holt", "forecast_spans": {spans_json}}},
+            "targets": ["y"], "features": [], "half_life": 20.0,
+            "emit_conformal_p": true}}"#
+    ))
+    .unwrap();
+    let holt_plain_cp: Spec = serde_json::from_str(
+        r#"{"name": "h", "model": {"type": "holt"},
+            "targets": ["y"], "features": [], "half_life": 20.0,
+            "emit_conformal_p": true}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        holt_cp.conformal_p_per_ring_cap(),
+        holt_plain_cp.conformal_p_per_ring_cap()
+    );
+    let df = df!("y" => (0..20).map(|i| i as f64).collect::<Vec<_>>()).unwrap();
+    let mut bank = Bank::new(vec![holt_cp]).unwrap();
+    bank.fit_predict(&df).unwrap();
+
+    // Multi-target multi-combo ewridge pins `self.m().max(1) * nc` (2 * 3 = 6 != 2 + 3 != 2 / 3).
+    let grid: Spec = serde_json::from_str(
+        r#"{"name": "g", "model": {"type": "ewridge", "ridge": [0.1, 1.0, 10.0]},
+            "targets": ["y0", "y1"], "features": ["x"], "half_life": 20.0,
+            "emit_conformal_p": true}"#,
+    )
+    .unwrap();
+    assert_eq!(grid.calibration_clock_slot_count(), 6);
+
+    // Held-row byte bounds and `max_held_rows` caps are identical with and without 64 forecast_spans.
+    let holt_held_fcast: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "hf", "model": {{"type": "holt", "forecast_spans": {spans_json}}},
+            "targets": ["y"], "features": [], "clock": "t", "gap_cap": 10.0,
+            "half_life": 20.0, "embargo": 2.0, "max_held_rows": 10,
+            "max_state_bytes": 1000000}}"#
+    ))
+    .unwrap();
+    let holt_held_plain: Spec = serde_json::from_str(
+        r#"{"name": "hp", "model": {"type": "holt"},
+            "targets": ["y"], "features": [], "clock": "t", "gap_cap": 10.0,
+            "half_life": 20.0, "embargo": 2.0, "max_held_rows": 10,
+            "max_state_bytes": 1000000}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        holt_held_fcast.held_row_bytes_bound(),
+        holt_held_plain.held_row_bytes_bound()
+    );
+    let sf = Stream::new(&holt_held_fcast).unwrap();
+    let sp = Stream::new(&holt_held_plain).unwrap();
+    assert_eq!(
+        sf.held_row_bound(&holt_held_fcast),
+        sp.held_row_bound(&holt_held_plain)
+    );
+    assert_eq!(
+        sf.held_rows_cap(&holt_held_fcast),
+        sp.held_rows_cap(&holt_held_plain)
+    );
 }

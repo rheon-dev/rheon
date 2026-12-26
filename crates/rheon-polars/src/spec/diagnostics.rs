@@ -765,8 +765,9 @@ impl Spec {
     /// check refuses it under `max_held_rows` ([`Self::check`]), so no
     /// spec admitted reads that figure.
     pub fn held_row_bytes_bound(&self) -> u64 {
-        let width =
-            crate::stream::outputs_per_instance(self).unwrap_or_else(|_| self.slots_per_instance());
+        let width = crate::stream::outputs_per_instance(self)
+            .map(|w| w.saturating_sub(self.forecast_slots()))
+            .unwrap_or_else(|_| self.slots_per_instance());
         self.held_row_bytes_for(width)
     }
 

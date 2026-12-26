@@ -250,9 +250,9 @@ impl Spec {
         (n_models as u64).saturating_mul(self.slots_per_instance() as u64)
     }
 
-    /// The output slots of one model instance: each target times the
-    /// combinations a grid holds (ridges and feature sets, penalties), and
-    /// the forecast slots.
+    /// The primary prediction slots of one model instance: each target times
+    /// the combinations a grid holds (ridges and feature sets, penalties),
+    /// excluding trailing forecast and panel-factor slots.
     pub(super) fn slots_per_instance(&self) -> usize {
         let nc = match &self.model {
             ModelKind::EwRidge {
@@ -270,7 +270,7 @@ impl Spec {
             ModelKind::Lasso { penalties, .. } => penalties.len().max(1),
             _ => 1,
         };
-        self.m().max(1) * nc + self.forecast_slots()
+        self.m().max(1) * nc
     }
 
     /// Per-ring byte budget for each `(instance, slot)` `ConformalPRing`.

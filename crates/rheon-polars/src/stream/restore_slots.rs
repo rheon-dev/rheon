@@ -82,4 +82,11 @@ pub(super) fn trim_pre76_forecast_slots(
         }
         *q = HeldPreds::from(recs);
     }
+    if let Some(last) = p.last_row.as_mut() {
+        for v in last.dfbetas.iter_mut().flatten() {
+            if v.len().is_multiple_of(n_slots) {
+                v.truncate((v.len() / n_slots) * n_preds);
+            }
+        }
+    }
 }

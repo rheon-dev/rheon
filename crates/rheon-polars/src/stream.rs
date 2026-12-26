@@ -3599,11 +3599,10 @@ fn run_instance(
     let starts_again = inst.model.get().may_start_again();
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
-    let knn_label = inst.spec.label_clock.is_some()
-        && matches!(
-            inst.spec.model,
-            ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_)
-        );
+    let is_knn = matches!(
+        inst.spec.model,
+        ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_)
+    );
     // Without `label_clock`, rows arrive in monotone clock order so a
     // row-counted k-NN window needs no per-row stamp deque in its state.
     let knn_unstamped_rows = inst.spec.label_clock.is_none()
@@ -3614,7 +3613,7 @@ fn run_instance(
         };
     // A row's stamp is the plan's but for an audit's and a released label
     // row's: one flag a row for the two.
-    let own_stamps = is_audit || row_keyed || knn_label;
+    let own_stamps = is_audit || row_keyed || is_knn;
     // The residual diagnostics a row feeds, past the spread and the output:
     // an instance with none (`holt` and the cheap models by default) pays one
     // test for the lot where it paid one for each.
@@ -3642,7 +3641,7 @@ fn run_instance(
         let stamp = if own_stamps {
             if is_audit {
                 plan.stamp.and(raw_stamp(plan.clock))
-            } else if plan.ri == usize::MAX && plan.pending != usize::MAX {
+            } else if !plan.direct() {
                 released[plan.pending].stamp
             } else {
                 plan.stamp
@@ -4490,10 +4489,7 @@ fn run_instance(
             let at = if emit { ri } else { plan.drift_ri };
             if at < inst.n_rows {
                 if !is_list_sm {
-                    if is_kalman_sm
-                        || ((reason == 0 || is_dynamic_factor)
-                            && !step.pred.last().is_some_and(|v| v.is_nan()))
-                    {
+                    if is_kalman_sm || !step.pred.last().is_some_and(|v| v.is_nan()) {
                         let outs = SmoothedOut {
                             coef: inst.o_smoothed.as_deref_mut(),
                             se: inst.o_smoothed_se.as_deref_mut(),
@@ -5181,7 +5177,7 @@ fn run_instance(
                     );
                     c.read_health(xs.len(), n_rows, ri, inst.o_health);
                     if let Some(o) = inst.o_dfbetas.as_deref_mut() {
-                        o[ri] = c.dfbetas(inst.check_cfg, &row, inst.n_slots);
+                        o[ri] = c.dfbetas(inst.check_cfg, &row, n_preds);
                     }
                     c.read_health_ks(
                         xs.len(),

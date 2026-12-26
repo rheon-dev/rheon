@@ -224,21 +224,21 @@ impl Stream {
     /// [`WindowShadow::could_refuse`] of any of [`Self::window_shadows`],
     /// read from the rings without copying them.
     fn rings_could_refuse(&self, most: usize) -> bool {
-        let n_slots = self.n_slots();
+        let n_preds = self.persisted.resid_var.first().map_or(0, Vec::len);
         self.models.iter().any(|(_, m)| m.window_could_refuse(most))
             || self
                 .persisted
                 .resid_win
                 .iter()
                 .flatten()
-                .any(|r| r.could_refuse(n_slots, most))
+                .any(|r| r.could_refuse(n_preds, most))
     }
 
     /// A shadow of every window ring: each model's, at the most its
     /// snapshots can reach where they could then refuse (`true` beside it),
     /// then each instance's residual ring.
     fn window_shadows(&self, most: usize, growth: WindowGrowth) -> Vec<(WindowShadow, bool)> {
-        let n_slots = self.n_slots();
+        let n_preds = self.persisted.resid_var.first().map_or(0, Vec::len);
         self.models
             .iter()
             .filter_map(|(_, m)| {
@@ -253,7 +253,7 @@ impl Stream {
                     .resid_win
                     .iter()
                     .flatten()
-                    .map(|r| (r.shadow(n_slots), false)),
+                    .map(|r| (r.shadow(n_preds), false)),
             )
             .collect()
     }

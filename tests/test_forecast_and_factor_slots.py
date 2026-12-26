@@ -225,3 +225,50 @@ def test_multi_target_dynamic_factor_residuals_and_panel_min_weight_gating() -> 
         assert p0 is not None and p1 is not None and y1_val is not None
         assert out["resid_y0"][row] == pytest.approx(y0[row] - p0, abs=1e-12)
         assert out["resid_y1"][row] == pytest.approx(y1_val - p1, abs=1e-12)
+
+
+def test_kalman_dfbetas_excludes_trailing_forecast_slots() -> None:
+    """``kalman`` with ``forecast_spans`` and ``emit_dfbetas=True`` must emit
+    ``dfbetas`` lists of the same length as ``coef``, with zero trailing nulls
+    for forecast slots."""
+    n = 25
+    t = np.arange(n, dtype=float)
+    x = np.arange(n, dtype=float) * 0.3 - 2.0
+    y = 2.0 + 3.0 * x + (np.arange(n) % 3) * 0.05
+    df = pl.DataFrame({"t": t, "x": x, "y": y})
+
+    spec = rp.spec.kalman(
+        "k",
+        targets=["y"],
+        features=["x"],
+        clock="t",
+        gap_cap=10.0,
+        half_life=float("inf"),
+        q=[1e-4, 1e-4],
+        obs_var=1e-2,
+        forecast_spans=[1.0, 5.0],
+        coef_every=1,
+        emit_dfbetas=True,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("k")
+    last_coef = out["coef"][-1]
+    last_dfb = out["dfbetas"][-1]
+    assert last_coef is not None and last_dfb is not None
+    assert len(last_coef) == 2
+    assert len(last_dfb) == 2
+    assert all(v is not None for v in last_dfb)
+
+
+def test_holt_64_forecast_spans_with_conformal_p_does_not_inflate_cap() -> None:
+    """64 ``forecast_spans`` with ``emit_conformal_p=True`` under the default
+    256 KiB cap counts only 1 primary prediction slot (not 129)."""
+    spec = rp.spec.holt(
+        "h",
+        targets=["y"],
+        half_life=20.0,
+        forecast_spans=[float(k) for k in range(1, 65)],
+        emit_conformal_p=True,
+    )
+    df = pl.DataFrame({"y": np.arange(30, dtype=float)})
+    out = rp.ModelBank([spec]).fit_predict(df).unnest("h")
+    assert out["conformal_p_y"][-1] is not None
