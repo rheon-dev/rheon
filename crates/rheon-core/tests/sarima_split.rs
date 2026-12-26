@@ -82,8 +82,8 @@ fn turns(t: usize) -> f64 {
 }
 
 /// Two features near 1 carry the level between them. Read in its deviation,
-/// each coefficient passed: the start opened at row 62, and was 193
-/// innovations off (median of 16 streams, 619 at most) where one moved by 1.
+/// each coefficient passed: the start opened at row 62, and was 192
+/// innovations off (median of 16 streams, 617 at most) where one moved by 1.
 #[test]
 fn two_features_near_one_constant_are_not_told_apart() {
     stays_not_identified(|_, r| [1.0 + 1e-4 * r.next(), 1.0 + 1e-4 * r.next()]);

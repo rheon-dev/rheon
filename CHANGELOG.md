@@ -2169,69 +2169,64 @@ functions or window operators, outside the `Moves:` grammar.
   so at each load. Its saved spec keeps the choice as one key more,
   `window_lags_origin` in `pinned`, about 30 bytes, which a new bank does not
   write. Without a window nothing changes, and no output moves.
-- **`sarima`'s start waits for a level whatever constant carries it** (PLAN
-  1108). A constant feature's coefficient is held to `max_se` in units of the
-  constant's own size, since it has no spread. The start knew a constant by a
-  spread of exactly 0, but `mean(x**2) - mean(x)**2` rounds above 0 for most
-  constants (6.7e-9 as a deviation, for 0.1 over 100 rows), so the standard
-  error was read in that rounding and never held. On an autoregression of 0.8
-  about a level, `max_se` at 0.1, the start opened at row 2,775 with a feature
-  of 1.0 or 0.25, and at rows 72 and 162 with 0.1 and 0.3, on a level not yet
-  known; it now opens at 2,775 with each. A constant is known by its squares
-  about its mean, at most `2**-53` of its squares. That holds for the step a
-  trend such as `0.1 * t` takes under `d = 1`, too, a constant but for the
-  trend's rounding (row 163 before, 2,776 now, as `t` itself). One thing
-  stays as 2.2.0 has it: a constant whose
+- **`sarima`'s start reads a level alike whatever constant carries it** (PLAN
+  1108). The start told a constant feature by a spread of exactly 0, but
+  `mean(x**2) - mean(x)**2` rounds above 0 for most constants (6.7e-9 as a
+  deviation, for 0.1 over 100 rows), and its coefficient's standard error was
+  then read in that rounding and never held. On an autoregression of 0.8
+  about a level, `max_se` at 0.1, 2.2.0 opened at row 2,775 with a feature of
+  1.0 or 0.25, and at rows 72 and 162 with 0.1 and 0.3. Every constant now
+  opens on one row, near 108 by the next entry's rule, and so does the step
+  that a trend such as `0.1 * t` takes under `d = 1`, however large the
+  trend's values. One thing stays as 2.2.0 has it: a constant whose
   coefficient is near 1e-9 does not start, `not_converged`, as 2.2.0's did
   not where the constant was a power of two (a constant from `2**28` to
-  `2**31` beside a level of 0.5). 2.2.0 has the
-  fault. A fit already started goes on as it did; a state saved while its start
-  still waits is held to the same rule once loaded. A constant of 1 moves no
-  bit. Moves: `sarima.*`.
-- **`sarima`'s start waits for the level its features carry where none of
-  them is constant** (PLAN 1133). A feature's coefficient was held to `max_se`
-  in units of the feature's spread. That is right beside a constant feature,
-  which carries the level. With none, the coefficient carries the level too,
-  through the feature's mean, and a mean is learned far more slowly than a
-  slope from correlated errors: the start opened on a level it did not know.
-  A feature with no constant beside it is now read in its root mean square,
-  and the level at the features' means is held to `max_se` as well, since
-  features may share a level that each carries a part of (indicators that sum
-  to 1). Median opening rows, and the root mean square error of the level
-  there against the true one, in innovations, over 200 seeds of an
-  autoregression of 0.8 at `max_se` 0.1 (32 seeds for the last three):
+  `2**31` beside a level of 0.5). A fit already started goes on as it did.
+  Moves: `sarima.*`.
+- **`sarima` with features starts once its predictions are sound, and holds
+  back features it cannot tell apart** (PLAN 1133). `max_se` held the level
+  itself, where a column of ones carries it, to a tenth of an innovation. A
+  prediction one slot ahead reads a small share of the level (a fifth at an
+  autoregression of 0.8), so a model with a column of ones waited 25 times
+  the rows it needed, and from an autoregression of about 0.9 up it never
+  started. It now holds what the prediction reads of the level. Each
+  feature's coefficient was held in units of the feature's spread, so two
+  features that barely vary passed with the effect divided between them at
+  random. It is now held by the error on a row where the feature alone moves
+  by its own size, less the level's own error, and less what the feature's
+  own rows leave of it past one over the root of the rows. Median first row
+  predicted, over 16 streams, an autoregression of 0.8 unless said, and the
+  squared error of the first 100 predictions over the innovations' (1.000 is
+  the best there is; the worst stream in brackets):
 
-  | features | 2.2.0 | level's error | now | level's error |
-  |---|---|---|---|---|
-  | a constant | 2,775 | 0.094 | 2,775 | 0.094 |
-  | mean 1, spread 1e-7 | 72 | 0.644 | 2,775 | 0.094 |
-  | mean 1, spread 0.1 | 72 | 0.580 | 1,850 | 0.093 |
-  | mean 1, spread 0.5 | 72 | 0.184 | 365 | 0.081 |
-  | mean 1, spread 1 | 72 | 0.090 | 162 | 0.062 |
-  | mean 1, spread 2 | 72 | 0.044 | 108 | 0.039 |
-  | three of mean 1, spread 0.5 | 72 | 0.321 | 822 | 0.089 |
-  | two indicators that sum to 1 | 710 | 0.171 | 3,596 | 0.076 |
-  | seven indicators that sum to 1 | 405 | 0.267 | 3,078 | 0.076 |
+  | features | 2.2.0 | now | error of the first 100, now |
+  |---|---|---|---|
+  | a column of ones | 2,775 | 108 | 1.013 (1.050) |
+  | a column of ones, at 0.95 | never | 162 | 1.006 (1.063) |
+  | ones beside a feature of mean 0 | 2,397 | 140 | 1.013 (1.056) |
+  | ones beside a feature 5 spreads from 0 | 5,394 | 1,065 | 1.005 (1.030) |
+  | two indicators that sum to 1 | 710 | 140 | 1.017 (1.052) |
+  | seven indicators that sum to 1 | 506 | 120 | 1.045 (1.132) |
+  | a slow feature, an AR(1) of 0.99 | 1,850 | 108 | 1.014 (1.076) |
+  | a feature of mean 0 | 72 | 72 | 1.012 (1.055) |
+  | mean 1, spread 0.1 or 0.5 | 72 | 108 | 1.006 (1.055), 1.009 (1.043) |
+  | two features, each 1 and a spread of 1e-4 | 62 | never | |
 
-  A trend's step under `d = 1` is held so however large the trend's values
-  (`0.1 * (1e9 + t)` opened at row 109 and now opens where `t` does), and a
-  constant feature, which differences to 0, is no constant there. Beside a
-  constant feature nothing moves, and a feature of mean 0 has one size either
-  way: 0 to 18 starts in 1,000 move to their next try, by the mean its first
-  rows happen to have. A start that needs more rows than
-  `max_state_bytes` lets it buffer does not open, as one on a constant never
-  did: at an autoregression of 0.95 and the default 256 KiB, a feature whose
-  spread is 0.05 of its mean or less now stays `not_identified` where 2.2.0
-  opened near row 160 on a level 1.4 innovations off. Raise
-  `max_state_bytes`, raise `max_se`, or take the mean out of the feature.
-  Under a `half_life` the same rule is read before every row: a trend's step
-  was read at its size on some rows and as rounding on others, so
-  predictions after a gap went on and off (77 turns a stream at a half-life
-  of 1,500 rows; 4 now, as for `t`), and a feature that varied and then holds
-  still is held as the constant it has become. A fit already started goes on
-  as it did; a state saved while its start still waits keeps its rows and is
-  held to the new rule once loaded. The state does not grow. Moves:
-  `sarima.*`.
+  The last is the one to know of: 2.2.0 started, and was 192 innovations off
+  (the median; 617 at most) on the row where one of the two moved by 1. Such
+  features now stay `not_identified`, as near-copies of a feature that varies
+  already did: leave one out. A feature with a mean and no constant beside it
+  starts one try later. Under a `half_life`, new for `sarima` in this
+  release, a constant or slowly changing feature needs `1 / max_se**2` rows
+  of the decayed weight, which a half-life under about 35 rows never holds at
+  the default 0.1: raise `max_se` to `1 / sqrt(2.9 * half_life)` there. From
+  60 rows up such models are served without a break. The promise is for one
+  slot ahead: across a gap a prediction reads more of the level. A feature
+  beside a constant is measured from 0, so one 29 spreads away still never
+  starts in 8,000 rows: subtract its mean. A fit already started goes on as it
+  did. A state saved while its start still waits, 2.2.0's too, keeps its rows
+  and is held to the new rule once loaded, so most open sooner. The state does
+  not grow. Moves: `sarima.*`.
 - **`realized` flags a jump at a tiny `lm_alpha`, and where the count of
   returns is just above 1** (PLAN 1041). `lm_jump_<t>` read `1 - lm_alpha`,
   which is 1 in a double for an `lm_alpha` under 5.6e-17: the threshold was
