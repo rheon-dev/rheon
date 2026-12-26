@@ -327,6 +327,9 @@ fn the_folds_are_counted_by_what_the_entries_keep() {
     // Ten units of the clock since: 2 against 2.
     let next = row(&mut m, Some(1.0), 0.0, 2.0);
     assert!((next - 1.875).abs() < 1e-12, "{next}");
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let decoded: State = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(Rls::restore(&decoded).unwrap().folds, m.folds);
     let mut prior = Rls::new(RlsCfg {
         delta: 1.0,
         ..cfg(1, 10.0)
@@ -372,6 +375,19 @@ fn an_entry_is_rounding_up_to_what_its_folds_can_round() {
     let two = |z: f64| absent::is_rounding(&r3, 3, 2, 3.0, &[0.5, 0.5, z], 9.0);
     let edge = 5.0 * 240.0 * f64::EPSILON * (7.0_f64 / 16.0).sqrt();
     assert!(two(edge * (1.0 - 1e-14)) && !two(edge * (1.0 + 1e-14)));
+    // Column where `diag > off_diag` so `diag^2 - v^2 > 0` stays a normal
+    // square (norm = sqrt(4^2 + 3^2) = 5, not sqrt(4^2 - 3^2) = sqrt(7)).
+    let r_diag = [2.0, 3.0, 4.0];
+    let edge = 5.0 * 16.0 * f64::EPSILON;
+    assert!(absent::is_rounding(&r_diag, 2, 1, 4.0, &[1.0, edge], 0.0));
+    assert!(!absent::is_rounding(
+        &r_diag,
+        2,
+        1,
+        4.0,
+        &[1.0, edge.next_up()],
+        0.0
+    ));
 }
 
 /// A pivot, or what stands over it, is out of the normal doubles or is not.
@@ -382,6 +398,14 @@ fn a_direction_runs_out_below_the_normal_doubles() {
     assert!(!out(least, &[1.0, -least, 0.0]) && !out(1.0, &[]));
     assert!(out(least.next_down(), &[1.0]) && out(0.0, &[1.0]));
     assert!(out(1.0, &[1.0, least.next_down()]) && out(1.0, &[-5e-324]));
+    let mut absent_row = [0.0, 0.0];
+    let mut u = vec![vec![0.0]];
+    assert!(!absent::clear_if_out(&mut absent_row, &mut u, 0));
+    let mut sub_row = [least.next_down(), 1.0];
+    let mut u = vec![vec![1.0]];
+    assert!(absent::clear_if_out(&mut sub_row, &mut u, 0));
+    assert_eq!(sub_row, [0.0, 0.0]);
+    assert_eq!(u[0][0], 0.0);
 }
 
 /// A feature held at a value for 2,000 half-lives keeps its slope to its
@@ -575,7 +599,9 @@ fn a_constraint_is_met_in_the_direction_the_rows_leave_free() {
 #[test]
 fn an_absent_pivot_stands_in_at_a_share_of_its_column() {
     let whole = [2.0, 4.0, 3.0];
-    assert_eq!(absent::metric(&whole, 2), whole.as_slice());
+    let got = absent::metric(&whole, 2);
+    assert!(matches!(got, std::borrow::Cow::Borrowed(_)));
+    assert_eq!(got, whole.as_slice());
     let share = 2f64.powi(-13);
     assert_eq!(
         absent::metric(&[2.0, 4.0, 0.0], 2),
@@ -630,9 +656,9 @@ fn a_semidefinite_sum_is_factored() {
     assert!(absent::cholesky_lower_semidefinite(&mut a, 3));
     let lower = [a[0], a[3], a[4], a[6], a[7], a[8]];
     assert_eq!(lower, [2.0, 6.0, 0.0, 1.0, 0.0, 2.0]);
-    // Both sides of the rounding of two terms.
+    // Both sides of the rounding of two terms (`(j + 1) * eps = 2 * eps` at `j = 1`).
     let eps = f64::EPSILON;
-    for (left, absent) in [(eps, true), (3.0 * eps, false)] {
+    for (left, absent) in [(2.0 * eps, true), (3.0 * eps, false)] {
         let mut a = vec![1.0, 0.5, 0.5, 0.25 + 0.25 * left];
         assert!(super::absent::cholesky_lower_semidefinite(&mut a, 2));
         assert_eq!(a[3] == 0.0, absent, "{left}");
@@ -681,8 +707,13 @@ fn a_fit_saved_after_a_long_gap_reads_rounding_as_the_one_that_was_not() {
             m.step(&shape(&x), &[None], 500.0, 1.0);
         }
         assert!(m.w_target[0] / m.prior_unit().0 < 2.0 && m.folds > 1000.0);
-        let mut back = Rls::restore(&m.state()).unwrap();
-        assert_eq!(back, m);
+        // Round-trip through msgpack bytes so `skip_serializing_if = "is_none_folded"`
+        // is exercised on a non-zero `folds` count.
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        let decoded: State = rmp_serde::from_slice(&bytes).unwrap();
+        let mut back = Rls::restore(&decoded).unwrap();
+        assert_eq!(back.folds, m.folds);
+        assert_eq!((&back.r, &back.u, &back.beta), (&m.r, &m.u, &m.beta));
         let mut forgot = m.clone();
         forgot.folds = 0.0;
         for (x, y, _, _) in rows(2, 500, seed + 2) {
@@ -835,4 +866,74 @@ fn bare_trace_never_turns_nan_across_zero_decay_with_huge_factor_and_matches_rel
         assert_eq!(pivots(&m)[2], 0.0, "non_learning={non_learning_gap}");
         assert_eq!(m, saved, "non_learning={non_learning_gap}");
     }
+}
+
+/// The cheap trace cut in `fold_bare` (`2 * eps * trace`) spares the exact
+/// `absent::is_rounding` check on ordinary rows with excited features, while a
+/// collinear column still reaches the exact check and keeps a zero pivot.
+#[test]
+fn the_trace_cut_spares_the_exact_rounding_test_on_normal_rows() {
+    let reads = || ROUNDING_READS.with(std::cell::Cell::get);
+    let mut m = model(2, 50.0);
+    let stream = rows(2, 40, 101);
+    let before = reads();
+    feed(&mut m, &stream);
+    assert_eq!(reads(), before, "excited features must bypass is_rounding");
+
+    let mut collinear = model(2, 50.0);
+    let before = reads();
+    for (x, y, d, w) in &stream {
+        collinear.step(&[x[0], 3.0 * x[0]], &[Some(*y)], *d, *w);
+    }
+    assert!(
+        reads() > before,
+        "collinear feature must reach exact is_rounding"
+    );
+    assert_eq!(pivots(&collinear)[2], 0.0);
+}
+
+/// When a non-learning decay row pushes a quiet direction's pivot below
+/// `f64::MIN_POSITIVE`, `Rls::clear_run_out` clears the row and immediately
+/// re-solves `beta` before any subsequent learning row arrives.
+#[test]
+fn clear_run_out_re_solves_when_a_non_learning_decay_clears_a_pivot() {
+    let mut m = model(2, 1.0);
+    let stream = rows(2, 2300, 29);
+    // Train both features for 30 rows so every pivot is positive and feature 1
+    // has a non-zero slope, then hold feature 1 constant so only its pivot
+    // decays down toward `f64::MIN_POSITIVE`.
+    for (i, (x, _, _, _)) in stream.iter().enumerate() {
+        let b = if i < 30 { 0.87 + x[1] } else { 0.87 };
+        // Slope 2.0 > 1.0 so `|u[0][2]| ≈ 2 * p[2]` stays normal until `p[2]`
+        // itself approaches `f64::MIN_POSITIVE`.
+        let y = 3.0 + x[0] + 2.0 * b;
+        m.step(&[x[0], b], &[Some(y)], 1.0, 1.0);
+        let p = pivots(&m);
+        if i >= 30 && p[2] > 0.0 && p[2] < f64::MIN_POSITIVE * 1.5 {
+            assert!(
+                p[0] >= f64::MIN_POSITIVE * 4.0 && p[1] >= f64::MIN_POSITIVE * 4.0,
+                "other pivots must stay normal: {p:?}"
+            );
+            assert!(
+                (m.beta[0][2] - 2.0).abs() < 1e-6,
+                "slope must still be active before clearing: {:?}",
+                m.beta[0]
+            );
+            // A non-learning decay step (`y = None`, `d_clock = 4.0`) scales by
+            // `root <= sqrt(0.375) ≈ 0.612`, driving pivot 2 (`< 1.5 * MIN_POSITIVE`)
+            // below `f64::MIN_POSITIVE` while keeping pivots 0 and 1 normal, so
+            // `clear_run_out` must zero pivot 2 and re-solve `beta`.
+            m.step(&[x[0], b], &[None], 4.0, 1.0);
+            assert_eq!(pivots(&m)[2], 0.0, "pivot 2 must be cleared");
+            assert_eq!(
+                m.beta[0][2], 0.0,
+                "clear_run_out must re-solve beta immediately on the non-learning row"
+            );
+            let pred_a = m.predict(&[0.4, 0.87], 0.0).pred[0];
+            let pred_b = m.predict(&[0.4, 100.87], 0.0).pred[0];
+            assert_eq!(pred_a.to_bits(), pred_b.to_bits());
+            return;
+        }
+    }
+    panic!("pivot 2 never approached f64::MIN_POSITIVE");
 }

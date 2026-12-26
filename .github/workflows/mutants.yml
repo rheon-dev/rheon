@@ -491,10 +491,14 @@ jobs:
           # The selection, and the three things that make a run cheap (the
           # top of this file). CARGO_INCREMENTAL=1 here overrides the
           # cache action's 0, which would turn the `mutants` profile's
-          # incremental builds off.
+          # incremental builds off. CARGO_BUILD_JOBS=1 caps concurrent
+          # rustc/lld processes under `-j 2` to 2 × 1 = 2 instead of 2 × 4 = 8,
+          # avoiding SIGKILL (exit 101) false-unviable builds inside the 12G
+          # memory scope.
           NEXTEST_PROFILE: mutants
           PROPTEST_CASES: "32"
           CARGO_INCREMENTAL: "1"
+          CARGO_BUILD_JOBS: "1"
           MUTANT_TIMEOUT: ${{ needs.baseline.outputs.timeout }}
         run: |
           set +e

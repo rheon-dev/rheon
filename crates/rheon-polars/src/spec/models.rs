@@ -3502,3 +3502,41 @@ pub(crate) fn tdigest_words(e: &str) -> String {
         None => e.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rls_spec(delta: Option<f64>, coef_prior: Option<Vec<Vec<f64>>>) -> Spec {
+        let mut s: Spec = serde_json::from_str(
+            r#"{"name": "r", "model": {"type": "rls"}, "targets": ["y"], "features": ["x"], "half_life": 20.0}"#,
+        )
+        .unwrap();
+        s.model = ModelKind::Rls {
+            delta,
+            coef_prior,
+            constraints: None,
+        };
+        s
+    }
+
+    #[test]
+    fn rls_delta_and_coef_prior_validation() {
+        let prior = Some(vec![vec![0.0, 1.0]]);
+        assert_eq!(rls_spec(None, None).validate(), Ok(()));
+        assert_eq!(rls_spec(Some(0.0), None).validate(), Ok(()));
+        assert_eq!(rls_spec(Some(1.0), prior.clone()).validate(), Ok(()));
+        assert_eq!(rls_spec(None, prior.clone()).validate(), Ok(()));
+
+        for bad in [-1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            let err = rls_spec(Some(bad), None).validate().unwrap_err();
+            assert!(
+                err.contains("delta must be finite and at least 0"),
+                "{bad}: {err}"
+            );
+        }
+
+        let err = rls_spec(Some(0.0), prior).validate().unwrap_err();
+        assert!(err.contains("coef_prior is given with delta = 0"), "{err}");
+    }
+}

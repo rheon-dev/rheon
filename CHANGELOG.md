@@ -2129,6 +2129,89 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **Forecast and factor diagnostic slot sizing (`holt`, `kalman`,
+  `dynamic_factor`):** Per-slot residual, spread, drift, conformal, metric,
+  score, check, `dfbetas`, held-row byte bound, residual-window prepass, and
+  `conformal_p` / clock-ring cap accounting now track only the `n_preds` primary
+  prediction slots rather than trailing horizon forecasts or joint panel
+  factors. Fixes spurious `drift_action="reset"` wipes on single-target
+  `holt`/`kalman` with `forecast_spans`, eliminates cross-target residual
+  corruption (`y0 - pred_y1`) on multi-target `holt`/`kalman`/`dynamic_factor`,
+  removes trailing nulls in `kalman` `dfbetas`, prevents `forecast_spans` from
+  inflating `conformal_p` / `max_held_rows` byte caps by up to `193×`,
+  withholds each target's trailing `holt`/`kalman` forecasts under per-target
+  `min_weight` and `max_error_inflation`, and gates `dynamic_factor` panel
+  factors on the joint panel weight floor. Pre-schema-76 state files with
+  trailing diagnostic or `last_row.dfbetas` entries trim cleanly on load. On
+  noise-gated warmup rows `kalman.forecast_*` is now withheld alongside
+  `kalman.pred_*`, and `kalman.dfbetas` no longer emits trailing nulls for
+  forecast slots. Moves: `kalman.forecast_*`, `kalman.dfbetas`.
+
+- **Feature-time k-NN windowing and monotone clock frontier under `label_clock`
+  (`knn_regressor`, `knn_classifier`, `krls`):** Row-counted k-NN windows
+  (`window_rows`) under `label_clock` now order, tie-break, and evict rows by
+  feature-time stamp so late-maturing older labels cannot evict newer rows, and
+  `Place::step` keeps the window clock frontier monotone across out-of-order
+  late releases so subsequent live `predict` calls advance from the true
+  frontier rather than regressing backwards (with a pre-76 load lift in
+  `Krls::restore`).
+
+- **Live scoring without `label_clock` (`Bank::predict`, `lf.rheon.predict`, CLI
+  `--predict`):** Scoring runs now skip `label_clock` column extraction so live
+  inference frames omitting the label-clock column succeed cleanly, while
+  `fit_predict` continues to require it.
+
+- **`ew_class` complement Naive Bayes with `norm=True` no longer emits `NaN` on
+  single-feature inputs.** When `n_features == 1`, the complement weight norm
+  is zero; `ComplementNb::scores` now returns finite uniform class ties,
+  matching `norm=False` with finite uniform class ties instead of dividing
+  `0.0 / 0.0`. No output moves on multi-feature streams.
+
+- **`ew_class` fixed `priors` with unseen classes no longer lose precision or
+  emit `NaN` near prior-sum boundaries.** `share_unseen` now sums the prior
+  mass of seen classes directly when fixed `priors` are provided, eliminating
+  catastrophic cancellation in `log(1 - unseen)` at tiny seen priors (down to
+  `1e-17`) and preventing `-inf` / `NaN` when valid priors within `1e-6`
+  tolerance have `unseen >= 1.0`. No output moves on default priors.
+
+- **`pca` separation gate no longer overflows on large fourth moments.**
+  `Gaps::apart` now computes `fl.sqrt() * fm.sqrt()` instead of
+  `(fl * fm).sqrt()`, preventing intermediate overflow to `+inf` (and
+  negative-infinity gap variance) when fourth-moment products exceed `f64::MAX`.
+
+- **`lasso` with `positive=True` no longer leaves tiny negative coordinates at
+  tied zero-crossings.** `along` now clamps positive-constrained steps at `0.0`
+  and explicitly zeroes all tied blocking coordinates, preventing IEEE-754
+  rounding from leaving values near `-1e-17`.
+
+- **`quantile` level tracking no longer drifts `stood` when no unread rows are
+  buffered.** `QuantileLevel` now accumulates `stood` only while `unread > 0.0`
+  and resets `stood` to `0.0` once `unread` clears. No output moves.
+
+- **`rls` bare trace tracking no longer turns `NaN` across `lam == 0` with
+  extreme factor magnitudes.** `fold_row` now avoids `0.0 * inf` on zero-decay
+  steps and keeps `trace` unset (`None`) whenever it would be non-finite,
+  preserving conservative rounding checks and save/load invariance.
+
+- **`fm` feature scaler no longer emits `NaN` effective row counts on a late
+  first row with subnormal squared weight.** `Scaler` now returns `1.0` for
+  Kish's effective row count when `sum > 0.0` and `sum_sq` underflows to `0.0`,
+  keeping the first-row state finite without changing serialized state layout.
+
+- **`rcov` spot estimator avoids bandwidth-squared underflow, validates restored
+  sums, and uses portable `libm` decay across OSes (alongside `isotonic`).**
+  `Spot` now accumulates dimensionless `dt / bandwidth` sums (staying finite
+  down to `bandwidth = 1e-300`), rejects non-finite entries in `s` or `prev` on
+  restore, and uses `libm::exp`; `isotonic` now uses `libm::exp2` / `libm::pow`
+  via `Decay::portable_factor` upstream of PAV knot merges.
+
+- **`dist_fit` gamma binned log-likelihood avoids large-shape quadrature
+  cancellation.** For `a >= 20`, `gamma_positive_bin_gl` now centers quadrature
+  on the analytical concave mode `clamp(ln a, ua, ub)` with Stirling tail and
+  cancellation-free `expm1(h) - h` log-density offsets in a single pass,
+  reducing `ln_p` error at `a = 1e6` from `~2.5e-9` to `~1e-12` while leaving
+  `a < 20` bit-exact.
+
 - **Saved-bank load notes no longer name settings that do not exist.** When a
   saved bank carries a moved internal pin with no spec keyword (bandit scaling,
   initial refit rule, default conformal p-value window span, diagnostic memory

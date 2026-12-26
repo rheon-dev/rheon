@@ -2707,6 +2707,17 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
         assert_eq!(with(r#""delta": 0.0"#), (0.0, None));
         let (delta, pinned) = with(r#""coef_prior": [[0.0, 2.0]]"#);
         assert_eq!((delta, pinned), (1.0, Some(Num(1.0))));
+        // Direct `ModelKind::Rls` pins spell back into `ModelKind::Rls::delta`
+        // under `canonical`, matching an explicit `delta` in the spec.
+        for (era, want) in [(Era::Current, 0.0), (Era::Released, 1.0)] {
+            let mut pinned_spec: Spec = serde_json::from_str(text).unwrap();
+            pinned_spec.pin(era);
+            let given: Spec = serde_json::from_str(
+                &text.replace(r#""rls"}"#, &format!(r#""rls", "delta": {want:?}}}"#)),
+            )
+            .unwrap();
+            assert_eq!(canonical(pinned_spec).model, canonical(given).model);
+        }
     }
 
     /// A bagging wrapper pins its `rls` base's `delta`, and its members are

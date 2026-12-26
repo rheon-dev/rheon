@@ -2006,4 +2006,77 @@ mod tests {
             assert!(!q.is_nan(), "quantile");
         }
     }
+
+    #[test]
+    fn win_bucket_fits_rejects_damaged_buckets() {
+        let win_mean = ProfileDef {
+            window: Some(PhaseSpan::Units(5.0)),
+            ..def(PhaseSpan::Units(6.0), 1)
+        };
+        let row = |t: f64, x: f64, w: f64| WRow {
+            at: ClockValue::F64(t),
+            tau: t,
+            x,
+            w,
+        };
+        let mut b = WinBucket::new(&win_mean);
+        let k = win_mean.kernel();
+        b.push(&win_mean, &k, row(0.0, 1.0, 1.0));
+        b.push(&win_mean, &k, row(1.0, 2.0, 1.0));
+        b.turn_over(&win_mean, &k);
+        assert!(b.fits(&win_mean));
+
+        // `front > rows.len()`
+        let mut bad = b.clone();
+        bad.front = bad.rows.len() + 1;
+        assert!(!bad.fits(&win_mean));
+
+        // Non-empty `rows` when `window` is `None`.
+        let no_win = def(PhaseSpan::Units(6.0), 1);
+        assert!(!b.fits(&no_win));
+
+        // `suffix.len() != front` on a non-quantile bucket.
+        let mut bad = b.clone();
+        bad.suffix.pop_back();
+        assert!(!bad.fits(&win_mean));
+
+        // Unexpected `q` on a non-quantile bucket.
+        let mut bad = b.clone();
+        bad.q = Some(QSide::default());
+        assert!(!bad.fits(&win_mean));
+
+        // Non-positive weight or non-finite value in `rows`.
+        let mut bad = b.clone();
+        bad.rows[0].w = 0.0;
+        assert!(!bad.fits(&win_mean));
+        let mut bad = b.clone();
+        bad.rows[0].x = f64::NAN;
+        assert!(!bad.fits(&win_mean));
+
+        // Quantile bucket checks: missing `q`, non-empty `suffix`, and `q.has_shape` mismatch.
+        let win_q = ProfileDef {
+            stat: ProfileStat::Quantile,
+            quantile: Some(0.5),
+            window: Some(PhaseSpan::Units(5.0)),
+            ..def(PhaseSpan::Units(6.0), 1)
+        };
+        let kq = win_q.kernel();
+        let mut qb = WinBucket::new(&win_q);
+        qb.push(&win_q, &kq, row(0.0, 1.0, 1.0));
+        qb.push(&win_q, &kq, row(1.0, 5.0, 1.0));
+        qb.turn_over(&win_q, &kq);
+        assert!(qb.fits(&win_q));
+
+        let mut bad = qb.clone();
+        bad.q = None;
+        assert!(!bad.fits(&win_q));
+
+        let mut bad = qb.clone();
+        bad.suffix.push_back(Mom::EMPTY);
+        assert!(!bad.fits(&win_q));
+
+        let mut bad = qb.clone();
+        bad.rows[0].x = 999.0;
+        assert!(!bad.fits(&win_q));
+    }
 }
