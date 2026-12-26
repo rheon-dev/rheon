@@ -2486,13 +2486,10 @@ def ewm_profile(
     ``max_state_bytes``
         Per-group byte cap (default 262,144; at most the run's
         ``max_total_bytes``). Binned mode holds 56 bytes per bin (plus
-        80–104 bytes per windowed row). A quantile's sketch adds 512 bytes a
-        bin for each power of two that ``|x - center|`` spans, on each side.
-        A series that stays near 100 spans one at the default ``center``. With
-        ``center`` among the values it spans more as the bin's rows grow, since
-        some fall ever nearer to it: with ``"first"``, 24 bins of a series
-        with a spread of 0.2 took 172,032 bytes at 80 rows a bin, 233,472 at
-        400 and 294,400 at 2,000, the last past the default cap.
+        80–104 bytes per windowed row); ``stat="quantile"`` adds 512 bytes per
+        bin per power-of-two octave spanned by ``|x - center|`` on each side
+        (up to ~27 KB per side, so anchoring with ``"first"`` or a float inside
+        the data typically requires raising ``max_state_bytes`` as bins fill).
         Harmonic mode holds
         ``8 * (10 * harmonics + 6)`` bytes for mean or
         ``8 * (18 * harmonics + 7)`` for variance/std. Warns once via

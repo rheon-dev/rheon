@@ -209,45 +209,35 @@ def tobit(
 
     .. rubric:: Notes
 
-    **The start.** A target predicts nothing until its rows identify and fit
-    the likelihood: they are buffered and fitted to convergence by Newton's
-    method, the fit taken where the information has a Cholesky factor and the
-    Newton decrement is at the rounding floor. No count of rows gates it. The
-    buffer is then refitted at each doubling of its rows until the rows
-    determine the fit (every row's leverage at most ``1/16``, sixteen rows a
-    parameter) and the one-row-at-a-time fit run since the last refit is
-    within a quarter of a standard error of the refit, or, under a decay,
-    until the rows of the last refit have faded. A buffer that fills its
-    room freezes its oldest quarter into sums of the same form, and goes on.
+    **Start buffer and identification gate.** Each target buffers initial rows
+    and fits the concave Olsen likelihood by Newton's method until the
+    information matrix is positive definite and the Newton decrement reaches
+    machine precision, then refits at each doubling of rows until every row's
+    leverage is at most ``1/16``, Kish's count reaches at least ``16`` rows per
+    parameter, and the one-pass replay agrees within ``0.25`` SE (or prior
+    refit rows fade under decay). If ``max_state_bytes`` fills first, the
+    oldest quarter is frozen into quadratic sums and counted in
+    :meth:`ModelBank.summary <rheon.polars.ModelBank.summary>`'s
+    ``refit_at_room``.
 
-    **The gate.** A fit is served where ``sqrt(1 + max(q / (n_g - q - 1),
-    2 R_Tobit))`` is at most ``max_error_inflation``: ``n_g = min(W^2 / Q,
-    theta^2 piv_p^2 / (2 u))`` is the Fisher-equivalent sample count for
-    ``sigma`` (``W = sum v``, ``Q = sum v^2``, ``u = Q / W``, and ``piv_p^2``
-    the Schur complement of ``theta`` in ``I = G + (n_e / theta^2) e_theta
-    e_theta'``, requiring a positive root when ``n_e = 0``; infinite at
-    ``n_g <= q + 1``), and ``2 R_Tobit`` is twice the expected predictive
-    Tobit KL divergence under the exact ``2 x 2`` covariance of
-    ``(z' gamma, ln theta)``. On an all-exact stream ``n_g`` equals the
-    Kish count ``W^2 / Q`` and ``2 R_Tobit`` reduces to ``u a' I^(-1) a``
-    as scale uncertainty vanishes (``s_{ln theta} -> 0``, matching the
-    default ``sqrt(2)`` cut); ``emit_error_inflation`` writes
-    ``sqrt(1 + 2 R_Tobit)``. It reads the rows in hand, so it shuts on a fit
-    of a few rows after a gap and opens again by itself.
-
-    **What the gate withholds.** Under fixed limits, rows sitting at a limit
-    carry no information on ``sigma``: a group whose rows all sit at a fixed
-    limit under a half-life is served while prior exact weight keeps
-    ``n_g`` above ``q + 1`` (roughly its first three half-lives), then
-    withheld once old exact rows fade until exact rows return; a group that
-    never leaves one fixed limit stays ``not_identified``. Under
-    ``left_column`` / ``right_column`` or brackets, the limits' and brackets'
-    own spread identifies ``sigma`` directly in ``piv_p``, so varying-limit
-    and bracket-only streams open and serve once ``n_g`` clears ``q + 1``.
-    Confident rows deep past a limit have small predictive KL and are served
-    while uncertain or high-``sigma``-error rows at or across the limits are
-    withheld. Under a half-life too short for ``n_g`` to clear ``2 q + 1``
-    it never opens; ``max_error_inflation=float("inf")`` serves every fit.
+    Predictions are served when
+    ``sqrt(1 + max(q / (n_g - q - 1), 2 R_Tobit)) <= max_error_inflation``
+    (pass ``max_error_inflation=float("inf")`` to disable). Here
+    ``n_g = min(W^2 / Q, theta^2 piv_p^2 / (2 u))`` is the Fisher-equivalent
+    sample count for ``sigma`` (``W = sum v``, ``Q = sum v^2``, ``u = Q / W``,
+    ``piv_p^2`` the Schur complement of ``theta`` in
+    ``I = G + (n_e / theta^2) e_theta e_theta'``, infinite when
+    ``n_g <= q + 1``), and ``2 R_Tobit`` is twice the expected predictive Tobit
+    KL divergence under the exact ``2 x 2`` covariance of
+    ``(z' gamma, ln theta)`` (reported as ``sqrt(1 + 2 R_Tobit)`` when
+    ``emit_error_inflation=True``). On all-exact streams this reduces to
+    :func:`ewridge`'s ``sqrt(2)`` rule. Under fixed limits, rows sitting at a
+    limit carry no scale information, so all-censored streams stay
+    ``not_identified`` (or close under decay once prior exact rows fade); under
+    varying ``left_column`` / ``right_column`` or brackets, limit spread
+    identifies ``sigma`` directly in ``piv_p``. A ``half_life`` too short for
+    ``n_g`` to clear ``2 q + 1`` stays withheld unless ``max_error_inflation``
+    is raised.
 
     **Conformal intervals and marginal coverage.** Conformal interval bounds
     (``lo``, ``hi``), realized ``coverage``, and interval scores (``width``,

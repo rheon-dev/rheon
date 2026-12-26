@@ -2374,12 +2374,10 @@ def rls(
     rows the fit holds is larger, as at weights that rise row by row, the
     gate reads that. Weights growing for good by more than about ``1 / e`` a
     row, less under a decay, never open it.
-    ``e`` is ``k_total``, less what a prior given by ``delta`` still
-    decides. On unit weights the first three rows served read a squared error
-    of 0.6 to 0.75 of the noise, where a floor of ``k_total`` rows alone
-    served 1.3 to 2.5. That floor is the default ``min_weight``. After a long
-    gap it alone withholds rows, until what the gap left of the fit and the
-    rows since reach it (*Long gaps*, below).
+    ``e`` is ``k_total`` less the share carried by a non-zero ``delta`` prior.
+    The default ``min_weight`` floor is ``k_total`` rows; after a long gap it
+    withholds rows until remaining decayed history plus new rows clear it
+    (*Long gaps*, below).
 
     ``delta``
         Initial prior precision ``A_0 = delta * I`` (equivalent to
@@ -2532,28 +2530,17 @@ def rls(
     designs as forming ``X'X``. Its coefficients agree with :func:`ewridge`
     under ``ridge_scale = "sum"`` solved every row to better than ``1e-9``.
 
-    **Long gaps.** Decay scales ``A`` and ``b_j`` alike, so a gap leaves the
-    coefficients as they were and takes their precision. Decayed in full over
-    many half-lives, nothing would be left of ``A``, and the next rows would
-    be fitted exactly: with ``m`` rows since the gap the squared error would
-    be about ``f / (m - f - 1)`` times the noise. So a step stops at a quarter
-    row a free coefficient. At that weight the most the new rows can add to
-    the error is one row's noise, as long as they have the weights and the
-    feature covariance of the rows before the gap. Ten features 20 half-lives
-    after their last row then read about the noise or less on every row after
-    the gap, where the full decay reads hundreds of times it on the worst.
-    With the features ten times larger after the gap, the worst row reads 20
-    times the noise (209 at the full decay). Where the coefficients changed
-    over the gap, the old rows are a fifth of the fit after ``f`` new ones,
-    and fade from there at the half-life. A lower ``gap_cap`` keeps more of
-    the fit, and ``session_gap="reset"`` none of it.
-
-    On an even clock at equal weights ``(n_kish - 1) / 2`` is what one more
-    step leaves, so ``L`` is never reached there and any ``half_life`` is
-    kept. On uneven steps or weights a memory near a quarter row a
-    coefficient is lengthened: with ten features and exponential steps, 59%
-    of the steps stop at ``L`` at a half-life of one mean step, 8% at three
-    and none at 20.
+    **Long gaps.** Decay scales ``A`` and ``b_j`` alike, preserving
+    coefficients while reducing precision. Decaying ``A`` all the way to zero
+    over a multi-half-life gap would let the first ``f`` post-gap rows
+    interpolate noise, so the clock step stops decaying at
+    ``L = min(f / 4, (n_kish - 1) / 2)`` (a quarter row per free coefficient),
+    bounding post-gap variance inflation while letting ``f`` new rows outweigh
+    the old fit five-to-one if coefficients shifted. Use a lower ``gap_cap`` to
+    retain more pre-gap precision, or ``session_gap="reset"`` to discard it.
+    On an even clock with equal weights, ``L`` is never reached; on highly
+    irregular steps or weights with a very short ``half_life``, ``L`` modestly
+    lengthens effective memory.
 
     **A feature that goes quiet.** While a feature holds one value, the
     information that tells its slope from the intercept decays with nothing to
@@ -2818,25 +2805,15 @@ def lasso(
     hard window caps effective sample size below that floor permanently, or
     ``max_iter < ln(1 / tol) / 2``.
 
-    **Small penalties on few rows.** The optimum itself is noisy at a penalty
-    far below the noise on a short window. Over 50 features sharing a factor
-    (correlation 0.7) at ``window_size=60``, the prediction error at ``1e-4`` was
-    2.4 times the error at the best penalty of the path. Over rows one clock
-    unit apart ``window_size=52`` serves a fit of 51 rows, as many as the 50
-    slopes and the intercept. There the squared error averaged 70 at ``1e-4``
-    and 15,509 at ``0``, against 4.6 at ``0.1``: with no row to spare, least
-    squares passes through every row, and its errors have almost no bound.
-    The steep rise as a window fills up to the parameter count is the
-    optimum's own, not a fault of the descent. Give a larger penalty, a longer
-    window, or a decreasing path, and read ``penalty_selected_<t>``.
-
-    **Where a windowed solve starts.** Under a ``window_size`` the last
-    solution holds rows the window has dropped, so where ``C`` does not tell
-    every feature apart the first penalty is not started from it. It is
-    reached from the penalty at which every slope is 0, through penalties
-    ``l * 3^j``, which cost a descent each on every solve: about 4 times the
-    solve at a lone 0.01 over 50 features, and up to 20 at 0. A path that
-    begins at a large penalty costs nothing more.
+    **Small penalties on few rows and windowed warm starts.** Near ``n ≈ k``
+    (a short ``window_size`` with many features), tiny penalties approach
+    unregularized interpolation and suffer unbounded prediction error—a
+    property of the objective rather than solver failure; use larger penalties,
+    a longer window, or a decreasing path with ``penalty_selected_<t>``. Under
+    ``window_size``, when ``C`` is rank-deficient, the first penalty starts
+    from the null-slope penalty along geometric steps ``l * 3^j`` so exited
+    rows cannot linger in a non-unique solution; starting ``penalties`` at a
+    large value avoids those extra descents.
     """
     model: dict[str, Any] = {
         "type": "lasso",

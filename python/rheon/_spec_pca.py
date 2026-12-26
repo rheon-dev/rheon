@@ -182,10 +182,9 @@ def pca(
     .. rubric:: Notes
 
     **When a direction is written.** Two components with equal eigenvalues are
-    identified only up to rotation, so component ``j``'s loadings and score are written
-    only while it is told apart from the component above it and the one below. For
-    variances ``l >= m`` two conditions must hold, both at the 99th percentile of the
-    chi-squared distribution with two degrees of freedom:
+    identified only up to rotation, so component ``j``'s loadings and score are
+    written only while separated from both neighbors. For variances ``l >= m``,
+    both chi-squared(2) 99th-percentile tests must pass:
 
     .. code-block:: text
 
@@ -193,35 +192,24 @@ def pca(
         n * g**2 / V > 9.21,   g = l - m,
         V = F_l + F_m - (2/3) * sqrt(F_l * F_m) - g**2
 
-    ``n = W**2 / Q`` is Kish's effective count, and ``F_j`` is the decayed mean of the
-    rows' fourth powers along component ``j`` (under ``"svd"`` carried through each turn
-    of the directions, approximately). The second condition divides the gap by its
-    own sampling error, read from the rows, so it holds on heavy tails, where the first
-    alone passes too often. One row cannot pass it: a row that holds nearly all the
-    variance has ``n * g**2 / V`` near 1 at any size. On tied multivariate ``t(5)`` rows
-    (4,000 trials of 200 rows) a direction was written on 0.2% of trials, and on 0.65% for
-    normal rows. A component beside one of no variance needs the second condition, which
-    normal rows meet at ``n = 18.4``. ``n`` stops near ``(1 + λ) / (1 - λ)``, so a
-    half-life under about 6 rows writes no direction there. Under ``"oja"``, every
-    field of a component also requires ``learning_rate * gap / tr > 1/2`` against both
-    neighbors, so convergence lag is not mistaken for separation. On three columns with
-    variances 100, 1, and 0.5 (no decay), the leading direction is first written on row 16
-    to 42 over eight seeds. On 5,000 isotropic rows, none is.
+    Here ``n = W**2 / Q`` is Kish's effective count and ``F_j`` is the decayed
+    mean fourth power along component ``j`` (tracked approximately through
+    rotations under ``"svd"``). The fourth-moment test guards heavy tails and
+    single outliers (a single dominant row yields ``n * g**2 / V ≈ 1``), while
+    normal rows next to a zero-variance direction need ``n >= 18.4`` (so
+    half-lives below ``~6`` rows stay withheld). Under ``"oja"``, every field
+    also requires ``learning_rate * gap / tr > 1/2`` against both neighbors to
+    prevent convergence lag from mimicking separation.
 
-    **Heavy tails and far rows.** Heavier tails make the gap's own error larger, so a
-    direction waits for more rows or, under a decay, for a longer half-life: ``n`` stops
-    growing there. The variances and shares do not wait. A row far outside the
-    others withholds every direction until decay has forgotten its fourth power, which
-    takes about twice as many half-lives as its variance: 33 for a row 10,000 times the
-    others at ``half_life=250``. Without decay it can withhold them for good. Clip such
-    rows before they reach the model.
-
-    **What the test does not catch.** When a far row's own variance falls slowly past a
-    component's, as it does without decay and can under a long half-life, the two
-    directions turn into each other over many rows. The far row's can be written
-    meanwhile, and the component can stay withheld long after the row has gone. Without
-    decay, under ``"svd"`` with fewer components than columns, the last kept direction's
-    variance reads low, so a tie between it and the last component can be written.
+    **Heavy tails and outliers.** Heavier tails increase ``V`` and delay
+    loadings (variances and shares still emit once ``n > j + 1``). Because a
+    single extreme outlier inflates ``F_j`` by its fourth power, it can
+    withhold directions for roughly twice as many half-lives as variance decay
+    (or indefinitely without decay), and as its variance decays past a true
+    component the two directions can temporarily rotate into each other; clip
+    extreme outliers upstream. Without decay under ``"svd"`` with
+    ``n_components < len(features)``, discarding residual variance can make the
+    last kept component's variance read slightly low against its neighbor.
 
     **Order and sign.** ``"svd"`` orders components by descending variance; ``"ccipca"``
     and ``"oja"`` keep deflation order, which matches descending variance after

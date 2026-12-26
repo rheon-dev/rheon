@@ -234,11 +234,9 @@ def dcc(
     **Engle correlation targeting.** ``dcc`` uses Engle's (2002) correlation targeting,
     setting ``Q_bar`` to the weighted mean of ``z z'`` and ``N_bar`` to that of
     ``n n'``. Because ``R_t`` rescales ``Q_t`` to unit diagonal, ``E[z z']`` equals
-    ``E[R_t]`` rather than ``E[Q_t]`` (Aielli's cDCC rescaling is not applied). The gap
-    grows with ``alpha`` and persistence: at true correlation 0.7, ``E[z_1 z_2]`` was
-    about 0.69 at ``(0.02, 0.97)``, 0.66 at ``(0.05, 0.94)``, and 0.58 at
-    ``(0.10, 0.89)``, shifting one-step correlations by ``(1 - alpha - beta) / (1 - beta)``
-    of that gap.
+    ``E[R_t]`` rather than ``E[Q_t]`` (Aielli's cDCC rescaling is not applied); the
+    resulting attenuation grows with ``alpha`` and persistence, shifting one-step
+    correlations by ``(1 - alpha - beta) / (1 - beta)`` of the gap.
 
     **Two-stage estimation and margin fallback.** Margin estimation error is not
     propagated into the correlation quasi-likelihood. If a margin fills its share of
@@ -263,7 +261,8 @@ def dcc(
     and ``48 * k**2 + 144`` for ADCC (``16 * k**2 + 64`` and ``24 * k**2 + 72`` fixed),
     plus 168 bytes per GARCH margin and temporary startup buffers (``8 * (k + 2)`` bytes
     per correlation row, 16 bytes per margin row). Per-row compute scales as
-    ``O(p * k**3)``.
+    ``O(p * k**3)``; passing fixed ``alpha``/``beta`` (and ``gamma``) skips online
+    score/Hessian updates, and ``margins="none"`` skips marginal GARCH filtering.
     """
     model: dict[str, Any] = {"type": "dcc"}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

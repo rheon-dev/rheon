@@ -8,16 +8,16 @@ Regression models
 -----------------
 
 Predict numeric targets from features using least squares, Kalman filtering,
-robust losses, stochastic gradient steps, generalized linear models, or
-monotone isotonic calibration.
+robust losses, stochastic gradient steps, factorization machines, generalized
+linear models, censored Tobit regression, or monotone isotonic calibration.
 
 .. entries:: regression
 
 Forecasting, kernels, and trees
 -------------------------------
 
-Predict targets from their own history, fit nonlinear curves and online tree
-ensembles, or read the nearest rows of a window.
+Predict targets from their own history or latent dynamic factors, fit nonlinear
+curves, online trees, and ensembles, or read the nearest rows of a window.
 
 .. entries:: forecasting-trees
 

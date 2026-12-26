@@ -44,114 +44,125 @@ def ew_class(
 ) -> dict[str, Any]:
     """Classifier built on per-class exponentially weighted moments or counts.
 
-    Use it to predict a row's class from a ``label`` column using quadratic discriminant
-    analysis (``"full"``), linear discriminant analysis (``"tied"``), Gaussian naive
-    Bayes (``"diag"``), or a discrete naive Bayes ``likelihood`` on counts, indicators or
-    category codes (multinomial, Bernoulli, complement, categorical). Use
-    :func:`hoeffding_tree_classifier` for nonlinear decision boundaries, :func:`hmm` for
-    unlabeled hidden regimes, or :func:`kmeans` for unsupervised clustering.
+    Use it to predict a class from ``label`` using posterior predictive
+    Student-t discriminant analysis (``covariance_type="full"`` for QDA,
+    ``"tied"`` for LDA, or ``"diag"`` for Gaussian naive Bayes) or one of four
+    discrete naive Bayes ``likelihood`` modes on counts, indicators, or
+    category codes (``"multinomial"``, ``"bernoulli"``, ``"complement"``,
+    ``"categorical"``). Use :func:`multinomial` or :func:`ordinal` for
+    discriminative logistic models, :func:`hoeffding_tree_classifier` for
+    nonlinear boundaries, or :func:`hmm` for unlabeled regimes.
 
     .. rubric:: Parameters
 
     The shared stream parameters (such as ``clock``, ``half_life``, ``gap_cap``,
-    ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This model takes
-    ``label`` instead of ``targets``, ignores ``fit_intercept``, and refuses residual
-    diagnostics and ``emit_feature_health``. A row with a null ``label`` still emits
-    predictions and advances the clock without learning into any class. This model's own
-    parameters:
+    ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This
+    model takes ``label`` instead of ``targets``, ignores ``fit_intercept``,
+    and refuses residual diagnostics and ``emit_feature_health``. A row with a
+    null ``label`` still emits predictions and advances the clock without
+    learning into any class.
 
     ``features``
-        Numeric feature columns used to model each class's Gaussian distribution.
-        Required and non-empty.
+        Numeric feature columns modeled per class (continuous features under
+        ``likelihood="gaussian"``, non-negative counts under ``"multinomial"``
+        or ``"complement"``, thresholded values under ``"bernoulli"``, or
+        integer category codes under ``"categorical"``). Required and
+        non-empty.
     ``label``
-        Column holding each row's class, read as text (so integer columns use strings
-        such as ``["0", "1"]`` and booleans use ``["true", "false"]``). Required and
-        must not appear in ``features``.
+        Column holding each row's class, read as text (so integer columns use
+        strings such as ``["0", "1"]`` and booleans use ``["true", "false"]``).
+        Required and must not appear in ``features``.
     ``classes``
-        Every valid class value in the order ``p_<class>`` fields are emitted. Required,
-        at least two unique non-empty strings; unseen values during learning raise an
-        error naming the row.
+        Every valid class value in the order ``p_<class>`` fields are emitted.
+        Required, at least two unique non-empty strings; unseen non-null values
+        during learning raise a ``ValueError`` naming the row.
     ``covariance_type``
-        Covariance structure across ``k`` features under the Gaussian likelihood:
-        ``"full"`` (default, per-class covariance for QDA; one factorization per class
-        per row), ``"tied"`` (prior-weighted pooled covariance for LDA; one
-        factorization per row), or ``"diag"`` (variances only for Gaussian naive Bayes;
-        ``O(k)`` per class).
+        Covariance structure across ``k`` features under
+        ``likelihood="gaussian"``: ``"full"`` (default, per-class covariance
+        for QDA, ``O(C k^3)`` per row), ``"tied"`` (prior-weighted pooled
+        covariance for LDA, ``O(k^3)`` per row), or ``"diag"`` (diagonal
+        variances only for Gaussian naive Bayes, ``O(C k)`` per row). Ignored
+        by discrete likelihoods (``"tied"`` is refused there).
     ``precision_prior``
-        Fading ridge added to every class covariance (in squared feature units) so a
-        newly seen class is invertible immediately and the ridge washes out as weight
-        grows. Required (finite and positive) unless ``reg_param`` or ``var_smoothing``
-        is set, in which case it defaults to ``0.0`` and accepts ``>= 0``. Refused under
-        a discrete ``likelihood``, which ``alpha`` smooths.
+        Fading ridge added to every class covariance (in squared feature units)
+        so a newly seen class is invertible immediately and the ridge washes
+        out as weight grows. Required (finite and positive) under default
+        Gaussian Student-t scoring; defaults to ``0.0`` (accepting ``>= 0``)
+        when ``reg_param`` or ``var_smoothing`` is set. Refused under a
+        discrete ``likelihood``, which uses ``alpha``.
     ``window_size``
-        Hard window dropping rows at or beyond this age from every class's moments, in
-        clock units (or a duration on a temporal clock). ``weight_sum`` and
-        ``min_weight`` read the weight inside the hard window. Default ``None``.
+        Hard window dropping rows at or beyond this age from every class's
+        moments, in clock units (or a duration on a temporal clock).
+        ``weight_sum`` and ``min_weight`` read the weight inside the hard
+        window. Default ``None``.
     ``closed``
-        Boundary inclusion for ``window_size``: ``"right"`` (default, excludes rows at
-        exact age ``window_size``) or ``"both"`` (includes them). Refused without
-        ``window_size``.
+        Boundary inclusion for ``window_size``: ``"right"`` (default, excludes
+        rows at exact age ``window_size``) or ``"both"`` (includes them).
+        Refused without ``window_size``.
     ``snapshot_every``
-        Clock spacing between hard-window snapshots, in clock units (or a duration on a
-        temporal clock), matching :func:`ewridge`. Refused without ``window_size``.
-        Default ``None``.
+        Clock spacing between hard-window snapshots, in clock units (or a
+        duration on a temporal clock), matching :func:`ewridge`. Refused
+        without ``window_size``. Default ``None``.
     ``max_rows_between_snapshots``
-        Maximum learned rows between hard-window snapshots (at least 1), matching
-        :func:`ewridge`. Refused without ``window_size``. Default ``None``.
+        Maximum learned rows between hard-window snapshots (at least 1),
+        matching :func:`ewridge`. Refused without ``window_size``. Default
+        ``None``.
     ``window_budget``
-        Single-key dict ``{"thin": mib}`` or ``{"refuse": mib}`` bounding hard-window
-        snapshot memory in MiB, matching :func:`ewridge`. Refused without
-        ``window_size``. Default ``None``.
+        Single-key dict ``{"thin": mib}`` or ``{"refuse": mib}`` bounding
+        hard-window snapshot memory in MiB, matching :func:`ewridge`. Refused
+        without ``window_size``. Default ``None``.
     ``priors``
-        Fixed class prior probabilities replacing empirical weights ``n_c / sum n``: a
-        list aligned with ``classes`` or a dict keyed by class names, positive and
-        summing to 1. Default ``None`` uses empirical class shares.
+        Fixed class prior probabilities replacing empirical weights
+        ``n_c / sum n``: a list aligned with ``classes`` or a dict keyed by
+        class names, positive and summing to 1. Default ``None`` uses empirical
+        class shares.
     ``reg_param``
         Non-fading covariance regularizer in ``[0, 1]`` blending
         ``(1 - reg_param) * C_c + reg_param * I``, matching scikit-learn's
-        ``QuadraticDiscriminantAnalysis(reg_param=...)``. Classes are then scored by
-        scikit-learn's Gaussians at the running moments, which are overconfident while a
-        class has few rows. Refused alongside ``var_smoothing`` or ``shrinkage``.
-        Default ``None``.
+        ``QuadraticDiscriminantAnalysis(reg_param=...)``. Setting ``reg_param``
+        switches scoring from the default posterior predictive Student-t to
+        scikit-learn's plug-in Gaussian at the running moments (faster, but
+        overconfident while a class has few rows). Refused alongside
+        ``var_smoothing``, ``shrinkage``, or a discrete ``likelihood``. Default
+        ``None``.
     ``var_smoothing``
         Non-fading variance floor for ``covariance_type="diag"`` (finite and
-        non-negative), adding ``var_smoothing * max_i total_var_i`` (pooled via the law
-        of total variance) to each class variance, matching scikit-learn's
-        ``GaussianNB(var_smoothing=...)``. Classes are then scored by scikit-learn's
-        Gaussians at the running moments, which are overconfident while a class has few
-        rows. Refused on ``"full"`` or ``"tied"`` and alongside ``reg_param``. Default
-        ``None``.
+        non-negative), adding ``var_smoothing * max_i total_var_i`` (pooled via
+        the law of total variance) to each class variance, matching
+        scikit-learn's ``GaussianNB(var_smoothing=...)``. Setting
+        ``var_smoothing`` switches scoring from the default Student-t to
+        scikit-learn's plug-in Gaussian (faster, but overconfident on young
+        classes). Refused on ``"full"`` or ``"tied"``, alongside ``reg_param``,
+        or under a discrete ``likelihood``. Default ``None``.
     ``shrinkage``
-        Covariance shrinkage applied before ``precision_prior``: ``"ledoit_wolf"`` or
-        ``"oas"`` (estimated from running moments), or a fixed intensity in ``[0, 1]``.
-        Under ``"tied"``, pools class covariances first and shrinks once at the pooled
-        Kish effective size. Refused under ``covariance_type="diag"``, alongside
-        ``reg_param``, and (for ``"ledoit_wolf"``) alongside ``window_size``. Default
-        ``None`` disables shrinkage.
+        Covariance shrinkage applied before ``precision_prior`` under Gaussian
+        Student-t scoring: ``"ledoit_wolf"`` or ``"oas"`` (estimated from
+        running moments), or a fixed intensity in ``[0, 1]``. Under ``"tied"``,
+        pools class covariances first and shrinks once at the pooled Kish
+        effective size. Refused under ``covariance_type="diag"``, alongside
+        ``reg_param``, under a discrete ``likelihood``, or (for
+        ``"ledoit_wolf"``) alongside ``window_size``. Default ``None``.
     ``shrinkage_target``
-        Target matrix when ``shrinkage`` is set: ``"diagonal"`` (default, ``diag(C_c)``
-        with off-diagonal correlation-matrix intensity excluding diagonal self-variance,
-        keeping discriminants equivariant to per-feature rescaling), ``"identity"``
-        (``(tr(C_c) / p) * I`` for uniform-unit eigenvalue shrinkage), or a fixed
-        symmetric positive-semidefinite ``k x k`` matrix (allowed only with a float
-        ``shrinkage``). Refused without ``shrinkage``.
+        Target matrix when ``shrinkage`` is set: ``"diagonal"`` (default,
+        ``diag(C_c)`` with correlation-matrix intensity excluding diagonal
+        self-variance, keeping discriminants equivariant to per-feature
+        rescaling), ``"identity"`` (``(tr(C_c) / p) * I``), or a fixed
+        symmetric positive-semidefinite ``k x k`` matrix (allowed only with a
+        float ``shrinkage``). Refused without ``shrinkage``.
     ``likelihood``
-        ``"gaussian"`` (default) scores each class by a Gaussian of the shape
-        ``covariance_type`` names. A discrete naive Bayes likelihood scores it by its
-        decayed weighted counts instead, matching scikit-learn's estimator of the same
-        name fitted with ``sample_weight`` equal to each row's weight times its decay to
-        the predicted row: ``"multinomial"`` (``MultinomialNB``: non-negative counts),
-        ``"bernoulli"`` (``BernoulliNB``: each feature read as ``x > binarize``),
-        ``"complement"`` (``ComplementNB``: non-negative counts, scored by the other
-        classes' counts, with no class prior), or ``"categorical"`` (``CategoricalNB``:
-        each feature an integer code below its ``n_categories`` entry). Gaussian naive
-        Bayes is ``covariance_type="diag"``. A discrete likelihood reads no
-        ``covariance_type`` (leave it at its default, or give ``"diag"``; ``"tied"`` is
-        refused) and takes no ``precision_prior``, ``reg_param``, ``var_smoothing`` or
-        ``shrinkage``. A row with a negative count (multinomial,
-        complement) or a code outside its feature's categories (categorical) is predicted
-        as null with ``withheld_reason`` ``"feature_negative"`` or
-        ``"feature_not_a_category"`` and learned as a row of weight 0.
+        Class likelihood family: ``"gaussian"`` (default, Student-t or plug-in
+        Gaussian with shape ``covariance_type``), or one of four discrete naive
+        Bayes estimators on decayed weighted counts matching scikit-learn's
+        namesakes with ``sample_weight`` equal to decayed row weight:
+        ``"multinomial"`` (non-negative counts), ``"bernoulli"`` (indicators
+        ``x > binarize``), ``"complement"`` (non-negative counts scored against
+        complement classes, without a class prior), or ``"categorical"``
+        (integer codes below ``n_categories``). Discrete likelihoods run in
+        ``O(C k)`` time and refuse ``precision_prior``, ``reg_param``,
+        ``var_smoothing``, ``shrinkage``, and ``covariance_type="tied"``. Rows
+        with negative counts or out-of-range category codes emit null
+        predictions with ``withheld_reason`` ``"feature_negative"`` or
+        ``"feature_not_a_category"`` and learn with weight 0.
     ``alpha``
         Additive smoothing count of a discrete ``likelihood`` (finite and positive),
         scikit-learn's ``alpha``; it does not decay. Default ``1.0``.
@@ -314,39 +325,39 @@ def ew_class(
 
     .. rubric:: Notes
 
-    **The density a class's rows predict.** A Gaussian at the running moments takes them
-    for the truth, and while a class has few rows its covariance has next to no spread in
-    some direction, so the class that occurs can be given less than one in a million.
-    Each class is scored instead by its posterior predictive density: the Gaussian
-    averaged over the means and covariances its rows leave open, a multivariate Student t
-    (Murphy, 2007, *Conjugate Bayesian analysis of the Gaussian distribution*). It is wide
-    while the rows are few and the Gaussian once they are many. The prior is worth
-    ``k + 2`` rows at the covariance the classes share, taken to the class's own overall
-    size, ``tau_c``, itself read under 3 rows of prior on its log at the pool's. On
-    heavy-tailed or skewed features that size is a noisier estimate than the
-    pool's, which costs some log loss against a prior without it. The class with the
-    fewest rows has the heaviest tails, so a row far from every class goes to it.
+    **Student-t calibration vs. plug-in speed.** A plug-in Gaussian treats
+    running moments as exact, producing extreme log-loss penalties while a
+    class has few rows. By default, ``ew_class`` scores each Gaussian class by
+    its posterior predictive multivariate Student-t density under a conjugate
+    Normal-Inverse-Wishart prior (Murphy, 2007), shrunk toward the pooled
+    covariance with ``k + 2`` prior rows and a per-class scale factor ``tau_c``
+    (3 prior rows on its log). Its tails narrow toward a Gaussian as class
+    counts grow; while counts are small, the class with the fewest rows has the
+    heaviest tails and attracts far outliers. Setting ``reg_param`` or
+    ``var_smoothing`` switches to scikit-learn's plug-in Gaussian (faster when
+    classes are already well-populated, or when strict scikit-learn parity is
+    required), and switching ``covariance_type`` from ``"full"`` to ``"tied"``
+    or ``"diag"`` drops per-row work from ``O(C k^3)`` to ``O(k^3)`` or
+    ``O(C k)``.
 
-    **Default diagonal shrinkage and pooled tied shrinkage.** Under ``shrinkage`` with
-    default ``shrinkage_target="diagonal"``, the intensity is estimated from the
-    off-diagonal entries of the correlation matrix (excluding diagonal self-variance),
-    keeping discriminants invariant to per-feature rescaling; on two or three strongly
-    correlated features, shrinkage can still move correlations slightly farther from
-    truth than no shrinkage. Under ``covariance_type="tied"``, pooling class covariances
-    before shrinking at the pooled Kish effective size avoids the over-shrinkage of
-    shrinking each class separately first (which moved matrices 14–90% farther from
-    truth). ``precision_prior`` is always added after shrinkage so a single-row class
-    stays nonsingular. Shrinkage adds 8 bytes per class, plus ``4 * p * (3 * p + 1)``
-    bytes for ``"ledoit_wolf"`` with ``"diagonal"`` (``8 * (p + 1)`` with
-    ``"identity"``).
+    **Shrinkage and memory.** Under ``shrinkage`` with default
+    ``shrinkage_target="diagonal"``, intensity is estimated from off-diagonal
+    correlation entries (excluding diagonal self-variance), keeping
+    discriminants equivariant to feature rescaling. Under
+    ``covariance_type="tied"``, class covariances are pooled before shrinking
+    once at the pooled Kish effective size rather than over-shrinking per
+    class. ``precision_prior`` is always added after shrinkage so single-row
+    classes remain nonsingular. Shrinkage adds 8 bytes per class, plus
+    ``4 * p * (3 * p + 1)`` bytes for ``"ledoit_wolf"`` with ``"diagonal"``
+    (``8 * (p + 1)`` with ``"identity"``).
 
-    **Prior scale and weight invariance.** ``s_c`` starts at 1 on a class's first row
-    and shrinks as ``λ * n_c / (λ * n_c + w)``, washing out ``precision_prior`` as data
-    accumulate (matching :func:`ew_cov`). Under a hard window, ``s_c`` equals the
-    decayed weight of the class's oldest row inside the window divided by the class's
-    window weight, so uniform weight rescaling moves nothing with or without a hard
-    window. Rows with null features are skipped; weight-0 rows are predicted without
-    learning or advancing the clock.
+    **Prior scale and weight invariance.** ``s_c`` starts at 1 on a class's
+    first row and shrinks as ``λ * n_c / (λ * n_c + w)``, washing out
+    ``precision_prior`` as weight grows (matching :func:`ew_cov`). Under a hard
+    window, ``s_c`` equals the decayed weight of the class's oldest row inside
+    the window divided by the class's window weight, preserving uniform
+    weight-rescaling invariance. Rows with null features are skipped; weight-0
+    rows are predicted without learning or advancing the clock.
     """
     discrete = likelihood != "gaussian"
     if discrete and covariance_type == "full":

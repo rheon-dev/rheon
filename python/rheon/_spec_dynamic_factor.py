@@ -85,10 +85,16 @@ def dynamic_factor(
         and ``y - pred`` when the series is present. Null until the start is
         accepted, or below ``min_weight``.
     ``factor<j>``
-        The filtered factors after the row's update, read from the row's own
-        series: post-target. With ``fit_intercept`` they are measured from
-        their own weighted mean over the learned rows, which moves a little
-        each row (Notes, "The level").
+        Filtered latent factor ``j`` on the row. When target columns are
+        present and at least one is non-null, this is **post-target** (the
+        updated state ``a_t`` incorporating the row's observed targets—including
+        during :meth:`ModelBank.predict <rheon.polars.ModelBank.predict>` if
+        the input frame carries target columns, without mutating bank state).
+        When target columns are omitted during ``ModelBank.predict`` (or all
+        targets on the row are null), ``factor<j>`` falls back to the
+        **pre-target** predicted state ``a⁻_t``. With ``fit_intercept=True``,
+        factors are centered at their weighted mean over learned rows (see
+        *Notes*).
     ``smoothed_factor<j>``, ``smoothed_for``
         With ``smooth_lag``: on a learned row, the factors of the row
         ``smooth_lag`` learned rows back given every row up to this one, and
@@ -215,112 +221,73 @@ def dynamic_factor(
 
     .. rubric:: Notes
 
-    **The start.** Online EM from loadings near zero does not find the
-    factors: zero loadings are a fixed point of EM, and a factor read from too
-    few rows collapses and stays collapsed. So the first rows are buffered
-    and fitted by batch EM (each E-step the filter and the Rauch-Tung-Striebel
-    smoother over the buffer), started from the principal components of the
-    buffer's correlation. A fit must converge (the standardized series'
-    log-likelihood moving by under ``1e-6`` of itself, within 500 iterations,
-    statsmodels' ``DynamicFactorMQ.fit`` rule), and then goes on trial: the
-    model starts once its predictions of the rows after it have beaten each
-    series' own mean and variance. The first try comes once Kish's count of
-    the buffered rows passes the parameters of one series' equation or of the
-    VAR's; each later one once the rows seen have doubled. A try whose buffer
-    does not span the series (its standardized rows' Gram not positive
-    definite) is not fitted, since EM there drives a series' variance to its
-    floor; a fit whose VAR is not
-    stable is not accepted, nor is one that leaves some series' variance four
-    residual degrees of freedom or fewer: the filter weighs a series by ``1 /
-    σ²_i``, whose own variance is finite only past four, and in practice a
-    factor has been spent on that one series. The buffer holds what ``max_state_bytes``
-    leaves past the model's fixed part, its oldest row leaving as each new one
-    comes.
+    **Start buffer and Ville trial.** Zero loadings are a fixed point of EM, so
+    the first rows are buffered and fitted by batch EM (Kalman filter plus
+    Rauch-Tung-Striebel smoother, initialized from buffer-correlation PCA) once
+    Kish's count exceeds the per-series or VAR parameter count, retrying at
+    each doubling of rows. A candidate fit must converge (standardized
+    log-likelihood change below ``1e-6`` within 500 iterations, matching
+    statsmodels' ``DynamicFactorMQ.fit``), have a full-rank buffer Gram, have a
+    stationary VAR, and leave every series more than four residual degrees of
+    freedom (so ``1 / σ²_i`` stays well-behaved). Accepted candidates enter an
+    out-of-sample trial on subsequent rows, multiplying an evidence process by
+    ``(q_t / p_t) ** min(1, w_t Σω / Σω²)`` where ``q_t`` is the model's
+    one-step density and ``p_t`` is an independent per-series Student-t
+    baseline (each ``j``-th candidate resets its share by ``1 / (j (j + 1))``).
+    Crossing ``1000`` refits once on the buffer (falling back to the trial fit
+    if a check fails) and starts online EM. By Ville's inequality, independent
+    normal series start with probability at most ``0.1%`` regardless of weights,
+    decay, or missingness; heavy-tailed outliers or strongly autocorrelated
+    independent series can still start (a factor loading on a single series
+    acts as that series' own AR component). The buffer holds what
+    ``max_state_bytes`` leaves past the fixed state, dropping the oldest rows
+    when full.
 
-    **The trial.** A fit explains the rows it was fitted to better than
-    independent series do, the more so the fewer they are, so it is judged on
-    the rows after it. It runs on them unreported, and each multiplies the
-    evidence by ``(q_t / p_t) ** min(1, w_t Σω / Σω²)``: ``q_t`` the row's
-    density under the fit's one-step prediction, ``p_t`` its density with each
-    series predicted from its own past alone, by Student's t, and ``ω`` the
-    weights of the rows before it, decayed to it. The ``j``-th fit
-    adds ``1 / (j (j + 1))`` and goes on with what the earlier ones showed. At
-    ``1000`` the buffer, the last row included, is fitted once more and that
-    fit starts the model, or the one on trial where it fails a condition. For
-    independent normal series the evidence averages at most 1 on every row, so
-    by Ville's inequality at most 0.1% of such streams ever start, whatever
-    the weights, the decay and the nulls, if they do not depend on the series'
-    values. No bound is proved for other tails: with 2% of the values at 20
-    standard deviations 2.8% of streams started within 1,000 rows. Nor does a
-    start say that the factors are common. Eight independent autoregressions
-    of coefficient 0.9 always started, one factor following one series, at
-    0.90 times the squared error of the series' running means. A factor that
-    loads on one series is that series' own.
+    **Post-target factors during predict.** Predictions ``pred_<t>`` are always
+    pre-target (``μ + Λ a⁻_t``). Filtered factors ``factor<j>`` use the
+    row's own targets when present (``a_t``), even inside
+    :meth:`ModelBank.predict <rheon.polars.ModelBank.predict>` (leaving bank
+    state untouched), and fall back to ``a⁻_t`` when target columns are omitted
+    or all null on the row.
 
-    **A total beside its parts.** A series that is a sum or a copy of others is
-    fitted exactly, so its variance goes to ``0`` and the filter would read the
-    factors from it alone. Such a panel never starts, and ``withheld_reason``
-    stays ``series_fitted_exactly``. Leave the total out of ``targets`` and sum
-    the parts' predictions; leave a copy out. A near copy may start: its shared
-    noise is a factor of its own, so give ``factors`` one more, or leave it out.
+    **Collinear series and level centering.** A series that is an exact sum or
+    copy of others drives its idiosyncratic variance toward ``0``, so the panel
+    never starts and ``withheld_reason`` stays ``series_fitted_exactly``; omit
+    redundant totals and sum component predictions instead (or add one factor
+    for near-copies with shared noise). Because shifting ``f`` and ``μ`` leaves
+    ``μ + Λ f`` unchanged, each M-step recenters factors at their weighted mean
+    ``δ`` over learned rows; ``factor<j>`` is therefore measured relative to
+    that mean, and ``μ_i`` equals series ``i``'s weighted mean when fully
+    observed.
 
-    **The level.** Adding a constant to a factor and taking ``Λ`` times it
-    from the intercepts leaves every ``μ + Λ f`` as it was. Only the factors'
-    pull toward their mean tells the two apart. It fixes a factor's mean to
-    about ``1 / ((1 − φ) √T)`` after ``T`` rows at a VAR coefficient ``φ``,
-    and not at all for a random walk. The forecast does not need it. So the
-    model fixes it by a rule: each M-step puts the factors' origin at their
-    weighted mean over the learned rows, and moves the statistics, the filter
-    and the intercepts with it, which changes no prediction. ``factor<j>`` is
-    therefore a distance from that mean, and under a short ``half_life`` a
-    persistent factor reads as its distance from its recent mean. A series'
-    intercept is its weighted mean when every row observes it.
-
-    **The variance.** ``h_i`` is the share of a series' own observation in its
-    fitted value, so ``V_i − H_i`` counts the series' residual degrees of
-    freedom, and ``σ²_i`` is the root of its score equation. EM's own step
-    moves toward that root ever more slowly as the variance nears ``0``, and
-    never leaves ``0``. It is taken only where no degree of freedom is left.
-    A step holds ``R_i`` to at most ``M_i``, the series' spread about its own
-    mean, so one wild value does not leave the series a variance it never had.
-    The bound is read only where ``V₂ᵢ / V_i ≤ H_i``, with ``V₂ᵢ`` the decayed
-    sum of the series' squared weights: a series back after a long absence has
-    a spread near ``0`` on its first rows.
-
-    **A long gap.** Decay scales every sum alike and moves no fit, but where a
-    gap leaves nothing beside the row after it, that row's M-step takes the
-    loadings to near ``0``, and EM stays there. So a step's decay ``d`` stops
-    where Kish's count of the rows held, the new one of weight ``w`` among
-    them, would fall under ``K``, the count a start is first tried on (or
-    under the count held before the step, if that is less). It stops only once
-    the model has started with estimated parameters, never while the start
-    buffers rows or at given ``params``:
+    **Variance guard and long-gap decay floor.** Residual degrees of freedom
+    are ``V_i − H_i``; ``R_i`` is capped at the series' spread ``M_i`` once
+    ``V₂ᵢ / V_i ≤ H_i`` so isolated spikes cannot inflate ``σ²_i`` permanently.
+    Under decay on an estimated model (not while buffering or with fixed
+    ``params``), a long clock gap floors the decay factor ``d`` so Kish's count
+    does not drop below the startup threshold ``K`` (or the pre-row count):
 
     .. code-block:: text
 
         d ← max(d, f),   (f V + w)² / (f² V₂ + w²) = min(K, V² / V₂),   V₂ = Σ w²
 
-    The old rows then weigh ``√K − 1`` of one new row together, so a few new
-    rows decide the fit again. Evenly spaced rows of equal weight never meet
-    it.
+    This prevents a single post-gap row from collapsing loadings toward zero
+    while letting a handful of new rows re-establish the fit.
 
-    **Reference parity.** At given ``params``, the predictions, the filtered
-    factors and each row's log-likelihood are statsmodels'
-    ``DynamicFactor(...).filter(params)`` to rounding, and the smoothed
-    factors its ``.smooth(params)`` at the lag. Estimated, the common
-    component is held against ``DynamicFactorMQ.fit()`` without decay.
+    **Reference parity and online EM approximation.** With fixed ``params``,
+    predictions, filtered factors, and log-likelihoods match statsmodels'
+    ``DynamicFactor(...).filter(params)`` (and smoothed factors match
+    ``.smooth(params)`` at lag ``smooth_lag``). Online EM uses filtered rather
+    than smoothed moments and regresses each series on its own observed rows,
+    handling missing entries natively.
 
-    **Approximation.** Online EM reads filtered moments where batch EM reads
-    smoothed ones, each row's at the parameters it was filtered at. Each
-    series is regressed on the factors over its own rows, so nulls and series
-    that come and go are fitted exactly as a full panel is.
-
-    **State.** With ``n`` series, ``r`` factors, order ``p`` and ``m = r (p +
-    1)``: the parameters ``8 (n r + 2 n + r² p)`` bytes, the filter ``8 (m +
-    m²)``, the weights ``8 (n + 2)``, the statistics ``8 ((m + 1)² + n (2 r +
-    6 + r (r + 1) / 2) + 1)``, a smoother ``8 L (m + m² + 3)``, and until the
-    start is accepted its test ``8 (3 n + 1)`` and the buffer, ``8 (n + 3)`` a
-    row. At ``n = 100``, ``r = 3``, ``p = 2``: about 20 KB.
+    **Cost and memory.** Each row costs ``O(n r²)`` via the collapsed Kalman
+    filter (avoiding ``O(n²)`` covariance updates). With ``n`` series, ``r``
+    factors, order ``p``, and ``m = r (p + 1)``, steady state takes
+    ``8 (n r + 2 n + r² p + m + m² + n + 2 + (m + 1)² + n (2 r + 6 + r (r + 1) / 2) + 1)``
+    bytes (roughly 20 KB at ``n = 100``, ``r = 3``, ``p = 2``), plus
+    ``8 L (m + m² + 3)`` bytes with ``smooth_lag=L``, and ``8 (3 n + 1)`` plus
+    ``8 (n + 3)`` per buffered row during startup.
     """
     model: dict[str, Any] = {"type": "dynamic_factor", "factors": factors}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

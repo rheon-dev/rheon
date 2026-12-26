@@ -131,19 +131,15 @@ def kalman(
         ``covariance_form="covariance"``, recommending ``"square_root"``.
     ``share_p``
         Share one ``k_total x k_total`` covariance matrix ``P`` across all
-        targets instead of one per target. Defaults to ``False`` so targets
-        with different null patterns keep independent memories. Matches
-        per-target predictions when all targets are observed together (under
-        ``q``, uses mean target noise). Refused on nonlinear filters. Give
-        a target that is often null its own ``P``: ``P`` narrows on every row
-        any target observes, so such a target takes small steps before it has
-        learned its coefficients. The noise gate counts each target's own
-        rows, but not that lag. Seen on 40% of the rows, beside a target seen
-        on all of them, a target of 10 features read a squared error of 5 to 12
-        times the noise's variance over its first ten rows served, against
-        about 1 with a ``P`` of its own. First seen after 150 rows under
-        ``coef_half_life = inf``, where the steps never grow again, it read
-        16 times the noise.
+        targets instead of one per target, cutting memory and matrix work
+        across wide target panels. Defaults to ``False`` so targets with
+        different null patterns keep independent memories. Matches per-target
+        predictions when all targets are observed together (under ``q``, uses
+        mean target noise); refused on nonlinear filters. Leave ``False`` when
+        any target is frequently null or starts late beside denser targets: a
+        shared ``P`` shrinks on every row any target observes, causing sparser
+        targets to take undersized steps (especially under large or infinite
+        ``coef_half_life``).
     ``revert_half_life``
         Mean-reversion half-life ``kappa_i`` in clock units (scalar or list of
         length ``k_total``, intercept first; positive, or ``float("inf")`` for
@@ -394,19 +390,19 @@ def kalman(
     ``standardize=True``, the filter holds state in anchored coordinates and
     re-maps ``b <- A b``, ``P <- A P A'`` only when moments shift by more than
     2x (or 1 anchor SD in mean), avoiding prediction drift from finite-memory
-    moment wander. Under ``covariance_form="square_root"``, Carlson updates
-    keep coefficient errors near ``1e-13`` even at ``p0 = 1e15`` (vs.
-    ``1.3e-2`` in covariance form) at 1.1–16x per-row cost depending on drift
-    and dimension.
+    moment wander. Under ``covariance_form="square_root"``, Carlson triangular
+    updates bound rounding near ``u * sqrt(p0)`` rather than ``u * p0``,
+    preserving accuracy under very vague priors (``p0 >= 1e8``) at higher
+    per-row factorization cost.
 
-    **UKF quadrature and smoother cost.** ``ukf_rule="scalar_index"`` matches
-    exact grid and particle filters more closely than ``"merwe"`` on most
-    benchmarks while remaining feature-order invariant (max shift ``1.7e-15``
-    on 20 reversed features vs. up to 7.6% for ``"merwe"``). Fixed-lag
-    smoothing costs ``O(k^3)`` per observation for Cholesky gain storage and
-    ``O(L * k^2)`` (or ``O(L * k^3)`` with ``emit_smoothed_se``) per emitted
-    row; on x86-64 at ``L = 10`` and 6 coefficients, per-row time rose from
-    0.21 µs (filter only) to 1.1 µs (means) and 2.8 µs (with SEs).
+    **UKF quadrature and smoother cost.** ``ukf_rule="scalar_index"`` runs in
+    ``O(k^2)`` per row and is invariant to feature order, whereas
+    ``ukf_rule="merwe"`` uses ``2k + 1`` Cholesky sigma points in ``O(k^3)``
+    and depends slightly on feature ordering. Fixed-lag smoothing costs
+    ``O(k^3)`` per observation for Cholesky gain storage and ``O(L * k^2)`` per
+    emitted row for smoothed means—rising to ``O(L * k^3)`` when
+    ``emit_smoothed_se=True``, so leave ``emit_smoothed_se=False`` unless
+    smoothed standard errors are needed.
     """
     model: dict[str, Any] = {
         "type": "kalman",

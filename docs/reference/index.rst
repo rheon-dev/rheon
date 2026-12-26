@@ -7,7 +7,7 @@ introduction and conceptual overview, start with the `README
 with ``pip install "rheon[polars]"`` and import it as
 ``from rheon import polars as rp``.
 
-rheon fits forty-nine streaming models across seven families for `Polars
+rheon fits sixty-six streaming models across seven families for `Polars
 <https://pola.rs>`_—linear and robust regression, forecasting, trees,
 covariance, volatility, distributions, clustering, classification, sequential
 testing, regimes, bandits, and anomaly detection—on streams too large to hold
@@ -36,8 +36,9 @@ end-to-end examples.
        ``predict``, ``unnest``, ``target``, ``ArrowStruct``), exceptions,
        warnings, threading, and version info
    * - :doc:`spec`
-     - All forty-nine model builders grouped into seven families, shared
-       keyword TypedDicts, schema/coefficient helpers, and JSON export
+     - All sixty-six model builders (plus online ensemble wrappers) grouped
+       into seven families, shared keyword TypedDicts, schema/coefficient
+       helpers, and JSON export
    * - :doc:`namespaces`
      - ``lf.rheon`` and ``df.rheon`` Polars namespaces for running banks and
        streaming window formulas directly on frames

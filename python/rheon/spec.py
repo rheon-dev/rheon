@@ -23,18 +23,20 @@ for guided examples.
     and features are the input columns read from the same row. A model with no
     target (``ew_cov``, ``ewm_moments``, ``kmeans``, ``gmm``, ``micro``,
     ``pca``, ``deco``, ``bocpd``, ``corrchange``, ``hmm``, ``rcov``,
-    ``half_space_trees``, and ``random_cut_forest``) takes ``features`` alone.
-    ``bandit`` takes ``features``, ``reward``, and ``arm``; ``ew_class``,
-    ``hoeffding_tree_classifier``, ``amf_classifier``, ``hat_classifier``,
-    ``sgt_classifier``, ``arf_classifier``, ``online_bagging_classifier``, and
-    ``online_boosting_classifier`` take ``features`` and ``label``; and
-    ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
-    ``sgt_classifier``, ``arf_classifier``, ``knn_classifier``,
-    ``multinomial``, and ``ordinal`` take ``features`` and ``label``;
-    and ``audit`` takes ``columns`` alone. ``holt``, ``seqtest``, ``hawkes``,
-    ``dcc``, ``realized``, ``power_variation``, ``tdigest``, ``ddsketch``,
-    ``spectral``, ``dist_fit``, and ``dynamic_factor`` take no features and
-    read their targets alone.
+    ``half_space_trees``, and ``random_cut_forest``) takes ``features`` alone
+    (``hmm`` also accepts an optional ``target`` for Markov-switching
+    regression). ``bandit`` takes ``features``, ``reward``, and ``arm``;
+    classifiers (``ew_class``, ``hoeffding_tree_classifier``,
+    ``amf_classifier``, ``hat_classifier``, ``sgt_classifier``,
+    ``arf_classifier``, ``knn_classifier``, ``multinomial``, ``ordinal``,
+    ``online_bagging_classifier``, and ``online_boosting_classifier``) take
+    ``features`` and ``label``; ``online_bagging`` and ``online_boosting`` wrap
+    an existing spec; and ``audit`` takes ``columns`` alone. ``holt``,
+    ``seqtest``, ``hawkes``, ``dcc``, ``realized``, ``power_variation``,
+    ``tdigest``, ``ddsketch``, ``spectral``, ``dist_fit``, and
+    ``dynamic_factor`` take no features and read their targets alone (while
+    ``ar``, ``garch``, ``sarima``, and ``vector_ar`` accept optional
+    ``features`` beside ``targets``).
 
     Compute same-row target transforms (such as a difference or log ratio
     ``(pl.col("price_5m") / pl.col("mid")).log()``) with Polars'
@@ -544,14 +546,15 @@ A standard regression spec writes (for each target ``<t>``):
     ``above_max_error_inflation``. When all stream gates pass, model-specific
     reasons appear: ``below_warm_rows`` (seeding or initial warm-up rows in
     ``kmeans``, ``hmm``, ``bocpd``, ``kalman``, ``garch``, ``deco``, ``holt``,
-    ``ar``, ``vector_ar``, ``sarima``, tree/anomaly models, or a
-    nearest-neighbor model whose window holds fewer than ``n_neighbors``
-    rows),
+    ``ar``, ``vector_ar``, ``sarima``, ``dynamic_factor``, ``rcov``,
+    tree/anomaly models, or a nearest-neighbor model whose window holds fewer
+    than ``n_neighbors`` rows),
     ``ill_conditioned`` (singular or near-singular system in ``ewridge``,
     ``krls``, or ``gmm``), ``unstable_rate`` (legacy ``sgd`` step-rate guard),
     ``not_identified`` (insufficient rank, separation, support, or IRLS fallback
-    in ``glm``, ``garch``, ``dcc``, ``vector_ar``, ``isotonic``, ``krls``,
-    ``hawkes``, ``gmm``, ``sarima``, ``ewridge``, or ``knn_regressor``'s RBF), ``scale_ratio_moved``
+    in ``glm``, ``multinomial``, ``ordinal``, ``tobit``, ``quantile``,
+    ``garch``, ``dcc``, ``vector_ar``, ``isotonic``, ``krls``, ``hawkes``,
+    ``gmm``, ``sarima``, ``ewridge``, or ``knn_regressor``'s RBF), ``scale_ratio_moved``
     (``corrchange`` scale shift), ``not_separated`` (``gmm`` or ``pca``),
     ``level_beyond_sample`` (``tdigest`` or ``ddsketch`` extreme quantile),
     ``feature_negative`` (negative feature in ``garch``/``gjr``, or a negative
@@ -563,11 +566,11 @@ A standard regression spec writes (for each target ``<t>``):
     ``target_not_positive`` (non-positive multiplicative ``holt`` row, which
     still emits its prediction while skipping learning), ``not_converged``
     (unconverged start in ``gmm``, ``garch``, ``dcc``, ``ar``, ``vector_ar``,
-    ``sarima``, or ``dist_fit``), ``above_max_state_bytes`` (``gmm`` or
-    ``sarima`` start buffer hitting cap), ``outside_link_range`` (``glm``
-    ``eta`` outside the link domain), ``on_bound`` (``sarima`` parameter on
-    its boundary), and ``level_collapsed`` (``ddsketch`` quantile inside a
-    collapsed bucket).
+    ``sarima``, ``dynamic_factor``, or ``dist_fit``), ``above_max_state_bytes``
+    (``gmm``, ``sarima``, or ``dynamic_factor`` start buffer hitting cap),
+    ``outside_link_range`` (``glm`` ``eta`` outside the link domain),
+    ``on_bound`` (``sarima`` parameter on its boundary), and
+    ``level_collapsed`` (``ddsketch`` quantile inside a collapsed bucket).
 ``support_coef``
     Per-coefficient data share ``1 - ridge * (S^-1)_jj`` in ``[0, 1]`` on
     ``coef`` rows for ``ewridge``, ``huber``, and ``quantile``, measuring how
@@ -964,8 +967,8 @@ than silently ignored:
   ``drift_options``, ``drift_action="reset"``) without ``emit_drift``;
 - ``average_eta`` without ``emit_averaged``, or ``selection_half_life`` without
   ``emit_selected`` or ``emit_averaged``;
-- ``error_inflation_form`` on models other than ``ewridge``, ``ar``,
-  ``vector_ar``, and ``hawkes``;
+- ``error_inflation_form`` on models other than ``ewridge``, ``rls``,
+  ``kalman``, ``ar``, ``vector_ar``, and ``hawkes``;
 - ``resid_autocorr_lag`` without ``emit_autocorr``, or any diagnostic's
   ``*_half_life``, lag count (``robust_se_lags``, ``ljung_box_lags``,
   ``arch_lm_lags``), or ``white_interaction_terms`` without its switch;

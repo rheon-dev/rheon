@@ -1375,50 +1375,35 @@ def giacomini_white(
     ``n / (lags + 1)`` whatever the gap between the specs: at ``horizon=20``
     and 250 rows that is 5.6, below the 5% value of ``χ²(2)``, 5.99.
 
-    At ``lags > 0``, ``p_value`` allows for two errors of ``Ω`` on short
-    samples. Its noise makes ``gw`` spread wider than ``χ²(q)``: with
-    ``b = (lags + 1) / n``, ``gw / (q κ)`` is read against ``F(q, K)``, Sun's
-    (2014) approximation to the limit at a fixed ``b``, where
-    ``a = b (1 + 2 (q - 1) / 3)``, ``κ = (exp(a) + 1 + a) / 2`` and
-    ``K = max(ceil(1.5 / b), q) - q + 1``. And the Bartlett weights drop part of
-    the variance that overlapping targets add: ``gw`` is first multiplied by
-    the share they keep of the variance of a sum over ``horizon`` rows, whose
-    autocorrelations are ``ρ_l = 1 - l / horizon``,
+    At ``lags > 0``, ``p_value`` accounts for two short-sample distortions of
+    ``Ω``. First, estimation noise widens ``gw`` past ``χ²(q)``, so with
+    ``b = (lags + 1) / n``, ``gw / (q κ)`` is read against ``F(q, K)`` using
+    Sun's (2014) fixed-b approximation where ``a = b (1 + 2 (q - 1) / 3)``,
+    ``κ = (exp(a) + 1 + a) / 2``, and ``K = max(ceil(1.5 / b), q) - q + 1``.
+    Second, Bartlett weights attenuate part of the variance added by
+    overlapping targets, so ``gw`` is multiplied beforehand by the share
+    Bartlett weights keep of an ``horizon``-row moving sum's long-run variance
     ``(1 + 2 Σ_{l<=lags} k_l ρ_l) / (1 + 2 Σ ρ_l)`` with
-    ``k_l = 1 - l / (lags + 1)``. Of all moving averages over ``horizon`` rows that
-    sum has the largest long-run variance, so for a differential that overlaps
-    less, as squared losses do, the test leans conservative. Over 2,000 streams
-    a case (100 to 1,000 rows, ``horizon`` 5 to 20, the default ``lags``), a
-    true null at 5% was rejected on 2% to 4% of streams under squared losses,
-    and on 6% to 11% where the differential is itself such a sum. The
-    correction for overlap is this library's own and is in no paper; Sun's
-    approximation is for the limit without it.
-
-    More instruments make the test more conservative under squared losses. At
-    the default ``lags``, over 2,000 streams each of 250 rows at
-    ``horizon=12`` and 500 rows at ``horizon=20``, a true null at 5% was
-    rejected on 3.8% to 3.9% of streams with the constant alone
-    (``instrument_lags=0``), 2.8% to 3.4% at the default 1, 1.1% to 1.5% at 2
-    and 0.5% to 0.7% at 3. On the same streams
-    :func:`~rheon.polars.eval.diebold_mariano` rejected 5.5% to 6.1%. To test
-    equal average loss alone, use it.
+    ``ρ_l = 1 - l / horizon`` and ``k_l = 1 - l / (lags + 1)``. Because that
+    moving sum maximizes overlap variance, the overlap correction (this
+    library's own; Sun's approximation is for the unscaled limit) makes the
+    test slightly conservative under squared losses, increasingly so as more
+    instruments are added; to test equal average loss alone, prefer
+    :func:`~rheon.polars.eval.diebold_mariano`.
 
     Under a target summed over the next ``h`` rows, ``d_{t-1}`` shares
-    ``h - 1`` shocks with ``d_t``; starting lagged instruments at lag 1
-    rejected an exact null on every stream of 500 rows at ``h = 5``, while
-    starting at lag ``h`` held 5% (measured over 400 streams).
+    ``h - 1`` shocks with ``d_t``, so lagged instruments start at lag ``h``
+    rather than lag 1 to preserve null size.
 
     With ``half_life``, each earlier row carries weight ``w = lam^age`` where
     ``lam = 0.5 ** (1 / half_life)``, and the statistic is ``S' V⁻¹ S`` with
     ``S = Σ w_t Z_t`` and
     ``V = Σ_l k_l Σ_t w_t w_{t-l} (Z_t Z_{t-l}' + Z_{t-l} Z_t')``
-    (``k_0 = 1/2``, Bartlett ``k_l = 1 - l / (L + 1)``). Weighting ``V`` by
-    ``w²`` matches the variance of ``S``: when residual spread tripled over
-    the final half half-life (``half_life=20``), weighting by ``w`` rejected a
-    true 5% null on 10.7% of 20,000 streams, whereas ``w²`` rejected on 4.4%.
-    These products are about zero at every ``lags``, so ``gw_<target>`` stops
-    near ``(Σ w)² / Σ w² / (lags + 1)``: compare that with the critical value
-    you read it against. The summary without ``half_life`` has no such limit.
+    (``k_0 = 1/2``, Bartlett ``k_l = 1 - l / (L + 1)``), weighting ``V`` by
+    ``w²`` to match ``Var(S)`` under changing residual spread. Because these
+    products are uncentered at every ``lags``, ``gw_<target>`` is bounded near
+    ``(Σ w)² / Σ w² / (lags + 1)`` (compare against the critical value; the
+    summary without ``half_life`` has no such ceiling).
     """
     from rheon.polars import eval as _eval
 

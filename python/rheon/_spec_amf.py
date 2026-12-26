@@ -217,28 +217,20 @@ def amf_classifier(
 
     **Node budget and post-saturation box stretching.** Each node takes
     ``56 + 16 * k + 8 * C`` bytes for ``k`` features and ``C`` classes, giving
-    total packed state ``64 + n_estimators * (16 + N * (56 + 16 * k + 8 * C))``
-    bytes for ``N`` nodes per tree. Each cut adds two nodes, so a tree of
-    budget ``N`` makes ``(N - 1) / 2`` cuts (at 64 MiB with 10 trees and 2
-    classes: 64,527 nodes per tree at 2 features, 28,926 at 10, and 7,695 at
-    50; 22,671 at 10 classes and 10 features). When a tree first hits its node
-    budget, the bank emits a one-time :class:`~rheon.ReadinessWarning` and
-    stops cutting; incoming rows still adjust class counts, pruning weights,
-    and continue stretching existing leaf boxes ``[l_v, u_v]`` to enclose new
-    points. Because saturated leaf boxes keep stretching, raising
-    ``max_state_bytes`` later on a saturated forest allows new splits only in
-    newly reached regions outside those stretched boxes—start with a larger cap
-    when deeper trees are needed.
+    packed state ``64 + n_estimators * (16 + N * (56 + 16 * k + 8 * C))`` bytes
+    for ``N`` nodes per tree. Each cut adds two nodes, so a tree of budget
+    ``N`` makes ``(N - 1) / 2`` cuts. When a tree first hits its budget, the
+    bank emits a one-time :class:`~rheon.ReadinessWarning` and stops cutting;
+    incoming rows still update class counts and pruning weights and continue
+    stretching leaf boxes ``[l_v, u_v]``. Raising ``max_state_bytes`` later on
+    a saturated forest allows new splits only outside those stretched boxes, so
+    size the cap up front when deeper trees are needed.
 
-    **Accuracy, memory, and throughput against river.** On a 3-of-10-feature
-    ball with 5% flipped classes over three seeds (evaluated on the final
-    quarter), tail log-loss relative to unbounded river 0.26.1
-    ``AMFClassifier`` was +29% at 256 KiB, +13.5% at 4 MiB, +4.7% at 32 MiB,
-    and +2.3% at 64 MiB after 200,000 rows (within seed spread). At equal tight
-    memory (4 MiB, 20,000 rows), 5 trees beat 10 (log-loss 0.545 vs. 0.553) by
-    growing deeper; at 32 MiB, 10 beat 5 (0.521 vs. 0.538). Nodes use 104 to
-    232 bytes versus river's 760 to 1,180 bytes in Python, running at 4.4 us
-    per row (256 KiB) to 22 us (64 MiB) versus river's 530 us on Apple M4 Pro.
+    **Sizing and cost knobs.** Under a tight ``max_state_bytes`` cap, fewer
+    deeper trees (smaller ``n_estimators``) often outperform many shallow
+    trees; with generous memory, more trees reduce variance. Setting
+    ``use_aggregation=False`` skips Context Tree Weighting along each path and
+    predicts from the reached leaf alone.
     """
     if "targets" in common:
         msg = (
@@ -422,41 +414,23 @@ def amf_regressor(
 
     .. rubric:: Notes
 
-    **Target-scale invariance.** Under ``step_scale="absolute"`` with
-    ``step=1``, rescaling a target by 0.1 multiplies squared loss weights by
-    100 (raising error 2.7x on a smooth target of sd 0.33 and 5x at a tenth of
-    that scale). Across 60 test cells (three target functions, five noise
-    levels, two caps, two lengths), default ``"residual"`` beat ``"target"`` in
-    47 cells while adding only 16 bytes per target. Error fell by up to 23% and
-    rose by at most 3.2% (0.164 vs. 0.200 and river's 0.204 on a low-noise
-    smooth target).
+    **Target-scale invariance.** Under ``step_scale="absolute"`` (river's
+    unscaled squared-loss convention), rescaling a target by ``a`` multiplies
+    CTW log-weight steps by ``a**2``, making pruning sensitivity depend on
+    target units. Default ``step_scale="residual"`` normalizes squared loss by
+    the forest's running pre-row MSE (adding 16 bytes per target), keeping
+    pruning weights scale-free and responsive as residual noise shrinks.
 
-    **Node budget and post-saturation box stretching.** Each node takes
-    ``64 + 16 * k`` bytes for ``k`` features, giving packed state
-    ``64 + T * (48 + n_estimators * (16 + N * (64 + 16 * k)))`` bytes for
-    ``T`` targets and ``N`` nodes per tree. Each cut adds two nodes, so a tree
-    deepens for roughly ``N / 2`` distinct rows. At 64 MiB with 10 trees and 1
-    target, that is 69,904 nodes per tree at 2 features, 29,959 at 10, and
-    7,767 at 50 (7,489 with 4 targets at 10 features, or 2,995 with 100 trees).
-    When a tree first hits its node budget, the bank emits a one-time
-    :class:`~rheon.ReadinessWarning` and stops cutting; incoming rows still
-    adjust node means, pruning weights, and continue stretching existing leaf
-    boxes ``[l_v, u_v]`` to enclose new points. Because saturated leaf boxes
-    keep stretching, raising ``max_state_bytes`` later on a saturated forest
-    allows new splits only in newly reached regions outside those stretched
-    boxes—start with a larger cap when deeper trees are needed.
-
-    **Accuracy, memory, and throughput against river.** On a smooth
-    unit-variance target of 5 of 10 uniform features plus 0.1 Gaussian noise
-    over three seeds (evaluated on the final quarter), tail RMSE relative to
-    unbounded river 0.26.1 ``AMFRegressor`` at 20,000 rows was +60% at 256 KiB,
-    +21% at 4 MiB, +8% at 16 MiB, +2% at 32 MiB, and -3% at 64 MiB. After
-    200,000 rows, RMSE fell from 0.734 at 256 KiB to 0.414 at 64 MiB (where
-    river required over 5 GB). At equal tight memory (4 MiB, 20,000 rows), 5
-    trees beat 10 (0.545 vs. 0.556); at 32 MiB, 10 beat 5 (0.470 vs. 0.492).
-    Nodes use 96 to 224 bytes versus river's 870 to 1,190 bytes in Python,
-    running at 2.9 us per row (256 KiB) to 18 us (64 MiB) versus river's
-    390 us on Apple M4 Pro.
+    **Node budget, sizing, and cost knobs.** Each node takes ``64 + 16 * k``
+    bytes for ``k`` features, giving packed state
+    ``64 + T * (48 + n_estimators * (16 + N * (64 + 16 * k)))`` bytes for ``T``
+    targets and ``N`` nodes per tree. Each cut adds two nodes; when a tree hits
+    its cap, the bank emits a one-time :class:`~rheon.ReadinessWarning` and
+    stops cutting while continuing to update node means, pruning weights, and
+    leaf boxes ``[l_v, u_v]`` (so raise ``max_state_bytes`` up front rather
+    than after saturation). Under tight memory, fewer deeper trees can beat
+    more shallow trees; setting ``use_aggregation=False`` skips per-path
+    Context Tree Weighting.
     """
     model: dict[str, Any] = {
         "type": "amf_regressor",
