@@ -87,13 +87,41 @@ class TestBothSides:
 
     def test_a_window_just_short_is_told_and_never_predicts(self):
         # 10 features and the intercept need more than 23 rows of equal
-        # weight; a window of 22 rows' clock units holds 22.
+        # weight; under default closed="right", window_size=23 holds 22
+        # learned rows at prediction time (23 under closed="both").
         df = frame(300, 10)
-        reasons, told = run(ewridge(10, half_life=float("inf"), window_size=22.0), df)
+        reasons, told = run(ewridge(10, half_life=float("inf"), window_size=23.0), df)
         assert len(told) == 1, told
         assert set(reasons) == {"above_max_error_inflation"}, set(reasons)
         _, told = run(ewridge(10, half_life=float("inf"), window_size=24.0), df)
         assert told == []
+
+    @pytest.mark.parametrize(
+        ("closed", "shut_hl", "open_hl"),
+        [
+            ("right", [5.0, 8.0, 8.3, 8.63, 8.64, 8.71], 8.72),
+            ("both", [5.0, 8.0, 8.63], 8.64),
+        ],
+    )
+    def test_windowed_decay_kish_ceiling_is_announced_and_remedy_opens(
+        self, closed: str, shut_hl: list[float], open_hl: float
+    ):
+        """PLAN 1137: windowed specs whose combined window+decay Kish ceiling
+        stays below the need are announced, and the suggested half-life opens
+        the gate on a real bank even with zero ridge."""
+        df = frame(200, 10)
+        for hl in shut_hl:
+            reasons, told = run(ewridge(10, half_life=hl, window_size=40.0, closed=closed), df)
+            assert len(told) == 1, (closed, hl, told)
+            assert set(reasons) == {"above_max_error_inflation"}, (closed, hl, set(reasons))
+            suggested = figure(told[0], r"ncrease half_life above ([0-9.]+[0-9])")
+            assert suggested == pytest.approx(open_hl), (closed, hl, told[0])
+        for kw in ({}, {"ridge": 0.0}):
+            reasons, told = run(
+                ewridge(10, half_life=open_hl, window_size=40.0, closed=closed, **kw), df
+            )
+            assert told == []
+            assert reasons.count(None) > 50, (closed, kw, reasons[-20:])
 
     @pytest.mark.parametrize(
         "kw",
@@ -153,10 +181,19 @@ class TestRemedies:
         kw = {"half_life": float("inf"), "window_size": 22.0}
         msg = self.told(**kw)
         rows = figure(msg, r"ncrease window_size to at least ([0-9]+)")
-        assert rows == 24
+        assert rows == 25
         assert 'set error_inflation_form to "in_sample"' in msg, msg
-        self.opens(ewridge(10, half_life=float("inf"), window_size=rows), every_row=False)
+        self.opens(
+            ewridge(10, half_life=float("inf"), window_size=rows, ridge=0.0), every_row=False
+        )
         self.opens(ewridge(10, error_inflation_form="in_sample", **kw), every_row=False)
+
+    def test_windowed_decay_window_remedy_opens(self):
+        msg = self.told(half_life=8.3, window_size=40.0)
+        w = figure(msg, r"increase window_size to at least ([0-9]+)")
+        assert w == 48
+        self.opens(ewridge(10, half_life=8.3, window_size=w), every_row=False)
+        self.opens(ewridge(10, half_life=8.3, window_size=w, ridge=0.0), every_row=False)
 
 
 class TestOtherModels:
