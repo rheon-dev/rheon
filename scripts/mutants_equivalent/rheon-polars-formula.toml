@@ -1,0 +1,13 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/formula.rs"
+function = "stl_of"
+mutation = "delete field carry from struct OpNode expression"
+line_has = "carry: false,"
+why = """`..OpNode::row(kind, input)` fills the field, and `row` sets `false` there too"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/formula.rs"
+function = "stl_of"
+mutation = "delete field max_age from struct OpNode expression"
+line_has = "max_age: None,"
+why = """`..OpNode::row(kind, input)` fills the field, and `row` sets `None` there too"""

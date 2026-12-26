@@ -3769,3 +3769,7 @@ type = "ewridge"
         }
     }
 }
+
+#[cfg(test)]
+#[path = "formula/stl_node_tests.rs"]
+mod stl_node_tests;

@@ -941,3 +941,7 @@ pub(super) fn assemble(
 #[cfg(test)]
 #[path = "assembly_tests.rs"]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "flat_loc_tests.rs"]
+mod flat_loc_tests;

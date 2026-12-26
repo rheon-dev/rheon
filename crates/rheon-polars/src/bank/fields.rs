@@ -2983,3 +2983,7 @@ pub fn extra_width(spec: &Spec) -> usize {
         _ => 0,
     }
 }
+
+#[cfg(test)]
+#[path = "coef_slot_tests.rs"]
+mod coef_slot_tests;

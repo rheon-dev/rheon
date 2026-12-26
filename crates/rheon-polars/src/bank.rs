@@ -4279,3 +4279,7 @@ mod smoothed_tests;
 
 #[cfg(test)]
 mod cap_asked_tests;
+
+#[cfg(test)]
+#[path = "bank/load_total_tests.rs"]
+mod load_total_tests;

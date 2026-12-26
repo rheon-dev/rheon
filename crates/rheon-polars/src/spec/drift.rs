@@ -854,3 +854,7 @@ impl Spec {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "drift_pins_tests.rs"]
+mod pins_tests;
