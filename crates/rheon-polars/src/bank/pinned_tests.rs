@@ -925,6 +925,16 @@ fn schema_72_bandit_keeps_released_defaults_on_load() {
         let (bytes_210, went_on_210) = saved(&[s_210]);
         let old_bytes = as_schema_72(&bytes_210);
         let mut loaded = Bank::load_bytes(&old_bytes, Some(std::slice::from_ref(&unset))).unwrap();
+        let notices = loaded.take_notices();
+        assert!(
+            notices.iter().any(|n| {
+                n.contains("the bandit's prior and width scaling stays at \"absolute\"")
+                    && n.contains("\"standardized\"")
+                    && !n.contains("bandit_scale")
+                    && !n.contains("Give ")
+            }),
+            "{label}: expected internal bandit scaling note without nonexistent keyword, got {notices:#?}"
+        );
         let resumed = fit(&mut loaded, &rows(SAVED_AT, MORE));
         assert!(
             same(&resumed, &went_on_210),
