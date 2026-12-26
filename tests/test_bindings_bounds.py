@@ -1,7 +1,12 @@
 """The compiled bindings at the edge of what they accept: an entry on
-float32's own bound, and lists of unequal lengths."""
+float32's own bound, lists of unequal lengths, a ridge no fit can take, and
+the memory a dataset is sized against."""
 
 from __future__ import annotations
+
+import math
+import os
+import sys
 
 import numpy as np
 import polars as pl
@@ -9,6 +14,7 @@ import pytest
 
 import rheon.polars as rp
 from rheon import _rheon as native
+from rheon import gram as pg
 
 TIER = "essential"
 
@@ -43,3 +49,36 @@ def test_float32s_smallest_normal_number_is_handed_over_and_one_below_is_not() -
 def test_a_special_function_refuses_lists_of_unequal_lengths(a: list[float], b: list[float]):
     with pytest.raises(ValueError, match="a, b and x have different lengths"):
         native.special_function("beta_inc", a, b, [0.25, 0.5])
+
+
+@pytest.mark.parametrize("ridge", [-1.0, math.inf, -math.inf, math.nan])
+def test_the_native_bounded_solve_refuses_a_ridge_no_fit_can_take(ridge: float) -> None:
+    """``rheon.gram.solve`` checks its ridge first; the native solve, reached
+    without that check, refuses the same values, wherever they stand."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=(50, 2))
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": x @ [0.3, 0.7]})
+    bank = rp.ModelBank([rp.spec.ewridge("r", targets=["y"], features=["x0", "x1"], lam=1.0)])
+    bank.fit_predict(df)
+    (g,) = bank.gram("r")
+    icept = g["columns"].index("intercept")
+    slots = [g["columns"].index(c) for c in ("x0", "x1")]
+
+    def solve(ridges: list[float]) -> tuple[bytearray, list[bool]]:
+        gin = pg._native_gram(np, g, icept)
+        return native.gram_qp_solve(gin, 0, slots, icept, ridges, False, [0.0] * 2, [1.0] * 2)
+
+    _, stopped_short = solve([0.0, 0.5])
+    assert stopped_short == [False, False]
+    with pytest.raises(ValueError, match="ridge must be finite and at least 0"):
+        solve([0.5, ridge])
+
+
+def test_the_memory_a_dataset_is_sized_against_is_this_machines() -> None:
+    """``lightgbm_dataset(in_memory="auto")`` holds the data when it fits the
+    memory available: more than the interpreter's own few megabytes, and no
+    more than the machine has."""
+    available = native.gbdt_available_memory()
+    assert available > 1 << 20
+    if sys.platform != "win32":
+        assert available <= os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
