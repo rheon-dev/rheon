@@ -126,6 +126,12 @@
    "run": 51349121879,
    "untested": 5
   },
+  "crates/rheon-core/src/glm/prox.rs": {
+   "failed": 69,
+   "head": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
+   "run": 51899079478,
+   "untested": 1632
+  },
   "crates/rheon-core/src/glm/refit.rs": {
    "failed": 69,
    "head": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
