@@ -1,0 +1,170 @@
+name: Py Rerun Missed and Held Sarima Mutants (Temp 2.3.0)
+
+# Temporary branch-only workflow on `py-mutants-230` (never merged to wave or
+# main; deleted after verdict artifacts are harvested) to finish:
+#   1. The 77 held sarima/est.rs mutants (is_constant, spreads, Shape delete-field)
+#      on the fixed Linux state_fixtures baseline (6ce0a389c).
+#   2. The final 3 rheon-py missed mutants (shard 3/12 x2, shard 10/12 x1),
+#      reusing the cached reach map (py-prepare-out from run 51931398067) so
+#      only tests/test_py_bindings_edges.py is baselined (~5 minutes total).
+on:
+  push:
+    branches: [py-mutants-230]
+
+permissions: {}
+
+concurrency:
+  group: py-mutants-tmp-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  UV_PYTHON: "3.12"
+  MUTANTS_MEMORY_MAX: 12G
+  MUTANTS_LIST_MEMORY_MAX: 4G
+  PROPTEST_RNG_SEED: "20261223"
+
+jobs:
+  hold-sarima:
+    name: held sarima/est.rs mutants (77)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: free disk and use a leaner linker
+        uses: ./.github/actions/linux-build-prep
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: mutants-changed
+          cache-on-failure: true
+      - name: install cargo-mutants and cargo-nextest
+        run: |
+          cargo install --locked cargo-mutants --version 27.1.0
+          cargo install --locked cargo-nextest --version 0.9.148
+      - name: run held sarima/est.rs mutants
+        env:
+          NEXTEST_PROFILE: mutants
+          PROPTEST_CASES: "32"
+          CARGO_INCREMENTAL: "1"
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP/mutants-tmp"
+          mkdir -p "$TMPDIR" baseline
+          filter=' in (is_constant|spreads)$|delete field (p|q|sp|sq) from struct Shape'
+          bash scripts/memory_scope.sh "$MUTANTS_LIST_MEMORY_MAX" -- \
+            timeout 10m cargo mutants --list -p rheon-core --file crates/rheon-core/src/sarima/est.rs -F "$filter" > listed.txt
+          echo "listed count: $(wc -l < listed.txt)"
+          test -s listed.txt
+          bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
+            cargo nextest archive --cargo-profile=mutants --package=rheon-core --tests \
+            --archive-file baseline/rheon-core.tar.zst
+          began=$(date +%s)
+          bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
+            cargo nextest run --archive-file baseline/rheon-core.tar.zst --workspace-remap "$PWD" \
+            --run-ignored=all --no-fail-fast
+          took=$(( $(date +%s) - began ))
+          timeout_s=$(( took * 5 > 60 ? took * 5 : 60 ))
+          echo "rheon-core baseline: ${took}s; mutant timeout: ${timeout_s}s"
+          python3 scripts/mutants_order.py listed.txt
+          set +e
+          bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
+            timeout --signal=INT --kill-after=2m 130m cargo mutants \
+            -p rheon-core --file crates/rheon-core/src/sarima/est.rs -F "$filter" \
+            --profile mutants --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
+            --baseline=skip --timeout "$timeout_s" -j 2 --output mutants-out
+          code=$?
+          set -e
+          mkdir -p mutants-out/mutants.out
+          cp listed.txt mutants-out/mutants.out/
+          bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
+            timeout 20m python3 scripts/mutants_clean_check.py mutants-out/mutants.out --archives baseline
+          python3 scripts/mutants_report.py mutants-out/mutants.out --expect-runs 1 \
+            --expected listed.txt --verdict verdict.json --fail-on-missed --fail-on-incomplete
+          case "$code" in 0|2|3|124|137) exit 0 ;; *) exit "$code" ;; esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: hold-sarima-verdict
+          path: |
+            mutants-out/mutants.out
+            verdict.json
+            listed.txt
+          if-no-files-found: ignore
+
+  py-rerun-missed:
+    name: rheon-py final 3 misses (shards 3 and 10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 447827b5f1a7aa71524e0fe8f9e21ad95d8cb2d9
+      - name: overlay binding edge tests, verdicts, and mutant tables from 6ce0a389c
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin 6ce0a389cfb52ca4e0437b529e4b451577e4a632
+          git checkout FETCH_HEAD -- \
+            tests/test_py_bindings_edges.py \
+            scripts/py_mutants_verdicts \
+            scripts/mutants_equivalent/rheon-py-lib.toml \
+            scripts/mutants_tolerated/rheon-py-lib.toml
+          git status --short
+      - name: free disk and use a leaner linker
+        uses: ./.github/actions/linux-build-prep
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10
+      - name: create pymut target directory for cache
+        run: mkdir -p target/py-mutants/target
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: pymut-230
+          workspaces: ". -> target/py-mutants/target"
+          cache-on-failure: true
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10
+        with:
+          enable-cache: true
+      - name: sync python environment and install cargo-mutants
+        run: |
+          uv sync --locked --no-install-project
+          cargo install --locked cargo-mutants --version 27.1.0
+      - name: download cached reach map and prebuilt binaries from run 51931398067
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: py-prepare-out
+          path: prep
+          run-id: 51931398067
+          github-token: ${{ github.token }}
+      - name: rerun final 3 missed mutants in shards 3 and 10
+        env:
+          CARGO_INCREMENTAL: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p target/py-mutants
+          gunzip -c prep/target/py-mutants/tests.json.gz > target/py-mutants/tests.json
+          cp -r prep/target/py-mutants/binaries target/py-mutants/binaries
+          find target/py-mutants/binaries -type f -exec chmod +x {} +
+          .venv/bin/python scripts/py_mutants.py run --work target/py-mutants --shard 3/12 --again missed --jobs 3
+          .venv/bin/python scripts/py_mutants.py run --work target/py-mutants --shard 10/12 --again missed --jobs 3
+          .venv/bin/python scripts/py_mutants.py report | tee report.txt
+          if grep -q '^missed:' report.txt; then
+            echo "Still have open missed mutants!"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: py-rerun-verdicts
+          path: |
+            scripts/py_mutants_verdicts/shard-3-of-12.jsonl
+            scripts/py_mutants_verdicts/shard-10-of-12.jsonl
+            report.txt
+          if-no-files-found: ignore
