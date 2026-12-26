@@ -222,3 +222,42 @@ A CHANGELOG line that has only arm64 figures says "on arm64"; one with both
 platforms gives both. The review's list of lines that named no platform
 (`rls`, `kalman`, `ew_cov`, `ewridge` in 1.6.0) is corrected in the
 CHANGELOG.
+
+## Cloud sessions and mutant waves (2026-12-25)
+
+Operational lessons from the 2026-12-23..25 cloud sessions (`vm/*`) and mutant waves:
+
+- **Diff against `--base <brief-sha>` on cloud branches.** When a cloud branch
+  bases on a wave ahead of `main`, default `scripts/quick.sh` diffs against
+  `main` and runs the whole wave; pass `--base <brief-sha>` so only the task's
+  changes are mapped.
+- **Keep coordination artifacts out of merges.** Before committing a merge of
+  a cloud or survivor branch, remove root working files (`BRIEF*`, `NEXT-*`,
+  `REVIEW*`, `ANSWER-*`, `EXCEPTION-*`, `TESTS-REVIEW*`, `*.patch`, prototype
+  scripts), inspect `git status` and the diff, and accept tests-only branches
+  (via `merge-surv.sh` or equivalent) only when they touch tests, mutant
+  lists, and `.claude/coord/survivors/`. Review every new `mutants_equivalent/`
+  and `mutants_tolerated/` entry for a real mathematical reason (no copied
+  arithmetic).
+- **Check `#[cfg(test)]` guards and stale calls after merges.** Resolving
+  conflicts in modules or test files can drop a closing brace or `#[cfg(test)]`
+  attribute (which also breaks `libm_audit`); inspect both sides, compile, and
+  run the touched crate's full `cargo test` and `clippy` after each group of
+  merges, since branches cut from `main` or an earlier wave may call changed
+  signatures.
+- **Survivor scope and log verification.** Never ignore "delete field"
+  mutants (`cargo-mutants` emits them too), and never hand library code fixes
+  to a tests-only survivor session. Never pass a second filter after `--` to
+  `cargo test` (cargo refuses the invocation and every mutant reads as
+  "caught"): verify mutant logs and prove a sample against failing/passing runs.
+  For `rheon-py` mutation testing on Linux (`/proc`), use a test reach map
+  (`tests.json`) and a resumable sharded runner rather than running the full
+  Python suite per mutant.
+- **Separate worktrees for chained batches; build binaries once.** When handing
+  a new batch to a session whose final checks still run, tell it to work in a
+  separate worktree beside them. Locally and in CI, pre-build Cargo test
+  binaries once before launching pytest workers (`tests/cargo_build.py` /
+  `RHEON_TEST_BINARIES`) and keep `OMP_WAIT_POLICY=PASSIVE` (`tests/conftest.py`)
+  so OpenMP threads sleep instead of spinning during parallel GBDT runs; run a
+  non-`--release` wheel build against the Python suite before a release to
+  exercise `debug_assert!`s.
