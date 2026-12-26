@@ -458,20 +458,20 @@ fn the_running_gate_reads_the_standard_errors_and_the_pair() {
     run.sigma2 = 4.0;
     run.v = 8.0;
     run.v2 = Some(2.0);
-    // Mean 1, mean square 4: with no constant beside it, a size of 2.
-    run.xm = vec![1.0, 4.0];
-    // n = 32, se = sqrt(4 · 1/2 / 32) · 2 / 2 = 0.25.
     let mut work = Work::default();
-    assert_eq!(run.gate(&shape, 0.25 + 1e-12, &mut work), None);
-    assert_eq!(
-        run.gate(&shape, 0.25 - 1e-12, &mut work),
-        Some(SarimaWait::NotIdentified)
-    );
-    // A constant regressor is read in its root mean square.
-    run.xm = vec![3.0, 9.0];
-    // se = sqrt(1/16) · 3 / 2 = 0.375.
-    assert_eq!(run.gate(&shape, 0.375 + 1e-12, &mut work), None);
-    assert!(run.gate(&shape, 0.375 - 1e-12, &mut work).is_some());
+    // n = 32. Mean 0, mean square 1: sqrt(1 / (2 · 32)) = 0.125, whatever
+    // sigma2. A size of 2 or 3, past the sqrt(2) the filter passes: 1 /
+    // sqrt(32), at a mean under the size and at a constant's.
+    let most = 32f64.sqrt().recip();
+    for (xm, se) in [([0.0, 1.0], 0.125), ([1.0, 4.0], most), ([3.0, 9.0], most)] {
+        run.xm = xm.to_vec();
+        assert_eq!(run.gate(&shape, se + 1e-12, &mut work), None, "{xm:?}");
+        assert_eq!(
+            run.gate(&shape, se - 1e-12, &mut work),
+            Some(SarimaWait::NotIdentified),
+            "{xm:?}"
+        );
+    }
     for (what, spoil) in [
         ("no weight", (0.0, 2.0, 4.0)),
         ("no sum of squares", (8.0, 0.0, 4.0)),
@@ -676,11 +676,10 @@ fn a_failed_start_is_tried_again_on_its_schedule() {
     }
 }
 
-/// A varying regressor alone, its mean away from 0: its coefficient is a
-/// level's too, and its standard error is in its root mean square, not its
-/// standard deviation.
+/// A regressor alone with no polynomial, its mean away from 0: what its
+/// rows leave of its coefficient, read in its own size, is `1 / sqrt(n)`.
 #[test]
-fn a_lone_regressors_standard_error_is_in_its_root_mean_square() {
+fn a_lone_regressors_standard_error_is_one_over_the_root_of_the_rows() {
     let shape = shape(1, 0, 0, 0, 0);
     let mut s = 8;
     let (mut buf, mut x) = (Buffer::default(), Vec::new());
@@ -692,10 +691,9 @@ fn a_lone_regressors_standard_error_is_in_its_root_mean_square() {
     let Ok(a) = fit(&shape, &buf, 1e9, 1) else {
         panic!("no start at a loose bound");
     };
-    let n = x.len() as f64;
-    let square = x.iter().map(|v| v * v).sum::<f64>() / n;
-    let info = square / a.sigma2;
-    let se = (1.0 / info / n).sqrt() * square.sqrt() / a.sigma2.sqrt();
+    let square = x.iter().map(|v| v * v).sum::<f64>() / 90.0;
+    assert!((a.rp[0] - square).abs() < 1e-12 * square);
+    let se = 90f64.sqrt().recip();
     let at = |bound: f64| fit(&shape, &buf, bound, 1).map(|_| ());
     assert_eq!(at(se * (1.0 + 1e-6)), Ok(()));
     assert_eq!(at(se * (1.0 - 1e-6)), Err(SarimaWait::NotIdentified));
