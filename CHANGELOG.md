@@ -4546,11 +4546,12 @@ functions or window operators, outside the `Moves:` grammar.
   `/usr/bin/time -l` less a run that only builds the frame, two runs each:
   about 11,700 a row undecayed, 12,200 decayed), for the decay's factor,
   the decayed weights, the region check of each candidate step and the
-  running gate's Cholesky factor and inverse of `R`. With features and none
-  of them constant, the gate's reading of the level they carry (PLAN 1133)
-  is 160 of them at one feature, 390 at three and 1,100 at seven (an AR(1)
-  in the core, a release build on x86-64, counted by cachegrind over 10,000
-  rows: 6,270, 9,950 and 23,550 a row). The undecayed path
+  running gate's Cholesky factor and inverse of `R`. With features, the
+  gate's reading of the level and of each coefficient (PLAN 1133) is 300 of
+  them at one feature, 670 at three and 1,960 at seven, 5% to 9% (an AR(1)
+  in the core, a release build on x86-64, counted by callgrind over 10,000
+  rows: 5,890, 9,360 and 22,750 a row); without a decay it is read at the
+  start alone and costs a row nothing. The undecayed path
   costs about 200 instructions a row more (below).
 - **`sarima` costs about 200 instructions a row more on its undecayed
   path** (+2.7%: 7,610 to 7,817 a row on arm64, the instructions retired by
