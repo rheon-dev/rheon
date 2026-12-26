@@ -4,7 +4,7 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
     name: "sgt_classifier_softmax",
     variant: "SgtClassifier",
     schema: 76,
-    writer: "linux-x86_64",
+    writer: "macos-aarch64",
     state: "\
         82ae736368656d615f76657273696f6e4ca56d6f64656c81ad536774436c617373696669657284a36366678daa6e5f66\
         6561747572657302a96e5f636c617373657303a564656c7461cb3f847ae147ae147bac67726163655f706572696f64cb\

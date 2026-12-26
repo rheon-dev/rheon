@@ -2796,6 +2796,8 @@ mod holt_by_rows;
 mod kalman_discount;
 #[path = "state_fixtures_parts/knn.rs"]
 mod knn;
+#[path = "state_fixtures_parts/level_buckets.rs"]
+mod level_buckets;
 #[path = "state_fixtures_parts/own_size_forms.rs"]
 mod own_size_forms;
 #[path = "state_fixtures_parts/realized_bv.rs"]
@@ -4036,8 +4038,9 @@ fn regenerate_when_asked() {
 
 /// Where `got` is not `want` field for field -- the same map keys in the
 /// same order, the same array lengths, every value but a float equal, and
-/// each float within `bound` by [`agree`], or a sketch half's weight below
-/// its median by [`weight_below::agrees`] -- the first place it is not:
+/// each float within `bound` by [`agree`], a sketch half's weight below
+/// its median by [`weight_below::agrees`], or a `LevelSketch` half's buckets
+/// by [`level_buckets::difference`] -- the first place it is not:
 /// [`same_but_floats`] as a finding rather than a panic.
 fn first_difference(got: &rmpv::Value, want: &rmpv::Value, bound: f64, at: &str) -> Option<String> {
     use rmpv::Value as V;
@@ -4050,6 +4053,11 @@ fn first_difference(got: &rmpv::Value, want: &rmpv::Value, bound: f64, at: &str)
                 if gk == wk {
                     if bound > 0.0 && weight_below::agrees(gk, g, w) {
                         return None;
+                    }
+                    if bound > 0.0
+                        && let Some(diff) = level_buckets::difference(at, gk, gv, wv, w, bound)
+                    {
+                        return diff;
                     }
                     first_difference(gv, wv, bound, &format!("{at}.{gk}"))
                 } else {

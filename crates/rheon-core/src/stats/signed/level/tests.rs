@@ -383,3 +383,180 @@ fn a_sketch_is_bounded() {
     wide.neg.buckets.push(1.0);
     assert!(!wide.has_shape(), "a bucket past the band");
 }
+
+/// Ulp-level perturbations to a shift `by` and `exp2` decays amplify by
+/// `W / Δx` on individual shifted buckets (exceeding `1e-12 * (1 + |w_i|)` in
+/// unscaled stored weights), yet cancel across shared edges so every bucket
+/// and cumulative CDF stays well within `1e-12 * total` and every
+/// [`LevelSketch::off`] read moves only by `O(δby) ~ 1e-15` (parallel to
+/// `signed::tests::a_last_bit_of_the_decay_moves_no_read`).
+#[test]
+fn a_last_bit_of_the_shift_or_decay_moves_buckets_not_reads() {
+    // Part 1: exact single-shift geometry of `∂w / ∂by = ±W / Δx` vs `O(δby)` reads.
+    let anchor = 0.06;
+    let mut a = LevelSketch::new(anchor, anchor);
+    for _ in 0..6 {
+        a.age(0.5); // scale = 1/64 so stored weights are 64x real weights
+    }
+    // Place a concentrated bucket `[anchor, anchor * 33/32]` (width Δx = anchor / 32)
+    // of stored weight `W = 64.0`, plus background mass on both halves (`pos.total ~ 448`).
+    let dx = anchor / 32.0;
+    let w_concentrated = 64.0;
+    a.add(anchor * (1.0 + 0.5 / 32.0), 1.0);
+    for k in 1..=6 {
+        let v = anchor * (1.0 + f64::from(k) * 0.25);
+        a.add(v, 1.0);
+        a.add(-v, 0.5);
+    }
+    let b = a.clone();
+    let by = 0.02;
+    let d_by = 1e-15;
+    let ma = a.moved(by);
+    let mb = b.moved(by + d_by);
+    assert_eq!(ma.pos.lo, mb.pos.lo);
+    assert_eq!(ma.pos.buckets.len(), mb.pos.buckets.len());
+    assert_eq!(ma.neg.lo, mb.neg.lo);
+    assert_eq!(ma.neg.buckets.len(), mb.neg.buckets.len());
+
+    let expected_slope_delta = (w_concentrated / dx) * d_by;
+    let mut max_raw = 0.0_f64;
+    let mut exceeded_elem = false;
+    let mut max_rel_total = 0.0_f64;
+    let mut max_cdf_rel_total = 0.0_f64;
+    for (sa, sb) in [(&ma.neg, &mb.neg), (&ma.pos, &mb.pos)] {
+        let (mut cum_a, mut cum_b) = (0.0, 0.0);
+        for (&wa, &wb) in sa.buckets.iter().zip(&sb.buckets) {
+            let diff = (wa - wb).abs();
+            max_raw = max_raw.max(diff);
+            if diff > 1e-12 * (1.0 + wa.abs()) {
+                exceeded_elem = true;
+            }
+            max_rel_total = max_rel_total.max(diff / sa.total);
+            cum_a += wa;
+            cum_b += wb;
+            max_cdf_rel_total = max_cdf_rel_total.max((cum_a - cum_b).abs() / sa.total);
+        }
+        assert!(
+            (cum_a - cum_b).abs() < 1e-14 * sa.total,
+            "edge sloshing must cancel in total mass: {:e}",
+            (cum_a - cum_b).abs() / sa.total
+        );
+    }
+    assert!(
+        exceeded_elem,
+        "expected raw bucket swing past 1e-12*(1+|w|), got max_raw={max_raw:e}"
+    );
+    assert!(
+        max_raw > 0.5 * expected_slope_delta && max_raw < 2.0 * expected_slope_delta,
+        "max_raw={max_raw:e} vs analytical (W/Δx)*δby={expected_slope_delta:e}"
+    );
+    assert!(
+        max_rel_total < 2e-13,
+        "per-bucket diff / total = {max_rel_total:e}"
+    );
+    assert!(
+        max_cdf_rel_total < 2e-13,
+        "cumulative CDF diff / total = {max_cdf_rel_total:e}"
+    );
+
+    let per_row = 0.02;
+    let mut active_reads = 0usize;
+    let mut max_read_diff = 0.0_f64;
+    for &c in &[-0.12, -0.05, 0.0, 0.05, 0.12] {
+        for &tau in &[0.1, 0.25, 0.5, 0.75, 0.9] {
+            let h = half(per_row, tau);
+            let da = share(&ma, c) - tau;
+            if da.abs() <= h + 1e-3 {
+                continue;
+            }
+            let kept = |d: f64| if d.abs() > h { 1.0 } else { 0.0 };
+            let ra = ma.off(c, tau, per_row, kept);
+            let rb = mb.off(c, tau, per_row, kept);
+            assert!(ra != 0.0 && rb != 0.0);
+            active_reads += 1;
+            max_read_diff = max_read_diff.max((ra - rb).abs());
+        }
+    }
+    assert!(active_reads >= 10, "active_reads={active_reads}");
+    assert!(
+        max_read_diff <= 5.0 * d_by,
+        "read diff {max_read_diff:e} should stay O(δby) = O({d_by:e}), not raw bucket swing {max_raw:e}"
+    );
+
+    // Part 2: streaming decays (±1 ulp on `exp2`) plus repeated `O(1e-15)`
+    // shifts, matching how `online_bagging_quantile` drives `LevelSketch`.
+    let mut s = 0x517c_c1b7_2722_0a95_u64;
+    let mut sa = LevelSketch::new(anchor, anchor);
+    let mut sb = sa.clone();
+    let mut stream_exceeded = 0usize;
+    let mut stream_worst_bucket = 0.0_f64;
+    let mut stream_worst_cdf = 0.0_f64;
+    let mut stream_worst_read = 0.0_f64;
+    let mut stream_reads = 0usize;
+    for i in 1..=180usize {
+        let d = 1.0 + f64::from((i % 4) as u32);
+        let lam = (-d / 10.0).exp2();
+        let lam_b = match i % 3 {
+            0 => lam.next_up(),
+            1 => lam.next_down(),
+            _ => lam,
+        };
+        sa.age(lam);
+        sb.age(lam_b.min(1.0));
+        let v = anchor * (3.0 * (lcg(&mut s) - 0.5));
+        let w = 0.5 + 2.0 * lcg(&mut s);
+        sa.add(v, w);
+        sb.add(v, w);
+        if i >= 60 && i % 20 == 0 {
+            let shift = 0.03 * (lcg(&mut s) - 0.5);
+            let eps = if i % 40 == 0 { 1.5e-16 } else { -1.5e-16 };
+            sa.shift(shift);
+            sb.shift(shift + eps);
+            for (ha, hb) in [(&sa.neg, &sb.neg), (&sa.pos, &sb.pos)] {
+                if ha.total > 0.0 && ha.lo == hb.lo && ha.buckets.len() == hb.buckets.len() {
+                    let (mut cum_a, mut cum_b) = (0.0, 0.0);
+                    for (&wa, &wb) in ha.buckets.iter().zip(&hb.buckets) {
+                        let diff = (wa - wb).abs();
+                        if diff > 1e-12 * (1.0 + wa.abs()) {
+                            stream_exceeded += 1;
+                        }
+                        stream_worst_bucket = stream_worst_bucket.max(diff / ha.total);
+                        cum_a += wa;
+                        cum_b += wb;
+                        stream_worst_cdf = stream_worst_cdf.max((cum_a - cum_b).abs() / ha.total);
+                    }
+                }
+            }
+            for &c in &[-0.08, 0.0, 0.08] {
+                for &tau in &[0.2, 0.5, 0.8] {
+                    let h = half(per_row, tau);
+                    if (share(&sa, c) - tau).abs() <= h + 1e-3 {
+                        continue;
+                    }
+                    let kept = |d: f64| if d.abs() > h { 1.0 } else { 0.0 };
+                    let ra = sa.off(c, tau, per_row, kept);
+                    let rb = sb.off(c, tau, per_row, kept);
+                    stream_reads += 1;
+                    stream_worst_read = stream_worst_read.max((ra - rb).abs());
+                }
+            }
+        }
+    }
+    assert!(
+        stream_exceeded > 0,
+        "streaming shifts should trigger raw bucket swings past 1e-12*(1+|w|)"
+    );
+    assert!(
+        stream_worst_bucket < 1e-12,
+        "stream_worst_bucket={stream_worst_bucket:e}"
+    );
+    assert!(
+        stream_worst_cdf < 1e-12,
+        "stream_worst_cdf={stream_worst_cdf:e}"
+    );
+    assert!(stream_reads >= 20, "stream_reads={stream_reads}");
+    assert!(
+        stream_worst_read < 1e-14,
+        "stream_worst_read={stream_worst_read:e}"
+    );
+}

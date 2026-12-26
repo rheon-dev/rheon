@@ -4,7 +4,7 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
     name: "online_bagging_regressor_kish",
     variant: "OnlineBaggingRegressor",
     schema: 76,
-    writer: "linux-x86_64",
+    writer: "macos-aarch64",
     state: "\
         82ae736368656d615f76657273696f6e4ca56d6f64656c81b64f6e6c696e6542616767696e67526567726573736f728a\
         a36366678fa96e5f7461726765747302a86e5f6d6f64656c7303a66d6574686f64a36f7a61ac6c616d6264615f76616c\

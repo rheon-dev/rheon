@@ -4,7 +4,7 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
     name: "online_boosting_kish",
     variant: "OnlineBoostingClassifier",
     schema: 76,
-    writer: "linux-x86_64",
+    writer: "macos-aarch64",
     state: "\
         82ae736368656d615f76657273696f6e4ca56d6f64656c81b84f6e6c696e65426f6f7374696e67436c61737369666965\
         728fa36366678fa96e5f636c617373657303a86e5f6d6f64656c7304a66d6574686f64a36f7a61ab6572726f725f626f\
@@ -127,7 +127,7 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
         832ca3ff8de24697cb3f8c22ab730935cccb3f8bfa8c45737184cb3f8bd04a3f0802a4cb3f8b77a23b15f2edcb3f8ab8\
         df4d107a14cb3f8914d6ce0f5423cb3f85867fe7e4b2d697cb3f8e27f8a15fd377cb3f8e2850bc98b274cb3f8e204f7d\
         cbc5dbcb3f8e00267a354aedcb3f8d8a86327cd95dcb3f8c0196e4b1fb93cb3f87af2cec0f502f97cb3f891d6983ef54\
-        edcb3f8a088ffa4d41d2cb3f8ad74fb9fe21accb3f8c3c54973d8018cb3f8e33eb2dd2c6bdcb3f8f4fa02dad82bacb3f\
+        edcb3f8a088ffa4d41d2cb3f8ad74fb9fe21abcb3f8c3c54973d8018cb3f8e33eb2dd2c6bdcb3f8f4fa02dad82bacb3f\
         8b1dea9aeba61797cb3f7e17d81aebc9c2cb3f80a9f1dd802191cb3f823e534447599acb3f854dba7fffd7dbcb3f8a98\
         55bf3911f6cb3f9027a3c08ade10cb3f8d8c40cfb9871897cb3f696755ed8d5fa2cb3f6de4e0d16aad90cb3f71c59b49\
         d24b40cb3f78d983aa304e0ccb3f84d3509c87e7a8cb3f90bbcfb98cba4acb3f904e0e34f3024a97cb3f64b5cd8e0fd1\

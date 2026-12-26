@@ -4,7 +4,7 @@ pub const FIXTURE: crate::cases::Fixture = crate::cases::Fixture {
     name: "multinomial_no_intercept_kish",
     variant: "Multinomial",
     schema: 76,
-    writer: "linux-x86_64",
+    writer: "macos-aarch64",
     state: "\
         82ae736368656d615f76657273696f6e4ca56d6f64656c81ab4d756c74696e6f6d69616cde0011a363666787aa6e5f66\
         6561747572657302a96e5f636c617373657303ad6669745f696e74657263657074c2a5646563617981a848616c666c69\
