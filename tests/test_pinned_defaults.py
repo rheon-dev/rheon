@@ -246,6 +246,7 @@ def _fixture_bytes(rel_path: str) -> bytes:
 
 def _all_spec_keywords() -> set[str]:
     """Every keyword accepted by any ``rheon.spec`` builder or common kwargs."""
+    import contextlib
     import inspect
 
     import rheon._kwargs as kw
@@ -254,10 +255,8 @@ def _all_spec_keywords() -> set[str]:
     for name in dir(rheon.spec):
         obj = getattr(rheon.spec, name)
         if callable(obj):
-            try:
+            with contextlib.suppress(TypeError, ValueError):
                 names.update(inspect.signature(obj).parameters.keys())
-            except (TypeError, ValueError):
-                pass
     for name in dir(kw):
         ann = getattr(getattr(kw, name), "__annotations__", None)
         if isinstance(ann, dict):

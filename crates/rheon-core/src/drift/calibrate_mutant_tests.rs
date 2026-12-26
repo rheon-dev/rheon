@@ -308,8 +308,13 @@ fn large_roots_near_cap_boundary_are_found() {
             "c={c} delta={delta}: got {got:e} want {want:e}"
         );
     }
-    // Uncapped with huge delta that overflows `2 * (mu_c + delta)` returns None.
+    // Uncapped with huge delta: overflows `f64::MAX` -> None; exact `f64::MAX` root -> Some.
     assert_eq!(page_hinkley_wald_exponent(f64::INFINITY, 1e308), None);
+    let mu_inf = page_hinkley_capped_mean(f64::INFINITY);
+    assert_eq!(
+        page_hinkley_wald_exponent(f64::INFINITY, 0.5 * f64::MAX - mu_inf),
+        Some(f64::MAX)
+    );
 }
 
 /// PLAN 1058: small `delta` (down to `1e-80`) and tiny `cap` are free of
@@ -321,12 +326,12 @@ fn small_delta_and_seam_roots_are_cancellation_free() {
     for &(c, delta, want, tol) in &[
         (4.0, 1e-4, 5.504_752_131_158_537e-4, 1e-13),
         (4.0, 1e-8, 5.505_356_927_578_406e-8, 1e-13),
-        (4.0, 1e-10, 5.505_356_987_468_130e-10, 1e-13),
+        (4.0, 1e-10, 5.505_356_987_468_13e-10, 1e-13),
         (4.0, 1e-12, 5.505_356_988_067_027e-12, 1e-13),
         (4.0, 1e-50, 5.505_356_988_073_076e-50, 1e-13),
         (4.0, 1e-200, 5.505_356_988_073_076e-200, 1e-13),
         (0.700_794_5, 2.085_497_5e-9, 7.736_489_510_336_362e-8, 1e-13),
-        (f64::INFINITY, 1e-4, 5.503_271_064_397_740e-4, 1e-13),
+        (f64::INFINITY, 1e-4, 5.503_271_064_397_74e-4, 1e-13),
         (f64::INFINITY, 1e-10, 5.503_876_787_162_405e-10, 1e-13),
         (f64::INFINITY, 1e-50, 5.503_876_787_768_217e-50, 1e-13),
         (f64::INFINITY, 50.0, 1.015_821_220_906_854e2, 1e-13),

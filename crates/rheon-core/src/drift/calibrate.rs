@@ -296,7 +296,7 @@ pub fn page_hinkley_wald_exponent(cap: f64, delta: f64) -> Option<f64> {
         f64::INFINITY
     };
     let g = |t: f64| page_hinkley_log_mgf_over_theta(t, cap, delta, mu_c, cap_m_mu);
-    if !(g(f64::MAX) >= 0.0) {
+    if g(f64::MAX) < 0.0 {
         return None;
     }
     // Positive finite IEEE-754 floats are order-isomorphic to their `u64` bits:
