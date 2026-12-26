@@ -116,26 +116,162 @@ pub fn page_hinkley_capped_mean(cap: f64) -> f64 {
     }
 }
 
-/// `ln E[exp(theta * min(|Z|, cap))] - theta * (mu_c + delta)` for `theta > 0`,
-/// computed in log-space with `erfcx` so no intermediate overflows.
-fn page_hinkley_log_mgf_shifted(theta: f64, cap: f64, delta: f64, mu_c: f64) -> f64 {
-    let log_mgf = if cap.is_infinite() {
-        0.5 * theta * theta + libm::log(2.0 - libm::erfc(theta / SQRT_2))
-    } else if theta <= cap {
+/// Positive half of the 32-point Gauss-Legendre nodes and weights on `[-1, 1]`,
+/// rounded from 50-digit arithmetic (used by [`q_finite`]).
+const GL32_HALF: [(f64, f64); 16] = [
+    (0.048_307_665_687_738_32, 0.096_540_088_514_727_8),
+    (0.144_471_961_582_796_5, 0.095_638_720_079_274_86),
+    (0.239_287_362_252_137_06, 0.093_844_399_080_804_57),
+    (0.331_868_602_282_127_67, 0.091_173_878_695_763_89),
+    (0.421_351_276_130_635_33, 0.087_652_093_004_403_81),
+    (0.506_899_908_932_229_4, 0.083_311_924_226_946_75),
+    (0.587_715_757_240_762_3, 0.078_193_895_787_070_31),
+    (0.663_044_266_930_215_2, 0.072_345_794_108_848_5),
+    (0.732_182_118_740_289_7, 0.065_822_222_776_361_85),
+    (0.794_483_795_967_942_4, 0.058_684_093_478_535_544),
+    (0.849_367_613_732_57, 0.050_998_059_262_376_175),
+    (0.896_321_155_766_052_1, 0.042_835_898_022_226_68),
+    (0.934_906_075_937_739_7, 0.034_273_862_913_021_43),
+    (0.964_762_255_587_506_4, 0.025_392_065_309_262_06),
+    (0.985_611_511_545_268_4, 0.016_274_394_730_905_67),
+    (0.997_263_861_849_481_6, 0.007_018_610_009_470_096),
+];
+
+/// `(exp(u) - 1 - u) / u^2 > 0` for all finite `u`, free of cancellation near 0.
+fn psi(u: f64) -> f64 {
+    if u.abs() <= 0.5 {
+        let mut s = 1.0;
+        for denom in (3..=15usize).rev() {
+            s = 1.0 + s * (u / denom as f64);
+        }
+        0.5 * s
+    } else {
+        (libm::expm1(u) - u) / (u * u)
+    }
+}
+
+/// `cap - E[min(|Z|, cap)]` for finite `cap > 0`, free of cancellation for
+/// small `cap` (PLAN 1058).
+fn cap_minus_mu(cap: f64) -> f64 {
+    let sqrt_2_over_pi = libm::sqrt(2.0 / PI);
+    if cap <= 1.0 {
+        let c2 = cap * cap;
+        let mut term = c2;
+        let mut total = 0.0;
+        for n in 0..16usize {
+            let m = (2 * n + 1) as f64;
+            total += term / (m * (m + 1.0));
+            term *= -0.5 * c2 / (n + 1) as f64;
+        }
+        sqrt_2_over_pi * total
+    } else {
+        cap * libm::erf(cap / SQRT_2) - sqrt_2_over_pi * (-libm::expm1(-0.5 * cap * cap))
+    }
+}
+
+/// `(E[exp(theta * (min(|Z|, cap) - mu_c))] - 1) / theta^2`, strictly positive
+/// everywhere and cancellation-free as `theta -> 0` (PLAN 1058).
+fn q_finite(theta: f64, cap: f64, mu_c: f64, cap_m_mu: f64) -> f64 {
+    let b = cap.min(10.0);
+    let half_b = 0.5 * b;
+    let mut sum = 0.0;
+    for &(x, w) in &GL32_HALF {
+        for z in [half_b * (1.0 - x), half_b * (1.0 + x)] {
+            let diff = if cap <= 1.0 {
+                cap_m_mu - (cap - z)
+            } else {
+                z - mu_c
+            };
+            sum += w * diff * diff * psi(theta * diff) * libm::exp(-0.5 * z * z);
+        }
+    }
+    let integral = libm::sqrt(2.0 / PI) * half_b * sum;
+    let tail_prob = libm::erfc(cap / SQRT_2);
+    let tail = if tail_prob > 0.0 {
+        cap_m_mu * cap_m_mu * psi(theta * cap_m_mu) * tail_prob
+    } else {
+        0.0
+    };
+    integral + tail
+}
+
+/// `(ln E[exp(theta * (|Z| - sqrt(2/pi)))]) / theta^2` for `0 < theta <= 0.25`,
+/// free of cancellation as `theta -> 0` (PLAN 1058).
+fn q_inf(theta: f64) -> f64 {
+    let s = libm::sqrt(2.0 / PI);
+    let t2 = 0.5 * theta * theta;
+    let mut term = 1.0;
+    let mut a = 0.0;
+    for n in 1..11usize {
+        term /= n as f64;
+        a += term / (2 * n + 1) as f64;
+        term *= -t2;
+    }
+    let e_over_t = s * (1.0 - t2 * a);
+    let e = e_over_t * theta;
+    let mut log_series = 0.0;
+    let mut p = 1.0;
+    for k in 0..24usize {
+        log_series += p / (k + 2) as f64;
+        p *= -e;
+    }
+    0.5 - e_over_t * e_over_t * log_series - 0.5 * s * theta * a
+}
+
+/// `(ln E[exp(theta * min(|Z|, cap))] - theta * (mu_c + delta)) / theta` for
+/// `theta > 0`, strictly increasing in `theta` and free of catastrophic
+/// cancellation both as `theta -> 0` (small `delta`, PLAN 1058) and as
+/// `theta -> +inf` (tiny `cap - mu_c - delta`, PLAN 1002).
+fn page_hinkley_log_mgf_over_theta(
+    theta: f64,
+    cap: f64,
+    delta: f64,
+    mu_c: f64,
+    cap_m_mu: f64,
+) -> f64 {
+    if cap.is_infinite() {
+        if theta <= 0.25 {
+            return theta * q_inf(theta) - delta;
+        }
+        return 0.5 * theta + libm::log1p(libm::erf(theta / SQRT_2)) / theta - (mu_c + delta);
+    }
+    if theta * cap.min(10.0) <= 1.0 {
+        let q = q_finite(theta, cap, mu_c, cap_m_mu);
+        let w = theta * theta * q;
+        let ratio = if w > 0.0 { libm::log1p(w) / w } else { 1.0 };
+        return theta * q * ratio - delta;
+    }
+    if theta <= cap {
         let d = cap - theta;
-        let shift = 0.5 * theta * theta;
         let e_d = libm::exp(-0.5 * d * d);
-        let e_t = libm::exp(-shift);
+        let e_t = libm::exp(-0.5 * theta * theta);
         let inner = 2.0 - e_d * erfcx_portable(d / SQRT_2) - e_t * erfcx_portable(theta / SQRT_2)
             + e_d * erfcx_portable(cap / SQRT_2);
-        shift + libm::log(inner)
+        return 0.5 * theta + libm::log(inner) / theta - (mu_c + delta);
+    }
+    let gap = cap_m_mu - delta;
+    if cap <= 1.0 {
+        let t = -libm::erf(cap / SQRT_2)
+            + libm::exp(-0.5 * cap * cap) * erfcx_portable((theta - cap) / SQRT_2)
+            - libm::exp(-theta * cap) * erfcx_portable(theta / SQRT_2);
+        gap + libm::log1p(t) / theta
     } else {
-        let shift = theta * cap - 0.5 * cap * cap;
+        let shift = cap * (theta - 0.5 * cap);
         let inner = erfcx_portable((theta - cap) / SQRT_2) + erfcx_portable(cap / SQRT_2)
             - libm::exp(-shift) * erfcx_portable(theta / SQRT_2);
-        shift + libm::log(inner)
+        gap - 0.5 * cap * (cap / theta) + libm::log(inner) / theta
+    }
+}
+
+/// `ln E[exp(theta * min(|Z|, cap))] - theta * (mu_c + delta)` for `theta > 0`.
+#[cfg(test)]
+fn page_hinkley_log_mgf_shifted(theta: f64, cap: f64, delta: f64, mu_c: f64) -> f64 {
+    let cap_m_mu = if cap.is_finite() {
+        cap_minus_mu(cap)
+    } else {
+        f64::INFINITY
     };
-    log_mgf - theta * (mu_c + delta)
+    theta * page_hinkley_log_mgf_over_theta(theta, cap, delta, mu_c, cap_m_mu)
 }
 
 /// Unique positive Wald root `θ* > 0` of
@@ -143,58 +279,40 @@ fn page_hinkley_log_mgf_shifted(theta: f64, cap: f64, delta: f64, mu_c: f64) -> 
 /// `Z ~ N(0, 1)`.
 ///
 /// Returns `None` when no positive root exists: `delta <= 0`, `cap <= 0`,
-/// non-finite `delta`, `cap` NaN, or `cap <= E[min(|Z|, cap)] + delta` (where
-/// no single increment can ever be positive).
+/// non-finite `delta`, `cap` NaN, `cap <= E[min(|Z|, cap)] + delta` (where no
+/// single increment can ever be positive), or the root overflows `f64`.
 pub fn page_hinkley_wald_exponent(cap: f64, delta: f64) -> Option<f64> {
     if !delta.is_finite() || delta <= 0.0 || cap.is_nan() || cap <= 0.0 {
         return None;
     }
     let mu_c = page_hinkley_capped_mean(cap);
-    if cap.is_finite() && cap <= mu_c + delta {
-        return None;
-    }
-    let f = |t: f64| page_hinkley_log_mgf_shifted(t, cap, delta, mu_c);
-
-    // Bracket: f(0) = 0, f'(0) = -delta < 0, strictly convex, f(+inf) = +inf.
-    let mut hi = 1.0f64;
-    let mut lo: f64;
-    if f(hi) >= 0.0 {
-        lo = 0.5 * hi;
-        let mut steps = 0;
-        while f(lo) >= 0.0 {
-            hi = lo;
-            lo *= 0.5;
-            steps += 1;
-            if steps > 100 || lo < 1e-12 {
-                return None;
-            }
+    let cap_m_mu = if cap.is_finite() {
+        let cmm = cap_minus_mu(cap);
+        if cmm <= delta {
+            return None;
         }
+        cmm
     } else {
-        lo = hi;
-        hi *= 2.0;
-        let mut steps = 0;
-        while f(hi) < 0.0 {
-            lo = hi;
-            hi *= 2.0;
-            steps += 1;
-            if steps > 60 || hi > 1e12 {
-                return None;
-            }
-        }
-    }
-    if !f(lo).is_finite() || !f(hi).is_finite() {
+        f64::INFINITY
+    };
+    let g = |t: f64| page_hinkley_log_mgf_over_theta(t, cap, delta, mu_c, cap_m_mu);
+    if !(g(f64::MAX) >= 0.0) {
         return None;
     }
-    for _ in 0..80 {
-        let mid = 0.5 * (lo + hi);
-        if f(mid) < 0.0 {
+    // Positive finite IEEE-754 floats are order-isomorphic to their `u64` bits:
+    // bisecting bits spans the full `f64` dynamic range and reaches 1 ULP in
+    // 63 evaluations, with `g(0+) = -delta < 0 <= g(f64::MAX)`.
+    let mut lo: u64 = 0;
+    let mut hi: u64 = f64::MAX.to_bits();
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if g(f64::from_bits(mid)) < 0.0 {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    let root = 0.5 * (lo + hi);
-    (root.is_finite() && root > 0.0).then_some(root)
+    Some(f64::from_bits(hi))
 }
 
 /// Page-Hinkley threshold for a target per-row Gaussian false-alarm rate

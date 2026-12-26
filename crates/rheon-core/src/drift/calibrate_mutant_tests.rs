@@ -282,15 +282,150 @@ fn a_cap_below_the_tolerance_has_no_root_however_small() {
     );
 }
 
-/// The search gives up once its doubling from 1 passes `1e12`.
+/// PLAN 1002: roots near the upper boundary `cap - mu_c` (even past `1e12`)
+/// are found accurately instead of returning `None`; only genuine overflow
+/// past `f64::MAX` returns `None`.
 #[test]
-fn the_root_search_gives_up_past_the_largest_bracket() {
-    for (c, delta) in [
-        (0.5623413251903491, 0.12293434076065021),
-        (1.0, 0.3687463803720072),
+fn large_roots_near_cap_boundary_are_found() {
+    // 200-digit mpmath ground truth:
+    // (0.5623413251903491, 0.12293434076065021) -> 5.553177666105223e11
+    // (1.0, 0.3687463803720072) -> 2.295504027358007e12
+    for &(c, delta, want, tol) in &[
+        (
+            0.562_341_325_190_349_1,
+            0.122_934_340_760_650_21,
+            5.553_177_666_105_223e11,
+            1e-4,
+        ),
+        (1.0, 0.368_746_380_372_007_2, 2.295_504_027_358_007e12, 1e-4),
+        (4.0, 3.202_129_728_713_992, 9.666_882_628_098_564e9, 1e-6),
+        (1e-9, 3.98e-19, 8.457_579_761_432_189e11, 1e-12),
     ] {
-        assert_eq!(page_hinkley_wald_exponent(c, delta), None, "{c} {delta}");
+        let got = page_hinkley_wald_exponent(c, delta)
+            .unwrap_or_else(|| panic!("expected large root for c={c} delta={delta}"));
+        assert!(
+            (got / want - 1.0).abs() < tol,
+            "c={c} delta={delta}: got {got:e} want {want:e}"
+        );
     }
+    // Uncapped with huge delta that overflows `2 * (mu_c + delta)` returns None.
+    assert_eq!(page_hinkley_wald_exponent(f64::INFINITY, 1e308), None);
+}
+
+/// PLAN 1058: small `delta` (down to `1e-80`) and tiny `cap` are free of
+/// catastrophic cancellation, matching 200-digit mpmath ground truth and the
+/// exact small-delta asymptotic `2 * delta / Var(min(|Z|, cap))` across
+/// finite and infinite caps, and smooth across all internal seams.
+#[test]
+fn small_delta_and_seam_roots_are_cancellation_free() {
+    for &(c, delta, want, tol) in &[
+        (4.0, 1e-4, 5.504_752_131_158_537e-4, 1e-13),
+        (4.0, 1e-8, 5.505_356_927_578_406e-8, 1e-13),
+        (4.0, 1e-10, 5.505_356_987_468_130e-10, 1e-13),
+        (4.0, 1e-12, 5.505_356_988_067_027e-12, 1e-13),
+        (4.0, 1e-50, 5.505_356_988_073_076e-50, 1e-13),
+        (4.0, 1e-200, 5.505_356_988_073_076e-200, 1e-13),
+        (0.700_794_5, 2.085_497_5e-9, 7.736_489_510_336_362e-8, 1e-13),
+        (f64::INFINITY, 1e-4, 5.503_271_064_397_740e-4, 1e-13),
+        (f64::INFINITY, 1e-10, 5.503_876_787_162_405e-10, 1e-13),
+        (f64::INFINITY, 1e-50, 5.503_876_787_768_217e-50, 1e-13),
+        (f64::INFINITY, 50.0, 1.015_821_220_906_854e2, 1e-13),
+        (1e-5, 1e-11, 9.354_467_415_378_586e4, 1e-13),
+        (1e-9, 1e-19, 9.354_418_325_776_219e8, 1e-13),
+        (1e-9, 1e-30, 7.519_884_828_407_138e-3, 1e-13),
+        (50.0, 1e-10, 5.503_876_787_162_405e-10, 1e-13),
+        (50.0, 49.0, 6.205_018_899_525_793e3, 1e-12),
+        (1e200, 1e-6, 5.503_870_729_648_774e-6, 1e-13),
+        // Across the theta * min(cap, 10) == 1.0 and theta == 0.25 seams:
+        (4.0, 0.045, 2.362_617_892_124_037e-1, 1e-13),
+        (4.0, 0.05, 2.611_948_665_524_124e-1, 1e-13),
+        (0.5, 0.05, 6.827_816_772_716_187e0, 1e-13),
+    ] {
+        let got = page_hinkley_wald_exponent(c, delta)
+            .unwrap_or_else(|| panic!("expected root for c={c} delta={delta}"));
+        assert!(
+            (got / want - 1.0).abs() < tol,
+            "c={c} delta={delta}: got {got:.15e} want {want:.15e} rel={:.2e}",
+            (got / want - 1.0).abs()
+        );
+    }
+    // Helper direct tests against 60-digit mpmath ground truth, killing every
+    // operator mutant across `psi`, `cap_minus_mu`, `q_inf`, `q_finite`, and
+    // all branches of `page_hinkley_log_mgf_over_theta`.
+    for &(u, want) in &[
+        (0.0, 0.5),
+        (1e-12, 0.5 + 1e-12 / 6.0),
+        (0.5, 0.594_885_082_800_512_6),
+        (-0.5, 0.426_122_638_850_533_7),
+        (0.8, 0.664_907_700_769_480_6),
+        (-0.8, 0.389_576_506_433_158_7),
+    ] {
+        let got = psi(u);
+        assert!((got - want).abs() < 1e-14, "psi({u}): {got} vs {want}");
+    }
+    for &(c, want) in &[
+        (1e-9, 3.989_422_804_014_327e-19),
+        (0.5, 0.097_708_553_999_746_7),
+        (1.0, 0.368_746_380_372_507_24),
+        (1.5, 0.760_729_026_722_343_9),
+        (4.0, 3.202_129_729_713_999_5),
+    ] {
+        let got = cap_minus_mu(c);
+        assert!(
+            (got / want - 1.0).abs() < 1e-14,
+            "cap_minus_mu({c}): {got:.16e} vs {want:.16e}"
+        );
+    }
+    let qi = q_inf(0.25);
+    assert!(
+        (qi - 0.191_071_439_196_776_6).abs() < 1e-14,
+        "q_inf(0.25)={qi}"
+    );
+    // Exact zero inside the smooth `theta <= 0.25` branch: pins `g(mid) < 0.0` vs `<= 0.0`.
+    assert_eq!(
+        page_hinkley_wald_exponent(f64::INFINITY, 0.125 * q_inf(0.125)),
+        Some(0.125)
+    );
+    for &(theta, c, want) in &[
+        (0.0, 1e-9, 1.329_807_600_542_334_2e-28),
+        (1e-10, 1e-9, 1.329_807_600_542_341e-28),
+        (0.25, 4.0, 0.192_140_185_048_218_1),
+    ] {
+        let mu = page_hinkley_capped_mean(c);
+        let cmm = cap_minus_mu(c);
+        let got = q_finite(theta, c, mu, cmm);
+        assert!(
+            (got / want - 1.0).abs() < 1e-13,
+            "q_finite({theta}, {c}): {got:.16e} vs {want:.16e}"
+        );
+    }
+    // Moderate `theta > cap` across both `cap <= 1.0` and `cap > 1.0` (including
+    // `cap = 40.0` where the `cap <= 1.0` form would underflow to `-inf`).
+    for &(theta, c, delta, want) in &[
+        (1.5, 0.8, 0.05, -0.000_404_628_717_610_841_35),
+        (2.5, 2.0, 0.2, 0.227_554_291_056_126_3),
+        (45.0, 40.0, 0.5, 20.885_448_687_729_99),
+    ] {
+        let mu = page_hinkley_capped_mean(c);
+        let cmm = cap_minus_mu(c);
+        let got = page_hinkley_log_mgf_over_theta(theta, c, delta, mu, cmm);
+        assert!(
+            (got - want).abs() < 1e-13 * (1.0 + want.abs()),
+            "g({theta}, {c}, {delta}): {got:.16e} vs {want:.16e}"
+        );
+    }
+    // Smoothness of `page_hinkley_log_mgf_over_theta` across theta = 0.25 (inf)
+    // and across theta * min(cap, 10) = 1.0.
+    let mu_inf = page_hinkley_capped_mean(f64::INFINITY);
+    let g_lo = page_hinkley_log_mgf_over_theta(0.25, f64::INFINITY, 0.01, mu_inf, f64::INFINITY);
+    let g_hi =
+        page_hinkley_log_mgf_over_theta(0.25 + 1e-12, f64::INFINITY, 0.01, mu_inf, f64::INFINITY);
+    assert!((g_lo - g_hi).abs() < 1e-11, "inf seam: {g_lo} vs {g_hi}");
+    let mu4 = page_hinkley_capped_mean(4.0);
+    let cm4 = cap_minus_mu(4.0);
+    let s_lo = page_hinkley_log_mgf_over_theta(0.25, 4.0, 0.01, mu4, cm4);
+    let s_hi = page_hinkley_log_mgf_over_theta(0.25 + 1e-12, 4.0, 0.01, mu4, cm4);
+    assert!((s_lo - s_hi).abs() < 1e-11, "cap=4 seam: {s_lo} vs {s_hi}");
 }
 
 /// A rate that is no rate is refused at a `delta` so small that an answer

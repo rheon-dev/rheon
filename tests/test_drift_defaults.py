@@ -1015,3 +1015,80 @@ class TestCusumAutocorrAdjust:
         df_zw = pl.DataFrame(rows)
         out_zw = rp.ModelBank([w_spec]).fit_predict(df_zw).filter(df_zw["w"] > 0.0)
         plt.assert_frame_equal(out_zw, out_base)
+
+
+def test_page_hinkley_wald_calibration_small_delta_and_large_root() -> None:
+    """PLAN 1058 & PLAN 1002: Page-Hinkley threshold calibration from
+    ``false_alarm_rate`` stays accurate at tiny ``drift_delta`` (no
+    catastrophic cancellation) and finds large roots near ``cap - mu_c``
+    instead of returning None."""
+    import mpmath as mp
+
+    mp.mp.dps = 80
+
+    def exact_wald_root(cap: float, delta: float) -> float:
+        d = mp.mpf(delta)
+        if math.isinf(cap):
+            mu = mp.sqrt(2 / mp.pi)
+
+            def f(t: mp.mpf) -> mp.mpf:
+                return t * t / 2 + mp.log(1 + mp.erf(t / mp.sqrt(2))) - t * (mu + d)
+
+            lo = d
+            while f(lo) >= 0:
+                lo /= 4
+            hi = 2 * (mu + d)
+        else:
+            c = mp.mpf(cap)
+            mu = mp.sqrt(2 / mp.pi) * (1 - mp.exp(-c * c / 2)) + c * mp.erfc(c / mp.sqrt(2))
+
+            def f(t: mp.mpf) -> mp.mpf:
+                if t <= c:
+                    mgf = mp.exp(t * t / 2) * (
+                        mp.erf((c - t) / mp.sqrt(2)) + mp.erf(t / mp.sqrt(2))
+                    ) + mp.exp(t * c) * mp.erfc(c / mp.sqrt(2))
+                    return mp.log(mgf) - t * (mu + d)
+                a = (t - c) / mp.sqrt(2)
+                b = t / mp.sqrt(2)
+                val = (
+                    mp.exp(-c * c / 2) * mp.exp(a * a) * mp.erfc(a)
+                    - mp.exp(-t * c) * mp.exp(b * b) * mp.erfc(b)
+                    + mp.erfc(c / mp.sqrt(2))
+                )
+                return t * (c - mu - d) + mp.log(val)
+
+            hi = -mp.log(mp.erfc(c / mp.sqrt(2))) / (c - mu - d)
+            lo = min(hi / 4, d / (c * c + 1))
+            while f(lo) >= 0:
+                lo /= 4
+        for _ in range(260):
+            mid = mp.sqrt(lo * hi) if hi > 4 * lo else (lo + hi) / 2
+            if f(mid) < 0:
+                lo = mid
+            else:
+                hi = mid
+        return float((lo + hi) / 2)
+
+    rate = 1e-4
+    c0 = 5.56
+    num = -math.log(rate) - math.log(c0)
+    for cap, delta, rtol in [
+        (4.0, 1e-8, 1e-12),
+        (4.0, 1e-10, 1e-12),
+        (4.0, 1e-12, 1e-12),
+        (0.7007945, 2.0854975e-9, 1e-12),
+        (float("inf"), 1e-10, 1e-12),
+        (1.0, 0.3687463803720072, 1e-4),
+    ]:
+        spec = rp.spec.ewridge(
+            "m",
+            targets=["y"],
+            features=["x0"],
+            half_life=50.0,
+            emit_drift=True,
+            drift_delta=delta,
+            drift_options={"cap": cap, "false_alarm_rate": rate},
+        )
+        got = _resolved(spec)["stream"]["drift_threshold"]
+        want = num / exact_wald_root(cap, delta)
+        assert got == pytest.approx(want, rel=rtol), (cap, delta, got, want)
