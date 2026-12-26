@@ -578,16 +578,51 @@ fn a_row_inside_the_band_enters_at_the_bands_weight() {
     assert!(!after.still(0, 1));
 }
 
-/// A row of weight 0 moves nothing, a filled cross-moment included (hard rule
-/// 9), and Huber's rows are never read for it: each enters its Gram.
+/// A row of weight 0 moves nothing, a filled cross-moment and the band system
+/// included (hard rule 9), a non-finite nudge builds no band system, and
+/// Huber's rows are never read for it: each enters its Gram.
 #[test]
 fn a_row_of_no_weight_and_hubers_rows_are_not_read() {
     let (mut m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    let lam = m.cfg.decay.factor(1.0);
+    let x0 = [1.0, 0.5, 0.5];
+    assert!(matches!(
+        m.row_update(20.0, own(&m, &x0), m.residual_scale(0), 0.0, m.row_band(0, lam)),
+        RowUpdate::Nudge { nudge } if nudge.is_finite()
+    ));
     m.cross[0][1] = 0.25;
+    m.systems.0[0] = None;
     let mut after = m.clone();
-    after.step(&[1.0, 0.5, 0.5], &[Some(20.0)], 1.0, 0.0);
+    after.step(&x0, &[Some(20.0)], 1.0, 0.0);
     assert_eq!((&after.cross, &after.beta), (&m.cross, &m.beta));
     assert!(after.still(0, 1));
+    assert!(
+        after.systems.0[0].is_none(),
+        "weight 0 builds no band system"
+    );
+
+    // An outside-band row whose score `weight * scale * psi` overflows to
+    // `+inf` (usable `x`, `y`, `weight <= 1e100` against an extreme MAD scale)
+    // must not enter `nudge_movement` or build a band system.
+    let (mut ov, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    ov.iqr[0].reset();
+    ov.iqr[0].add(0.0, 1.0);
+    ov.iqr[0].add(-1e220, 1.0);
+    ov.iqr[0].add(1e220, 1.0);
+    let scale = ov.residual_scale(0).unwrap();
+    assert!(scale > 1e219 && scale.is_finite(), "{scale:e}");
+    ov.beta.as_mut().unwrap().0[0][2] = -1e150;
+    let x_ov = [1.0, 1e100, 0.5];
+    assert!(matches!(
+        ov.row_update(0.0, own(&ov, &x_ov), Some(scale), 1e100, ov.row_band(0, lam)),
+        RowUpdate::Nudge { nudge } if !nudge.is_finite()
+    ));
+    ov.systems.0[0] = None;
+    ov.step(&x_ov, &[Some(0.0)], 1.0, 1e100);
+    assert!(
+        ov.systems.0[0].is_none(),
+        "non-finite nudge builds no band system"
+    );
 
     let mut c = cfg(0.5, 150.0);
     c.loss = RobustLoss::Huber { delta: 1.345 };
@@ -604,10 +639,33 @@ fn a_row_of_no_weight_and_hubers_rows_are_not_read() {
 /// A state saved while rows outside the band filled a still feature's
 /// cross-moment: the first row that moves it, inside the band or outside,
 /// clears it, and the fit is the one of a model whose cross-moment was 0. The
-/// other features' are left as they are.
+/// other features' are left as they are, and an inside-band row that does not
+/// move the still feature leaves its cross-moment intact.
 #[test]
 fn a_filled_cross_moment_is_cleared_by_the_first_row() {
     let (clean, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    let lam = clean.cfg.decay.factor(1.0);
+    // An inside-band row that does not move the still feature must not clear
+    // its cross-moment.
+    let stay_x = [0.0, 0.5, 0.5];
+    let stay_y = own(&clean, &stay_x) + 1e-3;
+    assert!(matches!(
+        clean.row_update(
+            stay_y,
+            own(&clean, &stay_x),
+            clean.residual_scale(0),
+            1.0,
+            clean.row_band(0, lam),
+        ),
+        RowUpdate::Fit { .. }
+    ));
+    let mut untouched = clean.clone();
+    untouched.cross[0][1] = 1.2;
+    assert!(untouched.may_have_stood_still(0));
+    untouched.step(&stay_x, &[Some(stay_y)], 1.0, 1.0);
+    assert!(untouched.still(0, 1));
+    assert!(untouched.cross[0][1] > 1.0, "{}", untouched.cross[0][1]);
+
     for off in [6.0, 1e-3] {
         let x = [1.0, 0.5, 0.5];
         let y = own(&clean, &x) + off;
