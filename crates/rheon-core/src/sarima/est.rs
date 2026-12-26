@@ -1383,7 +1383,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
     // relative one, `sqrt((kurt - 1) / n)`, held every start to Kish's count
     // past `100 (kurt - 1)`, 200 rows at Gaussian tails, and never passed
     // on a buffer with one wild value).
-    if !(sigma2.is_finite() && sigma2 > 0.0 && cholesky_into(&info, n, &mut Vec::new())) {
+    if !cholesky_into(&info, n, &mut Vec::new()) {
         return Err(SarimaWait::NotIdentified);
     }
     let mut se_ok = true;
@@ -1441,7 +1441,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
             near_bound = true;
         }
     }
-    if shape.k > 0 {
+    if shape.k != 0 {
         let se = level_se(level_gain(shape, &par), level / sigma, kish);
         if !(se.is_finite() && se <= bound) {
             se_ok = false;
@@ -2102,7 +2102,7 @@ impl Run {
                 se_ok = false;
             }
         }
-        if shape.k > 0 {
+        if shape.k != 0 {
             let se = level_se(level_gain(shape, par), level, kish);
             if !(se.is_finite() && se <= bound) {
                 se_ok = false;

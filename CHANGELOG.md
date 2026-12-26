@@ -2252,7 +2252,7 @@ functions or window operators, outside the `Moves:` grammar.
   starts one try later. Under a `half_life`, new for `sarima` in this
   release, a constant or slowly changing feature needs `1 / max_se**2` rows
   of the decayed weight, which a half-life under about 35 rows never holds at
-  the default 0.1: raise `max_se` to `1 / sqrt(2.9 * half_life)` there. From
+  the default 0.1: raise `max_se` to `1 / sqrt(2.8 * half_life)` there. From
   60 rows up such models are served without a break. The promise is for one
   slot ahead: across a gap a prediction reads more of the level. A feature
   beside a constant is measured from 0, so one 29 spreads away still never

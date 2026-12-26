@@ -89,7 +89,7 @@ def sarima(
         needs ``1 / max_se ** 2`` rows by Kish's count, 100 at the default,
         and a ``half_life`` holds about ``2.9 * half_life``: under 35 rows it
         is never served at the default. Give ``max_se`` of at least
-        ``1 / (2.9 * half_life) ** 0.5`` there. A start is tried on the rows
+        ``1 / (2.8 * half_life) ** 0.5`` there. A start is tried on the rows
         its buffer holds, at most its share of ``max_state_bytes``.
     ``spacing``
         Duration of one slot in clock units (a number of clock units, or a
