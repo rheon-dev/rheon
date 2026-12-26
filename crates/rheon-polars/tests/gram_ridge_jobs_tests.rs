@@ -105,7 +105,7 @@ fn check(icept: Option<usize>, sign: &[f64]) {
             false,
         )[0];
         let widen = |v: &[f64], fill: f64| {
-            let mut all = vec![fill; K];
+            let mut all = [fill; K];
             for (q, &c) in cols.iter().enumerate() {
                 all[c] = v[q];
             }

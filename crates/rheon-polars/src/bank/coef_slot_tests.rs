@@ -11,18 +11,17 @@ type Slot<'a> = (
     Option<&'a str>,
 );
 
+type OwnedSlot = (
+    Option<String>,
+    Option<usize>,
+    Option<usize>,
+    Option<String>,
+    Option<String>,
+);
+
 /// `(target, cluster, state, class, arm)` of each slot of a spec, one for
 /// each run of fields that share them.
-fn slots(
-    model: &str,
-    targets: &str,
-) -> Vec<(
-    Option<String>,
-    Option<usize>,
-    Option<usize>,
-    Option<String>,
-    Option<String>,
-)> {
+fn slots(model: &str, targets: &str) -> Vec<OwnedSlot> {
     let spec: Spec = serde_json::from_str(&format!(
         r#"{{"name": "c", "model": {model}, "targets": {targets},
             "features": ["x0", "x1"], "half_life": 20.0}}"#
@@ -36,15 +35,7 @@ fn slots(
     out
 }
 
-fn want(
-    of: &[Slot],
-) -> Vec<(
-    Option<String>,
-    Option<usize>,
-    Option<usize>,
-    Option<String>,
-    Option<String>,
-)> {
+fn want(of: &[Slot]) -> Vec<OwnedSlot> {
     of.iter()
         .map(|&(t, c, s, k, a)| {
             (
