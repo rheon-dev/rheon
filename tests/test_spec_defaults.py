@@ -141,14 +141,15 @@ def test_the_readme_readiness_gate_defaults_are_what_the_bank_resolves():
         "`min_weight`": "by model, as the table of defaults gives",
         "`min_settled_frac`": "`0`, off",
         "`max_error_inflation`": (
-            "`sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls` and a linear-Gaussian "
-            "`kalman`; off on `lasso` and `glm`"
+            "`sqrt(2)` on `ewridge`, `ar`, `vector_ar`, `hawkes`, `rls`, linear-Gaussian `kalman`, "
+            "and `tobit`; off on `lasso` and `glm`"
         ),
     }
     kw = {"targets": ["y"], "features": ["x0"], "half_life": 50.0}
     stream = resolved(rp.spec.ewridge("m", **kw))["stream"]
     assert stream["min_settled_frac"] == 0.0
     assert stream["max_error_inflation"] == 2**0.5
+    assert resolved(rp.spec.tobit("m", left=0.0, **kw))["stream"]["max_error_inflation"] == 2**0.5
     for spec in (rp.spec.rls("m", **kw), rp.spec.kalman("m", coef_half_life=50.0, **kw)):
         stream = resolved(spec)["stream"]
         assert stream["max_error_inflation"] == 2**0.5, spec["model"]
