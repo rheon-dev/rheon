@@ -832,7 +832,12 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "standard errors of it, a unit root: difference the series, or add a constant feature "
         "for its mean). "
         "`below_warm_rows` while buffering or with a lag not in hand, `not_identified` for a "
-        "standard error past `max_se` or a factor pair the rows do not support"
+        "standard error past `max_se`, features the rows cannot tell apart, or a factor pair "
+        "the rows do not support. A start is tried on the rows its buffer holds, at most its "
+        "share of `max_state_bytes`, and under a `half_life` Kish's count stays near `2.9` "
+        "half-lives: a fit those rows cannot place to `max_se` stays `not_identified` however "
+        "long the stream, so leave out one of two near-equal features, or increase `max_se` "
+        "or `max_state_bytes`"
     ),
     ("tobit", "withheld_reason"): (
         "why the row's predictions are null, as for every model; a `tobit` start's own: "
