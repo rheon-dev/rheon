@@ -1,64 +1,16 @@
-crates/rheon-core/src/hmm.rs:1858:9: replace Hmm::seed with ()
-crates/rheon-core/src/hmm.rs:2017:9: replace Hmm::step_in with ()
-crates/rheon-core/src/hmm.rs:2135:9: replace Hmm::count_transitions with ()
-crates/rheon-core/src/hmm.rs:2145:34: replace > with < in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2145:34: replace > with == in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2145:34: replace > with >= in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2149:46: replace - with + in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2149:46: replace - with / in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2151:24: replace * with + in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2151:24: replace * with / in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:36: replace * with + in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:36: replace * with / in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:44: replace * with + in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:44: replace * with / in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:48: replace + with * in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:48: replace + with - in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:53: replace * with + in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2155:53: replace * with / in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2156:26: replace * with + in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2156:26: replace * with / in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2156:30: replace + with * in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2156:30: replace + with - in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2157:19: replace += with *= in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2157:19: replace += with -= in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2161:16: replace += with *= in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2161:16: replace += with -= in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2161:26: replace * with + in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2161:26: replace * with / in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2161:30: replace / with % in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2161:30: replace / with * in Hmm::count_transitions
-crates/rheon-core/src/hmm.rs:2178:9: replace Hmm::step_in_stabilized with ()
-crates/rheon-core/src/hmm.rs:2233:5: replace spread_metric -> Vec<f64> with vec![-1.0]
-crates/rheon-core/src/hmm.rs:2233:5: replace spread_metric -> Vec<f64> with vec![0.0]
-crates/rheon-core/src/hmm.rs:2233:5: replace spread_metric -> Vec<f64> with vec![1.0]
-crates/rheon-core/src/hmm.rs:2233:5: replace spread_metric -> Vec<f64> with vec![]
-crates/rheon-core/src/hmm.rs:2235:52: replace * with + in spread_metric
-crates/rheon-core/src/hmm.rs:2235:52: replace * with / in spread_metric
-crates/rheon-core/src/hmm.rs:2236:28: replace / with % in spread_metric
-crates/rheon-core/src/hmm.rs:2236:28: replace / with * in spread_metric
-crates/rheon-core/src/hmm.rs:2240:58: replace > with < in spread_metric
-crates/rheon-core/src/hmm.rs:2240:58: replace > with == in spread_metric
-crates/rheon-core/src/hmm.rs:2240:58: replace > with >= in spread_metric
-crates/rheon-core/src/hmm.rs:2242:36: replace - with + in spread_metric
-crates/rheon-core/src/hmm.rs:2242:36: replace - with / in spread_metric
 crates/rheon-core/src/hmm.rs:2243:37: replace - with + in spread_metric
 crates/rheon-core/src/hmm.rs:2243:37: replace - with / in spread_metric
 crates/rheon-core/src/hmm.rs:2243:44: replace - with + in spread_metric
 crates/rheon-core/src/hmm.rs:2243:44: replace - with / in spread_metric
-crates/rheon-core/src/hmm.rs:2243:49: replace * with + in spread_metric
-crates/rheon-core/src/hmm.rs:2243:49: replace * with / in spread_metric
 crates/rheon-core/src/hmm.rs:2243:57: replace - with + in spread_metric
 crates/rheon-core/src/hmm.rs:2243:57: replace - with / in spread_metric
 crates/rheon-core/src/hmm.rs:2243:64: replace - with + in spread_metric
 crates/rheon-core/src/hmm.rs:2243:64: replace - with / in spread_metric
 crates/rheon-core/src/hmm.rs:2244:31: replace / with % in spread_metric
 crates/rheon-core/src/hmm.rs:2244:31: replace / with * in spread_metric
-crates/rheon-core/src/hmm.rs:254:9: replace HmmCfg::validate -> Result<(), String> with Ok(())
-crates/rheon-core/src/hmm.rs:2982:21: delete field max_state_bytes from struct HmmCfgExtras expression in <impl crate::OnlineModel for Hmm>::set_state_cap
+crates/rheon-core/src/hmm.rs:3019:21: delete field max_state_bytes from struct HmmCfgExtras expression in <impl crate::OnlineModel for Hmm>::set_state_cap
 crates/rheon-core/src/hmm.rs:3122:9: replace <impl crate::OnlineModel for Hmm>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
 crates/rheon-core/src/hmm.rs:3174:21: delete match arm (None, None) in <impl crate::OnlineModel for Hmm>::restore
-crates/rheon-core/src/hmm.rs:644:13: delete field held from struct Self expression in <impl Clone for Factors>::clone
 crates/rheon-core/src/hmm/factor.rs:622:9: replace EwFactor::lift_sigma with ()
 crates/rheon-core/src/hmm/factor.rs:629:24: replace += with *= in EwFactor::lift_sigma
 crates/rheon-core/src/hmm/factor.rs:629:24: replace += with -= in EwFactor::lift_sigma
