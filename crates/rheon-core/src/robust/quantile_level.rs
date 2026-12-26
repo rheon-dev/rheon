@@ -660,6 +660,9 @@ impl LevelStore {
     pub(super) fn age(&mut self, lam: f64) {
         self.sketch.age(lam);
         self.unread *= lam;
+        if self.unread == 0.0 {
+            self.stood = 0.0;
+        }
         self.bet.held *= lam;
         self.top *= lam;
     }
@@ -710,6 +713,7 @@ impl LevelStore {
                 self.top *= to;
             }
             self.unread = 0.0;
+            self.stood = 0.0;
             self.bet = Bet::NEW;
         }
     }
@@ -726,7 +730,9 @@ impl LevelStore {
         if to.abs() > mad.unwrap_or(0.0) {
             self.sketch.shift(-to);
             self.moved = 0.0;
-            self.stood -= to;
+            if self.unread > 0.0 {
+                self.stood -= to;
+            }
         }
     }
 

@@ -299,7 +299,7 @@ impl EwClass {
                     None => return false,
                 }
             }
-            share_unseen(weights, ell);
+            share_unseen(weights, priors, ell);
             return true;
         }
 
@@ -350,7 +350,7 @@ impl EwClass {
                 ell[c] += t_log_density(m[c], log_det, s, nu, k, constant);
             }
             factor.give(f);
-            share_unseen(weights, ell);
+            share_unseen(weights, priors, ell);
             return true;
         }
         for &c in seen.iter() {
@@ -384,7 +384,7 @@ impl EwClass {
             ell[c] += t_log_density(q, f.log_det(), s, nu, k, t_constant(nu, k));
             factor.give(f);
         }
-        share_unseen(weights, ell);
+        share_unseen(weights, priors, ell);
         true
     }
 }
@@ -404,24 +404,34 @@ thread_local! {
 /// Gives each class of no weight, whose `ell` holds its log share alone, the
 /// density of the seen classes' mixture, so that its probability is its share
 /// whatever the row. `ell` of a seen class is its log share and density.
-fn share_unseen(weights: &[f64], ell: &mut [f64]) {
+fn share_unseen(weights: &[f64], priors: Option<&[f64]>, ell: &mut [f64]) {
     if weights.iter().all(|w| *w > 0.0) {
         return;
     }
     #[cfg(test)]
     MIXTURES.with(|n| n.set(n.get() + 1));
     let seen = || weights.iter().enumerate().filter(|(_, w)| **w > 0.0);
-    let unseen: f64 = (ell.iter().zip(weights))
-        .filter(|(_, w)| **w <= 0.0)
-        .map(|(l, _)| l.exp())
-        .sum();
+    // Under fixed `priors` (validated within 1e-6 of 1, or with tiny seen
+    // shares such as 1e-17), summing `ps[c]` over seen classes directly avoids
+    // `(1 - unseen)` cancelling to `<= 0` or absorbing the validation
+    // tolerance. Without fixed priors, `unseen <= (C - 1) / (2 C) < 0.5`.
+    let seen_share: f64 = match priors {
+        Some(ps) => seen().map(|(c, _)| ps[c]).sum(),
+        None => {
+            let unseen: f64 = (ell.iter().zip(weights))
+                .filter(|(_, w)| **w <= 0.0)
+                .map(|(l, _)| l.exp())
+                .sum();
+            1.0 - unseen
+        }
+    };
     // A NaN goes on to every class, and is refused by the caller.
     let top = seen().fold(f64::NEG_INFINITY, |t, (c, _)| match ell[c] {
         l if l > t || l.is_nan() => l,
         _ => t,
     });
     let sum: f64 = seen().map(|(c, _)| (ell[c] - top).exp()).sum();
-    let mixture = top + sum.ln() - (1.0 - unseen).ln();
+    let mixture = top + sum.ln() - seen_share.ln();
     for (l, _) in ell.iter_mut().zip(weights).filter(|(_, w)| **w <= 0.0) {
         *l += mixture;
     }

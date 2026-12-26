@@ -521,3 +521,36 @@ fn variances_below_the_normal_doubles_are_told_apart_by_their_ratio() {
         assert_eq!(gaps.separated(0), want, "{n}");
     }
 }
+
+/// Large valid fourth moments (`fl * fm > f64::MAX`) must not overflow to
+/// `v = -inf` and bypass the separation guard; and `fl.sqrt() * fm.sqrt()`
+/// keeps the exact covariance subtraction term at moderate fourth moments.
+#[test]
+fn large_fourth_moments_do_not_overflow_the_gap_variance() {
+    let huge = Gaps {
+        vals: &[0.9, 0.5],
+        fourth: &[4.6e179, 4.5e179],
+        scale: 0,
+        n: 200.0,
+        floor: 0.0,
+    };
+    assert!(!huge.separated(0));
+    assert!(!huge.separated(1));
+
+    // With fl = fm = 100 and g = 0.4:
+    //   v = 200 - (2/3) * 100 - 0.16 = 133.1733..., critical n = 7666.0.
+    // Replacing `*` with `+` or `/` in `fl.sqrt() * fm.sqrt()` raises critical n
+    // above 10700, so n = 9000 must separate and n = 7000 must not.
+    let mid = |n: f64| {
+        Gaps {
+            vals: &[0.9, 0.5],
+            fourth: &[100.0, 100.0],
+            scale: 0,
+            n,
+            floor: 0.0,
+        }
+        .separated(0)
+    };
+    assert!(mid(9_000.0));
+    assert!(!mid(7_000.0));
+}

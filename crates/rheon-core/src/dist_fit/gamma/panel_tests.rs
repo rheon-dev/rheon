@@ -133,3 +133,135 @@ fn a_rows_bin_takes_its_probability_from_the_incomplete_gamma() {
     let want = -za + libm::log1p(-libm::exp(za - zb));
     assert!((ll - want).abs() <= 1e-10, "{ll} not {want}");
 }
+
+/// Against 80-digit `mpmath.quad` values, `gamma_positive_bin_gl` retains full
+/// precision up to `A_MAX = 1e6` (both with the mode inside the bin and with
+/// the mode to either side), avoiding the 7-digit cancellation of
+/// `a * u - exp(u) - ln_gamma(a)`.
+#[test]
+fn large_shape_quadrature_matches_high_precision_without_cancellation() {
+    let cases = [
+        (
+            0.5,
+            0.1,
+            2.0,
+            -0.495_574_873_039_039_24,
+            0.087_738_816_470_972_04,
+            0.564_095_158_588_811_2,
+        ),
+        (
+            19.99,
+            15.0,
+            25.0,
+            -0.298_911_734_177_319_5,
+            -0.266_131_180_370_882_1,
+            0.054_741_673_050_394_47,
+        ),
+        (
+            20.0,
+            10.0,
+            40.0,
+            -0.003_637_251_660_807_481,
+            0.033_603_676_113_451_976,
+            0.049_661_041_507_559_48,
+        ),
+        (
+            20.0,
+            25.0,
+            60.0,
+            -2.013_093_408_000_703_5,
+            7.773_540_262_256_199_5,
+            6.996_498_157_416_706,
+        ),
+        (
+            20.0,
+            5.0,
+            15.0,
+            -2.081_196_121_503_607_4,
+            -6.701_354_292_633_725_5,
+            -7.775_755_392_273_356,
+        ),
+        (
+            1e4,
+            9_950.0,
+            10_050.0,
+            -0.959_917_291_342_401_7,
+            -0.076_618_037_119_690_6,
+            0.383_094_809_204_973_24,
+        ),
+        (
+            1e6,
+            999_500.0,
+            1_000_500.0,
+            -0.959_916_343_272_811_4,
+            -0.076_617_575_116_572_38,
+            0.383_087_921_819_432_3,
+        ),
+        (
+            1e6,
+            1_005_000.0,
+            1_006_000.0,
+            -15.027_215_598_205_977,
+            5_183.949_368_596_798,
+            5_171.044_278_739_757,
+        ),
+        (
+            1e6,
+            994_000.0,
+            995_000.0,
+            -15.109_991_223_404_991,
+            -5_182.342_564_272_772,
+            -5_195.332_246_985_61,
+        ),
+    ];
+    for (a, za, zb, want_ln_p, want_lns, want_lna) in cases {
+        let (ln_p, g_lns, g_lna) = gamma_positive_bin_gl(a, za, zb).unwrap();
+        // Wide bins (`a = 20 [10, 40]` spans 2.07 spreads/panel) have ~3e-12
+        // 8-point GL truncation error; narrow/large-`a` bins hold to 1e-12.
+        let ln_p_tol = if a >= 1e4 { 1e-12 } else { 1e-11 };
+        assert!(
+            (ln_p - want_ln_p).abs() <= ln_p_tol * want_ln_p.abs().max(1.0),
+            "a={a} [{za},{zb}] ln_p={ln_p:.16} want={want_ln_p:.16} err={:e}",
+            (ln_p - want_ln_p).abs()
+        );
+        let score_tol = if a >= 1e4 { 1e-11 } else { 1e-10 };
+        assert!(
+            (g_lns - want_lns).abs() <= score_tol * want_lns.abs().max(a.sqrt()).max(1.0),
+            "a={a} [{za},{zb}] g_lns={g_lns:.16} want={want_lns:.16} err={:e}",
+            (g_lns - want_lns).abs()
+        );
+        assert!(
+            (g_lna - want_lna).abs() <= score_tol * want_lna.abs().max(a.sqrt()).max(1.0),
+            "a={a} [{za},{zb}] g_lna={g_lna:.16} want={want_lna:.16} err={:e}",
+            (g_lna - want_lna).abs()
+        );
+    }
+
+    // Pin both branches, the `< 1e-2` boundary (`0.01` takes `libm::expm1`),
+    // and every Horner term of `expm1_and_minus` against 50-digit exact values.
+    let (eh_at, em_at) = expm1_and_minus(0.01);
+    assert!((eh_at - 0.010_050_167_084_168_058).abs() <= 1e-16);
+    assert!(
+        (em_at - 5.016_708_416_805_754e-5).abs() <= 1e-17,
+        "at 0.01: em={em_at:e}"
+    );
+    for (h, want_eh_m1, want_em) in [
+        (0.009, 0.009_040_621_773_867_814, 4.062_177_386_781_406e-5),
+        (-0.009, -0.008_959_621_227_116_337, 4.037_877_288_366_216e-5),
+        (0.02, 0.020_201_340_026_755_81, 2.013_400_267_558_101_8e-4),
+        (-0.02, -0.019_801_326_693_244_7, 1.986_733_067_553_022_2e-4),
+    ] {
+        let (eh_m1, em) = expm1_and_minus(h);
+        assert!(
+            (eh_m1 - want_eh_m1).abs() <= 1e-13 * want_eh_m1.abs(),
+            "h={h}: eh_m1={eh_m1:e} want={want_eh_m1:e}"
+        );
+        assert!(
+            (em - want_em).abs() <= 1e-10 * want_em.abs(),
+            "h={h}: em={em:e} want={want_em:e}"
+        );
+    }
+    // Extreme underflow / non-finite `lmax` bins cleanly return `None`.
+    assert!(gamma_positive_bin_gl(1e6, 1e307, 1.5e307).is_none());
+    assert!(gamma_positive_bin_gl(1e6, 1e-320, 2e-320).is_none());
+}

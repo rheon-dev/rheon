@@ -39,11 +39,19 @@
 //! # What a reading waits for
 //!
 //! `V/D²` is that relative variance of a variance's reading, from the clock
-//! alone: `V ← λ²V + 2dt² + (1 + λ)²·dt·dt_prev`. A reading is withheld
-//! until it is below 1: before that, a variance's standard error is as large
-//! as the variance, as from a single return. It is the same condition on the
-//! first rows, after a gap many bandwidths long, and under a bandwidth
-//! shorter than the rows are apart, and no count of rows is in it.
+//! alone: accumulated in dimensionless units `u = dt / h` (`d = D / h`,
+//! `v = V / h²`, `v ← λ²v + 2u² + (1 + λ)²·u·u_prev`), leaving `V/D²`
+//! algebraically invariant and finite across the full `f64` range of `h`.
+//! A reading is withheld until `v < d²`: before that, a variance's standard
+//! error is as large as the variance, as from a single return. It is the same
+//! condition on the first rows, after a gap many bandwidths long, and under a
+//! bandwidth shorter than the rows are apart, and no count of rows is in it.
+//!
+//! # Math library
+//!
+//! Uses `libm::exp` for the kernel decay `λ = e^(−d/h)` because `v < d²`
+//! (`NotIdentified`) and the PSD check (`psd_clipped`) are discrete threshold
+//! decisions that must agree across platforms.
 //!
 //! # Which clock a return covers
 //!
@@ -197,6 +205,8 @@ impl Spot {
             && [self.d, self.v, self.w, self.dt_prev]
                 .iter()
                 .all(|x| x.is_finite() && *x >= 0.0)
+            && self.s.iter().all(|x| x.is_finite())
+            && self.prev.iter().all(|x| x.is_finite())
     }
 
     pub(super) fn clock_next(&mut self, clock: ClockValue) {
@@ -222,7 +232,7 @@ impl Spot {
     /// has weight.
     pub(super) fn step(&mut self, cfg: &RcovSpotCfg, x: &[f64], d_clock: f64, learned: bool) {
         let clock = self.next.take();
-        let lam = (-(d_clock / cfg.bandwidth)).exp();
+        let lam = libm::exp(-(d_clock / cfg.bandwidth));
         self.d *= lam;
         self.v *= lam * lam;
         self.w *= lam;
@@ -242,6 +252,7 @@ impl Spot {
             self.s.iter_mut().for_each(|s| *s *= lam);
             return;
         };
+        let u = dt / cfg.bandwidth;
         let k = x.len();
         let mut rest = self.s.as_mut_slice();
         if self.prev.is_empty() {
@@ -264,29 +275,37 @@ impl Spot {
                 }
                 rest = tail;
             }
-            self.v += (1.0 + lam) * (1.0 + lam) * dt * self.dt_prev;
+            self.v += (1.0 + lam) * (1.0 + lam) * u * self.dt_prev;
         }
-        self.d += dt;
-        self.v += 2.0 * dt * dt;
+        self.d += u;
+        self.v += 2.0 * u * u;
         self.w += 1.0;
         if cfg.kind == RcovSpotKind::Lag1 {
             self.prev.clear();
             self.prev.extend_from_slice(x);
-            self.dt_prev = dt;
+            self.dt_prev = u;
         }
     }
 
     /// The reading into `out`: the upper triangle row by row, then, with
     /// `flag`, whether a negative eigenvalue was clipped (`NaN` where that
     /// is unknown). `NaN` throughout where it is withheld, and why.
-    pub(super) fn read(&self, k: usize, flag: bool, work: &mut Work, out: &mut Vec<f64>) -> Reason {
+    pub(super) fn read(
+        &self,
+        k: usize,
+        bandwidth: f64,
+        flag: bool,
+        work: &mut Work,
+        out: &mut Vec<f64>,
+    ) -> Reason {
         out.clear();
-        // `V < D²` is false for a `D` of 0, and for one whose square is.
+        // `v < d²` is false for a `d` of 0, and for one whose square is.
         if self.v >= self.d * self.d {
             out.resize(tri(k) + usize::from(flag), f64::NAN);
             return Reason::NotIdentified;
         }
-        out.extend(self.s.iter().map(|s| s / self.d));
+        let denom = self.d * bandwidth;
+        out.extend(self.s.iter().map(|s| s / denom));
         if flag {
             let clipped = if positive_definite(out, k, &mut work.0) {
                 Some(false)
@@ -299,9 +318,15 @@ impl Spot {
     }
 
     /// [`Self::read`] in the state's own buffer.
-    pub(super) fn read_kept(&mut self, k: usize, flag: bool, out: &mut Vec<f64>) -> Reason {
+    pub(super) fn read_kept(
+        &mut self,
+        k: usize,
+        bandwidth: f64,
+        flag: bool,
+        out: &mut Vec<f64>,
+    ) -> Reason {
         let mut work = std::mem::take(&mut self.work);
-        let reason = self.read(k, flag, &mut work, out);
+        let reason = self.read(k, bandwidth, flag, &mut work, out);
         self.work = work;
         reason
     }

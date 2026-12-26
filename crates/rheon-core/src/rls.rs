@@ -1466,9 +1466,13 @@ impl Rls {
         let k = self.cfg.k_total();
         if self.bare() {
             let row = sum_squares(&self.zbuf[..k]);
-            let held = self.trace.0.unwrap_or_else(|| 2.0 * absent::trace(&self.r));
-            let trace = root * root * held + row;
-            self.trace.0 = Some(trace);
+            let trace = if root == 0.0 {
+                row
+            } else {
+                let held = self.trace.0.unwrap_or_else(|| 2.0 * absent::trace(&self.r));
+                root * root * held + row
+            };
+            self.trace.0 = trace.is_finite().then_some(trace);
             fold_bare::<DECAY>(
                 &mut self.r,
                 &mut self.zbuf[..k],

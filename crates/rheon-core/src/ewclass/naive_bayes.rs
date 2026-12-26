@@ -376,7 +376,11 @@ impl NaiveBayes {
                         lsum += l;
                         dot += xj * l;
                     }
-                    ell[c] = if self.norm { dot / lsum } else { -dot };
+                    ell[c] = if self.norm && lsum != 0.0 {
+                        dot / lsum
+                    } else {
+                        -dot
+                    };
                 }
             }
             Likelihood::Categorical => {

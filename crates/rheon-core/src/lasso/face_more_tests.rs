@@ -125,3 +125,70 @@ fn a_step_whose_slope_is_zero_moves_nothing() {
     step(&[1.0], 1, &[0.0], (1e-200, 0.0), false, &mut b, 1);
     assert_eq!(b, [1e-200]);
 }
+
+/// Under `positive = true`, tied blocking coordinates are all zeroed (whether
+/// `b + t * (z - b)` rounds strictly negative or strictly positive), a tiny
+/// negative target with `t == 1.0` in doubles is clamped to 0, and subsequent
+/// iterations stay non-negative.
+#[test]
+fn positive_step_zeroes_all_tied_blockers_and_never_goes_negative() {
+    let id3 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    // Tied negative-rounding pair: `0.1 + t * (-1.4000000000000001 - 0.1) = -1.39e-17`.
+    let mut b_neg = [0.1, 0.1, 1.0];
+    step(
+        &id3,
+        3,
+        &[-1.400_000_000_000_000_1, -1.400_000_000_000_000_1, 2.0],
+        (0.0, 0.0),
+        true,
+        &mut b_neg,
+        1,
+    );
+    assert_eq!(b_neg[0], 0.0);
+    assert_eq!(b_neg[1], 0.0);
+    assert!(b_neg[2] > 1.0, "{b_neg:?}");
+
+    // Multi-iteration run from the same tied pair settles on `[0, 0, 1.95]`.
+    let mut b_multi = [0.1, 0.1, 1.0];
+    step(
+        &id3,
+        3,
+        &[-1.35, -1.35, 2.0],
+        (0.05, 0.0),
+        true,
+        &mut b_multi,
+        4,
+    );
+    assert_eq!(b_multi[0], 0.0);
+    assert_eq!(b_multi[1], 0.0);
+    assert!((b_multi[2] - 1.95).abs() < 1e-15, "{b_multi:?}");
+
+    // Tied positive-rounding pair: `0.1 + t * (-5.6000000000000005 - 0.1) = +1.39e-17`.
+    // Both tied blockers must be exact 0.0 on the first step.
+    let mut b_pos = [0.1, 0.1, 1.0];
+    step(
+        &id3,
+        3,
+        &[-5.600_000_000_000_000_5, -5.600_000_000_000_000_5, 2.0],
+        (0.0, 0.0),
+        true,
+        &mut b_pos,
+        1,
+    );
+    assert_eq!(b_pos[0], 0.0);
+    assert_eq!(b_pos[1], 0.0);
+    assert!(b_pos[2] > 1.0, "{b_pos:?}");
+
+    // Tiny negative `z` where `b / (b - z) == 1.0` in doubles must still clamp to 0.0.
+    let mut b_tiny = [1.0, 1.0];
+    step(
+        &[1.0, 0.0, 0.0, 1.0],
+        2,
+        &[-1e-20, 2.0],
+        (0.0, 0.0),
+        true,
+        &mut b_tiny,
+        1,
+    );
+    assert_eq!(b_tiny, [0.0, 2.0]);
+}

@@ -973,7 +973,7 @@ impl Gaps<'_> {
         let g = l * unit - m * unit;
         let f = |i: usize| self.fourth[i] * root * root;
         let (fl, fm) = (f(hi), f(lo));
-        let v = fl + fm - 2.0 / 3.0 * (fl * fm).sqrt() - g * g;
+        let v = fl + fm - 2.0 / 3.0 * (fl.sqrt() * fm.sqrt()) - g * g;
         differ && self.n * g * g > PCA_GAP_CRITICAL * v
     }
 }

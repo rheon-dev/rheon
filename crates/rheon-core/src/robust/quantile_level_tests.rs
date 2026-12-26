@@ -939,3 +939,39 @@ fn a_damaged_bet_is_no_store() {
         assert_eq!(s.has_shape(1), shape, "{top}");
     }
 }
+
+/// On fresh streams (`unread == 0`), `stood` stays `0.0` even under huge target
+/// drift so it can never overflow to `-inf` and break `has_shape`; and once a
+/// legacy store's `unread` clears via refutation or decay, `stood` resets to `0.0`.
+#[test]
+fn stood_stays_zero_without_unread_and_resets_when_unread_clears() {
+    let mut fresh = LevelStore::new(0);
+    for _ in 0..4 {
+        fresh.follow(1e308, Some(1.0));
+        assert_eq!(fresh.stood, 0.0);
+        assert!(fresh.has_shape(0));
+    }
+
+    // Legacy store (`unread > 0`): tracks `stood` while unread > 0, then resets on refutation.
+    let mut legacy = LevelStore::new(0);
+    (0..100).for_each(|i| legacy.add(f64::from(i) - 39.5, 1.0));
+    legacy.lacks(300.0);
+    legacy.follow(3.0, Some(1.0));
+    assert_eq!(legacy.stood, -3.0);
+    let cleared = (0..40).any(|_| {
+        legacy.score((9.0, 50.0), 0.0, 0.5, 100.0);
+        legacy.unread == 0.0
+    });
+    assert!(cleared);
+    assert_eq!(legacy.stood, 0.0);
+
+    // Decay clearing `unread` to 0 also clears `stood`, while positive decay preserves it.
+    let mut aged = LevelStore::new(0);
+    aged.lacks(1.0);
+    aged.follow(3.0, Some(1.0));
+    assert_eq!(aged.stood, -3.0);
+    aged.age(0.5);
+    assert_eq!((aged.unread, aged.stood), (0.5, -3.0));
+    aged.age(0.0);
+    assert_eq!((aged.unread, aged.stood), (0.0, 0.0));
+}

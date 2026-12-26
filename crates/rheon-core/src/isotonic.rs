@@ -49,9 +49,10 @@
 //! at `w_i / decay.factor(T_i - T0)`, from an origin `T0` that moves to the
 //! row's clock (every kept weight scaled down with it) once that factor
 //! passes `2^128`; a kept weight that falls below the smallest normal
-//! double, a thousand half-lives on, is no weight. The factor is the
-//! platform's `exp2` or `powf`, so the weights, and the fit, agree across
-//! platforms within their last bits.
+//! double, a thousand half-lives on, is no weight. The factor is `libm`'s
+//! `exp2` or `pow` ([`Decay::portable_factor`]), because block weights feed
+//! discrete pool-adjacent-violators (`<=`) block merges and rebase thresholds
+//! whose knot count must agree across platforms.
 //!
 //! **`n_eff`** (hard rule 8) is the weight before the row's update and its
 //! decay, `w_sum <- f w_sum + w`, the window's under a window; each target
@@ -677,7 +678,7 @@ impl Isotonic {
         if !self.cfg.decays() {
             return;
         }
-        let f = self.cfg.decay.factor(d_clock);
+        let f = self.cfg.decay.portable_factor(d_clock);
         self.w_sum *= f;
         for t in &mut self.targets {
             t.weight *= f;
@@ -691,11 +692,17 @@ impl Isotonic {
         if !self.cfg.decays() {
             return 1.0;
         }
-        let scale = self.cfg.decay.factor(self.clock.origin - self.clock.own());
+        let scale = self
+            .cfg
+            .decay
+            .portable_factor(self.clock.origin - self.clock.own());
         if scale <= REBASE_AT {
             return scale;
         }
-        let down = self.cfg.decay.factor(self.clock.own() - self.clock.origin);
+        let down = self
+            .cfg
+            .decay
+            .portable_factor(self.clock.own() - self.clock.origin);
         self.clock.origin = self.clock.own();
         let windowed = self.ring.is_some();
         for t in &mut self.targets {
@@ -754,7 +761,10 @@ impl Isotonic {
         ring.stamp.pop_front();
         let empty = ring.x.is_empty();
         let w = if self.cfg.decays() {
-            kept * self.cfg.decay.factor(self.clock.own() - self.clock.origin)
+            kept * self
+                .cfg
+                .decay
+                .portable_factor(self.clock.own() - self.clock.origin)
         } else {
             kept
         };

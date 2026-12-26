@@ -156,9 +156,8 @@ pub(super) fn step(
     most: u32,
 ) {
     // What a crossing adds to the slope of the objective, over the
-    // coefficient's way: past 0 there is nothing where slopes are held
-    // positive.
-    let kink = if positive { f64::INFINITY } else { 2.0 * l1 };
+    // coefficient's way: under `positive`, the ray stops at the first crossing.
+    let kink = 2.0 * l1;
     crate::scratch::lend(&BUFS, |bufs| {
         let Bufs {
             at,
@@ -182,7 +181,7 @@ pub(super) fn step(
             let short = n > 0
                 && solve_definite_in(solves, a, rhs, n, 1, floor(), z)
                 && z.iter().all(|v| v.is_finite())
-                && along(at, a, rhs, z, kink, crossings, b);
+                && along(at, a, rhs, z, kink, positive, crossings, b);
             if n > KEEP {
                 *a = Vec::new();
             }
@@ -198,18 +197,20 @@ pub(super) fn step(
 /// `g (t - 1)`, `g = (z - b)ᵀ a (z - b)`, and `kink |z_i - b_i|` more for
 /// each coefficient that has crossed 0 by then. Whether it stopped short of
 /// `z`.
+#[allow(clippy::too_many_arguments)]
 fn along(
     at: &[usize],
     a: &[f64],
     rhs: &[f64],
     z: &[f64],
     kink: f64,
+    positive: bool,
     crossings: &mut Vec<(f64, usize)>,
     b: &mut [f64],
 ) -> bool {
     let n = at.len();
     crossings.clear();
-    if kink > 0.0 {
+    if positive || kink > 0.0 {
         crossings.extend(
             at.iter()
                 .zip(z)
@@ -235,6 +236,19 @@ fn along(
     if g.is_nan() || g <= 0.0 {
         // On the minimiser, to rounding.
         return false;
+    }
+    if positive {
+        let share = crossings[0].0;
+        for (&i, &z) in at.iter().zip(z) {
+            b[i] = (b[i] + share * (z - b[i])).max(0.0);
+        }
+        for &(t, p) in crossings.iter() {
+            if t > share {
+                break;
+            }
+            b[at[p]] = 0.0;
+        }
+        return true;
     }
     let (mut share, mut added, mut zero) = (1.0, 0.0, None);
     for &(t, p) in crossings.iter() {

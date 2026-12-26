@@ -161,6 +161,17 @@ impl Scaler {
         (lam * self.weight).max(self.one().min(self.weight))
     }
 
+    /// Kish's count `(Σω)² / Σω²`, or 1 when `Σω²` underflowed to 0 (e.g., a
+    /// first row arriving >512 half-lives late with `age < 1.5e-154`).
+    #[inline]
+    pub(super) fn kish(&self) -> f64 {
+        if self.sum_sq > 0.0 {
+            self.sum * self.sum / self.sum_sq
+        } else {
+            1.0
+        }
+    }
+
     /// Read `x` after a decay of `lam` into `row`.
     pub(super) fn read(&self, x: &[f64], lam: f64, row: &mut Row) {
         row.resize(x.len());
@@ -222,7 +233,7 @@ impl Scaler {
         // Its share at one row's weight at most says whether it is far, and
         // at its own weight where the variance doubles.
         let (share, own) = (one / (history + one), weight / (history + weight));
-        let rows = self.sum * self.sum / self.sum_sq;
+        let rows = self.kish();
         // A gap that leaves its history under one row's weight ends a run.
         let on = f64::from(lam * self.weight >= self.one());
         held.x.clear();
@@ -298,10 +309,10 @@ impl Scaler {
         self.weight = held + weight;
         self.rows = keep * self.rows + crate::own_size::aged(1.0, late);
         let size = weight / self.one();
-        let bore = self.sum * self.sum / self.sum_sq;
+        let bore = self.kish();
         self.sum = keep * self.sum + size;
         self.sum_sq = keep * keep * self.sum_sq + size * size;
-        let rows = self.sum * self.sum / self.sum_sq;
+        let rows = self.kish();
         let mut due = crate::shrink::dispatch_simd(super::kernels::Learn {
             x,
             center: &self.center,

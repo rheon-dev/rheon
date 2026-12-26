@@ -588,3 +588,59 @@ fn a_heavy_row_past_a_bound_leaves_the_scale_known_at_the_new_variance() {
     assert!(scaler.var[0] > 1.2 * var && scaler.known[0] != var);
     assert_eq!(scaler.known[0], scaler.var[0]);
 }
+
+/// A late first row (`age < 1.5e-154`, e.g. `w = 1e-100`, `age = 1e-180`,
+/// `own = 1e80`) underflows `size * size` to `0.0`: Kish's count must stay
+/// finite (`1.0`) rather than `0.0 / 0.0 = NaN`, and `Fm` must continue
+/// cleanly across subsequent normal rows and save/load.
+#[test]
+fn a_late_first_row_with_underflowing_sum_sq_keeps_finite_state() {
+    let mut s = Scaler::new(2, true);
+    let (mut row, mut moves) = (Row::default(), Moves::default());
+    s.read(&[1.0, 2.0], 1.0, &mut row);
+    s.learn(
+        &[1.0, 2.0],
+        &row,
+        1.0,
+        1e-100,
+        Some(1e-180),
+        None,
+        &mut moves,
+    );
+    assert_eq!(s.sum, 1e-180);
+    assert_eq!(s.sum_sq, 0.0);
+    assert_eq!(s.kish(), 1.0);
+    assert!(s.is_valid());
+    // Guard against `bound()` / `keep()` reading `0/0 = NaN` if `sum_sq == 0.0`.
+    let mut probe = s.clone();
+    probe.var = vec![1.0, 1.0];
+    probe.mad = vec![1.0, 1.0];
+    probe.known = vec![1.0, 1.0];
+    let mut held = Held::default();
+    probe.read(&[1e6, 2.0], 1.0, &mut row);
+    let any = probe.bound(&[1e6, 2.0], 1.0, 1e-100, &mut row, &mut held);
+    assert!(!any, "at 1 effective row, borne(1 * mad^2, var) is false");
+    // Now feed a normal row (`own = 1e80`) and verify full recovery.
+    s.read(&[3.0, 4.0], 1.0, &mut row);
+    s.learn(&[3.0, 4.0], &row, 1.0, 1e80, None, None, &mut moves);
+    assert!(s.sum_sq > 0.0 && (s.kish() - 1.0).abs() < 1e-12);
+    assert!(s.var.iter().all(|v| v.is_finite()));
+    assert!(s.mad.iter().all(|v| v.is_finite()));
+
+    // End-to-end `Fm` with a late first row via `hold_row_age`.
+    let mut m = crate::Fm::new(crate::FmCfg {
+        n_features: 2,
+        n_factors: 2,
+        decay: crate::Decay::Halflife(1.0),
+        ..crate::FmCfg::default()
+    })
+    .unwrap();
+    use crate::OnlineModel;
+    m.hold_row_age(1e-180, 600.0);
+    let st1 = m.step(&[1.0, 2.0], &[Some(3.0)], 0.0, 1e-100);
+    assert!(st1.pred.iter().all(|v| v.is_finite()));
+    let st2 = m.step(&[3.0, 4.0], &[Some(5.0)], 1.0, 1e80);
+    assert!(st2.n_eff.is_finite() && st2.pred.iter().all(|v| v.is_finite()));
+    let back = crate::Fm::restore(&m.state()).unwrap();
+    assert_eq!(back, m);
+}

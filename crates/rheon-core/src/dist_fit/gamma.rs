@@ -163,6 +163,17 @@ pub(super) fn solve_shape(s: f64) -> Option<f64> {
     (a > 0.0 && a.is_finite()).then_some(a)
 }
 
+/// Cancellation-free `(e^h − 1, e^h − 1 − h)` for finite `h`.
+fn expm1_and_minus(h: f64) -> (f64, f64) {
+    if h.abs() < 1e-2 {
+        let em = h * h * (0.5 + h * (1.0 / 6.0 + h * (1.0 / 24.0 + h / 120.0)));
+        (h + em, em)
+    } else {
+        let eh_m1 = libm::expm1(h);
+        (eh_m1, eh_m1 - h)
+    }
+}
+
 /// Continuous log density `ln f(floc + x)` for `x = y − floc`, cancellation-free
 /// at large `a ≥ 20`. Returns `-inf` for `x <= 0`.
 pub(super) fn log_density(x: f64, scale: f64, a: f64) -> f64 {
@@ -364,6 +375,9 @@ fn gamma_positive_bin_gl(a: f64, za: f64, zb: f64) -> Option<(f64, f64, f64)> {
     #[cfg(test)]
     PANELS_LAID.with(|laid| laid.set((ua, ub, panels)));
     let step = width / panels as f64;
+    if a >= 20.0 {
+        return gamma_positive_bin_gl_large(a, za, zb, ua, ub, panels, step);
+    }
     let lg = ln_gamma(a);
     let psi = digamma(a);
     let mut lmax = f64::NEG_INFINITY;
@@ -415,6 +429,63 @@ fn gamma_positive_bin_gl(a: f64, za: f64, zb: f64) -> Option<(f64, f64, f64)> {
     let g_lns = sum_t / sum_w;
     let g_lna = a * (sum_u / sum_w);
     (ln_p.is_finite() && g_lns.is_finite() && g_lna.is_finite()).then_some((ln_p, g_lns, g_lna))
+}
+
+/// Single-pass cancellation-free [`gamma_positive_bin_gl`] for `a ≥ 20`:
+/// `l(u) = a u − e^u − ln Γ(a)` is strictly concave with global mode `ln a`,
+/// so its exact maximum on `[ua, ub]` is `u* = clamp(ln a, ua, ub)`, evaluated
+/// via Stirling's tail (`log_density(z*, 1, a) + u*`), and
+/// `l(u) − l(u*) = (a − z*)(u − u*) − z*(e^{u−u*} − 1 − (u − u*))` is a sum of
+/// two non-positive terms.
+fn gamma_positive_bin_gl_large(
+    a: f64,
+    za: f64,
+    zb: f64,
+    ua: f64,
+    ub: f64,
+    panels: usize,
+    step: f64,
+) -> Option<(f64, f64, f64)> {
+    let (u_star, z_star) = if a <= za {
+        (ua, za)
+    } else if a >= zb {
+        (ub, zb)
+    } else {
+        (libm::log(a), a)
+    };
+    let lmax = log_density(z_star, 1.0, a) + u_star;
+    if !lmax.is_finite() {
+        return None;
+    }
+    let psi = digamma(a);
+    let mut sum_w = 0.0;
+    let mut sum_t = 0.0;
+    let mut sum_u = 0.0;
+    for p_idx in 0..panels {
+        let u0 = ua + p_idx as f64 * step;
+        let mid = u0 + 0.5 * step;
+        let half = 0.5 * step;
+        for &(node, wt) in &GL8 {
+            let dx = half * node;
+            for sign in [-1.0, 1.0] {
+                let u = mid + sign * dx;
+                let h = u - u_star;
+                let (eh_m1, em) = expm1_and_minus(h);
+                let eu_minus_star = z_star * eh_m1;
+                if eu_minus_star.is_finite() {
+                    let dl = (a - z_star) * h - z_star * em;
+                    let ew = half * wt * libm::exp(dl);
+                    sum_w += ew;
+                    sum_t += ew * ((z_star - a) + eu_minus_star);
+                    sum_u += ew * (u - psi);
+                }
+            }
+        }
+    }
+    if sum_w == 0.0 {
+        return None;
+    }
+    Some((lmax + libm::log(sum_w), sum_t / sum_w, a * (sum_u / sum_w)))
 }
 
 /// Gamma family under lattice `resolution = h > 0`, fitted in
