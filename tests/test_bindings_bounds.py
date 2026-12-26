@@ -1,6 +1,6 @@
 """The compiled bindings at the edge of what they accept: an entry on
 float32's own bound, lists of unequal lengths, a ridge no fit can take, and
-the memory a dataset is sized against."""
+the memory a dataset is sized against, and an instrument that is not finite."""
 
 from __future__ import annotations
 
@@ -82,3 +82,38 @@ def test_the_memory_a_dataset_is_sized_against_is_this_machines() -> None:
     assert available > 1 << 20
     if sys.platform != "win32":
         assert available <= os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+
+
+@pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
+@pytest.mark.parametrize("half_life", [None, 60.0])
+def test_a_giacomini_white_instrument_that_is_not_finite_reads_as_a_missing_one(
+    value: float, half_life: float | None
+) -> None:
+    """No instrument was known at such a row, so it has no statistic of its
+    own and leaves the later rows' statistics finite."""
+    n = 300
+    draws = np.random.default_rng(8).normal(size=(3, n))
+    at = [40, 41, 150]
+
+    def run(hole: float | None) -> pl.DataFrame:
+        z = [hole if i in at else float(v) for i, v in enumerate(draws[2])]
+        df = pl.DataFrame(
+            {
+                "a": pl.DataFrame({"resid_y": draws[0]}).to_struct("a"),
+                "b": pl.DataFrame({"resid_y": 1.5 * draws[1]}).to_struct("b"),
+                "z": pl.Series(z, dtype=pl.Float64),
+            }
+        )
+        return rp.eval.giacomini_white(
+            df, a="a", b="b", targets=["y"], instruments=["z"], half_life=half_life
+        ).drop("z", strict=False)
+
+    got = run(value)
+    assert got.equals(run(None))
+    if half_life is None:
+        assert got["n"][0] < n
+        assert math.isfinite(got["gw"][0])
+    else:
+        stat = got["giacomini_white"].struct.field("gw_y")
+        assert all(stat[i] is None for i in at)
+        assert math.isfinite(stat[-1])
