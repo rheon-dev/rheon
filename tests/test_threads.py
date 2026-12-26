@@ -387,7 +387,9 @@ def test_a_count_above_the_bound_is_refused_everywhere_before_a_pool(tmp_path, v
     every surface, raised before a pool is built: a million threads asked
     for drove a 14-core machine's load into the hundreds (task 356). The
     Rust side's registry test shows no pool of the size is held; here, the
-    calls return at once, which building any of them would not."""
+    calls return at once, which building any of them would not. The bindings'
+    ``threads_arg`` refuses it for a caller who skips the Python check, in the
+    caller's own words (``np.int64(1000000)``), one past an i64 included."""
     spec = specs()[2]
     df = stream().head(10)
     bank = rp.ModelBank([spec])

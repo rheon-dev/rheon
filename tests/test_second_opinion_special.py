@@ -395,6 +395,23 @@ class TestSpecialFunctionsAreScipys:
                 assert ulp_p <= bound_p, (x_pt, ulp_p)
                 assert ulp_q <= bound_q, (x_pt, ulp_q)
 
+    def test_the_quick_normal_quantile_is_scipys_to_its_stated_error(self) -> None:
+        """``norm_ppf``, the approximation a conformal multiplier starts at, is
+        within the relative error its docstring states, ``1.2e-9``, of scipy's
+        ``ndtri``: in both tails, in the middle, and where the pieces join
+        (``p = 0.02425`` and its mirror). At ``p = 1/2`` the quantile is 0."""
+        from scipy import special as sc
+
+        tail = np.geomspace(1e-300, 0.02425, 400)
+        near = np.geomspace(1e-12, 0.02425, 400)
+        p = np.concatenate([tail, np.linspace(0.02425, 0.97575, 401), 1.0 - near])
+        _, _, pp, got = self._call("norm_ppf", 0, 0, p)
+        want = sc.ndtri(pp)
+        off = np.abs(want) > 1e-9
+        assert np.count_nonzero(~off) == 1
+        np.testing.assert_allclose(got[off], want[off], rtol=1.2e-9, atol=0.0)
+        np.testing.assert_allclose(got[~off], 0.0, atol=1e-9)
+
     def test_the_scaled_bessel_functions_are_mpmaths(self) -> None:
         """``K₀(x) eˣ`` and ``K₁(x) eˣ``, the normal inverse Gaussian's density
         and scores, against mpmath's ``besselk`` at 50 digits over ``x`` from
