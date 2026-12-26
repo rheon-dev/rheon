@@ -319,7 +319,9 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/drift/calibrate.rs",
         case: Case::CostsNothingSetup,
-        fns: &["ceil", "erfc", "exp", "expm1", "log", "log1p", "sqrt"],
+        fns: &[
+            "ceil", "erf", "erfc", "exp", "expm1", "log", "log1p", "sqrt",
+        ],
         note: "calibrates detector thresholds and KSWIN window sizes from false_alarm_rate once at construction, never per row",
     },
     Entry {
