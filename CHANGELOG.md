@@ -4320,6 +4320,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`huber`'s shared row step carries `quantile`'s per-row checks** (PLAN 889,
+  1017, 1129, 890): sharing `Robust::step_row_into` adds level-serving,
+  still-feature, and late-row-age checks (`~171` instructions a row across the
+  three 20-feature cases, with `huber_k20_sets` and `huber_k20_sum` also
+  carrying `+88k` and `+57k` from PLAN 821 since their Dec 13 budgets). CI
+  Linux x86-64 Callgrind at `447827b5f` (run `51931174861`) measures
+  `huber_k20` `6,017,086` (`+4.55%` vs 2.2.0), `huber_k20_sets` `7,684,063`
+  (`+3.49%` vs 2.2.0), and `huber_k20_sum` `6,089,262` (`+3.89%` vs 2.2.0).
+
+- **`ew_cov`'s 5-feature Ledoit-Wolf shrinkage reconciles to CI Callgrind**
+  (`ew_cov_lw_k5`): `3,830,336` at `447827b5f` (run `51931174861`, `+0.63%` vs
+  2.2.0's `3,806,336`, `+2.21%` over the `3,747,336` pre-PLAN-753 budget set at
+  `2e0494ba3`), combining `+59,000` (`+1.57%`) from PLAN 753's Kish floor and
+  exception 78 before 2.2.0 with `+19,000` (`+19` instructions a row, matching
+  `+14..19` instructions a row across unwindowed `ew_cov` cases) from the
+  window-settle check in `step_row_into` and LTO code layout across
+  `AnyModel::step_into`.
+
+- **`kalman`'s 5-feature Poisson-log nonlinear filters reconcile to CI
+  Callgrind** (`kalman_ekf_k5` and `kalman_ukf_scalar_k5`): `5,282,008` and
+  `4,857,580` at `447827b5f` (run `51931174861`, `+1.33%` and `+0.40%` vs
+  2.2.0's `5,212,699` and `4,838,349`; `+2.80%` and `+2.02%` over the Dec 13
+  pre-PLAN-753 budgets `5,137,931` and `4,761,329`), combining `+74,768` and
+  `+77,020` from PLAN 753's Kish floor before 2.2.0 with `+68,309` and
+  `+15,231` from PLAN 1028/1030/1110 (`RowPosterior::mode` and `ukf_step`
+  link-clip guards), PLAN 1029 (`level_open`), and PLAN 901 (`StartGate`
+  checks).
+
 - **`pca`'s fourth moments turn with its directions under `svd`** (PLAN 907).
   A row takes `q**2` more dot products of `k` columns for `q` kept directions,
   summed in eight lanes. Time a row on arm64, best of three runs of nine, load 8, against

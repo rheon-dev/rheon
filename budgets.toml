@@ -84,15 +84,15 @@ budget = 14633960
 
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
-budget = 5854231
+budget = 6017086
 
 [instructions.huber_k20_sets]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, feature sets of 5, 10 and 20 features: AnyModel::step_into, into one kept Step"
-budget = 7420218
+budget = 7684063
 
 [instructions.huber_k20_sum]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, ridge_scale sum: AnyModel::step_into, into one kept Step"
-budget = 5858293
+budget = 6089262
 
 [instructions.huber_k20_refit]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
@@ -108,7 +108,7 @@ budget = 3039273
 
 [instructions.sgd_huber_refit]
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 32560979
+budget = 31754453
 
 [instructions.fm]
 what = "fm, 20 features, 8 factors, squared loss: AnyModel::step_into, into one kept Step"
@@ -117,6 +117,7 @@ budget = 12000000
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.fm_ffm]
 what = "fm, 20 features in 4 fields of 5, 8 factors, squared loss: AnyModel::step_into, into one kept Step"
+budget = 33704864
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
@@ -166,7 +167,7 @@ budget = 2041171
 
 [instructions.kalman]
 what = "kalman, 20 features, coef half-life 2000: AnyModel::step_into, into one kept Step"
-budget = 9760569
+budget = 9451569
 
 [instructions.kalman_smooth_k5]
 what = "kalman, 5 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
@@ -178,7 +179,7 @@ budget = 526487726
 
 [instructions.kalman_ekf_k5]
 what = "kalman EKF, Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 5137931
+budget = 5282008
 
 [instructions.kalman_ekf_k20]
 what = "kalman EKF, Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
@@ -186,7 +187,7 @@ budget = 12299615
 
 [instructions.kalman_ukf_scalar_k5]
 what = "kalman UKF (scalar_index), Poisson log, 5 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 4761329
+budget = 4857580
 
 [instructions.kalman_ukf_scalar_k20]
 what = "kalman UKF (scalar_index), Poisson log, 20 features: AnyModel::step_into, into one kept Step; its budget is CI's first count"
@@ -210,7 +211,7 @@ budget = 1988336
 
 [instructions.ew_cov_lw_k5]
 what = "ew_cov, 5 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
-budget = 3747336
+budget = 3830336
 
 [instructions.ew_cov_lw]
 what = "ew_cov, 20 features, mean, std and corr, shrinkage ledoit_wolf: AnyModel::step_into, into one kept Step"
@@ -218,7 +219,7 @@ budget = 16292272
 
 [instructions.lasso_k20]
 what = "lasso, 20 features, 1 target, half-life 1000, penalties 0.1, 0.01 and 0, the default cadence: AnyModel::step_into, into one kept Step"
-budget = 13821873
+budget = 14691629
 
 [instructions.corrchange_monitor_w2500]
 what = "corrchange monitor, 4 features (6 pairs), a span of 2,500 rows closing once in the block: AnyModel::step"
@@ -238,15 +239,15 @@ budget = 218029
 
 [instructions.bank_seqtest]
 what = "Bank::fit_predict of one frame, seqtest: every per-row step of the bank around the cheapest model"
-budget = 2216621
+budget = 2103522
 
 [instructions.bank_ewridge_k5]
 what = "Bank::fit_predict of one frame, ewridge with 5 features"
-budget = 6214994
+budget = 6072019
 
 [instructions.bank_seqtest_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, seqtest, on a pool of one thread: what a (spec, group) task costs whatever its rows"
-budget = 12323620
+budget = 12054444
 
 [instructions.bank_ewridge_k5_groups]
 what = "Bank::fit_predict of one frame of 1,000 groups, one row each, ewridge with 5 features and a solve every 4 rows, on a pool of one thread"
@@ -261,11 +262,11 @@ budget = 91264443
 # in the same state, so their difference is what the plain columns add.
 [instructions.poll_plain_12]
 what = "rheon-bank: two polls of 12 banks (ewridge or rls, 2 to 5 features, trips as groups, a Datetime clock, an embargo), 50 to 200 rows a bank a poll, on a pool of one thread: each call a Batch built from the runner's Vecs, fit_predict, the output as plain vectors"
-budget = 66140257
+budget = 64579219
 
 [instructions.poll_arrow_12]
 what = "rheon-bank: poll_plain_12's polls into banks in the same state, each call a fit_predict_arrow of Arrow arrays built before the count, the struct arrays as they come"
-budget = 63094230
+budget = 61458328
 
 # Added with the review of 2026-10-23 (task 270 (e)): no budget until CI's
 # first count, which `scripts/budgets.py apply` writes.
@@ -276,15 +277,15 @@ budget = 7342026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 17903506
+budget = 18313824
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 60775349
+budget = 59517357
 
 [instructions.quantile_start]
 what = "quantile, the median, 20 features, half-life 1000, a stream's first 1,000 rows, the first 500 of them held: AnyModel::step_into, into one kept Step"
-budget = 53036953
+budget = 55511208
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -342,7 +343,7 @@ budget = 18822026
 
 [instructions.hawkes]
 what = "hawkes, one node, three kernels: AnyModel::step_into, into one kept Step, a 4 x 4 solve a row; its budget is CI's first count (locally 1,735,679)"
-budget = 3389710
+budget = 3310720
 
 [instructions.garch]
 what = "garch, one series after its start: AnyModel::step_into, into one kept Step, a 3 x 3 step a row; its budget is CI's first count (locally 1,735,679)"
@@ -350,7 +351,7 @@ budget = 4450248
 
 [instructions.pca]
 what = "pca, one component of 20 features by the incremental SVD: AnyModel::step_into, into one kept Step, a few Jacobi sweeps over 3 rows of 20 a row; its budget is CI's first count"
-budget = 7718929
+budget = 8407282
 
 [instructions.garch_figarch]
 what = "garch, FIGARCH of 1,000 lags after its start: AnyModel::step_into, its O(M) pass of the weights and their derivatives a row; its budget is CI's first count (locally 1,735,679)"
@@ -427,7 +428,7 @@ budget = 6876008
 
 [instructions.dynamic_factor]
 what = "dynamic_factor, 100 series on 1 factor of a VAR(2), smooth_lag 5, half-life 1,000, after its start: AnyModel::step_into, into one kept Step, the collapsed filter, the online M-step and the smoother a row"
-budget = 122257487
+budget = 75986026
 
 [instructions.audit_continuous]
 what = "audit, one continuous column, 256 counters: AnyModel::step_into, into one kept Step, past the cap on nearly every row"
@@ -5563,3 +5564,103 @@ to = 60775349
 date = 2026-12-25
 reason = "The merge of PLAN 889 (847a5f63e) brings the branch's chained raises onto the wave in one step, which the history reads as one raise; the entries above from 51460974 to 60775349 give each part's cause and measurement. No further cost"
 changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.huber_k20"
+from = 5854231
+to = 6017086
+date = 2026-12-26
+reason = "huber and quantile share Robust::step_row_into; PLAN 889 (level-serving checks, 847a5f63e), PLAN 1129 (still-feature match, 9a509879a), and PLAN 890 (late-row age, 6a3c7cc3c) add ~171 instructions/row across all three huber_k20 cases on x86-64 Callgrind (5,845,208 at 0ab74ae5b -> 6,017,086 at 447827b5f, CI run 51931174861, +2.78% over budget, +4.55% vs 2.2.0)"
+changelog = "`huber`'s shared row step carries `quantile`'s per-row checks"
+
+[[raised]]
+key = "instructions.huber_k20_sets"
+from = 7420218
+to = 7684063
+date = 2026-12-26
+reason = "Shared Robust::step_row_into per-row checks from PLAN 889 (847a5f63e), PLAN 1129 (9a509879a), and PLAN 890 (6a3c7cc3c) (+171,464 from 0ab74ae5b's 7,512,599) on top of PLAN 821's +88,007 pre-wave drift above c4081233b's Dec 13 budget; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 7,684,063 (+3.56% over budget, +3.49% vs 2.2.0)"
+changelog = "`huber`'s shared row step carries `quantile`'s per-row checks"
+
+[[raised]]
+key = "instructions.huber_k20_sum"
+from = 5858293
+to = 6089262
+date = 2026-12-26
+reason = "Shared Robust::step_row_into per-row checks from PLAN 889 (847a5f63e), PLAN 1129 (9a509879a), and PLAN 890 (6a3c7cc3c) (+170,998 from 0ab74ae5b's 5,918,264) on top of PLAN 821's +57,247 pre-wave drift above c4081233b's Dec 13 budget; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 6,089,262 (+3.94% over budget, +3.89% vs 2.2.0)"
+changelog = "`huber`'s shared row step carries `quantile`'s per-row checks"
+
+[[raised]]
+key = "instructions.kalman_ekf_k5"
+from = 5137931
+to = 5282008
+date = 2026-12-26
+reason = "Already +1.46% over its Dec 13 c4081233b budget at v2.2.0 (5,212,699) from PLAN 753's Kish floor; across the wave PLAN 1028/1030/1110 (RowPosterior::mode link-clip clamping and flat-likelihood guards in kalman/nonlinear.rs), PLAN 1029 (level_open), and PLAN 901 (StartGate checks) add +68,309 vs 0ab74ae5b's 5,213,699; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 5,282,008 (+2.80% over budget, +1.33% vs 2.2.0)"
+changelog = "`kalman`'s 5-feature Poisson-log nonlinear filters reconcile to CI Callgrind"
+
+[[raised]]
+key = "instructions.kalman_ukf_scalar_k5"
+from = 4761329
+to = 4857580
+date = 2026-12-26
+reason = "Already +1.62% over its Dec 13 c4081233b budget at v2.2.0 (4,838,349) from PLAN 753's Kish floor; across the wave PLAN 1028 (ukf_step obs.clip() bounds guard in kalman/nonlinear.rs), PLAN 1029 (level_open), and PLAN 901 (StartGate checks) add +15,231 vs 0ab74ae5b's 4,842,349; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 4,857,580 (+2.02% over budget, +0.40% vs 2.2.0)"
+changelog = "`kalman`'s 5-feature Poisson-log nonlinear filters reconcile to CI Callgrind"
+
+[[raised]]
+key = "instructions.ew_cov_lw_k5"
+from = 3747336
+to = 3830336
+date = 2026-12-26
+reason = "Already +1.57% over its Dec 13 2e0494ba3 budget at v2.2.0 (3,806,336) from PLAN 753's Kish floor and exception 78; across 0ab74ae5b..447827b5f (3,811,336 -> 3,830,336) ewcov::step_row_into's window-settle target_kish_into check and LTO code layout across AnyModel::step_into add +19,000 (+19/row, matching +14..19/row across unwindowed ew_cov cases); CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 3,830,336 (+2.21% over budget, +0.63% vs 2.2.0)"
+changelog = "`ew_cov`'s 5-feature Ledoit-Wolf shrinkage reconciles to CI Callgrind"
+
+[[raised]]
+key = "instructions.lasso_k20"
+from = 13821873
+to = 14691629
+date = 2026-12-26
+reason = "PLAN 908 (SLV-02, c28d8e8f1): exact active-face Cholesky steps and correlation-matrix definiteness checks reach the lasso optimum on correlated features (cutting correlated cost 4x while adding +6.29% on uncorrelated 20-feature default cadence), plus PLAN 890/898 late-row age plumbing; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 14,691,629 (+7.41% vs 2.2.0)"
+changelog = "`lasso`'s exact steps"
+
+[[raised]]
+key = "instructions.quantile"
+from = 17903506
+to = 18313824
+date = 2026-12-26
+reason = "Replaces PLAN 889's provisional arm64-scaled budget (17,903,506 from 847a5f63e/3a3a66199) with CI's first Linux x86-64 Callgrind count including PLAN 1017 (e9b503e04, residual step check) and PLAN 1129 (9a509879a, still-feature narrow rule); CI run 51931174861 at 447827b5f measures 18,313,824 (+2.29% vs provisional, +36.19% vs 2.2.0)"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_start"
+from = 53036953
+to = 55511208
+date = 2026-12-26
+reason = "Replaces PLAN 889's provisional arm64-scaled budget (53,036,953 from bec744def/847a5f63e) with CI's first Linux x86-64 Callgrind count including PLAN 1017 (e9b503e04) and PLAN 1129 (9a509879a); CI run 51931174861 at 447827b5f measures 55,511,208 (+4.67% vs provisional)"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.pca"
+from = 7718929
+to = 8407282
+date = 2026-12-26
+reason = "PLAN 907 (MOM-01, 3e3461f10): under svd fourth moments F_j turn with the kept directions (q^2 dot products of k columns per row, summed in 8 lanes) so the component-gap separation test reads exact rotated fourth moments; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 8,407,282 (+8.92% over budget, +9.25% vs 2.2.0)"
+changelog = "`pca`'s fourth moments turn with its directions under `svd`"
+
+[[signoff]]
+key = "instructions.quantile"
+version = "2.3.0"
+reason = "+36.19% since 2.2.0 (13,447,338 -> 18,313,824, CI Linux x86-64 Callgrind at 447827b5f, run 51931174861): PLAN 821 centred MAD signed sketch and half-weight window (13,447,338 -> 14,431,956 at 2220aff3d, +7.32%), PLAN 889 out-of-sample residual level sketch with leverage weighting and martingale bet (halving check loss on first/jump rows), PLAN 1017 residual step check (e9b503e04), and PLAN 1129 still-feature narrow rule (9a509879a); every step raised and documented in CHANGELOG Performance"
+
+[[signoff]]
+key = "instructions.quantile_refit"
+version = "2.3.0"
+reason = "+33.00% since 2.2.0 (44,750,317 -> 59,517,357, CI Linux x86-64 Callgrind at 447827b5f, run 51931174861): PLAN 821 dual-side weighted median descent over the signed sketch per refit pass (44,750,317 -> 51,460,974 at 2220aff3d, +15.00%), PLAN 889 reading held rows' residuals at the standing fit with 1 - k/n shrinkage and level sketch (tightened -2.07% from 60,775,349 provisional), PLAN 1017, and PLAN 1129; every step raised and documented in CHANGELOG Performance"
+
+[[signoff]]
+key = "instructions.ew_class"
+version = "2.3.0"
+reason = "+165.75% since 2.2.0 (36,788,878 -> 97,767,639, CI Linux x86-64 Callgrind at 447827b5f, run 51931174861): PLAN 908 (CLS-02, 38647b9e3/e2e2e8d42) posterior predictive Student-t density scoring under full covariance factorizes every class's covariance at every row because the pooled component changes every row, plus a scalar root per class per row under the log-prior on class size; raised in [242] and documented in CHANGELOG Performance"
+
+[[signoff]]
+key = "instructions.sarima"
+version = "2.3.0"
+reason = "-18.54% since 2.2.0 (8,417,576 -> 6,856,940, CI Linux x86-64 Callgrind at 447827b5f, run 51931174861): PLAN 786 (6a7694134) unified undecayed recursive prediction-error estimation with parameter-coordinate RPEM (x = a.par, rm = a.rp, dropping unconstrained transforms and four Work buffers), cutting 8,417,576 -> 6,876,008 (-18.31%) at 2220aff3d plus -0.28% across the wave; documented in CHANGELOG Performance"
