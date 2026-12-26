@@ -221,6 +221,24 @@ fn large_shape_quadrature_matches_high_precision_without_cancellation() {
             -5_182.342_564_272_772,
             -5_195.332_246_985_61,
         ),
+        // Deep right/left tails (`ln_p < -745`), where failing to clamp `u*`
+        // to `[ua, ub]` underflows `exp(dl)` to `0.0` (`None`).
+        (
+            20.0,
+            1_000.0,
+            1_001.0,
+            -908.543_254_688_062_4,
+            980.419_531_173_081_9,
+            78.753_013_804_691_2,
+        ),
+        (
+            1_000.0,
+            19.9,
+            20.0,
+            -2_936.383_103_218_981_4,
+            -980.019_646_534_695_8,
+            -3_912.506_158_241_766_6,
+        ),
     ];
     for (a, za, zb, want_ln_p, want_lns, want_lna) in cases {
         let (ln_p, g_lns, g_lna) = gamma_positive_bin_gl(a, za, zb).unwrap();
