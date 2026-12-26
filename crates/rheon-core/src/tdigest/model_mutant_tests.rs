@@ -26,34 +26,68 @@ fn the_resolved_edge_itself_is_taken() {
     assert!(e.contains("at least 101"), "{e}");
 }
 
-/// The compression a refusal names is the smallest whole one that resolves
-/// the level: just past an edge, where the closed form for it lands one
-/// short, and at edges it gets exactly. (At some other exact edges, 14 the
-/// first, it lands one long, so those are not held here.)
+/// PLAN 1011: the compression a refusal names is ALWAYS the exact smallest
+/// whole one that resolves the level (`need` accepted, `need - 1` refused),
+/// across every exact edge (including `n = 14`, `p = 2.4757783024395186e-2`),
+/// just below each edge, large `n` near 1e6 where `1 - cos` quantizes into
+/// plateaus, and extreme tiny `p = 1e-300`.
 #[test]
 fn the_named_compression_is_the_smallest_that_resolves_the_level() {
-    let named = |p: f64| {
-        let e = cfg(10.0, &[p]).validate().unwrap_err();
+    let named_from = |comp: f64, p: f64| -> u64 {
+        let e = cfg(comp, &[p]).validate().unwrap_err();
         let at = e.split("at least ").nth(1).unwrap();
-        at.split(',').next().unwrap().to_string()
+        at.split(',').next().unwrap().parse().unwrap()
     };
-    let smallest = |p: f64| {
-        let mut n = 10.0;
-        while TDigest::resolved_from(n) > p {
-            n += 1.0;
-        }
-        format!("{n}")
+    let assert_exact = |comp: f64, p: f64| -> u64 {
+        let need = named_from(comp, p);
+        let at = |c: f64| TDigestModelCfg {
+            max_state_bytes: Some(u64::MAX),
+            ..cfg(c, &[p])
+        };
+        assert!(
+            at(need as f64).validate().is_ok(),
+            "comp={comp} p={p:e}: named {need} must be accepted"
+        );
+        assert!(
+            at((need - 1) as f64).validate().is_err(),
+            "comp={comp} p={p:e}: {need}-1 must be refused"
+        );
+        need
     };
+    // Exact PLAN 1011 reproduction: compression 10, p = 2.4757783024395186e-2 -> 14.
+    assert_eq!(assert_exact(10.0, 2.4757783024395186e-2), 14);
+    assert_eq!(assert_exact(10.5, 2.4757783024395186e-2), 14);
     let edge = |n: u32| TDigest::resolved_from(f64::from(n));
-    for n in 12..600 {
+    for n in 11..600 {
+        let p_edge = edge(n);
+        assert_eq!(assert_exact(10.0, p_edge), u64::from(n), "exact edge {n}");
+        // `1.0 - (1.0 - p_edge)` may round 1 ULP below `p_edge`, so the exact
+        // minimum for `1.0 - p_edge` is either `n` or `n + 1`, and `assert_exact`
+        // holds that `need` is accepted and `need - 1` is refused.
+        let upper_need = assert_exact(10.0, 1.0 - p_edge);
+        assert!(
+            upper_need == u64::from(n) || upper_need == u64::from(n) + 1,
+            "upper exact edge {n}: {upper_need}"
+        );
         for below in [1, 2] {
-            let p = f64::from_bits(edge(n).to_bits() - below);
-            assert_eq!(named(p), smallest(p), "n {n}, {below} below, level {p:e}");
+            let p = f64::from_bits(p_edge.to_bits() - below);
+            assert_eq!(
+                assert_exact(10.0, p),
+                u64::from(n) + 1,
+                "n {n}, {below} below, level {p:e}"
+            );
         }
     }
-    for n in [12, 16, 19, 20, 21] {
-        assert_eq!(named(edge(n)), format!("{n}"), "exactly the edge of {n}");
+    // Large compressions where `(1 - cos) / 4` quantizes onto plateaus:
+    // the reported minimum is always exact (`need` accepted, `need - 1` refused).
+    for n in [10_000u32, 100_000, 999_951, 999_952, 999_966, 1_000_000] {
+        let p = edge(n);
+        let need = assert_exact(10.0, p);
+        assert!(need <= u64::from(n), "n={n} need={need}");
     }
+    // Extreme tail level resolves cleanly without hanging or overflowing.
+    let extreme = assert_exact(10.0, 1e-300);
+    assert!(extreme > 100_000_000 && extreme < u64::from(u32::MAX));
 }
 
 /// `split` writes a positive number as `m 2^e` with `m` in [1, 2), normal or

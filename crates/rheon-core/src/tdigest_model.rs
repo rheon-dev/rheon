@@ -211,11 +211,20 @@ impl TDigestModelCfg {
         let edge = TDigest::resolved_from(self.compression);
         if let Some(&p) = self.levels.iter().find(|&&p| p.min(1.0 - p) < edge) {
             let side = p.min(1.0 - p);
-            // From below: `asin` may land a last bit above a whole number.
-            let mut need = (std::f64::consts::PI / (2.0 * side).sqrt().asin()).floor();
-            while TDigest::resolved_from(need) > side {
-                need += 1.0;
+            // Exact smallest whole compression whose `resolved_from` reaches
+            // `side`: `resolved_from` is monotonically non-increasing and
+            // reaches 0.0 well below `u32::MAX` (PLAN 1011).
+            let mut lo = self.compression as u64;
+            let mut hi = u64::from(u32::MAX);
+            while hi - lo > 1 {
+                let mid = lo + (hi - lo) / 2;
+                if TDigest::resolved_from(mid as f64) > side {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
             }
+            let need = hi;
             return Err(format!(
                 "tdigest: at compression {} the outer centroid may hold {:.2e} of the rows, so \
                  the level {p} falls in its outer half once the stream is long, where the read \
