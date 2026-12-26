@@ -951,12 +951,37 @@ def test_windowed_selection_keeps_penalty_across_absence_and_first_row_back():
         o_back = b.fit_predict(r_back)["m"].struct.unnest()
         assert o_back["pred_y1__p0"][0] is None
         assert o_back["penalty_selected_y1"][0] == 0.05
-        # Probing at the same timestamp reads the post-first-back selection without
-        # advancing the window.
         assert b.predict(r_back)["m"].struct.field("penalty_selected_y1")[0] == 0.05
 
-    # Other side: once y1 returns for enough rows with clean linear signal, it gets scored and
-    # switches penalty_selected_y1 to 0.0.
+        # (4) PLAN 1143: advancing to the 2nd row back (predict, fit_predict, or a null
+        # target row) must keep 0.05 while the window still holds no scored row of y1
+        # (kish < floor = 3), even after save/load.
+        r_back2 = pl.DataFrame(
+            {"t": [t + 2.0], "x0": [-0.4], "x1": [0.8], "y0": [0.1], "y1": [0.1], "w": [1.0]}
+        )
+        assert b.predict(r_back2)["m"].struct.field("penalty_selected_y1")[0] == 0.05
+        b_after_first = rp.ModelBank.load_bytes(b.save_bytes())
+        o_back2 = b_after_first.fit_predict(r_back2)["m"].struct.unnest()
+        assert o_back2["penalty_selected_y1"][0] == 0.05
+        r_back3_null = pl.DataFrame(
+            {
+                "t": [t + 3.0],
+                "x0": [0.2],
+                "x1": [-0.5],
+                "y0": [0.3],
+                "y1": pl.Series([None], dtype=pl.Float64),
+                "w": [1.0],
+            }
+        )
+        assert (
+            b_after_first.fit_predict(r_back3_null)["m"].struct.field("penalty_selected_y1")[0]
+            == 0.05
+        )
+
+    # Other side: advance row-by-row on returning clean linear signal. With lam=0.75 and
+    # k=2 (scoring floor k + 1 = 3), rows 2, 3, and 4 back have kish = 1.0, 1.96, 2.85 < 3
+    # (unscored) and row 5 back is the first scored row (still 0.05 OOS), so rows 0..4 of
+    # out_ret (rows 2..5 back) all keep 0.05, and row 6 back switches to 0.0.
     x_ret = rng.standard_normal((15, 2))
     y0_ret = 0.5 + x_ret[:, 0] - x_ret[:, 1] + 0.1 * rng.standard_normal(15)
     y1_ret = -0.2 + 0.8 * x_ret[:, 0] + 0.6 * x_ret[:, 1]
@@ -972,4 +997,6 @@ def test_windowed_selection_keeps_penalty_across_absence_and_first_row_back():
             }
         )
     )["m"].struct.unnest()
+    assert out_ret["penalty_selected_y1"][:4].to_list() == [0.05, 0.05, 0.05, 0.05]
+    assert out_ret["penalty_selected_y1"][4] == 0.0
     assert out_ret["penalty_selected_y1"][-1] == 0.0

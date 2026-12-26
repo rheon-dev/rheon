@@ -1145,6 +1145,16 @@ impl Lasso {
         if !(this_row || self.acc.holds_rows_of(&old.acc, j)) {
             return None;
         }
+        // Unscored returning rows enter `self.acc` while `sel_w` stays at its
+        // decayed subnormal remainder (never growing, `sel_err` untouched): no
+        // scored row of target `j` lies inside the window yet (PLAN 1143).
+        if !this_row
+            && self.sel_w[j].is_subnormal()
+            && self.sel_w[j] <= old.sel_w[j]
+            && self.sel_err[j] == old.sel_err[j]
+        {
+            return None;
+        }
         crate::truncated_mean(
             self.sel_w[j],
             &self.sel_err[j],
@@ -4056,6 +4066,134 @@ mod tests {
         let (x, y0, y1) = row(&mut s);
         m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
         assert_eq!(m.lam_selected()[1], 0.05, "the target's first row back");
+        // PLAN 1143: on the 2nd+ advancing steps back before target 1 is scored
+        // again, `self.acc` already holds the unscored returning row(s), yet no
+        // scored row lies in the window: `settle_at` -> `rechoose` and `step`
+        // must keep 0.05 (including across save/load), then switch to 0.0 once
+        // re-warmed and scored.
+        let mut reloaded = Lasso::restore(&m.state()).unwrap();
+        let (x_null, y0_null, _) = row(&mut s);
+        reloaded.step(&x_null, &[Some(y0_null), None], 1.0, 1.0);
+        assert_eq!(
+            reloaded.lam_selected()[1],
+            0.05,
+            "advancing null step after first row back"
+        );
+        let mut unscored_steps = 0usize;
+        let mut scored_step = false;
+        for step_idx in 0..12 {
+            let (x, y0, _) = row(&mut s);
+            let y1 = 0.8 * x[0] + 0.4 * x[1];
+            let was_unscored = m.sel_w[1].is_subnormal();
+            let out = m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
+            if m.sel_w[1].is_subnormal() {
+                assert_eq!(
+                    m.lam_selected()[1],
+                    0.05,
+                    "unscored returning step {step_idx}"
+                );
+                unscored_steps += 1;
+            } else if was_unscored {
+                // Out-of-sample choice reported on the first scored row is
+                // still 0.05; after scoring that row it updates.
+                assert_eq!(
+                    out.extra,
+                    Some(Extra::Lasso {
+                        lam_selected: vec![m.lam_selected()[0], 0.05]
+                    }),
+                    "first scored step reports prior selection OOS"
+                );
+                scored_step = true;
+            }
+        }
+        assert!(
+            unscored_steps >= 2,
+            "must exercise 2nd+ unscored steps back"
+        );
+        assert!(scored_step, "must re-warm and score target 1");
+        assert_eq!(
+            m.lam_selected()[1],
+            0.0,
+            "once re-warmed and scored, selection updates to 0.0"
+        );
+    }
+
+    /// Every clause of PLAN 1143's subnormal-remainder guard in
+    /// `window_sel_err` is required:
+    /// - `this_row == true` keeps a newly scored subnormal row even when
+    ///   `sel_w <= old.sel_w` and `sel_err == old.sel_err`;
+    /// - normal `sel_w` (not subnormal) with equal `sel_err` still returns the
+    ///   windowed errors;
+    /// - subnormal `sel_w < old.sel_w` (strictly smaller, not equal) with
+    ///   unchanged `sel_err` still returns `None`;
+    /// - subnormal `sel_w > old.sel_w` (grew from a scored subnormal row)
+    ///   returns `Some`;
+    /// - subnormal `sel_w <= old.sel_w` whose `sel_err != old.sel_err`
+    ///   (updated by a scored subnormal row) returns `Some`.
+    #[test]
+    fn window_sel_err_subnormal_guard_clauses() {
+        let mut c = cfg(1, 1, vec![0.05, 0.0]);
+        c.decay = Decay::Lam(0.75);
+        c.window = Some(4.0);
+        c.max_rows_between_snapshots = Some(1);
+        c.min_weight = 0.0;
+        let build = || {
+            let mut m = Lasso::new(c.clone()).unwrap();
+            for i in 0..10 {
+                let x = [f64::from(i % 3) + 1.0];
+                let y = 2.0 * x[0];
+                m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+            }
+            m
+        };
+        let set_old_sel = |m: &mut Lasso, w: f64, e: [f64; 2]| {
+            let win = m.win.as_mut().unwrap();
+            for snap in win.snaps.edit().iter_mut() {
+                snap.sel_w[0] = w;
+                snap.sel_err[0] = e.to_vec();
+            }
+        };
+
+        // 1. Subnormal `sel_w < old.sel_w` (strictly less, with positive
+        //    remaining weight `1.5e-322 - 0.75^3 * 2e-322 > 0`) & unchanged
+        //    `sel_err`: None when `this_row == false`, Some when `this_row == true`.
+        let mut m = build();
+        set_old_sel(&mut m, 2e-322, [1.0, 0.2]);
+        m.sel_w[0] = 1.5e-322;
+        m.sel_err[0] = vec![1.0, 0.2];
+        assert!(
+            m.window_sel_err(0, false).is_none(),
+            "strictly smaller subnormal"
+        );
+        assert!(
+            m.window_sel_err(0, true).is_some(),
+            "this_row bypasses guard"
+        );
+
+        // 2. Subnormal `sel_w > old.sel_w` (grew from scored subnormal row) & equal `sel_err`: Some.
+        set_old_sel(&mut m, 1e-323, [1.0, 0.2]);
+        m.sel_w[0] = 1e-310;
+        m.sel_err[0] = vec![1.0, 0.2];
+        assert!(m.window_sel_err(0, false).is_some(), "subnormal grew");
+
+        // 3. Subnormal `sel_w <= old.sel_w` (with positive remaining weight
+        //    `5e-311 - 0.75^4 * 1e-310 > 0`) & changed `sel_err`: Some.
+        set_old_sel(&mut m, 1e-310, [1.0, 0.2]);
+        m.sel_w[0] = 5e-311;
+        m.sel_err[0] = vec![0.9, 0.2];
+        assert!(
+            m.window_sel_err(0, false).is_some(),
+            "subnormal changed sel_err"
+        );
+
+        // 4. Normal `sel_w <= old.sel_w` with equal `sel_err` (and genuine window weight): Some.
+        set_old_sel(&mut m, 2.0, [0.0, 0.0]);
+        m.sel_w[0] = 1.5;
+        m.sel_err[0] = vec![0.0, 0.0];
+        assert!(
+            m.window_sel_err(0, false).is_some(),
+            "normal sel_w with equal sel_err"
+        );
     }
 
     /// A window with no scored row of a target keeps the lambda that target
