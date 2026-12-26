@@ -196,6 +196,7 @@ fn the_row_enters_at_the_secant_weight_and_is_solved_on() {
         (true, true, false),
         (true, false, false),
         (false, false, true),
+        (false, true, false),
         (false, false, false),
     ] {
         for (tau, up) in [(0.5, true), (0.9, true), (0.9, false)] {
@@ -289,7 +290,9 @@ fn a_row_at_the_features_value_is_still_a_nudge() {
 
 /// A feature with any spread in the band is the nudge's, whose leverage reads
 /// it, though its slope be 0. One with none is not, whatever slope it has: a
-/// kept column's may come from the ridge.
+/// kept column's may come from the ridge, from a failed solve, or from variance
+/// underflowing between solves. Both outside-band and inside-band rows must
+/// read the variance, not the slope.
 #[test]
 fn it_is_the_variance_that_says_a_feature_stood_still() {
     let (mut m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
@@ -297,11 +300,215 @@ fn it_is_the_variance_that_says_a_feature_stood_still() {
     assert!(is_a_nudge(&m, &[0.0, 5.0, 0.5], 9.0), "it has spread");
     m.beta.as_mut().unwrap().0[0][1] = 1e-3;
     assert!(!is_a_nudge(&m, &[1.0, 0.5, 0.5], 9.0), "it has none");
+
+    // Inside-band clearing under relative ridge with every slope nonzero
+    // (as when variance underflows to 0 between solves while `beta` stays).
+    let (mut stale, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    stale.beta.as_mut().unwrap().0[0][1] = 1e-3;
+    assert!(
+        stale.beta.as_ref().unwrap()[0][1..]
+            .iter()
+            .all(|&b| b != 0.0)
+    );
+    assert!(stale.may_have_stood_still(0), "nonzero stale beta is still");
+    let x = [1.0, 0.5, 0.5];
+    let y = own(&stale, &x) + 1e-3;
+    let mut filled = stale.clone();
+    filled.cross[0][1] = 1.2;
+    let mut want = stale.clone();
+    want.cross[0][1] = 0.0;
+    for model in [&mut filled, &mut want] {
+        model.step(&x, &[Some(y)], 1.0, 1.0);
+        model.solve();
+    }
+    assert!(!filled.still(0, 1));
+    assert_eq!(filled.cross, want.cross);
+    assert_eq!(filled.beta, want.beta);
+    // Once every feature has spread, `may_have_stood_still` is false even
+    // though the intercept column's centered variance is 0.
+    assert!(!filled.may_have_stood_still(0));
+
+    // Through the origin, feature 0 sits in slot 0 and is still.
+    let mut no_int = cfg(0.5, 150.0);
+    no_int.fit_intercept = false;
+    let (m_no_int, _) = stood_still(no_int, 0.0, true);
+    assert!(m_no_int.may_have_stood_still(0));
+
+    // A second target that has never been fitted is not read as still even when
+    // target 0 is fitted (`beta.is_some()`), under either ridge mode.
+    for relative_ridge in [true, false] {
+        let mut c2 = every(cfg(0.5, 150.0), 1_000);
+        c2.n_targets = 2;
+        let mut two = Robust::new(c2).unwrap();
+        if relative_ridge {
+            two.set_ridge_relative(true).unwrap();
+        }
+        let mut d = Draws(17);
+        for i in 0..80 {
+            let xr = [0.0, d.normal(), d.normal()];
+            two.step(&xr, &[Some(1.0 + 0.5 * d.normal()), None], 1.0, 1.0);
+            if i % 40 == 39 {
+                two.solve();
+            }
+        }
+        assert!(two.fitted(0) && !two.fitted(1), "relative {relative_ridge}");
+        assert!(two.may_have_stood_still(0), "relative {relative_ridge}");
+        assert!(!two.may_have_stood_still(1), "relative {relative_ridge}");
+    }
+}
+
+/// Through the origin (`fit_intercept = false`), `still` tests the raw second
+/// moment `c_ii + m_i^2 == 0`. After a gap or weight jump where `aged << w`,
+/// `(ab * d) * d` can underflow to 0 while the updated mean's square `m1^2`
+/// becomes positive: `gives_first_spread` must still fire on both inside-band
+/// (clearing `cross`) and outside-band rows, and must stay false whenever
+/// `raw'` remains 0 or `b <= 0` / non-finite `w`.
+#[test]
+fn through_the_origin_sees_a_positive_mean_square_after_a_gap() {
+    // 1. Inside-band / least-squares clearing after a clock gap (`aged ~ 1e-100`,
+    //    `w = 1`, `x_0 = ±1e-120`): `(ab * d) * d == 0` while `m1^2 == 1e-240`.
+    let mut c = cfg(0.5, 1.0);
+    c.fit_intercept = false;
+    let (base, _) = stood_still(c, 0.0, true);
+    // Gap of 335 half-lives keeps `aged ~ 1e-100` (above `gaps::decay_into`'s
+    // floor `w * f64::MIN_POSITIVE`).
+    let gap = 335.0;
+    let lam = base.cfg.decay.factor(gap);
+    let aged = lam * base.wj[0];
+    assert!(aged > 1e-105 && aged < 1e-95, "{aged:e}");
+    for sign in [1.0, -1.0] {
+        let x = [sign * 1e-120, 0.5, 0.5];
+        let y = own(&base, &x) + 1e-3;
+        let mut filled = base.clone();
+        filled.cross[0][0] = 1.2;
+        let mut want = base.clone();
+        want.cross[0][0] = 0.0;
+        for model in [&mut filled, &mut want] {
+            model.step(&x, &[Some(y)], gap, 1.0);
+            model.solve();
+        }
+        assert!(!filled.still(0, 0), "sign {sign}: raw' must be positive");
+        assert_eq!(filled.cross, want.cross, "sign {sign}");
+        assert_eq!(filled.beta, want.beta, "sign {sign}");
+    }
+
+    // 2. Outside-band fire when `aged << w` so `(ab * d) * d == 0` while
+    //    `m1^2 > 0`: 300 rows at `weight = 1e-100` with no decay leave a drawn
+    //    band (`kish = 300`) and `aged ~ 1e-97`; a row of weight `1e95` at
+    //    `x_0 = ±1e-80` has `(ab * d) * d == 0` and `m1^2 = 1e-160 > 0`.
+    let mut c_out = every(cfg(0.5, f64::INFINITY), 1_000);
+    c_out.fit_intercept = false;
+    let mut small = relative(c_out);
+    let mut d = Draws(41);
+    for i in 0..300 {
+        let xr = [0.0, d.normal(), d.normal()];
+        let y = -0.5 * xr[1] + 0.3 * xr[2] + 0.5 * d.normal();
+        small.step(&xr, &[Some(y)], 1.0, 1e-100);
+        if i % 50 == 40 {
+            small.solve();
+        }
+    }
+    assert!(small.still(0, 0) && small.row_band(0, 1.0).is_some());
+    for sign in [1.0, -1.0] {
+        let x = [sign * 1e-80, 0.5, 0.5];
+        let y = own(&small, &x) + 6.0;
+        let mut after = small.clone();
+        after.step(&x, &[Some(y)], 1.0, 1e95);
+        assert!(after.wj[0] > small.wj[0], "sign {sign}: entered Gram");
+        assert!(!after.still(0, 0), "sign {sign}: raw' > 0");
+        assert_ne!(after.beta, small.beta, "sign {sign}: solved immediately");
+    }
+
+    // 3. Direct check at `aged = 1e-280, w = 1, x_0 = ±1e-30` (fires), and at
+    //    `x_0 = ±1e-170` (`raw'` stays 0 -> false), plus non-positive /
+    //    overflowing / non-finite weights (`b <= 0` or NaN -> false).
+    let mut direct = base.clone();
+    for (x0, want) in [
+        (1e-30, true),
+        (-1e-30, true),
+        (1e-170, false),
+        (-1e-170, false),
+    ] {
+        direct.zbuf = RowBuf(vec![x0, 0.5, 0.5]);
+        assert_eq!(
+            direct.gives_first_spread(0, 1e-280, 1.0),
+            want,
+            "x0 = {x0:e}"
+        );
+    }
+    direct.zbuf = RowBuf(vec![1.0, 0.5, 0.5]);
+    assert!(
+        !direct.gives_first_spread(0, 1e308, 1e308),
+        "total overflow"
+    );
+    assert!(!direct.gives_first_spread(0, 100.0, f64::INFINITY), "inf w");
+    assert!(!direct.gives_first_spread(0, 100.0, 0.0), "zero w");
+    assert!(!direct.gives_first_spread(0, 100.0, f64::NAN), "nan w");
+
+    // 4. Underflow sweep for `fit_intercept = false`: `gives_first_spread`
+    //    matches `EwCov::update`'s `raw' > 0` on every point.
+    let mut c_sw = cfg(0.5, 150.0);
+    c_sw.fit_intercept = false;
+    let (m_sw, _) = stood_still(c_sw, 0.0, true);
+    let lam_sw = m_sw.cfg.decay.factor(1.0);
+    let level = m_sw.row_band(0, lam_sw).unwrap().tau;
+    let v = m_sw.residual_scale(0).unwrap() * level / 6.0;
+    let (mut entered, mut nudged) = (0, 0);
+    for e in 1_550..1_660 {
+        let x = [-10f64.powf(-0.1 * f64::from(e)), 0.5, 0.5];
+        let mut probe = m_sw.cov[0].clone();
+        probe.update(&x, lam_sw, v);
+        let mut after = m_sw.clone();
+        after.step(&x, &[Some(own(&m_sw, &x) + 6.0)], 1.0, 1.0);
+        let is_nudge = after.wj[0] == lam_sw * m_sw.wj[0];
+        assert_eq!(!is_nudge, probe.raw(0, 0) > 0.0, "10^-{e}/10");
+        assert_eq!(is_nudge, after.still(0, 0), "10^-{e}/10");
+        if is_nudge {
+            nudged += 1;
+        } else {
+            entered += 1;
+        }
+    }
+    assert!(entered >= 30 && nudged >= 20, "{entered} {nudged}");
+}
+
+/// `may_lack_spread` is the fast-path guard before `gives_first_spread`: false
+/// only when the kept band system holds every feature and the leverage is
+/// finite, and true on a dropped column, an infinite movement, or no system.
+#[test]
+fn may_lack_spread_reads_the_band_system_and_movement() {
+    let (mut dropped, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    dropped.zbuf = RowBuf(vec![1.0, 0.0, 0.5, 0.5]);
+    let mv_dropped = dropped.nudge_movement(0);
+    assert!(mv_dropped.is_finite());
+    assert!(dropped.may_lack_spread(0, mv_dropped), "column left out");
+
+    // Move feature 0 so every column enters `sys.keep`.
+    let mut full = dropped.clone();
+    full.step(
+        &[1.0, 0.5, 0.5],
+        &[Some(own(&full, &[1.0, 0.5, 0.5]) + 6.0)],
+        1.0,
+        1.0,
+    );
+    full.zbuf = RowBuf(vec![1.0, 1.0, 0.5, 0.5]);
+    let mv_full = full.nudge_movement(0);
+    assert!(mv_full.is_finite());
+    assert!(
+        !full.may_lack_spread(0, mv_full),
+        "all columns kept, finite"
+    );
+    assert!(full.may_lack_spread(0, f64::INFINITY), "infinite movement");
+
+    full.systems.0[0] = None;
+    assert!(full.may_lack_spread(0, mv_full), "no built system");
 }
 
 /// A row that enters leaves the feature with spread, so none does so twice:
 /// where the weight it enters at would leave its square under the doubles, it
 /// is a nudge as it was, and the features it can speak of are learned from it.
+/// Tested at unit weight (`w << aged`) and at `v ≈ 0.5 * aged` where misforming
+/// `aged + w` shifts `ab` by an order of magnitude.
 #[test]
 fn a_row_that_would_leave_no_spread_does_not_enter() {
     let (m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
@@ -320,10 +527,38 @@ fn a_row_that_would_leave_no_spread_does_not_enter() {
         } else {
             assert!(!after.still(0, 1), "10^-{e}/10");
             assert!(is_a_nudge(&after, &[0.0, 0.5, 0.5], 9.0), "10^-{e}/10");
+            assert!(is_a_nudge(&after, &x, 9.0), "same moved x: 10^-{e}/10");
             entered += 1;
         }
     }
     assert!(entered >= 50 && nudged >= 20, "{entered} {nudged}");
+
+    // Sweep with `v ≈ 0.5 * aged` so `aged + w` vs `aged - w` (9x on `ab`) or
+    // `aged * w` diverges from `EwCov::update`'s exact threshold.
+    let lam = m.cfg.decay.factor(1.0);
+    let aged = lam * m.wj[0];
+    let level = m.row_band(0, lam).unwrap().tau;
+    let scale = m.residual_scale(0).unwrap();
+    let w_row = (0.5 * aged) * 6.0 / (scale * level);
+    let v = w_row * scale * level / 6.0;
+    assert!((v / aged - 0.5).abs() < 1e-12);
+    let (mut heavy_in, mut heavy_out) = (0, 0);
+    for e in 1_580..1_650 {
+        let x = [10f64.powf(-0.1 * f64::from(e)), 0.5, 0.5];
+        let mut probe = m.cov[0].clone();
+        probe.update(&[1.0, x[0], x[1], x[2]], lam, v);
+        let mut after = m.clone();
+        after.step(&x, &[Some(own(&m, &x) + 6.0)], 1.0, w_row);
+        let did_enter = after.wj[0] != aged;
+        assert_eq!(did_enter, probe.cov(1, 1) > 0.0, "heavy 10^-{e}/10");
+        assert_eq!(did_enter, !after.still(0, 1), "heavy 10^-{e}/10");
+        if did_enter {
+            heavy_in += 1;
+        } else {
+            heavy_out += 1;
+        }
+    }
+    assert!(heavy_in >= 20 && heavy_out >= 15, "{heavy_in} {heavy_out}");
 }
 
 /// A row inside the band enters it as it did, at the band's weight, and no
@@ -431,8 +666,9 @@ fn a_save_about_the_switch_goes_on_to_the_bit() {
     }
 }
 
-/// The unit of the feature, of the target and of the weights moves nothing:
-/// powers of two, so to the bit.
+/// Rescaling the feature, target, or weights by powers of two leaves the
+/// switch unchanged up to floating-point rounding of the sketch and solve
+/// (held to 1e-9 relative).
 #[test]
 fn units_do_not_move_what_the_switch_does() {
     let rows = indicator(13, SWITCH + 200);
@@ -602,6 +838,53 @@ fn a_late_row_enters_at_its_aged_weight() {
     let brought = |after: &Robust| after.wj[0] - lam * m.wj[0];
     assert!((brought(&late) / brought(&now) - 0.25).abs() < 1e-9);
     assert!(!late.still(0, 1));
+}
+
+/// A schema-75 state with a still feature and a filled cross-moment restores
+/// through `scale_weight` with the feature still at zero variance and clears
+/// its cross-moment on the first moving row (both outside and inside the band).
+#[test]
+fn a_schema_75_state_with_a_filled_cross_moment_clears_on_first_move() {
+    let (clean, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    let make_v75 = |cross1: f64| {
+        let mut st = clean.state();
+        let crate::ModelState::Robust(r) = &mut st.model else {
+            unreachable!()
+        };
+        r.cross[0][1] = cross1;
+        r.mad = mad_sketches(HuberScale::Mad, r.cfg.mad_anchor, 1);
+        r.iqr.clear();
+        r.level.clear();
+        r.vsq.clear();
+        r.wband.clear();
+        st.schema_version = 75;
+        let bytes = rmp_serde::to_vec(&st).unwrap();
+        let decoded: State = rmp_serde::from_slice(&bytes).unwrap();
+        Robust::restore(&decoded).unwrap()
+    };
+    let filled_base = make_v75(1.2);
+    let clean_base = make_v75(0.0);
+    assert!(filled_base.still(0, 1));
+    assert_eq!(filled_base.cross[0][1], 1.2);
+    assert_ne!(filled_base.wj[0], clean.wj[0], "scale_weight ran");
+    assert_eq!(
+        filled_base.wj[0].to_bits(),
+        filled_base.cov[0].n_eff().to_bits()
+    );
+
+    for off in [6.0, 1e-3] {
+        let x = [1.0, 0.5, 0.5];
+        let y = own(&filled_base, &x) + off;
+        let mut filled = filled_base.clone();
+        let mut want = clean_base.clone();
+        for m in [&mut filled, &mut want] {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+            m.solve();
+        }
+        assert!(!filled.still(0, 1), "{off}");
+        assert_eq!(filled.cross, want.cross, "{off}");
+        assert_eq!(filled.beta, want.beta, "{off}");
+    }
 }
 
 /// A flag on one row in 200, at its own rows after the first five: learned at

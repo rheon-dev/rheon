@@ -9,7 +9,8 @@ impl Robust {
     /// `aged` of it, gives a feature of target `j` its first spread there: one
     /// whose variance in the band is 0 (through the origin, whose mean square
     /// is), which the row's deviation from its mean, past a rounding
-    /// ([`crate::comp::resolved`]), brings above 0 in the doubles. So a row
+    /// ([`crate::comp::resolved`]), brings above 0 in the doubles (or, through
+    /// the origin, whose updated mean's square becomes positive). So a row
     /// that could not is none, and no row does it twice.
     ///
     /// Such a feature has no slope: its column is left out of the solve, or
@@ -39,11 +40,22 @@ impl Robust {
         let cov = &self.cov[j];
         let total = aged + w;
         // The Gram's own step, as `EwCov::update` rounds it.
-        let ab = (aged / total) * (w / total);
-        (usize::from(self.cfg.fit_intercept)..self.cfg.k_total()).any(|i| {
+        let (a, b) = (aged / total, w / total);
+        let ab = a * b;
+        let intercept = self.cfg.fit_intercept;
+        (usize::from(intercept)..self.cfg.k_total()).any(|i| {
+            if !self.still(j, i) {
+                return false;
+            }
             let x = self.zbuf[i];
-            let d = crate::comp::resolved(cov.deviation(i, x), x, cov.mean(i));
-            self.still(j, i) && (ab * d) * d > 0.0
+            let raw_d = cov.deviation(i, x);
+            let d = crate::comp::resolved(raw_d, x, cov.mean(i));
+            (ab * d) * d > 0.0
+                || (!intercept && b > 0.0 && {
+                    let (mut m1, mut lo1) = (cov.mean(i), cov.means_lo()[i]);
+                    crate::comp::step_toward(&mut m1, &mut lo1, x, raw_d, a, b);
+                    m1 * m1 > 0.0
+                })
         })
     }
 
@@ -55,24 +67,21 @@ impl Robust {
         movement == f64::INFINITY || !self.systems.0[j].as_ref().is_some_and(whole)
     }
 
-    /// Whether a feature of a quantile fit's target `j` may have stood still:
-    /// what a row inside the band is asked before its features' variances are
-    /// read. Where the solve leaves such a feature out its slope is exactly 0,
-    /// which takes one pass with no branch in it. Under an absolute ridge the
-    /// column is kept, and what a refit left in its cross-moment gives it a
-    /// slope of that over the ridge.
+    /// Whether any feature of a fitted quantile target `j` has no spread in
+    /// the band: what a row inside the band asks before checking whether it
+    /// gives one its first spread. Reading the Gram's diagonal directly avoids
+    /// assuming a still feature has a zero slope (which fails under an absolute
+    /// ridge after a refit, after a failed solve, or when variance underflows
+    /// between solves).
     pub(super) fn may_have_stood_still(&self, j: usize) -> bool {
         matches!(self.cfg.loss, RobustLoss::Quantile { .. })
-            && self.beta.as_ref().is_some_and(|b| {
-                !self.scales_relative()
-                    || b[j][usize::from(self.cfg.fit_intercept)..]
-                        .iter()
-                        .fold(false, |none, b| none | (*b == 0.0))
-            })
+            && self.fitted(j)
+            && (usize::from(self.cfg.fit_intercept)..self.cfg.k_total()).any(|i| self.still(j, i))
     }
 
     /// Whether slot `i` of target `j`'s Gram has no spread at all
     /// ([`Self::gives_first_spread`]).
+    #[inline]
     pub(super) fn still(&self, j: usize, i: usize) -> bool {
         let cov = &self.cov[j];
         let spread = if self.cfg.fit_intercept {
