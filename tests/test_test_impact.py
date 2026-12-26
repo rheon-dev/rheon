@@ -14,8 +14,8 @@ import pathlib
 import subprocess
 import sys
 import textwrap
+import types
 
-import coverage
 import pytest
 import yaml
 
@@ -491,6 +491,25 @@ class TestSharding:
                     encoding="utf-8",
                 )
 
+        class _FakeCoverageData:
+            def __init__(self, basename: str) -> None:
+                self._path = pathlib.Path(basename)
+                self._lines: dict[str, dict[int, list[str]]] = {}
+
+            def read(self) -> None:
+                raw = json.loads(self._path.read_text(encoding="utf-8"))
+                self._lines = {f: {int(k): v for k, v in m.items()} for f, m in raw.items()}
+
+            def measured_files(self) -> list[str]:
+                return list(self._lines)
+
+            def contexts_by_lineno(self, filename: str) -> dict[int, list[str]]:
+                return self._lines.get(filename, {})
+
+        monkeypatch.setitem(
+            sys.modules, "coverage", types.SimpleNamespace(CoverageData=_FakeCoverageData)
+        )
+
         def populate_python(
             base: pathlib.Path,
             subset: list[tuple[str, str, int, list[str]]],
@@ -520,10 +539,10 @@ class TestSharding:
                     json.dumps({f"{nodeid}[0]": {"secs": 0.125, "outcome": "passed"}}),
                     encoding="utf-8",
                 )
-                cov = coverage.CoverageData(basename=str(base / "res" / f"{name}.coverage"))
-                cov.set_context(nodeid)
-                cov.add_lines({mod_file: [lineno]})
-                cov.write()
+                (base / "res" / f"{name}.coverage").write_text(
+                    json.dumps({mod_file: {str(lineno): [nodeid]}}),
+                    encoding="utf-8",
+                )
 
         # Unsharded build + merge
         whole_dir = tmp_path / "whole"
