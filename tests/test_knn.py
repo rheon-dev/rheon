@@ -316,3 +316,154 @@ def test_a_label_outside_the_classes_is_refused_by_its_row() -> None:
     df = pl.DataFrame({"x0": [0.0, 1.0, 2.0], "lab": ["a", "c", "b"]})
     with pytest.raises(ValueError, match="row"):
         rp.ModelBank([spec]).fit_predict(df)
+
+
+def test_window_rows_with_label_clock_orders_and_evicts_by_feature_stamp() -> None:
+    """Under ``window_rows`` + ``label_clock``, a late-maturing older row must
+    neither evict a newer-stamped row from a full window nor invert feature-time
+    ordering, for both regressor and classifier."""
+    # Exact 3-row late-release regression: Row B (t=6, tl=15) must NOT evict Row C (t=14, tl=14).
+    df_reg = pl.DataFrame(
+        {
+            "t": [5.0, 6.0, 14.0, 16.0],
+            "tl": [5.0, 15.0, 14.0, 16.0],
+            "x0": [0.0, 0.0, 0.0, 0.0],
+            "y": [10.0, 20.0, 30.0, 40.0],
+        }
+    )
+    spec_reg = rp.spec.knn_regressor(
+        "k",
+        targets=["y"],
+        features=["x0"],
+        n_neighbors=1,
+        window_rows=1,
+        scale=[1.0],
+        clock="t",
+        label_clock="tl",
+        gap_cap=100.0,
+        min_weight=0.0,
+    )
+    out_reg = rp.ModelBank([spec_reg]).fit_predict(df_reg).unnest("k")
+    assert out_reg["pred_y"][3] == pytest.approx(30.0)
+
+    df_clf = pl.DataFrame(
+        {
+            "t": [5.0, 6.0, 14.0, 16.0],
+            "tl": [5.0, 15.0, 14.0, 16.0],
+            "x0": [0.0, 0.0, 0.0, 0.0],
+            "lab": ["a", "b", "c", "a"],
+        }
+    )
+    spec_clf = rp.spec.knn_classifier(
+        "k",
+        features=["x0"],
+        label="lab",
+        classes=["a", "b", "c"],
+        n_neighbors=1,
+        window_rows=1,
+        scale=[1.0],
+        clock="t",
+        label_clock="tl",
+        gap_cap=100.0,
+        min_weight=0.0,
+    )
+    out_clf = rp.ModelBank([spec_clf]).fit_predict(df_clf).unnest("k")
+    assert out_clf["p_c"][3] == pytest.approx(1.0)
+    assert out_clf["p_b"][3] == pytest.approx(0.0)
+
+    # Randomized out-of-order label_clock oracle over 60 rows (window_rows=5, k=3).
+    rng = np.random.default_rng(2026)
+    n, w_cap, k = 60, 5, 3
+    t_arr = np.cumsum(rng.uniform(0.5, 2.0, n))
+    delays = rng.uniform(0.0, 12.0, n)
+    tl_arr = t_arr + delays
+    x_arr = rng.integers(-2, 3, size=n).astype(float)
+    y_arr = rng.normal(10.0, 5.0, size=n)
+    df_rand = pl.DataFrame({"t": t_arr, "tl": tl_arr, "x0": x_arr, "y": y_arr})
+    spec_rand = rp.spec.knn_regressor(
+        "k",
+        targets=["y"],
+        features=["x0"],
+        n_neighbors=k,
+        window_rows=w_cap,
+        scale=[1.0],
+        clock="t",
+        label_clock="tl",
+        gap_cap=1000.0,
+        min_weight=0.0,
+    )
+    got = rp.ModelBank([spec_rand]).fit_predict(df_rand).unnest("k")["pred_y"].to_numpy()
+
+    # Exact feature-stamp oracle: at row i, learned rows are {j < i : tl[j] <= t[i]},
+    # keeping the w_cap largest feature stamps t[j], ordered by t[j] ascending for ties.
+    for i in range(n):
+        released = [j for j in range(i) if tl_arr[j] <= t_arr[i]]
+        released.sort(key=lambda j: (t_arr[j], j))
+        win = released[-w_cap:]
+        if len(win) < k:
+            assert np.isnan(got[i]), f"row {i}: expected NaN"
+        else:
+            # Stable sort by distance preserves ascending feature-stamp tie order.
+            nearest = sorted(win, key=lambda j: abs(x_arr[i] - x_arr[j]))[:k]
+            want = float(np.mean([y_arr[j] for j in nearest]))
+            assert got[i] == pytest.approx(want, rel=1e-12, abs=1e-12), f"row {i}"
+
+
+def test_window_size_with_label_clock_preserves_frontier_for_live_predict() -> None:
+    """Under ``window_size`` + ``label_clock``, an out-of-order late release
+    must not pull the window frontier backwards for a subsequent live
+    ``bank.predict`` call (regressor and classifier)."""
+    # Row 0 (t=6, tl=15) releases AFTER Row 1 (t=14, tl=14).
+    # At live predict t=16, right-closed window of width 10 is (6, 16]: Row 0 has expired.
+    train_reg = pl.DataFrame(
+        {
+            "t": [6.0, 14.0, 15.0],
+            "tl": [15.0, 14.0, 20.0],
+            "x0": [0.0, 10.0, 5.0],
+            "y": [20.0, 30.0, 40.0],
+        }
+    )
+    spec_reg = rp.spec.knn_regressor(
+        "k",
+        targets=["y"],
+        features=["x0"],
+        n_neighbors=1,
+        window_size=10.0,
+        scale=[1.0],
+        clock="t",
+        label_clock="tl",
+        gap_cap=100.0,
+        min_weight=0.0,
+    )
+    bank_reg = rp.ModelBank([spec_reg])
+    bank_reg.fit_predict(train_reg)
+    live = pl.DataFrame({"t": [16.0], "x0": [0.0]})
+    out_reg = bank_reg.predict(live).unnest("k")
+    assert out_reg["pred_y"][0] == pytest.approx(30.0)
+
+    train_clf = pl.DataFrame(
+        {
+            "t": [6.0, 14.0, 15.0],
+            "tl": [15.0, 14.0, 20.0],
+            "x0": [0.0, 10.0, 5.0],
+            "lab": ["old", "new", "held"],
+        }
+    )
+    spec_clf = rp.spec.knn_classifier(
+        "k",
+        features=["x0"],
+        label="lab",
+        classes=["old", "new", "held"],
+        n_neighbors=1,
+        window_size=10.0,
+        scale=[1.0],
+        clock="t",
+        label_clock="tl",
+        gap_cap=100.0,
+        min_weight=0.0,
+    )
+    bank_clf = rp.ModelBank([spec_clf])
+    bank_clf.fit_predict(train_clf)
+    out_clf = bank_clf.predict(live).unnest("k")
+    assert out_clf["p_new"][0] == pytest.approx(1.0)
+    assert out_clf["p_old"][0] == pytest.approx(0.0)

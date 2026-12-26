@@ -1057,6 +1057,7 @@ mod pre_row_sigma;
 mod prior;
 mod ready_at;
 mod refit_room;
+mod restore_slots;
 mod score_rows;
 mod scratch_pool;
 mod shared;
@@ -1112,7 +1113,11 @@ impl Stream {
         let mut models = build_models_for(spec, group_hash)?;
         let counter = counter::run_caps(spec, &mut models);
         shared.share_model_cfgs(&mut models);
-        let slots: Vec<usize> = models.iter().map(|(_, m)| m.n_outputs()).collect();
+        let fcast = spec.forecast_slots();
+        let slots: Vec<usize> = models
+            .iter()
+            .map(|(_, m)| m.n_outputs().saturating_sub(fcast))
+            .collect();
         // A threshold's default (20, or a CUSUM's 5) only without a clock,
         // where a row is one unit: the spec requires one with a clock (task
         // 168).
@@ -1378,8 +1383,13 @@ impl Stream {
         // And so is the cap on the state the data sizes (review 584, P5-1).
         hold_models_to_cap(spec, &mut stream.models).map_err(|e| e.told(need))?;
         shared.share_model_cfgs(&mut stream.models);
+        let n_slots = stream.n_slots();
         let fresh = &stream.persisted;
         let mut p = saved.persisted;
+        let fcast = spec.forecast_slots();
+        if before_76 && fcast != 0 {
+            restore_slots::trim_pre76_forecast_slots(&mut p, fresh, n_slots, fcast);
+        }
         // The decay time per instance, which every file this build loads
         // keeps: one of the wrong length is damage, refused as the held-rows
         // clock is below. Replaced with zeros, as a file written before it
@@ -3524,9 +3534,13 @@ fn run_instance(
     let is_audit = matches!(inst.model.get(), AnyModel::Audit(_));
     let is_lasso = matches!(inst.model.get(), AnyModel::Lasso(_));
     let is_bandit = matches!(inst.spec.model, ModelKind::Bandit(_));
+    let is_dynamic_factor = matches!(inst.spec.model, ModelKind::DynamicFactor(_));
+    let fcast_slots = inst.spec.forecast_slots();
+    let fcast_per_target = inst.spec.forecast_kinds().len() * inst.spec.forecast_labels().len();
     let has_min_weight = min_weight.iter().any(|&v| v > 0.0);
     // The highest floor, read once: `min_weight` is the run's.
     let min_top = min_weight.iter().copied().fold(0.0, f64::max);
+    let min_floor = min_weight.iter().copied().fold(f64::INFINITY, f64::min);
     let kish_min_weight =
         has_min_weight && inst.spec.min_weight.is_none() && inst.model.get().min_weight_kish();
     // Kish's size of a fit whose weights are each the decay's share of a
@@ -3585,9 +3599,22 @@ fn run_instance(
     let starts_again = inst.model.get().may_start_again();
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
+    let knn_label = inst.spec.label_clock.is_some()
+        && matches!(
+            inst.spec.model,
+            ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_)
+        );
+    // Without `label_clock`, rows arrive in monotone clock order so a
+    // row-counted k-NN window needs no per-row stamp deque in its state.
+    let knn_unstamped_rows = inst.spec.label_clock.is_none()
+        && match &inst.spec.model {
+            ModelKind::KnnRegressor(k) => k.window_rows.is_some(),
+            ModelKind::KnnClassifier(k) => k.window_rows.is_some(),
+            _ => false,
+        };
     // A row's stamp is the plan's but for an audit's and a released label
     // row's: one flag a row for the two.
-    let own_stamps = is_audit || row_keyed;
+    let own_stamps = is_audit || row_keyed || knn_label;
     // The residual diagnostics a row feeds, past the spread and the output:
     // an instance with none (`holt` and the cheap models by default) pays one
     // test for the lot where it paid one for each.
@@ -3615,7 +3642,7 @@ fn run_instance(
         let stamp = if own_stamps {
             if is_audit {
                 plan.stamp.and(raw_stamp(plan.clock))
-            } else if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
+            } else if plan.ri == usize::MAX && plan.pending != usize::MAX {
                 released[plan.pending].stamp
             } else {
                 plan.stamp
@@ -4094,8 +4121,9 @@ fn run_instance(
                 let floor = read_floor(inst.spec, min_weight, inst.bound_warmup);
                 if let Some(m) = inst.model.learning() {
                     let past = m.predict_with_floor_at(xs, &sc.ys, d, plan.stamp, floor);
+                    let n_past = past.pred.len().saturating_sub(fcast_slots);
                     sc.ungated.clear();
-                    sc.ungated.extend_from_slice(&past.pred);
+                    sc.ungated.extend_from_slice(&past.pred[..n_past]);
                     kept = true;
                 }
             }
@@ -4118,7 +4146,7 @@ fn run_instance(
             if !plan.direct() && !plan.outside && prior_decays {
                 inst.model.get_mut().hold_settle();
             }
-            if let Some(stamp) = stamp {
+            if !knn_unstamped_rows && let Some(stamp) = stamp {
                 if row_clock {
                     inst.model.get_mut().stamp_next_on_rows(stamp);
                 } else {
@@ -4245,22 +4273,24 @@ fn run_instance(
             m.clear_step_priors();
         }
         let n_slots = step.pred.len();
-        // A regression's forecasts at horizons ride after its predictions
-        // (`holt`, `kalman`): the model's row inflation is one a prediction,
-        // so the forecasts' slots read none, and a held row's record keeps
-        // one a slot as every other part of it does.
-        if has_row_infl && sc.row_infl.len() < n_slots {
-            sc.row_infl.resize(n_slots, f64::NAN);
-        }
+        let n_preds = n_slots.saturating_sub(fcast_slots);
+        // A regression's forecasts at horizons (`holt`, `kalman`) and factors
+        // (`dynamic_factor`) ride after its primary predictions (`0..n_preds`):
+        // row inflation, residuals, and every per-slot diagnostic track only
+        // `0..n_preds`.
+        debug_assert!(
+            !has_row_infl || sc.row_infl.len() == n_preds,
+            "row_error_inflation length must match primary prediction slots"
+        );
         // `ew_cov` has no targets; its slots are statistics, so every one
-        // maps to "target 0" for the warmup check. Slot `s` belongs to target
-        // `s / nc`; the passes below walk the slots in groups of `nc` rather
-        // than dividing per slot -- two integer divisions a slot were most of
-        // a 230-slot `ew_cov` row.
+        // maps to "target 0" for the warmup check. Primary slot `s < n_preds`
+        // belongs to target `s / nc`; the passes below walk `0..n_preds` in
+        // groups of `nc` rather than dividing per slot -- two integer divisions
+        // a slot were most of a 230-slot `ew_cov` row.
         let nc = if is_bandit {
-            n_slots.max(1)
+            n_preds.max(1)
         } else {
-            n_slots.checked_div(m_targets).unwrap_or(1).max(1)
+            n_preds.checked_div(m_targets).unwrap_or(1).max(1)
         };
 
         // The readiness gates (docs/WARMUP-AND-CONVERGENCE.md §2), each
@@ -4277,7 +4307,7 @@ fn run_instance(
         // anything.
         let mut reason = 0u8;
         if cap_min_settled > 0.0 && settled.is_finite() && settled < cap_min_settled {
-            keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
+            keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred[..n_preds]);
             step.pred.fill(f64::NAN);
             if is_kalman {
                 run_parts::withhold_kalman_all(&mut step.extra);
@@ -4319,7 +4349,7 @@ fn run_instance(
             // the row's stamp (review 584, M22-3 (c)).
             let own_weights = !step.target_n_eff.is_empty();
             if keep && !kept {
-                let below = (0..step.pred.len().div_ceil(nc)).any(|tj| {
+                let below = (0..n_preds.div_ceil(nc)).any(|tj| {
                     if kish_min_weight {
                         kish_below(kish_of(&step.target_kish, tj), min_weight, tj)
                     } else {
@@ -4331,10 +4361,11 @@ fn run_instance(
                     }
                 });
                 if below {
-                    keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
+                    keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred[..n_preds]);
                 }
             }
-            for (tj, group) in step.pred.chunks_mut(nc).enumerate() {
+            let (primary_pred, trailing_pred) = step.pred.split_at_mut(n_preds);
+            for (tj, group) in primary_pred.chunks_mut(nc).enumerate() {
                 let weight = match step.target_n_eff.get(tj) {
                     Some(&w) => w,
                     None => step.n_eff,
@@ -4355,6 +4386,10 @@ fn run_instance(
                 );
                 if below {
                     group.fill(f64::NAN);
+                    let start = tj * fcast_per_target;
+                    if let Some(fslots) = trailing_pred.get_mut(start..start + fcast_per_target) {
+                        fslots.fill(f64::NAN);
+                    }
                     if is_kalman {
                         run_parts::withhold_kalman_target(&mut step.extra, m_targets, tj);
                     }
@@ -4430,6 +4465,9 @@ fn run_instance(
             // against the shared one (task 350).
             // Every target unmet on this row is named, each in its own notice
             // with its own figure (WRITING §11: report every problem).
+            if is_dynamic_factor && step.n_eff < min_floor {
+                trailing_pred.fill(f64::NAN);
+            }
             if unmet_floor {
                 inst.notified.unreachable = true;
                 inst.notified.restart_waits();
@@ -4453,7 +4491,8 @@ fn run_instance(
             if at < inst.n_rows {
                 if !is_list_sm {
                     if is_kalman_sm
-                        || (reason == 0 && !step.pred.last().is_some_and(|v| v.is_nan()))
+                        || ((reason == 0 || is_dynamic_factor)
+                            && !step.pred.last().is_some_and(|v| v.is_nan()))
                     {
                         let outs = SmoothedOut {
                             coef: inst.o_smoothed.as_deref_mut(),
@@ -4492,12 +4531,17 @@ fn run_instance(
         // the model's own null, not this gate's.
         let mut gate_withheld = false;
         if has_infl && max_infl.is_finite() {
-            if keep && !kept && sc.infl.iter().take(step.pred.len()).any(|&r| r >= max_infl) {
-                keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred);
+            if keep && !kept && sc.infl.iter().take(n_preds).any(|&r| r >= max_infl) {
+                keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred[..n_preds]);
             }
-            for (slot, p) in step.pred.iter_mut().enumerate() {
+            let (primary_pred, trailing_pred) = step.pred.split_at_mut(n_preds);
+            for (slot, p) in primary_pred.iter_mut().enumerate() {
                 if sc.infl.get(slot).is_some_and(|&r| r >= max_infl) {
                     *p = f64::NAN;
+                    let start = slot * fcast_per_target;
+                    if let Some(fslots) = trailing_pred.get_mut(start..start + fcast_per_target) {
+                        fslots.fill(f64::NAN);
+                    }
                     if is_kalman && slot < m_targets {
                         run_parts::withhold_kalman_target(&mut step.extra, m_targets, slot);
                     }
@@ -4615,8 +4659,8 @@ fn run_instance(
         let mut shown_delay: Option<Box<score_rows::UnpackedDelay>> = None;
         if plan.buffered {
             if !has_conformal_delay && !has_row_infl && !kept && !deflates {
-                let mut record = inst.score_pred.take(step.pred.len());
-                record.extend_from_slice(&step.pred);
+                let mut record = inst.score_pred.take(n_preds);
+                record.extend_from_slice(&step.pred[..n_preds]);
                 if places.is_empty() {
                     inst.score_pred.push_back(record);
                 } else if let Some((at, drop)) = places.get(ri).copied() {
@@ -4639,7 +4683,7 @@ fn run_instance(
                     inst.decay,
                     inst.residuals
                         .then_some((&inst.resid_w[..], &inst.resid_var[..], &sc.eps[..])),
-                    &step.pred,
+                    &step.pred[..n_preds],
                     &sc.row_infl,
                     deflates.then_some(sc.eps.as_slice()),
                     &sc.ungated,
@@ -4650,17 +4694,17 @@ fn run_instance(
             }
         } else if !plan.direct() {
             if !has_conformal_delay && !has_row_infl && !deflates {
-                let n = step.pred.len();
+                let n = n_preds;
                 let record = inst.score_pred.pop_front();
                 match &record {
-                    Some(p) if p.len() == n => step.pred.copy_from_slice(p),
+                    Some(p) if p.len() == n => step.pred[..n].copy_from_slice(p),
                     Some(p) if (inst.ungated_spread || inst.ungated_drift) && p.len() == 2 * n => {
-                        step.pred.copy_from_slice(&p[..n]);
+                        step.pred[..n].copy_from_slice(&p[..n]);
                         sc.ungated.clear();
                         sc.ungated.extend_from_slice(&p[n..]);
                         kept = true;
                     }
-                    _ => step.pred.fill(f64::NAN),
+                    _ => step.pred[..n].fill(f64::NAN),
                 }
                 if let Some(p) = record {
                     inst.score_pred.give(p);
@@ -4677,7 +4721,7 @@ fn run_instance(
                     mp,
                     inst.conformal_p.is_some(),
                     inst.ungated_spread || inst.ungated_drift,
-                    &mut step.pred,
+                    &mut step.pred[..n_preds],
                     &mut sc.row_infl,
                     deflates.then_some(&mut sc.eps),
                     &mut sc.ungated,
@@ -4712,7 +4756,7 @@ fn run_instance(
             1.0
         };
         if inst.residuals {
-            for (tj, group) in step.pred.chunks(nc).enumerate() {
+            for (tj, group) in step.pred[..n_preds].chunks(nc).enumerate() {
                 let yj = sc.ys.get(tj).copied().flatten();
                 sc.r.extend(group.iter().map(|p| match yj {
                     Some(yj) if p.is_finite() => yj - p,
@@ -4720,11 +4764,11 @@ fn run_instance(
                 }));
             }
             if need_sigma {
-                sc.sig.resize(n_slots, f64::NAN);
-                sc.zs.resize(n_slots, f64::NAN);
+                sc.sig.resize(n_preds, f64::NAN);
+                sc.zs.resize(n_preds, f64::NAN);
                 let need_noise = inst.spec.emit_se_coef;
                 if need_noise {
-                    sc.noise_sig.resize(n_slots, f64::NAN);
+                    sc.noise_sig.resize(n_preds, f64::NAN);
                 }
                 // `sigma` as the row finds it, beside each residual.
                 let ring = resid_cut
@@ -5009,7 +5053,7 @@ fn run_instance(
                     inst.o_scores,
                     conformal_rows::At { ri, n_rows, block },
                     (has_mae, n_pin, has_ll),
-                    (&step.pred, &sc.ys),
+                    (&step.pred[..n_preds], &sc.ys),
                     nc,
                     (emit, learn),
                     (lam, w),
@@ -5027,7 +5071,7 @@ fn run_instance(
                         isc,
                         inst.o_interval_scores,
                         conformal_rows::At { ri, n_rows, block },
-                        (&step.pred, &sc.sig, &sc.ys),
+                        (&step.pred[..n_preds], &sc.sig, &sc.ys),
                         nc,
                         (emit, learn),
                         shown_r,
@@ -5044,7 +5088,7 @@ fn run_instance(
                     cs,
                     inst.o_conformal,
                     conformal_rows::At { ri, n_rows, block },
-                    (&step.pred, &sc.r, &sc.sig, &sc.ys),
+                    (&step.pred[..n_preds], &sc.r, &sc.sig, &sc.ys),
                     nc,
                     (emit, learn),
                     shown_r,
@@ -5066,7 +5110,7 @@ fn run_instance(
                     inst.o_conformal,
                     inst.o_interval_scores,
                     conformal_rows::At { ri, n_rows, block },
-                    (&step.pred, &sc.r, &sc.sig, &sc.ys),
+                    (&step.pred[..n_preds], &sc.r, &sc.sig, &sc.ys),
                     nc,
                     (emit, learn),
                     shown_delay
@@ -5108,7 +5152,7 @@ fn run_instance(
             if let Some(c) = inst.checks.as_deref_mut() {
                 let xs = inst.spec.features_of(xs);
                 let row = RowView {
-                    preds: &step.pred,
+                    preds: &step.pred[..n_preds],
                     resid: &sc.r,
                     of_robust: has_robust.then_some(sc.of_robust.as_slice()),
                     inflation: (has_row_infl && checks_row_infl).then_some(sc.row_infl.as_slice()),
@@ -5188,7 +5232,7 @@ fn run_instance(
             *c = instance::checks_of_first(
                 inst.spec,
                 inst.check_cfg,
-                n_slots,
+                n_preds,
                 instance::FirstRow {
                     stamps: (plan.stamp, plan.elapsed),
                     w: w_own,
@@ -5480,3 +5524,6 @@ mod weightless_row_tests;
 
 #[cfg(test)]
 mod asked_tests;
+
+#[cfg(test)]
+mod forecast_slot_tests;

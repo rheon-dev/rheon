@@ -268,13 +268,28 @@ impl Place {
         }
     }
 
+    /// Advance `last` to at least `stamp`: used when loading a pre-76 state
+    /// whose `last` regressed backwards on an out-of-order late stamp.
+    pub fn lift_last(&mut self, stamp: Stamp) {
+        if self
+            .last
+            .is_some_and(|prev| prev.cmp_span(stamp, 0.0) == Ordering::Less)
+        {
+            self.last = Some(stamp);
+        }
+    }
+
     /// One row stepped `d_clock` after the last: its place, as
-    /// [`Self::peek`] reads it, which the place now stands at.
+    /// [`Self::peek`] reads it. `last` stays monotone so an out-of-order late
+    /// stamp (`label_clock`) never moves the frontier backwards.
     pub fn step(&mut self, d_clock: f64) -> Stamp {
         let at = self.peek(d_clock);
         self.own += d_clock;
         if self.next.take().is_some() || self.last.is_some() {
-            self.last = Some(at);
+            self.last = Some(match self.last {
+                Some(prev) if at.cmp_span(prev, 0.0) == Ordering::Less => prev,
+                _ => at,
+            });
         }
         at
     }
@@ -523,5 +538,80 @@ mod tests {
         assert_eq!(p.last(), Some(Stamp::Ns(5)));
         assert!(p.rebase(|_| Some(Stamp::Ns(9))));
         assert_eq!(p.last(), Some(Stamp::Ns(9)));
+    }
+
+    /// Stepping an earlier handed stamp keeps `last` monotone across all stamp
+    /// kinds while still returning the row's own stamp, and `lift_last` raises
+    /// `last` only when the given stamp is strictly ahead.
+    #[test]
+    fn place_step_keeps_last_monotone_and_lift_last_only_advances() {
+        for (hi, lo, mid, step_d, expected_peek) in [
+            (
+                Stamp::from(14.0),
+                Stamp::from(6.0),
+                Stamp::from(10.0),
+                2.0,
+                Stamp::from(16.0),
+            ),
+            (
+                Stamp::Ns(14_000_000_000),
+                Stamp::Ns(6_000_000_000),
+                Stamp::Ns(10_000_000_000),
+                2.0,
+                Stamp::Ns(16_000_000_000),
+            ),
+            (
+                Stamp::Int(14, 1.0),
+                Stamp::Int(6, 1.0),
+                Stamp::Int(10, 1.0),
+                2.0,
+                Stamp::Int(16, 1.0),
+            ),
+        ] {
+            let mut p = Place::default();
+            // Before any stamp is handed, `lift_last` is a no-op and `last` stays None.
+            p.lift_last(hi);
+            assert_eq!(p.last(), None);
+
+            p.hand(mid);
+            assert_eq!(p.step(1.0), mid);
+            assert_eq!(p.last(), Some(mid));
+
+            // Advancing stamp moves `last` forward.
+            p.hand(hi);
+            assert_eq!(p.step(1.0), hi);
+            assert_eq!(p.last(), Some(hi));
+
+            // Out-of-order late stamp returns `lo` for the row, but `last` stays at `hi`.
+            p.hand(lo);
+            assert_eq!(p.step(0.0), lo);
+            assert_eq!(p.last(), Some(hi));
+            // Subsequent unstamped read advances from `hi`, not from `lo`.
+            assert_eq!(p.peek(step_d).cmp_span(expected_peek, 0.0), Ordering::Equal);
+            let stepped = p.step(step_d);
+            assert_eq!(stepped.cmp_span(expected_peek, 0.0), Ordering::Equal);
+            assert_eq!(
+                p.last().unwrap().cmp_span(expected_peek, 0.0),
+                Ordering::Equal
+            );
+
+            // Equal stamp leaves `last` unchanged.
+            p.hand(expected_peek);
+            assert_eq!(p.step(0.0), expected_peek);
+            assert_eq!(
+                p.last().unwrap().cmp_span(expected_peek, 0.0),
+                Ordering::Equal
+            );
+
+            // `lift_last` never lowers `last` and advances it only when ahead.
+            p.lift_last(lo);
+            assert_eq!(
+                p.last().unwrap().cmp_span(expected_peek, 0.0),
+                Ordering::Equal
+            );
+            let further = crate::since::back_by(expected_peek, -5.0);
+            p.lift_last(further);
+            assert_eq!(p.last(), Some(further));
+        }
     }
 }

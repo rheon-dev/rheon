@@ -396,7 +396,7 @@ impl Instance<'_> {
         }
         self.reset_beside();
         if let Some(c) = self.checks.as_deref_mut() {
-            *c = Checks::new(spec, self.n_slots);
+            *c = Checks::new(spec, self.n_slots.saturating_sub(spec.forecast_slots()));
         }
         // A rebuilt model has seen no decay: it settles from here. The
         // clock of the rows held under `embargo` is the held rows' own: a

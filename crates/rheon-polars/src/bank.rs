@@ -657,8 +657,12 @@ fn extract(
         }
     };
     // Each row's label time, as the clock is read but with its nulls kept:
-    // a null is a label that never arrives (task 341).
+    // a null is a label that never arrives (task 341). Scoring reads no
+    // labels, so live inference frames may omit `label_clock`.
     let label = || -> PolarsResult<Option<LabelTimes>> {
+        if scoring {
+            return Ok(None);
+        }
         let Some(l) = &spec.label_clock else {
             return Ok(None);
         };
@@ -4283,3 +4287,7 @@ mod cap_asked_tests;
 #[cfg(test)]
 #[path = "bank/load_total_tests.rs"]
 mod load_total_tests;
+
+#[cfg(test)]
+#[path = "bank/label_predict_tests.rs"]
+mod label_predict_tests;

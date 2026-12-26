@@ -209,11 +209,11 @@ impl KnnWindow {
         self.len() as u64 * cfg.row_bytes(self.t())
     }
 
-    /// A clock window keys its rows by the stamp handed.
-    pub fn stamp_next(&mut self, cfg: &KnnCfg, stamp: Stamp) {
-        if cfg.window_clock.is_some() {
-            self.clock.place.hand(stamp);
-        }
+    /// Key the next learned row by `stamp`, under both clock windows and
+    /// row-counted windows (so late-maturing `label_clock` rows sit and leave
+    /// by their own feature-time stamp).
+    pub fn stamp_next(&mut self, _cfg: &KnnCfg, stamp: Stamp) {
+        self.clock.place.hand(stamp);
     }
 
     /// The stamp of the last row a clock window was handed; `None` for a
@@ -406,6 +406,9 @@ impl KnnWindow {
         read: impl Fn(&Self, View, &mut Scratch, &mut Step),
     ) {
         let key = self.clock.place.peek(d_clock);
+        let stamped = cfg.window_clock.is_some()
+            || !self.ring.stamp.is_empty()
+            || (self.len() == 0 && self.clock.place.handed().is_some());
         let ahead = |me: &Self, out: &mut Step| {
             with_scratch(|s| {
                 let mut tw = std::mem::take(&mut out.target_n_eff);
@@ -444,6 +447,16 @@ impl KnnWindow {
         ahead(self, out);
         // The row's own decay, after its read, then the row.
         self.advance(cfg, d_clock);
+        let at = if stamped {
+            crate::window::stamp_slot(&self.ring.stamp, key)
+        } else {
+            self.len()
+        };
+        if cfg.window_rows.is_some_and(|n| at == 0 && self.len() >= n) {
+            // Arrived older than every row already filling `window_rows`:
+            // keep the `n` newest-stamped rows without evicting any of them.
+            return;
+        }
         let kept = weight * self.scale_now(cfg);
         let t = self.t();
         for (j, &v) in y.iter().enumerate().take(t) {
@@ -453,11 +466,6 @@ impl KnnWindow {
             }
         }
         self.w_sum += weight;
-        let at = if cfg.window_clock.is_some() {
-            crate::window::stamp_slot(&self.ring.stamp, key)
-        } else {
-            self.len()
-        };
         let p = cfg.n_features;
         crate::window::insert_run(&mut self.ring.x, at * p, x.iter().copied());
         // A read scans the rows as one slice.
@@ -465,7 +473,7 @@ impl KnnWindow {
         crate::window::insert_run(&mut self.ring.y, at * t, y.iter().copied().take(t));
         crate::window::insert_run(&mut self.ring.w, at, [kept]);
         self.ring.w.make_contiguous();
-        if cfg.window_clock.is_some() {
+        if stamped {
             crate::window::insert_run(&mut self.ring.stamp, at, [key]);
         }
         if cfg.window_rows.is_some_and(|n| self.len() > n) {
@@ -696,7 +704,7 @@ impl KnnWindow {
         let ok = self.target_w.len() == t
             && r.x.len() == n * p
             && r.y.len() == n * t
-            && r.stamp.len() == if cfg.window_clock.is_some() { n } else { 0 }
+            && (r.stamp.len() == n || (cfg.window_clock.is_none() && r.stamp.is_empty()))
             && cfg.window_rows.is_none_or(|cap| n <= cap)
             && r.x.iter().all(|v| v.is_finite())
             && r.w.iter().all(finite_pos)

@@ -596,3 +596,32 @@ class TestRefusals:
         df = frame(n=50, seed=7).with_columns(avail=pl.col("avail").cast(pl.String))
         with pytest.raises(TypeError, match='label_clock column "avail" is String'):
             rp.ModelBank([spec()]).fit_predict(df)
+
+    def test_predict_and_lazy_predict_omit_label_clock_while_fit_predict_refuses(self):
+        """Live scoring via ``bank.predict`` and ``lf.rheon.predict`` accepts
+        frames that omit ``label_clock`` (and target columns) and matches
+        scoring with ``label_clock`` present; ``fit_predict`` still refuses a
+        missing ``label_clock`` column."""
+        df = frame(n=60, seed=8)
+        train = df[:50]
+        score_full = df[50:]
+        score_live = score_full.drop(["avail", "y"])
+
+        bank = rp.ModelBank([spec()])
+        bank.fit_predict(train)
+
+        pred_live = bank.predict(score_live).unnest("m")
+        pred_full = bank.predict(score_full).unnest("m")
+        np.testing.assert_array_equal(
+            pred_live["pred_y"].to_numpy(),
+            pred_full["pred_y"].to_numpy(),
+        )
+
+        lazy_live = score_live.lazy().rheon.predict(bank).collect().unnest("m")
+        np.testing.assert_array_equal(
+            lazy_live["pred_y"].to_numpy(),
+            pred_full["pred_y"].to_numpy(),
+        )
+
+        with pytest.raises(pl.exceptions.ColumnNotFoundError, match="avail"):
+            bank.fit_predict(score_full.drop("avail"))

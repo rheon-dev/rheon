@@ -1513,6 +1513,11 @@ impl OnlineModel for Krls {
                         a.solve(&m.cfg, &mut buf, &mut tmp);
                     }
                     Mode::Window(w) => {
+                        if s.schema_version < 76 {
+                            for &st in &w.stamp {
+                                m.clock.lift_last(st);
+                            }
+                        }
                         let mut sc = WinScratch::default();
                         w.solve(&m.cfg, kern, &mut sc);
                     }

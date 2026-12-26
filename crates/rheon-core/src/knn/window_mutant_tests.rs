@@ -469,3 +469,191 @@ fn a_restored_weight_that_is_negative_or_infinite_is_refused() {
         assert!(!w.restore_shape(&cfg, 1), "ring w {bad}");
     }
 }
+
+/// A row-counted k-NN window stamped with feature times keeps the `window_rows`
+/// newest-stamped rows: a late older row drops without evicting a newer row in
+/// a full window, inserts in feature-stamp order when not full or newer than
+/// the oldest, preserves feature-stamp tie-breaking, and round-trips its
+/// stamps through save/restore.
+#[test]
+fn stamped_window_rows_orders_evicts_and_tiebreaks_by_feature_stamp() {
+    let make_reg = |window_rows: usize, n_neighbors: usize| {
+        KnnRegressor::new(KnnRegressorCfg {
+            knn: crate::KnnCfg {
+                n_features: 1,
+                n_neighbors,
+                scale: Some(vec![1.0]),
+                window_rows: Some(window_rows),
+                ..crate::KnnCfg::default()
+            },
+            n_targets: 1,
+            aggregation: crate::KnnAggregation::Mean,
+        })
+        .unwrap()
+    };
+
+    // Bug 2a reproduction: window_rows = 1. Row A (t=5, y=10), Row C (t=14, y=30),
+    // then late-maturing Row B (t=6, y=20) must NOT evict Row C.
+    let mut m1 = make_reg(1, 1);
+    m1.stamp_next(Stamp::from(5.0));
+    m1.step(&[0.0], &[Some(10.0)], 0.0, 1.0);
+    m1.stamp_next(Stamp::from(14.0));
+    m1.step(&[0.0], &[Some(30.0)], 9.0, 1.0);
+    m1.stamp_next(Stamp::from(6.0));
+    m1.step(&[0.0], &[Some(20.0)], 0.0, 1.0);
+    let p = m1.predict(&[0.0], 1.0);
+    assert_eq!(p.pred[0], 30.0);
+    assert!((p.n_eff - 1.0).abs() < 1e-12);
+    // Round-trip save/restore preserves stamped row window.
+    let restored = KnnRegressor::restore(&m1.state()).unwrap();
+    assert_eq!(restored.predict(&[0.0], 1.0).pred[0], 30.0);
+
+    // Non-full window (cap = 2) admits an older row at position 0, and once full
+    // a newer-than-oldest middle row inserts in stamp order and evicts the oldest.
+    // Tie-breaking at equal distance prefers the newest feature stamp (highest index).
+    let mut m2 = make_reg(2, 1);
+    m2.stamp_next(Stamp::from(10.0));
+    m2.step(&[0.0], &[Some(100.0)], 0.0, 1.0);
+    // Not full yet (len=1 < cap=2): older t=4 is inserted at index 0.
+    m2.stamp_next(Stamp::from(4.0));
+    m2.step(&[0.0], &[Some(40.0)], 0.0, 1.0);
+    // Equal distance: earlier feature stamp t=4 (y=40, index 0) comes before t=10 (y=100, index 1).
+    assert_eq!(m2.predict(&[0.0], 1.0).pred[0], 40.0);
+    // Middle stamp t=7 inserts between 4 and 10, evicting oldest t=4 (leaving [7, 10]).
+    m2.stamp_next(Stamp::from(7.0));
+    m2.step(&[2.0], &[Some(70.0)], 0.0, 1.0);
+    // Query at x=2 finds t=7 (y=70); older t=3 arrives to full window -> dropped.
+    assert_eq!(m2.predict(&[2.0], 1.0).pred[0], 70.0);
+    m2.stamp_next(Stamp::from(3.0));
+    m2.step(&[2.0], &[Some(999.0)], 0.0, 1.0);
+    assert_eq!(m2.predict(&[2.0], 1.0).pred[0], 70.0);
+    assert_eq!(m2.predict(&[0.0], 1.0).pred[0], 100.0);
+
+    // Same for KnnClassifier with window_rows = 1.
+    let mut clf = crate::KnnClassifier::new(crate::KnnClassifierCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            scale: Some(vec![1.0]),
+            window_rows: Some(1),
+            ..crate::KnnCfg::default()
+        },
+        n_classes: 3,
+    })
+    .unwrap();
+    clf.stamp_next(Stamp::from(5.0));
+    clf.step(&[0.0], &[Some(0.0)], 0.0, 1.0);
+    clf.stamp_next(Stamp::from(14.0));
+    clf.step(&[0.0], &[Some(2.0)], 9.0, 1.0);
+    clf.stamp_next(Stamp::from(6.0));
+    clf.step(&[0.0], &[Some(1.0)], 0.0, 1.0);
+    let pc = clf.predict(&[0.0], 1.0);
+    assert_eq!(pc.pred, vec![2.0, 0.0, 0.0, 1.0]);
+
+    // Unstamped `window_rows` leaves `ring.stamp` empty across steps.
+    let cfg = crate::KnnCfg {
+        n_features: 1,
+        n_neighbors: 1,
+        scale: Some(vec![1.0]),
+        window_rows: Some(3),
+        ..crate::KnnCfg::default()
+    };
+    let mut unstamped = KnnWindow::new(1);
+    let mut out = crate::Step::default();
+    unstamped.step(&cfg, &[0.0], &[1.0], 1.0, 1.0, &mut out, |_, _, _, _| {});
+    unstamped.step(&cfg, &[1.0], &[2.0], 1.0, 1.0, &mut out, |_, _, _, _| {});
+    assert!(unstamped.ring.stamp.is_empty());
+    assert_eq!(unstamped.ring.w.len(), 2);
+}
+
+/// Under a clock window, an out-of-order late stamp must not move `last_stamp`
+/// backwards, so a subsequent `predict(d_clock)` advances from the frontier
+/// and expires the late row rather than resurrecting it (regressor & classifier).
+#[test]
+fn clock_window_late_stamp_preserves_last_stamp_and_predict_expiry() {
+    let mut reg = KnnRegressor::new(KnnRegressorCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            scale: Some(vec![1.0]),
+            window_rows: None,
+            window_clock: Some(10.0),
+            closed: crate::WindowClosed::Right,
+            ..crate::KnnCfg::default()
+        },
+        n_targets: 1,
+        aggregation: crate::KnnAggregation::Mean,
+    })
+    .unwrap();
+    reg.stamp_next(Stamp::from(14.0));
+    reg.step(&[10.0], &[Some(30.0)], 0.0, 1.0);
+    assert_eq!(reg.last_stamp(), Some(Stamp::from(14.0)));
+    reg.stamp_next(Stamp::from(6.0));
+    reg.step(&[0.0], &[Some(20.0)], 0.0, 1.0);
+    // Frontier must stay at 14.0, NOT regress to 6.0.
+    assert_eq!(reg.last_stamp(), Some(Stamp::from(14.0)));
+    // At t = 14 + 2 = 16, window is (6, 16]: row at t=6 has expired, only t=14 (y=30) remains.
+    let pr = reg.predict(&[0.0], 2.0);
+    assert_eq!(pr.pred[0], 30.0);
+    assert!((pr.n_eff - 1.0).abs() < 1e-12);
+
+    let mut clf = crate::KnnClassifier::new(crate::KnnClassifierCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            scale: Some(vec![1.0]),
+            window_rows: None,
+            window_clock: Some(10.0),
+            closed: crate::WindowClosed::Right,
+            ..crate::KnnCfg::default()
+        },
+        n_classes: 2,
+    })
+    .unwrap();
+    clf.stamp_next(Stamp::from(14.0));
+    clf.step(&[10.0], &[Some(1.0)], 0.0, 1.0);
+    clf.stamp_next(Stamp::from(6.0));
+    clf.step(&[0.0], &[Some(0.0)], 0.0, 1.0);
+    assert_eq!(clf.last_stamp(), Some(Stamp::from(14.0)));
+    let pc = clf.predict(&[0.0], 2.0);
+    assert_eq!(pc.pred, vec![1.0, 0.0, 1.0]);
+    assert!((pc.n_eff - 1.0).abs() < 1e-12);
+}
+
+/// `restore_shape` accepts stamped or unstamped `window_rows`, refuses
+/// mismatched stamp lengths under both `window_rows` and `window_clock`, and
+/// checks `y.len() == n * t` with non-square `(n, t)`.
+#[test]
+fn restore_shape_validates_stamp_and_target_lengths() {
+    let row_cfg = crate::KnnCfg {
+        n_features: 1,
+        window_rows: Some(4),
+        ..crate::KnnCfg::default()
+    };
+    let clk_cfg = crate::KnnCfg {
+        n_features: 1,
+        window_rows: None,
+        window_clock: Some(10.0),
+        ..crate::KnnCfg::default()
+    };
+    let make = |n_y: usize, stamps: &[f64]| {
+        let mut win = KnnWindow::new(2);
+        // n = 3 rows, t = 2 targets (3*2 = 6 != 3+2 = 5 != 3/2 = 1).
+        win.ring = ring(&[1.0, 2.0, 3.0], &vec![0.5; n_y], &[1.0, 1.0, 1.0], stamps);
+        win.w_sum = 3.0;
+        win.target_w = vec![3.0, 3.0];
+        win
+    };
+    // Stamped and unstamped window_rows both valid.
+    assert!(make(6, &[]).restore_shape(&row_cfg, 2));
+    assert!(make(6, &[1.0, 2.0, 3.0]).restore_shape(&row_cfg, 2));
+    // Partial stamp vec is refused under window_rows.
+    assert!(!make(6, &[1.0]).restore_shape(&row_cfg, 2));
+    // Clock window requires full stamp vec; empty or partial is refused.
+    assert!(make(6, &[1.0, 2.0, 3.0]).restore_shape(&clk_cfg, 2));
+    assert!(!make(6, &[]).restore_shape(&clk_cfg, 2));
+    assert!(!make(6, &[1.0]).restore_shape(&clk_cfg, 2));
+    // Wrong y length (n + t = 5, n / t = 1) is refused.
+    assert!(!make(5, &[1.0, 2.0, 3.0]).restore_shape(&row_cfg, 2));
+    assert!(!make(1, &[1.0, 2.0, 3.0]).restore_shape(&row_cfg, 2));
+}

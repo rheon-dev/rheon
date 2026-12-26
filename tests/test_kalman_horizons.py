@@ -285,6 +285,14 @@ def test_the_default_form_is_the_reference_in_the_current_coordinates():
     for i in range(n):
         if not np.isfinite(ref["pred"][i, 0]):
             continue
+        if out["pred_y"][i] is None:
+            # Rows withheld by `max_error_inflation` withhold their forecasts too.
+            for s in SPANS:
+                label = f"h{s:g}"
+                assert out[f"forecast_{label}_y"][i] is None, (i, s)
+                assert out[f"forecast_sum_{label}_y"][i] is None, (i, s)
+                assert out[f"forecast_var_{label}_y"][i] is None, (i, s)
+            continue
         for h, s in enumerate(SPANS):
             label = f"h{s:g}"
             mean, area, var = ref["forecast"][i, 0, h]
