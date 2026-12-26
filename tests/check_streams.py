@@ -161,13 +161,15 @@ def planted_level(seed: int):
 
 
 def planted_level_no_decay(seed: int):
-    """``planted_level`` with no decay: ``rls``'s prior then never fades, and
-    at 100 standard deviations over 2,000 rows it costs the fit 0.11 of R²
-    (review 6, G-8). With a half-life of 200 the prior has faded by the end,
-    and ``rls`` is silent."""
+    """``planted_level`` with no decay: the prior of an ``rls`` given one
+    then never fades, and at 100 standard deviations over 2,000 rows it costs
+    the fit 0.11 of R² (review 6, G-8). With a half-life of 200 it has faded
+    by the end, and at its default ``rls`` has none: both are silent."""
     x, y = _base(seed)
     x[:, 0] += 100.0
-    return _frame(x, y), every_model(FEATURES, half_life=float("inf"))
+    c = dict(targets=["y"], features=FEATURES, half_life=float("inf"))
+    specs = every_model(FEATURES, half_life=float("inf"))
+    return _frame(x, y), [*specs, rp.spec.rls("rls_prior", delta=1.0, **c)]
 
 
 def planted_level_far(seed: int):
@@ -367,9 +369,10 @@ PLANTED: dict[str, tuple[Callable[[int], Any], str, frozenset[str] | None, froze
     "level_no_decay": (
         planted_level_no_decay,
         "level_over_spread",
-        frozenset(["kalman_raw", "rls", "sgd_raw", "pa_raw", "ftrl_raw"]),
+        frozenset(["kalman_raw", "rls_prior", "sgd_raw", "pa_raw", "ftrl_raw"]),
         frozenset(
             [
+                "rls",
                 "ewridge",
                 "ewridge_std",
                 "lasso",

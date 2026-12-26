@@ -960,6 +960,7 @@ mod tests {
             window: None,
             quantile: None,
             harmonics: 1,
+            center: Default::default(),
         }
     }
 

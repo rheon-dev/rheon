@@ -2669,13 +2669,21 @@ impl Spec {
                 coef_prior,
                 constraints,
             } => {
-                if let Some(r) = delta.filter(|r| !positive(*r) || !r.is_finite()) {
+                if let Some(r) = delta.filter(|r| !(r.is_finite() && *r >= 0.0)) {
                     no.refuse(format!(
-                        "spec {:?}: delta must be finite and above 0, but it is {}. Set delta to \
-                     a positive value: the larger it is, the longer the coefficients stay \
-                     near their prior.",
+                        "spec {:?}: delta must be finite and at least 0, but it is {}. Set delta \
+                     to 0, the default, for a fit with no prior, or to a positive value: the \
+                     larger it is, the longer the coefficients stay near their prior.",
                         self.name,
                         num_label(r)
+                    ));
+                }
+                if *delta == Some(0.0) && coef_prior.is_some() {
+                    no.refuse(format!(
+                        "spec {:?}: coef_prior is given with delta = 0, which gives it no \
+                     weight. Set delta to the rows the prior counts for, such as 1, or leave \
+                     out coef_prior.",
+                        self.name
                     ));
                 }
                 let k_total = self.k() + usize::from(self.fit_intercept);

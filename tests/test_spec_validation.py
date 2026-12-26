@@ -112,8 +112,12 @@ REJECTED = [
         dict(half_life=10.0, quantile=0.5, quantile_eps=NAN),
         "quantile_eps must be a number, but it is NaN",
     ),
-    (rp.spec.rls, dict(half_life=10.0, delta=0.0), "delta must be finite and above 0"),
-    (rp.spec.rls, dict(half_life=10.0, delta=-1.0), "delta must be finite and above 0"),
+    (rp.spec.rls, dict(half_life=10.0, delta=-1.0), "delta must be finite and at least 0"),
+    (
+        rp.spec.rls,
+        dict(half_life=10.0, delta=0.0, coef_prior=[[0.0, 1.0]]),
+        "coef_prior is given with delta = 0",
+    ),
     (
         rp.spec.lasso,
         dict(half_life=10.0, penalties=[0.1, 0.1]),

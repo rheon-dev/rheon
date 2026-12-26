@@ -56,10 +56,12 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::VecDeque;
 
-use super::{Closed, Direction, Group, Held, KernelDef, Refusal, Ties};
+use super::{Closed, Direction, Group, Held, KernelDef, QuantileCenter, Refusal, Ties};
 use crate::stream::{usable, usable_weight};
 use crate::window_quantile::QSide;
 
+#[cfg(test)]
+mod center_tests;
 mod harm;
 
 /// A nanosecond day and week.
@@ -157,6 +159,12 @@ pub struct ProfileDef {
     /// bytes.
     #[serde(default, skip_serializing_if = "Ties::is_instant")]
     pub ties: Ties,
+    /// Where each bucket's quantile sketch is centered: `First` at the
+    /// bucket's own first value, so that its relative buckets are of the size
+    /// of the bucket's spread and not of its level. `Fixed(0.0)`, and then
+    /// not written, in a state and a formula that name none.
+    #[serde(default, skip_serializing_if = "QuantileCenter::is_zero")]
+    pub center: QuantileCenter,
 }
 
 fn is_zero_u32(k: &u32) -> bool {
@@ -275,6 +283,8 @@ impl ProfileDef {
             || self.window.is_some_and(|w| !positive(w))
             || (self.stat == ProfileStat::Quantile)
                 != self.quantile.is_some_and(|q| q > 0.0 && q < 1.0)
+            || (self.stat != ProfileStat::Quantile && !self.center.is_zero())
+            || matches!(self.center, QuantileCenter::Fixed(c) if !c.is_finite())
         {
             return Err(format!("profile operator {self:?} cannot run"));
         }
@@ -543,7 +553,7 @@ impl WinBucket {
             && self.q.is_some() == (def.stat == ProfileStat::Quantile)
             && self.q.as_ref().is_none_or(|q| {
                 q.has_shape(
-                    super::QuantileCenter::default(),
+                    def.center,
                     if def.window.is_some() {
                         front_x.collect::<Vec<_>>()
                     } else {
@@ -571,9 +581,15 @@ impl WinBucket {
             let r = self.rows.pop_front().expect("a row to leave");
             self.suffix.pop_front();
             if let Some(q) = &mut self.q {
-                q.pop(super::QuantileCenter::default(), self.front - 1, r.x);
+                q.pop(def.center, self.front - 1, r.x);
             }
             self.front -= 1;
+        }
+        // An emptied sketch is centered afresh by the next row it takes.
+        if self.rows.is_empty()
+            && let Some(q) = &mut self.q
+        {
+            q.clear();
         }
     }
 
@@ -584,13 +600,7 @@ impl WinBucket {
         if def.stat == ProfileStat::Quantile {
             let tau: Vec<f64> = self.rows.iter().map(|r| r.tau).collect();
             let q = self.q.as_mut().expect("a quantile's sketch");
-            q.turn_over_weighted(
-                k,
-                super::QuantileCenter::default(),
-                &tau,
-                |i| self.rows[i].x,
-                |i| self.rows[i].w,
-            );
+            q.turn_over_weighted(k, def.center, &tau, |i| self.rows[i].x, |i| self.rows[i].w);
         } else {
             self.suffix.clear();
             if let Some(newest) = self.rows.back() {
@@ -613,7 +623,7 @@ impl WinBucket {
     /// A row joins the back stack.
     fn push(&mut self, def: &ProfileDef, k: &KernelDef, r: WRow) {
         if let Some(q) = &mut self.q {
-            q.push_weighted(k, super::QuantileCenter::default(), r.tau, r.x, r.w);
+            q.push_weighted(k, def.center, r.tau, r.x, r.w);
         } else {
             let mut b = self.back.at(k, r.tau);
             b.add(r.x, r.w);
@@ -815,7 +825,7 @@ fn read_win(def: &ProfileDef, k: &KernelDef, b: &WinBucket) -> f64 {
         return q
             .read(
                 k,
-                super::QuantileCenter::default(),
+                def.center,
                 def.quantile.expect("a quantile's level"),
                 None,
             )
@@ -969,7 +979,8 @@ fn bytes_with(
     });
     let joins = weighed && usable(x);
     let grows = if joins {
-        b.q.as_ref().map_or(0, |q| 8 * q.growth(x) as u64)
+        b.q.as_ref()
+            .map_or(0, |q| 8 * q.growth(def.center, x) as u64)
     } else {
         0
     };
@@ -1176,10 +1187,11 @@ fn query_win(def: &ProfileDef, k: &KernelDef, wb: &WinBucket, now: ClockValue) -
     if count == 0 || count < u64::from(def.min_samples) {
         return f64::NAN;
     }
-    if wb.q.is_some() {
-        let mut q = QSide::default();
+    if let Some(kept) = &wb.q {
+        // Centered where the bucket is, which some of its rows outlive.
+        let mut q = QSide::with_origin(kept.origin());
         for r in wb.rows.iter().skip(leave) {
-            q.push_weighted(k, super::QuantileCenter::default(), r.tau, r.x, r.w);
+            q.push_weighted(k, def.center, r.tau, r.x, r.w);
         }
         if !q.holds_weight() {
             return f64::NAN;
@@ -1187,7 +1199,7 @@ fn query_win(def: &ProfileDef, k: &KernelDef, wb: &WinBucket, now: ClockValue) -
         return q
             .read(
                 k,
-                super::QuantileCenter::default(),
+                def.center,
                 def.quantile.expect("a quantile's level"),
                 None,
             )
@@ -1290,6 +1302,7 @@ mod tests {
             window: None,
             quantile: None,
             harmonics: 0,
+            center: QuantileCenter::default(),
         }
     }
 

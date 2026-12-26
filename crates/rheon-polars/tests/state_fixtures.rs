@@ -2185,6 +2185,11 @@ fn kinds() -> Vec<Kind> {
             run: windows_profile_units_run,
         },
         Kind {
+            name: "with_windows_profile_center",
+            first: quantile_center::windows_profile_center_first,
+            run: quantile_center::windows_profile_center_run,
+        },
+        Kind {
             name: "with_windows_extrema",
             first: windows_extrema_first,
             run: windows_extrema_run,

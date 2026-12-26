@@ -85,7 +85,7 @@ fn rls_goes_on_as_a_fresh_bank_from_the_row_it_starts_again_on() {
             r#", "clock": "t", "gap_cap": 1e6, "half_life": 1.0,
             "coef_every": 1, "emit_breaks": true, "emit_robust_se": true{floor}"#
         );
-        let spec = spec(r#"{"type": "rls"}"#, &more);
+        let spec = spec(r#"{"type": "rls", "delta": 1.0}"#, &more);
         let mut fresh = Bank::new(vec![spec.clone()]).unwrap();
         let want = out(&mut fresh, &df.slice(1, 79));
         let n = want.column("weight_sum").unwrap().f64().unwrap().clone();
@@ -118,7 +118,7 @@ fn rls_goes_on_as_a_fresh_bank_from_the_row_it_starts_again_on() {
 fn rls_goes_on_from_its_rows_where_the_factor_reads_them() {
     let df = frame(80, 5.0, 1e-3);
     let more = r#", "clock": "t", "gap_cap": 1e6, "half_life": 1.0, "min_weight": 0.0"#;
-    let spec = spec(r#"{"type": "rls"}"#, more);
+    let spec = spec(r#"{"type": "rls", "delta": 1.0}"#, more);
     let got = out(&mut Bank::new(vec![spec.clone()]).unwrap(), &df);
     let want = out(&mut Bank::new(vec![spec]).unwrap(), &df.slice(1, 79));
     let moved = moved(&got.slice(2, 78), &want.slice(1, 78));

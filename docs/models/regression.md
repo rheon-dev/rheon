@@ -157,28 +157,28 @@ Passing a column name to `coef_prior="<col>"` with `prior_weight` reads a row-va
 
 *API:* [`rheon.spec.rls`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rls) — *Rust:* [`rls.rs`](../../crates/rheon-core/src/rls.rs) — *Outputs:* [fields](../OUTPUTS.md#rls)
 
-Square-root recursive least squares that updates the exact ridge solution on every row.
+Square-root recursive least squares that updates the exact decayed least-squares solution on every row.
 
 | property | specification |
 |---|---|
-| **Use when** | Coefficients must update exactly on every row, or collinear features exceed normal-equation precision; prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features can freeze. |
+| **Use when** | Coefficients must update exactly on every row, or collinear features exceed normal-equation precision; prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when a steady ridge should hold collinear features. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef` (all targets share one factor and learn only when every target is non-null). |
 | **Cost & state** | $O(k^2)$ Givens rotation update per row; $O(k^2)$ Cholesky factor plus per-target coefficient vectors. |
-| **Decay & window** | `half_life` decays sums `A` and `b` (fading initial prior `delta * I`), a long gap to a quarter row a coefficient at the least; refuses `window_size`. |
+| **Decay & window** | `half_life` decays sums `A` and `b` (and the prior `delta * I`, where one is given), a long gap to a quarter row a coefficient at the least; refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `max_error_inflation` is a start gate, `sqrt(2)` by default. |
 
-Use `rls` when coefficients must update on every single row or when feature designs are heavily collinear. It updates a Cholesky factor via rotations in `O(k²)` per row for `k` features, whereas `ewridge` solves a `k × k` system periodically. Its initial prior fades exponentially as rows arrive. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) on long streams where a feature can stay constant for extended periods (which causes RLS wind-up), and use [`huber`](#huber--robust-regression) with `ridge_scale="sum"` when you want sum-scale ridge regression with Huber robustness.
+Use `rls` when coefficients must update on every single row or when feature designs are heavily collinear. It updates a Cholesky factor via rotations in `O(k²)` per row for `k` features, whereas `ewridge` solves a `k × k` system periodically. By default it has no prior: the fit is plain decayed least squares. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when a steady ridge should hold collinear features, and use [`huber`](#huber--robust-regression) with `ridge_scale="sum"` when you want sum-scale ridge regression with Huber robustness.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rls), and output fields in [OUTPUTS.md](../OUTPUTS.md#rls). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 
 #### The update
 
-`A` and `b_j` store decayed sums (rather than means) of `z zᵀ` and `y_j·z`, initialized at `A₀ = delta·I` (corresponding to the textbook prior `P₀ = I/delta`). `delta` counts rows of the stream's own size, the learned rows' decayed mean weight `m = Σ λ^a w / Σ λ^a` (`a` a row's age). The prior due is `delta · T · m`, `T` the product of the decays since the start. So weights times any constant give the same fit, and at weights of 0 and 1 `m` is exactly 1 ([Weights](../how-to/weight-rows.md)). The engine maintains the Cholesky factor of `A` and folds each row in through Givens rotations (the square-root form):
+`A` and `b_j` store decayed sums (rather than means) of `z zᵀ` and `y_j·z`, initialized at `A₀ = delta·I` (corresponding to the textbook prior `P₀ = I/delta`), which is 0 by default. A `delta` above 0 counts rows of the stream's own size, the learned rows' decayed mean weight `m = Σ λ^a w / Σ λ^a` (`a` a row's age). The prior due is `delta · T · m`, `T` the product of the decays since the start. So weights times any constant give the same fit, and at weights of 0 and 1 `m` is exactly 1 ([Weights](../how-to/weight-rows.md)). The engine maintains the Cholesky factor of `A` and folds each row in through Givens rotations (the square-root form):
 
 ```math
 \begin{aligned}
 A' &= \lambda A + w\, z z^\top, & b'_j &= \lambda b_j + w\, y_j\, z, & \beta_j &= A^{-1} b_j \\
-A_0 &= \text{delta} \cdot I, & b_{j,0} &= \text{delta} \cdot \beta_{0,j}, & \beta_{0,j} &= \texttt{coef\_prior} \; (0 \text{ by default})
+A_0 &= \text{delta} \cdot I \; (0 \text{ by default}), & b_{j,0} &= \text{delta} \cdot \beta_{0,j}, & \beta_{0,j} &= \texttt{coef\_prior} \; (0 \text{ by default})
 \end{aligned}
 ```
 
@@ -193,7 +193,30 @@ A_0 &= \text{delta} \cdot I, & b_{j,0} &= \text{delta} \cdot \beta_{0,j}, & \bet
 - **Why the second term.** Rows of equal weight, evenly spaced, have $`(n_{\text{kish}} - 1)/2 = \lambda n`$, which is what one more such step leaves. So on an even clock at equal weights every step keeps the half-life you asked for, however short, and only a step longer than those before it is stopped. On uneven steps or weights a memory near $`f/4`$ rows is lengthened. On ten features with exponentially distributed steps, 59% of the steps are stopped at a half-life of one mean step, 8% at three and none at 20.
 - **What it costs.** Where the coefficients changed over the gap, the old rows are a fifth of the fit after $`f`$ new ones and fade from there. Use `session_gap="reset"` where a gap means a new regime.
 
-The prior sits inside the factor, and changing it there costs `k` rank-1 updates, `O(k³)`. So the factor keeps the prior at the mean weight it was last sized at, `m_s`, and re-sizes it to `m` only when the difference could show. That is when `√delta · T · |m − m_s| / m` exceeds `0.001 · √(W / m)`, `W` the learned rows' decayed weight. That keeps each prediction within about `0.001` of its own standard error of the one a prior re-sized on every row gives. At weights of 0 and 1, or all equal, `m` never moves and nothing is re-sized. On streams of uneven weight most re-sizes fall early, while the prior is still a large share of the fit: the threshold grows with `√W` as the prior's share `T` falls. Over 100,000 rows of five features at log-normal weights, counted in instructions, `rls` costs 1.02 times what an absolute prior costs at a half-life of 200, and 1.03 times without decay.
+**No prior by default.** `delta = 1` says that one row in which every feature is 1 and the target is 0 has already been seen. That is a statement about the units. With features measured in ten-thousandths the row is worth 10⁸ of theirs, so their slopes stay at 0 for the whole stream. With a target at a level of 100 it pulls the intercept down by `100/(n + 1)`. On three features with slopes 1, −0.5 and 0.25 and noise of 0.05 (200 streams, no decay, rows 20 to 100), the prediction's error in noise standard deviations is:
+
+| stream | `delta = 1` | default |
+|---|---|---|
+| as it is | 0.69 | 0.29 |
+| target + 100 | 51 | 0.29 |
+| features × 10⁻⁴ | 23 | 0.29 |
+| features × 10⁴ | 0.29 | 0.29 |
+
+A prior of one row of each feature's own spread would remove the units, but not the bias: it holds a slope back by `slope/(n + 1)`, which is small beside the noise only where the signal is. So the default is none, and the [noise gate](../explanation/warm-up-and-readiness.md) withholds the first rows instead, until more than `2k + 1` rows have been learned for `k` coefficients.
+
+**A direction the rows do not excite.** Without a prior nothing stands in for a feature that has held one value since the start, or that is a combination of those before it. Its pivot in the factor is 0, its coefficient is 0, its `se_coef` and robust errors are null, and the intercept or the other features carry its part. In exact arithmetic that is all there is to it. In doubles, what such a feature leaves in each row once the features before it are taken out is rounding. Rotated into the factor, it builds a pivot: 2 units in the last place of the column after 100 rows, 370 after a million, 1,925 at a half-life of 1,000 rows. The coefficient would then be one rounding over another. So a row's entry is set to 0 as it is rotated in where
+
+```math
+|z_j| \le \min\!\left(8\,(j+1)\,(D+1)\,\varepsilon,\; \sqrt{\varepsilon}\right) \sqrt{h\, A_{jj}}, \qquad \varepsilon = 2^{-52}, \qquad h = 1 - \prod_{m<j} c_m^2
+```
+
+`z_j` is what is left of the entry, `c_m` the cosines of the rotations before it, and `h` the row's leverage in the features before `j`. The most a row inside their span can hold in column `j` is $`h A_{jj}`$, and the factor in front is a row's rounding as a share of that. A row takes `j + 1` rotations, each rounding by at most 8 units in the last place, against entries that carry the rounding of `D` rows. A row of weight `w` beside a held weight `W` leaves the share `W / (W + w)` of what they carried and adds its own. So `D` becomes `D · W / (W + w) + 1`, about the rows the fit holds. It is one number of state beside the factor, because a gap in the clock takes the weight and leaves the rounding. No unit enters the test, and `D` starts or withholds nothing. A feature is read down to a spread of about `1e-12` of its level with 100 rows held, so a trend on epoch seconds needs no origin subtracted.
+
+A feature that moved and then holds one value keeps its slope while its sums decay with the rest. After some 2,100 half-lives they leave the range of a double, where they stop decaying and their quotient means nothing. The pivot is then set to 0, and the feature has no coefficient until it moves again.
+
+Merging shards without decay sums the matrices `A` themselves, which hold half the digits of the factor. A merged fit therefore reads a feature as constant where its spread is under about `1.5e-8` of its level, whatever each shard had read.
+
+Where a prior is given, it sits inside the factor, and changing it there costs `k` rank-1 updates, `O(k³)`. So the factor keeps the prior at the mean weight it was last sized at, `m_s`, and re-sizes it to `m` only when the difference could show. That is when `√delta · T · |m − m_s| / m` exceeds `0.001 · √(W / m)`, `W` the learned rows' decayed weight. That keeps each prediction within about `0.001` of its own standard error of the one a prior re-sized on every row gives. At weights of 0 and 1, or all equal, `m` never moves and nothing is re-sized. On streams of uneven weight most re-sizes fall early, while the prior is still a large share of the fit: the threshold grows with `√W` as the prior's share `T` falls. Over 100,000 rows of five features at log-normal weights, counted in instructions, `rls` costs 1.02 times what an absolute prior costs at a half-life of 200, and 1.03 times without decay.
 
 #### Example
 

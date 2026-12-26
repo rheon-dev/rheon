@@ -18,7 +18,8 @@
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
 //! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
-//! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, and
+//! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, `rls`'s
+//! `delta` (`rls_delta`), and
 //! `hoeffding_tree_classifier`'s `split_test`),
 //! and choices that have no keyword yet, held so the keyword's
 //! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
@@ -512,10 +513,16 @@ pub struct Pinned {
     /// of 75 or earlier is given this one at its load ([`pin_released`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_lags_origin: Option<String>,
+    /// `rls`'s prior strength where the spec gives no `delta`: 0, no prior,
+    /// or 1 under a `coef_prior`; 2.1.0 and 2.2.0 read 1. Schema 76's: a
+    /// state of 74 or 75 holds every other pin and is given this one at its
+    /// load ([`pin_released`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rls_delta: Option<Num>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 39] = [
+pub const PINNED_KEYS: [&str; 40] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -555,6 +562,7 @@ pub const PINNED_KEYS: [&str; 39] = [
     "refit_rule",
     "leaf_prediction",
     "window_lags_origin",
+    "rls_delta",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -680,6 +688,7 @@ macro_rules! plain_keys {
             d_leaf_prediction
         );
         $m!(window_lags_origin, ex_none, put_none, d_window_lags_origin);
+        $m!(rls_delta, ex_rls_delta, put_rls_delta, d_rls_delta);
     };
 }
 
@@ -900,6 +909,12 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
                 s.pin_window_lags_origin();
             }
         }
+        // Nor `rls`'s prior, which was one row.
+        if schema < RLS_DELTA_PINNED_FROM_SCHEMA {
+            for s in specs.iter_mut() {
+                s.pin_rls_delta(Era::Released);
+            }
+        }
         return;
     }
     for s in specs {
@@ -956,6 +971,12 @@ const _: () = assert!(rheon_core::SCHEMA_VERSION >= LEAF_PREDICTION_PINNED_FROM_
 pub(crate) const WINDOW_LAGS_ORIGIN_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= WINDOW_LAGS_ORIGIN_PINNED_FROM_SCHEMA);
+
+/// The schema from which a bank writes the `rls_delta` pin: 74 and 75
+/// (2.2.0) read a prior of one row where the spec gave no `delta`.
+pub(crate) const RLS_DELTA_PINNED_FROM_SCHEMA: u32 = 76;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= RLS_DELTA_PINNED_FROM_SCHEMA);
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
@@ -1017,6 +1038,16 @@ impl Spec {
         self.pins().is_some_and(|p| p.window_lags_origin.is_some())
     }
 
+    /// Pin `rls_delta` at `era`'s value on an `rls` spec that leaves `delta`
+    /// out and holds no pin of it.
+    pub(crate) fn pin_rls_delta(&mut self, era: Era) {
+        if self.ex_rls_delta().is_none()
+            && self.pins().is_none_or(|p| p.rls_delta.is_none())
+            && let Some(v) = self.d_rls_delta(era)
+        {
+            self.pinned.get_or_insert_default().rls_delta = Some(v);
+        }
+    }
     /// Whether the spec's default refit of the first rows is the fixed
     /// count the releases before 2.2.0 resolved (its `refit_rule` pin), not the
     /// adaptive rule.
@@ -1454,6 +1485,21 @@ impl Spec {
     fn put_leaf_prediction(&mut self, v: String) {
         if let ModelKind::HoeffdingTreeRegressor(t) = &mut self.model {
             t.leaf_prediction = Some(v);
+        }
+    }
+
+    fn ex_rls_delta(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Rls { delta, .. } => delta.map(Num),
+            _ => self.base_spec()?.ok()?.ex_rls_delta(),
+        }
+    }
+
+    fn put_rls_delta(&mut self, v: Num) {
+        match &mut self.model {
+            ModelKind::Rls { delta, .. } => *delta = Some(v.0),
+            ModelKind::OnlineBaggingRegressor(w) => w.base.put_rls_delta(v.0),
+            _ => {}
         }
     }
 
@@ -2004,6 +2050,19 @@ impl Spec {
         (!counted && self.window_origin_bytes() > 0).then(|| "uncounted".into())
     }
 
+    /// No prior now, or one row's where the spec gives the coefficients it
+    /// is centred on; one row's in 2.2.0.
+    fn d_rls_delta(&self, era: Era) -> Option<Num> {
+        match &self.model {
+            ModelKind::Rls { coef_prior, .. } => Some(Num(match era {
+                Era::Current if coef_prior.is_none() => code("rls_delta", 0.0),
+                _ => 1.0,
+            })),
+            // A wrapper's members are built with its pins (`base_spec`).
+            _ => self.base_spec()?.ok()?.d_rls_delta(era),
+        }
+    }
+
     fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
         matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
             Num(match era {
@@ -2346,6 +2405,14 @@ impl Spec {
         }
     }
 
+    /// `rls`'s prior strength: given, pinned, or this release's default.
+    pub(crate) fn rls_delta_or_default(&self) -> f64 {
+        self.ex_rls_delta()
+            .or_else(|| self.pins().and_then(|p| p.rls_delta))
+            .or_else(|| self.d_rls_delta(Era::Current))
+            .map_or(0.0, |v| v.0)
+    }
+
     /// `rcov`'s optional IV positivity floor under automatic kernel bandwidth:
     /// given, pinned fixed floor, or `None` for the 2-step Parzen pilot.
     pub(crate) fn rcov_iv_floor_or_default(&self) -> Option<f64> {
@@ -2466,7 +2533,8 @@ mod tests {
     /// - `max_error_inflation`: `rls` and linear-Gaussian `kalman` from `inf` to `√2`, on the bound (PLAN 763).
     /// - `leaf_prediction`: `hoeffding_tree_regressor` from `"mean"` to `"adaptive"` (the user, 2026-12-19).
     /// - `window_lags_origin`: `marginal`'s cap counts the origin of its windowed lags, and a new spec holds no key (PLAN 1062).
-    const MOVED: [&str; 28] = [
+    /// - `rls_delta`: from a prior of one row to none (PLAN 906).
+    const MOVED: [&str; 29] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2489,6 +2557,7 @@ mod tests {
         "refit_rule",
         "reg_covar",
         "ridge",
+        "rls_delta",
         "schedule",
         "selection_half_life",
         "shrinkage_target",
@@ -2499,9 +2568,9 @@ mod tests {
 
     const RELEASED: &str = r#"
 a: {"arch_lm_lags":10,"conformal_p_window_rows":400,"conformal_rate":0.05,"drift_delta":0.5,"drift_kind":"page_hinkley","drift_options":{"cap":"inf"},"drift_threshold":20.0,"error_inflation_form":"in_sample","hac_kernel":"bartlett","ljung_box_lags":10,"max_error_inflation":1.4142135623730951,"memory_multiples":{"breaks_half_life":1,"calibration_half_life":4,"robust_se_half_life":1,"specification_half_life":1},"min_settled_frac":0.0,"resid_autocorr_lag":1,"ridge":1e-6,"white_interaction_terms":true}
-b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0}
-c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0}
-d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0}
+b: {"conformal_p_window_span":400.0,"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0,"rls_delta":1.0}
+c: {"drift_options":{"grace_period":10,"max_buckets":5,"max_width":1000000,"min_window_length":5,"range":"window","restart":true,"scan_every_rows":32},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0,"rls_delta":1.0}
+d: {"drift_options":{"alpha":0.005,"restart":true,"seed":0,"stat_size":30,"window_rows":100},"error_inflation_form":"in_sample","max_error_inflation":"inf","min_settled_frac":0.0,"rls_delta":1.0}
 e: {"average_eta":1.0,"drift_options":{"beta":0.9,"warm_start":30},"error_inflation_form":"in_sample","max_error_inflation":1.4142135623730951,"min_settled_frac":0.0,"selection_half_life":"own"}
 f: {"drift_delta":0.5,"drift_options":{"autocorr_adjust":false},"drift_threshold":5.0,"l2":1.0,"max_error_inflation":"inf","min_settled_frac":0.0,"standardize":false}
 g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.0}
@@ -2574,6 +2643,68 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
         assert!(!loaded(&serde_json::from_str(&free).unwrap(), 75));
     }
 
+    /// A state of 2.2.0 (schema 75) holds every pin but `rls_delta`, and is
+    /// given its prior of one row; one of 76 holds its own; a spec that gives
+    /// `delta` is pinned to none, and one that gives `coef_prior` keeps the
+    /// one row its prior counts for.
+    #[test]
+    fn a_schema_75_rls_keeps_its_prior() {
+        let text = SPECS[1];
+        let mut s: Spec = serde_json::from_str(text).unwrap();
+        assert_eq!(s.rls_delta_or_default(), 0.0, "unpinned");
+        s.pin(Era::Current);
+        assert_eq!(s.rls_delta_or_default(), 0.0, "a new bank");
+        let mut old = s.clone();
+        old.pinned.as_mut().unwrap().rls_delta = None;
+        for (schema, want) in [(75, 1.0), (RLS_DELTA_PINNED_FROM_SCHEMA, 0.0)] {
+            let mut specs = [old.clone()];
+            pin_released(&mut specs, schema);
+            assert_eq!(specs[0].rls_delta_or_default(), want, "schema {schema}");
+        }
+        let with = |given: &str| {
+            let mut s: Spec =
+                serde_json::from_str(&text.replace(r#""rls"}"#, &format!(r#""rls", {given}}}"#)))
+                    .unwrap();
+            s.pin(Era::Current);
+            let pinned = s.pins().and_then(|p| p.rls_delta);
+            (s.rls_delta_or_default(), pinned)
+        };
+        assert_eq!(with(r#""delta": 0.25"#), (0.25, None));
+        assert_eq!(with(r#""delta": 0.0"#), (0.0, None));
+        let (delta, pinned) = with(r#""coef_prior": [[0.0, 2.0]]"#);
+        assert_eq!((delta, pinned), (1.0, Some(Num(1.0))));
+    }
+
+    /// A bagging wrapper pins its `rls` base's `delta`, and its members are
+    /// built with the pin; a base that gives `delta`, or that is another
+    /// kind, is pinned to none.
+    #[test]
+    fn a_wrapper_pins_its_bases_prior() {
+        let wrapper = |base: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "bag", "model": {{"type": "online_bagging_regressor",
+                "base": {base}}}, "targets": ["y"], "features": ["x"], "half_life": 9.0}}"#
+            ))
+            .unwrap()
+        };
+        let pin = |s: &Spec| s.pins().and_then(|p| p.rls_delta);
+        for (era, want) in [(Era::Current, 0.0), (Era::Released, 1.0)] {
+            let mut s = wrapper(r#"{"type": "rls"}"#);
+            s.pin(era);
+            assert_eq!(pin(&s), Some(Num(want)));
+            let base = s.base_spec().unwrap().unwrap();
+            assert_eq!(base.rls_delta_or_default(), want);
+            // Compared at a load, the pin is the setting it stands for.
+            let given = wrapper(&format!(r#"{{"type": "rls", "delta": {want:?}}}"#));
+            assert_eq!(canonical(s).model, canonical(given).model);
+        }
+        for base in [r#"{"type": "rls", "delta": 0.5}"#, r#"{"type": "ewridge"}"#] {
+            let mut s = wrapper(base);
+            s.pin(Era::Released);
+            assert_eq!(pin(&s), None, "{base}");
+        }
+    }
+
     #[test]
     fn every_key_is_listed() {
         let all = Pinned {
@@ -2616,6 +2747,7 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
             refit_rule: Some(String::new()),
             leaf_prediction: Some(String::new()),
             window_lags_origin: Some(String::new()),
+            rls_delta: Some(Num(1.0)),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

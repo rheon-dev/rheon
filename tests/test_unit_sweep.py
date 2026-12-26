@@ -441,10 +441,6 @@ _SGD_RATE = (
     "jitters about one in small units"
 )
 _PA_CAP = "the default `c` = 1 of `pa1` caps the step in the target's units"
-_DELTA = (
-    "`delta` = 1 is a prior precision in summed squared feature units, on the slopes and the "
-    "intercept alike"
-)
 _PENALTY = "by design: `penalties` has no default and is in the target's units"
 _RIDGE = (
     "`precision_prior`, which has no default but must be given, is a ridge in squared feature "
@@ -525,10 +521,6 @@ UNIT_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("power_variation", "target_level"): _RETURNS,
     ("random_cut_forest", "mixed_units"): _MONDRIAN,
     ("realized", "target_level"): _RETURNS,
-    ("rls", "target_level"): _DELTA + ": the intercept is pulled to 0",
-    ("rls", "features_up"): _DELTA,
-    ("rls", "features_down"): _DELTA,
-    ("rls", "mixed_units"): _DELTA,
     ("sarima", "target_level"): "by design: it has no mean unless one is given as a feature, so "
     "a level reads as a unit root and the start is withheld",
     ("seqtest", "target_level"): "by design: it tests the target's sign",

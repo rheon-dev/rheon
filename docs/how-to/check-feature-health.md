@@ -13,14 +13,14 @@ Before running these steps, make sure you have:
 
 ## Watch each feature's spread and level
 
-A frozen feed carried forward by an as-of join stays numeric on every row, so residuals alone may not reveal the failure immediately. Meanwhile, recursive-sum fits such as `rls` see zero variation in that column, letting its coefficient drift and eventually blow up. `emit_feature_health` compares each feature's spread and mean at the model's memory against a reference memory four times longer ([Are its features healthy?](../DIAGNOSTICS.md#are-its-features-healthy)).
+A frozen feed carried forward by an as-of join stays numeric on every row, so residuals alone may not reveal the failure immediately. Meanwhile the fit sees zero variation in that column and learns nothing of its slope. `rls` with a prior (`delta` above 0) lets the coefficient drift and eventually blow up. `emit_feature_health` compares each feature's spread and mean at the model's memory against a reference memory four times longer ([Are its features healthy?](../DIAGNOSTICS.md#are-its-features-healthy)).
 
 1. **Enable `emit_feature_health=True` on the spec.** Each row gains `spread_ratio_<feature>` and `mean_shift_<feature>` per feature, evaluated before the row is learned. Healthy features stay near `1` and `0`.
 2. **Run the query.**
 3. **Flag rows where `spread_ratio_<feature>` leaves `[0.5, 2]`** or where `|mean_shift_<feature>|` exceeds `0.3`. At `half_life=200`, clean features never crossed `[0.5, 2]`, and every 1-sigma level shift crossed `0.3` within 190 rows.
 4. **Inspect the first flagged row per feature.** Under `embargo`, feature-health metrics lag the raw feed by the embargo because rows fold into feature trackers only upon release.
 
-This script freezes `x1` at its row-299 value for 3,000 rows, fits `rls`, and compares when `spread_ratio_x1` flags the freeze against when `rls`'s slope on `x1` diverges:
+This script freezes `x1` at its row-299 value for 3,000 rows, fits `rls` with a prior, and compares when `spread_ratio_x1` flags the freeze against when `rls`'s slope on `x1` diverges:
 
 <details>
 <summary>Generate synthetic input data (<code>feed.parquet</code>)</summary>
@@ -51,6 +51,7 @@ feed = pl.scan_parquet("feed.parquet")
 # 1 and 2. Fit RLS with per-row coefficients and feature-health diagnostics.
 model = rp.spec.rls(
     "m", targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=20.0,
+    delta=1.0,  # a prior, which decays; left out, the slope stays where it was
     coef_every=0,  # emit coefficients on every row
     emit_feature_health=True,  # spread_ratio_x0, spread_ratio_x1, mean_shift_x0, mean_shift_x1
 )

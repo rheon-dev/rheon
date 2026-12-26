@@ -220,6 +220,7 @@ Choose cycle spans, basis resolution, leakage boundaries, and state caps across 
 | `harmonics` (`fourier`, `calendar_fourier`, `ewm_profile`) | required (`None` on `ewm_profile`) | Number of sine/cosine pairs (`2 * harmonics` terms); higher counts resolve sharper intraday or seasonal peaks. |
 | `bins` / `half_life` (`ewm_profile`) | `None` / required | Cuts each period into `bins` phase buckets (such as `168` hours per week) and decays older cycles by `half_life`. |
 | `closed` (`ewm_profile`, `stl`, `mstl`) | `"right"` (`ewm_profile`), `"left"` (`stl`/`mstl`) | Pass `closed="left"` on `ewm_profile` when profiling the target column itself so each row excludes its own value. |
+| `center` (`ewm_profile` with `stat="quantile"`) | `0.0` | The quantile is within 0.78% of its distance from `center`. For a series far from 0 beside its spread, set it to `"first"` or a number near the level, and allow it a larger `max_state_bytes`. |
 | `component` / `seasonal` (`stl`, `mstl`) | `"trend"` / `7` | Selects `"trend"`, `"seasonal"`, or `"resid"` and sets the odd LOESS seasonal smoother span (controlling trailing lag). |
 | `max_state_bytes` (`ewm_profile`, `stl`, `mstl`) | `262144` (256 KiB) | Per-group ring or bin budget (at most `max_total_bytes`); increase it for long STL/MSTL seasonal periods. |
 
