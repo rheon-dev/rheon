@@ -5,14 +5,14 @@ use super::*;
 use crate::Spec;
 use crate::spec::pinned::Era;
 
-fn pinned(kind: &str, given: &str) -> DriftOptions {
+fn pinned(kind: &str, era: Era) -> DriftOptions {
     let mut s: Spec = serde_json::from_str(&format!(
         r#"{{"name": "p", "model": {{"type": "ewridge"}}, "targets": ["y"],
             "features": ["x0"], "half_life": 40.0, "emit_drift": true,
-            "drift_kind": "{kind}"{given}}}"#
+            "drift_kind": "{kind}"}}"#
     ))
     .unwrap();
-    s.pin(Era::Current);
+    s.pin(era);
     s.pins()
         .and_then(|p| p.drift_options.clone())
         .unwrap_or_default()
@@ -34,7 +34,7 @@ fn an_adwin_spec_pins_every_setting_of_the_detector() {
         restart: Some(true),
         ..DriftOptions::default()
     };
-    assert_eq!(pinned("adwin", ""), want);
+    assert_eq!(pinned("adwin", Era::Current), want);
 }
 
 /// KSWIN: level 0.0001, 97 rows a sample in a ring of 291, seed 0, and a
@@ -49,7 +49,7 @@ fn a_kswin_spec_pins_every_setting_of_the_detector() {
         restart: Some(true),
         ..DriftOptions::default()
     };
-    assert_eq!(pinned("kswin", ""), want);
+    assert_eq!(pinned("kswin", Era::Current), want);
 }
 
 /// Page-Hinkley's cap of 4, CUSUM's scaling by the autocorrelation, and
@@ -59,21 +59,21 @@ fn a_kswin_spec_pins_every_setting_of_the_detector() {
 fn the_other_detectors_pin_their_own_settings() {
     let none = DriftOptions::default;
     assert_eq!(
-        pinned("page_hinkley", ""),
+        pinned("page_hinkley", Era::Current),
         DriftOptions {
             cap: Some(Num(4.0)),
             ..none()
         }
     );
     assert_eq!(
-        pinned("cusum", ""),
+        pinned("cusum", Era::Current),
         DriftOptions {
             autocorr_adjust: Some(true),
             ..none()
         }
     );
     assert_eq!(
-        pinned("ddm", ""),
+        pinned("ddm", Era::Current),
         DriftOptions {
             warm_start: Some(30),
             drift_sigmas: Some(3.0),
@@ -81,11 +81,26 @@ fn the_other_detectors_pin_their_own_settings() {
         }
     );
     assert_eq!(
-        pinned("eddm", ""),
+        pinned("eddm", Era::Current),
         DriftOptions {
             warm_start: Some(30),
             beta: Some(0.9),
             ..none()
         }
     );
+}
+
+/// A state of 2.1.0 goes on with the KSWIN it was saved under, which took
+/// river's defaults: level 0.005, 30 rows a sample in a ring of 100.
+#[test]
+fn a_released_kswin_spec_pins_rivers_defaults() {
+    let want = DriftOptions {
+        alpha: Some(0.005),
+        window_rows: Some(100),
+        stat_size: Some(30),
+        seed: Some(0),
+        restart: Some(true),
+        ..DriftOptions::default()
+    };
+    assert_eq!(pinned("kswin", Era::Released), want);
 }
