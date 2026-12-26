@@ -30,7 +30,9 @@ fn rows() -> DataFrame {
         .collect();
     let s: Vec<&str> = (0..n).map(|i| if i < 30 { "a" } else { "b" }).collect();
     let wave = |a: usize, m: usize| -> Vec<f64> {
-        (0..n).map(|i| ((i * a) % m) as f64 - (m / 2) as f64).collect()
+        (0..n)
+            .map(|i| ((i * a) % m) as f64 - (m / 2) as f64)
+            .collect()
     };
     let (x0, x1) = (wave(7, 11), wave(5, 9));
     // No target from row 3 to row 14: by row 15 the three rows before are
@@ -47,13 +49,13 @@ fn rows() -> DataFrame {
 
 /// The `coef` list at `row` of the one spec's output.
 fn coef(out: &[Column], row: usize) -> Vec<f64> {
-    let field = out[0]
-        .struct_()
-        .unwrap()
-        .field_by_name("coef")
-        .unwrap();
+    let field = out[0].struct_().unwrap().field_by_name("coef").unwrap();
     let list = field.list().unwrap().get_as_series(row).expect("a fit");
-    list.f64().unwrap().iter().map(|v| v.unwrap_or(f64::NAN)).collect()
+    list.f64()
+        .unwrap()
+        .iter()
+        .map(|v| v.unwrap_or(f64::NAN))
+        .collect()
 }
 
 fn released_is_as_learned_at_once(model: &str, targets: &str) {
@@ -92,9 +94,8 @@ fn a_residual_pair_is_broken_when_its_row_is_learned() {
     let model = r#"{"type": "ewridge", "ridge": 1e300,
         "coef_prior": [[0.0, 0.0]]}"#;
     let fit = |extra: &str| {
-        let extra = format!(
-            r#", "emit_autocorr": true, "min_weight": 0.0, "fit_intercept": false{extra}"#
-        );
+        let extra =
+            format!(r#", "emit_autocorr": true, "min_weight": 0.0, "fit_intercept": false{extra}"#);
         let out = Bank::new(vec![spec(model, r#"["y"]"#, &extra)])
             .unwrap()
             .fit_predict(&rows())

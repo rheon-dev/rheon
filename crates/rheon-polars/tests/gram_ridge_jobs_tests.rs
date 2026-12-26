@@ -33,7 +33,9 @@ fn gram(seed: u64, rows: usize) -> OwnedGram {
         weight_sum: n,
         means_by_target: means.clone(),
         cross_moments: (0..K).map(|c| mean(&|i| z[i * K + c] * y[i])).collect(),
-        cross_centred: (0..K).map(|c| mean(&|i| dz(i, c) * (y[i] - ybar))).collect(),
+        cross_centred: (0..K)
+            .map(|c| mean(&|i| dz(i, c) * (y[i] - ybar)))
+            .collect(),
         comoments,
         means,
         target_weights: vec![n],

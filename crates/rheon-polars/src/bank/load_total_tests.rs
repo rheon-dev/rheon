@@ -19,7 +19,9 @@ fn spec(half_lives: &str) -> Spec {
 fn rows(g: i64) -> DataFrame {
     let t = Series::new(
         "t".into(),
-        (0..10_i64).map(|i| (g * 100 + i) * 1_000_000).collect::<Vec<_>>(),
+        (0..10_i64)
+            .map(|i| (g * 100 + i) * 1_000_000)
+            .collect::<Vec<_>>(),
     )
     .cast(&DataType::Datetime(TimeUnit::Microseconds, None))
     .unwrap();
