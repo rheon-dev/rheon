@@ -3529,7 +3529,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (64, 11),
     (67, 18),
     (72, 78),
-    (75, 92),
+    (75, 93),
 ];
 
 /// The places a set lacks a case of the set before it. The first: the window

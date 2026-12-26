@@ -1,7 +1,8 @@
-//! A constant regressor's coefficient is a level's, and is held to its root
-//! mean square whatever constant it is (PLAN 1108): `m2/W - (m1/W)^2` rounds
-//! above 0 for most constants, and the start then read its standard error in
-//! that rounding and stopped checking it.
+//! A constant regressor's coefficient is a level's, and is read the same
+//! whatever constant it is (PLAN 1108): `m2/W - (m1/W)^2` rounds above 0 for
+//! most constants, and the start read its standard error in that rounding
+//! and stopped checking it. It is read as a one-step prediction reads the
+//! level (PLAN 1133), `1 / sqrt(n)` at most.
 
 use super::super::est_tests::{estimated, normal, opened, run as rows, some};
 use super::super::{Sarima, SarimaCfg};
@@ -48,31 +49,30 @@ fn started(ys: &[f64], c: f64) -> Result<Accepted, SarimaWait> {
 }
 
 /// The constants the fault was found on, and the two that never had it: at
-/// 100 rows and at 250 the level's standard error is about `1 / (0.2
-/// sqrt(n))` innovations, 0.5 and 0.3, so every one of them waits at a
-/// `max_se` of 0.1.
+/// 90 rows the level's part of a prediction is known to `1 / sqrt(90)`
+/// innovations, past a `max_se` of 0.1, so every one of them waits; at 110
+/// and at 250 none does.
 #[test]
 fn a_start_waits_for_the_level_whatever_constant_carries_it() {
     let ys = level_series(250);
-    for n in [100, 250] {
+    for (n, want) in [
+        (90, Some(SarimaWait::NotIdentified)),
+        (110, None),
+        (250, None),
+    ] {
         for c in [0.25, 1.0, 0.1, 0.3, -0.7, 1e-3, 1234.56] {
-            assert_eq!(
-                started(&ys[..n], c).err(),
-                Some(SarimaWait::NotIdentified),
-                "a constant of {c} over {n} rows"
-            );
+            let got = started(&ys[..n], c).err();
+            assert_eq!(got, want, "a constant of {c} over {n} rows");
         }
     }
 }
 
-/// The other side: once the rows place the level the start opens, the same
-/// for each constant, its coefficient the level over the constant.
+/// Over 4,000 rows the fit is the same for each constant, its coefficient
+/// the level over the constant.
 #[test]
-fn a_start_opens_once_the_rows_place_the_level() {
+fn a_start_is_the_same_fit_at_every_constant() {
     let ys = level_series(4_000);
     let one = started(&ys, 1.0).expect("4,000 rows place the level");
-    // The level's standard error in innovations, `1 / ((1 - phi) sqrt(n))`.
-    assert!(1.0 / ((1.0 - one.par[1]) * 4_000f64.sqrt()) < MAX_SE);
     for c in [0.25, 0.1, 0.3, -0.7, 1234.56] {
         let a = started(&ys, c).expect("as at 1");
         let level = a.par[0] * c;
@@ -100,15 +100,14 @@ fn a_model_opens_on_the_same_row_at_every_constant() {
         opened(&rows(&mut m, &some(&ys), &vec![c; n], &vec![1.0; n]))
     };
     let one = at(1.0).expect("opens");
-    assert!(one > 250, "at row {one}");
+    assert!((100..250).contains(&one), "at row {one}");
     for c in [0.25, 0.1, 0.3] {
         assert_eq!(at(c), Some(one), "a constant of {c}");
     }
 }
 
 /// Under a decay the running gate reads the constant so too: after a gap the
-/// rows' count falls, and the same rows are withheld at 0.1 as at 1, among
-/// them rows the polynomial's own standard error would pass.
+/// rows' count falls, and the same rows are withheld at 0.1 as at 1.
 #[test]
 fn a_decayed_run_holds_the_level_at_every_constant() {
     let ys = level_series(9_000);
@@ -125,7 +124,7 @@ fn a_decayed_run_holds_the_level_at_every_constant() {
     };
     let one = served(1.0);
     let withheld = one[6_001..].iter().filter(|s| !**s).count();
-    assert!(one[5_999] && withheld > 1_000, "{withheld}");
+    assert!(one[5_999] && (50..200).contains(&withheld), "{withheld}");
     for c in [0.25, 0.1, 0.3] {
         assert!(served(c) == one, "a constant of {c}");
     }
@@ -150,7 +149,7 @@ fn a_trends_step_is_a_constant() {
         opened(&rows(&mut m, &some(&ys), &x, &vec![1.0; ys.len()]))
     };
     let one = at(1.0).expect("opens");
-    assert!(one > 250, "at row {one}");
+    assert!((100..250).contains(&one), "at row {one}");
     assert_eq!(at(0.1), Some(one));
 }
 

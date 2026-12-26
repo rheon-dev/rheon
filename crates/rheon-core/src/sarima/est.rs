@@ -70,9 +70,8 @@
 //! rows); and its information is conditioned (each standard error of a
 //! coefficient the prediction reads finite and at most the spec's
 //! `max_se`, [`MAX_SE`] by default, in units free of the target's: a
-//! polynomial's coefficient as it is, a regressor's coefficient times its
-//! regressor's standard deviation over the innovations' (its root mean
-//! square where it has no spread, a constant), not `sigma2`'s, which is
+//! polynomial's coefficient as it is, a regressor's and the level's as "What
+//! a regressor is held for" below says, not `sigma2`'s, which is
 //! concentrated out and enters neither the prediction nor the step), and
 //! each factor pair (`phi_p` with `theta_q`, `Phi_P` with `Theta_Q`) is
 //! supported: the likelihood-ratio statistic against the fit with the pair
@@ -103,6 +102,46 @@
 //! the parameters held, which builds the rings, `R` and the weight `V`,
 //! and is dropped. Under a decay the same gate is read again before each
 //! report, at the run as it stands ([`Run::gate`]).
+//!
+//! # What a regressor is held for
+//!
+//! With `n` Kish's count, `H` the information per unit weight times
+//! `sigma2` (`R` in a run), `C = H^-1 / n` the covariance over `sigma2`, and
+//! `m_i` and `r_i` the mean and root mean square of the differenced
+//! regressor `i`, the reading in innovations is, for each regressor not
+//! always 0 ([`regressor_se`]) and for the level `m' beta` ([`level_se`]),
+//!
+//! ```text
+//! lambda^2 = m' C m                           the level's variance
+//! v        = r_i^2 C_ii                       a move of i alone by its size
+//! a        = r_i |(C m)_i| / lambda           its part along the level
+//! Y^2      = max(0, v - a^2) + max(0, a - lambda)^2
+//! l        = r_i^2 / (n H_ii)                 what i would leave alone
+//! Q^2      = max(0, Y^2 - l) + min(l, 1 / n)                  <= max_se^2
+//! level    = min(g lambda, 1 / sqrt(n)),  g = |A(1) / C(1)|   <= max_se
+//! ```
+//!
+//! A row where regressor `i` alone moves by its own size is mispredicted by
+//! `sqrt(v)`. The size is the root mean square: a regressor that has barely
+//! moved has a small deviation whatever is known of its coefficient, and two
+//! such regressors, read so, open and are hundreds of innovations off on the
+//! row where one moves. Two parts of that error are not held at their full
+//! size, since a one-step prediction does not read them so. One is the
+//! level's own error, `lambda`, counted once: `Y` is the least deviation of
+//! the move's error less `c` times the level's, `|c| <= 1`. The filter
+//! passes `g` of the level to a prediction (0.2 at an AR(1) of 0.8), so it is
+//! held as `g lambda`, which the fit bounds by `1 / sqrt(n)`: `H` holds `g^2
+//! m m'` from the means, so `C` is largest where `g` is least. Under a decay
+//! `R` still holds the gradients of older parameters where `g` is today's,
+//! and the bound is held for the reading. The other is what the regressor's
+//! own rows leave of its coefficient, `l`: read in the size the filter passes
+//! of the regressor, `sqrt(H_ii)`, it is `1 / n` exactly. What is left, which
+//! the other regressors add, is held in full.
+//!
+//! A fit that passes has `sqrt(v) <= lambda + 2 sqrt(l + max_se^2)` for
+//! every regressor. No regressor is taken for "the constant": the reading
+//! is continuous in the regressors' spreads and means, and free of their
+//! scale and the target's.
 //!
 //! # The step
 //!
@@ -1043,12 +1082,76 @@ type Spreads = (Vec<f64>, Vec<f64>, Vec<bool>, f64, Vec<f64>);
 
 /// Whether a regressor of weighted squares `m2 = sum w x^2`, `about = sum w
 /// (x - mean)^2` of them about its mean, is one constant: where they are at
-/// most `2^-53` of `m2`, which rounds away beside it. The information's sums are squares too, so beside a
-/// constant such a regressor is a second one, and alone its coefficient is a
-/// level's. A trend's step under `d = 1` is one but for the rounding of the
-/// trend's values.
+/// most `2^-53` of `m2`, which rounds away beside it. The information's sums
+/// are squares too, so beside a constant such a regressor is a second one. A
+/// trend's step under `d = 1` is one while the trend's values are under
+/// about 1e8 of its steps; past that their rounding is a spread, and the
+/// step is read as any regressor is.
 fn is_constant(about: f64, m2: f64) -> bool {
     about <= 0.5 * f64::EPSILON * m2
+}
+
+/// What a one-step prediction reads of the level, `|A(1) / C(1)|`: the share
+/// of a shift of every past value alike that the filter `A(B) / C(B)` leaves
+/// in the prediction's error.
+fn level_gain(shape: &Shape, par: &[f64]) -> f64 {
+    let sums = |at: usize, len: usize| par[at..at + len].iter().sum::<f64>();
+    let theta = shape.k + shape.p;
+    let phi_s = theta + shape.q;
+    let theta_s = phi_s + shape.sp;
+    let a = (1.0 - sums(shape.k, shape.p)) * (1.0 - sums(phi_s, shape.sp));
+    let c = (1.0 + sums(theta, shape.q)) * (1.0 + sums(theta_s, shape.sq));
+    (a / c).abs()
+}
+
+/// The level's standard error as a one-step prediction reads it, in
+/// innovations: `gain` ([`level_gain`]) of `lambda`, the level's own, at most
+/// the `1 / sqrt(kish)` it cannot pass at the fit ("What a regressor is held
+/// for" in the module docs). Infinite where the reading is not finite.
+fn level_se(gain: f64, lambda: f64, kish: f64) -> f64 {
+    let read = gain * lambda;
+    if gain >= 0.0 && lambda >= 0.0 && kish > 0.0 && kish.is_finite() && read.is_finite() {
+        read.min((1.0 / kish).sqrt())
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// The standard error a regressor's coefficient is held at, in innovations
+/// ("What a regressor is held for" in the module docs): `v` the variance of
+/// the error of a move of the regressor by its root mean square, `a` the
+/// part of its deviation along the level's error, `lambda` the level's
+/// standard error, `own` the variance the regressor would leave alone.
+/// Infinite where an input is negative, invalid, or overflows: `max` and
+/// `min` drop a NaN and would otherwise clamp negative or overflowing terms.
+fn regressor_se(v: f64, a: f64, lambda: f64, own: f64, kish: f64) -> f64 {
+    if !(v >= 0.0
+        && a >= 0.0
+        && lambda >= 0.0
+        && own >= 0.0
+        && kish > 0.0
+        && v.is_finite()
+        && (a * a).is_finite()
+        && lambda.is_finite()
+        && own.is_finite()
+        && kish.is_finite())
+    {
+        return f64::INFINITY;
+    }
+    let past_the_level = (a - lambda).max(0.0);
+    let y = (v - a * a).max(0.0) + past_the_level * past_the_level;
+    ((y - own).max(0.0) + own.min(1.0 / kish)).sqrt()
+}
+
+/// The part of a regressor's error along the level's, `rms |cov| / lambda`,
+/// `cov` its coefficient's covariance with the level: 0 with no level, where
+/// every regressor's mean is 0.
+fn along_level(rms: f64, cov: f64, lambda: f64) -> f64 {
+    if lambda == 0.0 {
+        0.0
+    } else {
+        rms * cov.abs() / lambda
+    }
 }
 
 fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
@@ -1078,7 +1181,7 @@ fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
             }
         })
         .collect();
-    let rms: Vec<f64> = (0..k)
+    let mut rms: Vec<f64> = (0..k)
         .map(|i| if sw > 0.0 { (m2[i] / sw).sqrt() } else { 0.0 })
         .collect();
     let mut moments: Vec<f64> = (0..k)
@@ -1107,6 +1210,7 @@ fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
         for i in (0..k).filter(|&i| is_constant(about[i], m2[i])) {
             let c = moments[2 * i] + left[i] / sw;
             sd[i] = 0.0;
+            rms[i] = c.abs();
             (moments[2 * i], moments[2 * i + 1]) = (c, c * c);
         }
     }
@@ -1227,8 +1331,9 @@ fn best_loglik(
 
 /// The start's fit of `buf` and its gate: `Ok` with the accepted start, or
 /// `Err` with the condition it failed. `bound` is the largest standard
-/// error accepted: an ARMA coefficient's as it is, a regressor's
-/// standardized. A regressor whose every observed value is 0 has its
+/// error accepted: an ARMA coefficient's as it is, a regressor's and the
+/// level's as "What a regressor is held for" in the module docs says. A
+/// regressor whose every observed value is 0 has its
 /// coefficient held at 0 and is not checked: it carries no information.
 /// `j` is the try's place among the start's tries, from 1, which sets the
 /// share of the level its pair test is read at ([`pair_lr_cut`]).
@@ -1278,8 +1383,28 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
     // relative one, `sqrt((kurt - 1) / n)`, held every start to Kish's count
     // past `100 (kurt - 1)`, 200 rows at Gaussian tails, and never passed
     // on a buffer with one wild value).
-    let mut se_ok = sigma2.is_finite() && sigma2 > 0.0;
+    if !cholesky_into(&info, n, &mut Vec::new()) {
+        return Err(SarimaWait::NotIdentified);
+    }
+    let mut se_ok = true;
     let mut near_bound = false;
+    // The regressors' means, `C m` and the level's standard error `sqrt(m' C
+    // m)`, in the target's units.
+    let sigma = sigma2.sqrt();
+    let mut mean = vec![0.0; n];
+    for (i, m) in mean[..shape.k].iter_mut().enumerate() {
+        *m = moments[2 * i];
+    }
+    let with_level: Vec<f64> = lu_solve(&info, n, &mean).map_or_else(
+        || vec![f64::INFINITY; n],
+        |c| c.iter().map(|v| v / kish).collect(),
+    );
+    let level = with_level
+        .iter()
+        .zip(&mean)
+        .map(|(c, m)| c * m)
+        .sum::<f64>()
+        .sqrt();
     for i in 0..n {
         if i < shape.k && dead[i] {
             continue;
@@ -1288,17 +1413,14 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
         e[i] = 1.0;
         let col = lu_solve(&info, n, &e);
         let var = col.map_or(f64::INFINITY, |c| c[i] / kish);
-        // A regressor's coefficient in units of the innovations: times its
-        // standard deviation, or where it has none (a constant, at `d = D =
-        // 0`) its root mean square, so a constant's coefficient is checked
-        // too.
-        let unit = if i < shape.k {
-            let spread = if sd_x[i] > 0.0 { sd_x[i] } else { rms_x[i] };
-            spread / sigma2.sqrt()
+        let se = if i < shape.k {
+            let size = rms_x[i] / sigma;
+            let along = along_level(size, with_level[i], level);
+            let own = size * size / (kish * info[i * n + i]);
+            regressor_se(size * size * var, along, level / sigma, own, kish)
         } else {
-            1.0
+            var.sqrt()
         };
-        let se = var.sqrt() * unit;
         if !(se.is_finite() && se <= bound) {
             se_ok = false;
         }
@@ -1317,6 +1439,12 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
             && par[i].abs() + 2.0 * var.sqrt() >= 1.0
         {
             near_bound = true;
+        }
+    }
+    if shape.k != 0 {
+        let se = level_se(level_gain(shape, &par), level / sigma, kish);
+        if !(se.is_finite() && se <= bound) {
+            se_ok = false;
         }
     }
     if !se_ok {
@@ -1887,11 +2015,11 @@ impl Run {
     ///    whose transform is on, has a partial autocorrelation at least
     ///    `1 - 1e-3` in size.
     /// 2. `NotIdentified`: `R` is not positive definite, or a coefficient
-    ///    the prediction reads has `se_i = sqrt(sigma2 (R^-1)_ii / n) unit_i`
-    ///    past `bound` or not finite (`unit_i` 1 for a polynomial's
-    ///    coefficient, a regressor's standard deviation over the
-    ///    innovations' for its own, its root mean square where it has no
-    ///    spread; a regressor whose mean square is 0 is not read).
+    ///    the prediction reads has a standard error past `bound` or not
+    ///    finite: `sqrt(sigma2 (R^-1)_ii / n)` for a polynomial's
+    ///    coefficient, [`regressor_se`] for a regressor's, from its decayed
+    ///    mean and mean square (one whose mean square is 0 is not read); or
+    ///    the level at the regressors' means has ([`level_se`]).
     /// 3. `NotIdentified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
     ///    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under the pair
     ///    test's cut at the first try (15.2): the Wald form of the start's
@@ -1949,20 +2077,33 @@ impl Run {
         let inv =
             |i: usize, j: usize| -> f64 { (0..n).map(|r| zi[r * n + i] * zi[r * n + j]).sum() };
         let mut se_ok = true;
+        // The level's error in the factor's coordinates, `L^-1 m`: its
+        // square over `n` is the level's variance, and a column of `L^-1`
+        // dotted with it a coefficient's covariance with the level.
+        pb.clear();
+        pb.extend(
+            (0..n).map(|r| -> f64 { (0..shape.k).map(|c| zi[r * n + c] * self.xm[2 * c]).sum() }),
+        );
+        let level = (pb.iter().map(|v| v * v).sum::<f64>() / kish).sqrt();
         for i in 0..n {
-            let var = sigma2 * inv(i, i) / kish;
-            let unit = if i < shape.k {
-                let (mean, sq) = (self.xm[2 * i], self.xm[2 * i + 1]);
-                if sq == 0.0 {
+            let se = if i < shape.k {
+                let square = self.xm[2 * i + 1];
+                if square == 0.0 {
                     continue;
                 }
-                let sd = (sq - mean * mean).max(0.0).sqrt();
-                let spread = if sd > 0.0 { sd } else { sq.sqrt() };
-                spread / sigma2.sqrt()
+                let cov = (0..n).map(|r| zi[r * n + i] * pb[r]).sum::<f64>() / kish;
+                let along = along_level(square.sqrt(), cov, level);
+                let own = square / (kish * self.rm[i * n + i]);
+                regressor_se(square * inv(i, i) / kish, along, level, own, kish)
             } else {
-                1.0
+                (sigma2 * inv(i, i) / kish).sqrt()
             };
-            let se = var.sqrt() * unit;
+            if !(se.is_finite() && se <= bound) {
+                se_ok = false;
+            }
+        }
+        if shape.k != 0 {
+            let se = level_se(level_gain(shape, par), level, kish);
             if !(se.is_finite() && se <= bound) {
                 se_ok = false;
             }
@@ -2274,6 +2415,9 @@ mod constant_tests;
 #[cfg(test)]
 #[path = "est_layout_tests.rs"]
 mod est_layout_tests;
+#[cfg(test)]
+#[path = "unit_tests.rs"]
+mod unit_tests;
 
 #[cfg(test)]
 #[path = "est/dg_tests.rs"]
