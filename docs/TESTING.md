@@ -1874,8 +1874,8 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent/` does not list. Those files hold 2594
-entries (2026-12-24), each an equivalent mutant -- a few
+`scripts/mutants_equivalent/` does not list. Those files hold 2599
+entries (2026-12-26), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
 2026-10-03, reports its survivors without failing on them: every test
@@ -1964,12 +1964,14 @@ origin, again by `faer`. The rest hold a definition written out:
 
 **Verdicts live in `scripts/py_mutants_verdicts/*.jsonl`, sharded and resumable.** Each completed mutant appends one JSON line keyed by `mutant` name and `src` (the 12-character SHA-256 prefix of the Rust source file). Using at least eight shards (`shard-I-of-N.jsonl`) keeps every file well below the repository's 260 KB source-file size cap and prevents merge conflicts across parallel runs. Later lines for a mutant override earlier ones, and any change to a `.rs` file invalidates prior verdicts whose `src` hash no longer matches so those mutants run again automatically.
 
+**Equivalent and tolerated `rheon-py` entries come from `scripts/mutants_equivalent/` and `scripts/mutants_tolerated/`.** `scripts/py_mutants.py` matches recorded `missed` (and `loop`-kind `timeout`) verdicts against those lists by file, function, mutation, and source line (`rheon-py-lib.toml` holds the five provably Python-unreachable `kind_errno` arms). Matched mutants are reported as `equivalent` or `tolerated` rather than open `missed`, and `--again missed` skips them so only genuine survivors re-run.
+
 **The runner requires Linux (`/proc`, POSIX process sessions, and `fcntl` locks).** Core commands:
 
 | command | what it does |
 |---|---|
 | `.venv/bin/python scripts/py_mutants.py run --shard I/N` | run a resumable 1-based shard `I` of `N` (every `N`-th mutant) |
 | `.venv/bin/python scripts/py_mutants.py run --pilot` | run the pilot subset (`gbdt.rs`, `gw_metrics.rs`, `class_metrics.rs`, and 40 drawn from `lib.rs`) |
-| `.venv/bin/python scripts/py_mutants.py run --again missed,timeout` | re-run unsettled mutants and prior `missed` or `timeout` verdicts (with `--pilot` or `--shard I/N`) |
-| `.venv/bin/python scripts/py_mutants.py report` | print per-file verdict counts, average build/test times, and remaining non-caught mutants |
+| `.venv/bin/python scripts/py_mutants.py run --again missed,timeout` | re-run unsettled mutants and prior open `missed` or `timeout` verdicts, skipping `equivalent` / `tolerated` entries (with `--pilot` or `--shard I/N`) |
+| `.venv/bin/python scripts/py_mutants.py report` | print per-file verdict counts (with `equivalent` and `tolerated` separated from `missed`), average build/test times, and remaining non-caught mutants |
 | `.venv/bin/python scripts/py_mutants.py verify` | run known-outcome synthetic edits (`caught`, `unviable`, `missed`, `timeout`, crash, import error, stale tag) |

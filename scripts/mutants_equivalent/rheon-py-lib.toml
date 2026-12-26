@@ -1,0 +1,79 @@
+[[equivalent]]
+file = "crates/rheon-py/src/lib.rs"
+function = "kind_errno"
+mutation = "delete match arm NotFound"
+line_has = 'NotFound => "ENOENT",'
+why = """`kind_errno` is private and called only via `os_err`'s \
+`e.raw_os_error().or_else(|| kind_errno(e.kind()))`, so it runs only on \
+synthetic `std::io::Error`s with `raw_os_error().is_none()` (OS syscall \
+`ENOENT` errors carry `Some(code)` and short-circuit). Exhaustive audit of \
+all 18 `os_err` call sites across `crates/rheon-py/src/` (6 `save_err`, 12 \
+`run_err`: 11 in-memory DataFrame ops plus `write_frame`, which skips \
+`runner::check_parent`) and every synthetic `io::Error` in `rheon-polars` \
+shows only `atomic::temp_name`'s `InvalidInput` reaches `kind_errno` from \
+Python: `atomic::open_for_stale_probe`'s `NotFound` is ignored in \
+`clear_stale`, `save_err` intercepts `Other`/`InvalidData`, and `sync_dir` on \
+an open directory fd never yields `ENOENT`."""
+
+[[equivalent]]
+file = "crates/rheon-py/src/lib.rs"
+function = "kind_errno"
+mutation = "delete match arm PermissionDenied"
+line_has = 'PermissionDenied => "EACCES",'
+why = """`kind_errno` is private and called only via `os_err`'s \
+`e.raw_os_error().or_else(|| kind_errno(e.kind()))`, so it runs only on \
+synthetic `std::io::Error`s with `raw_os_error().is_none()` (OS syscall \
+`EACCES` errors carry `Some(code)` and short-circuit). Exhaustive audit of \
+all 18 `os_err` call sites across `crates/rheon-py/src/` (6 `save_err`, 12 \
+`run_err`: 11 in-memory DataFrame ops plus `write_frame`, which skips \
+`runner::check_parent`) and every synthetic `io::Error` in `rheon-polars` \
+shows only `atomic::temp_name`'s `InvalidInput` reaches `kind_errno` from \
+Python; `atomic::open_dir` returns raw OS errors directly and `sync_dir` \
+calls `fsync`/`F_FULLFSYNC` on an already-open fd, which cannot yield \
+`EACCES`."""
+
+[[equivalent]]
+file = "crates/rheon-py/src/lib.rs"
+function = "kind_errno"
+mutation = "delete match arm IsADirectory"
+line_has = 'IsADirectory => "EISDIR",'
+why = """`kind_errno` is private and called only via `os_err`'s \
+`e.raw_os_error().or_else(|| kind_errno(e.kind()))`, so it runs only on \
+synthetic `std::io::Error`s with `raw_os_error().is_none()` (OS syscall \
+`EISDIR` errors carry `Some(code)` and short-circuit). Exhaustive audit of \
+all 18 `os_err` call sites across `crates/rheon-py/src/` (6 `save_err`, 12 \
+`run_err`: 11 in-memory DataFrame ops plus `write_frame`) and every synthetic \
+`io::Error` in `rheon-polars` shows only `atomic::temp_name`'s `InvalidInput` \
+reaches `kind_errno` from Python: `runner::check_parent`'s `IsADirectory` is \
+never called by `write_frame` or any Python entry point, and `sync_dir` on \
+an open directory fd never yields `EISDIR`."""
+
+[[equivalent]]
+file = "crates/rheon-py/src/lib.rs"
+function = "kind_errno"
+mutation = "delete match arm NotADirectory"
+line_has = 'NotADirectory => "ENOTDIR",'
+why = """`kind_errno` is private and called only via `os_err`'s \
+`e.raw_os_error().or_else(|| kind_errno(e.kind()))`, so it runs only on \
+synthetic `std::io::Error`s with `raw_os_error().is_none()` (OS syscall \
+`ENOTDIR` errors carry `Some(code)` and short-circuit). Exhaustive audit of \
+all 18 `os_err` call sites across `crates/rheon-py/src/` (6 `save_err`, 12 \
+`run_err`: 11 in-memory DataFrame ops plus `write_frame`, which skips \
+`runner::check_parent`) and every synthetic `io::Error` in `rheon-polars` \
+shows only `atomic::temp_name`'s `InvalidInput` reaches `kind_errno` from \
+Python, and `sync_dir` on an open directory fd never yields `ENOTDIR`."""
+
+[[equivalent]]
+file = "crates/rheon-py/src/lib.rs"
+function = "kind_errno"
+mutation = "delete match arm AlreadyExists"
+line_has = 'AlreadyExists => "EEXIST",'
+why = """`kind_errno` is private and called only via `os_err`'s \
+`e.raw_os_error().or_else(|| kind_errno(e.kind()))`, so it runs only on \
+synthetic `std::io::Error`s with `raw_os_error().is_none()` (OS syscall \
+`EEXIST` errors carry `Some(code)` and short-circuit). Exhaustive audit of \
+all 18 `os_err` call sites across `crates/rheon-py/src/` (6 `save_err`, 12 \
+`run_err`: 11 in-memory DataFrame ops plus `write_frame`, which skips \
+`runner::check_parent`) and every synthetic `io::Error` in `rheon-polars` \
+shows only `atomic::temp_name`'s `InvalidInput` reaches `kind_errno` from \
+Python, and `sync_dir` on an open directory fd never yields `EEXIST`."""

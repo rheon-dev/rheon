@@ -71,6 +71,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 import queue
@@ -240,11 +241,27 @@ class Mutant:
     file: str
     function: str
     diff: str
+    line: int = 0
+    column: int = 0
 
     @property
     def key(self) -> str:
         """The function as the probe names it."""
         return f"{Path(self.file).name}:{self.function}"
+
+    def as_record(self) -> dict[str, Any]:
+        """Minimal cargo-mutants record shape for ``mutants_report.matching_entry``."""
+        line, col = self.line, self.column
+        if (not line or not col) and (
+            match := re.match(rf"^{re.escape(self.file)}:(\d+):(\d+): ", self.name)
+        ):
+            line, col = int(match[1]), int(match[2])
+        return {
+            "name": self.name,
+            "file": self.file,
+            "function": {"function_name": self.function} if self.function else None,
+            "span": {"start": {"line": line, "column": col}},
+        }
 
     def apply(self, text: str) -> str:
         """The source with this mutant in it. The diff is one hunk, and every
@@ -280,7 +297,14 @@ def listed() -> tuple[list[Mutant], list[dict[str, Any]]]:
     )  # fmt: skip
     raw = json.loads(res.stdout)
     mutants = [
-        Mutant(m["name"], m["file"], (m["function"] or {}).get("function_name", ""), m["diff"])
+        Mutant(
+            m["name"],
+            m["file"],
+            (m["function"] or {}).get("function_name", ""),
+            m["diff"],
+            m["span"]["start"]["line"],
+            m["span"]["start"]["column"],
+        )
         for m in raw
     ]
     if len({m.name for m in mutants}) != len(mutants):
@@ -363,14 +387,91 @@ def shard_mutants(mutants: list[Mutant], spec: str) -> tuple[str, list[Mutant]]:
     return f"shard-{i}-of-{n}", mutants[i - 1 :: n]
 
 
+def _mutants_report() -> Any:
+    """Load sibling ``mutants_report.py`` without requiring ``scripts/`` on ``sys.path``."""
+    name = "mutants_report"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(
+        name, Path(__file__).resolve().parent / f"{name}.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_excused(repo: Path | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load ``scripts/mutants_equivalent`` and ``scripts/mutants_tolerated`` under ``repo``."""
+    root = REPO if repo is None else repo
+    mr = _mutants_report()
+    eq_dir = root / "scripts" / "mutants_equivalent"
+    tol_dir = root / "scripts" / "mutants_tolerated"
+    equivalents = mr.load_equivalents(eq_dir) if eq_dir.is_dir() else []
+    tolerated = mr.load_tolerated(tol_dir) if tol_dir.is_dir() else []
+    return equivalents, tolerated
+
+
+def _resolve_excused(
+    equivalents: list[dict[str, Any]] | None,
+    tolerated: list[dict[str, Any]] | None,
+    root: Path | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], Path]:
+    check_root = REPO if root is None else root
+    if equivalents is None and tolerated is None:
+        loaded_eq, loaded_tol = load_excused(check_root)
+        return loaded_eq, loaded_tol, check_root
+    return equivalents or [], tolerated or [], check_root
+
+
+def effective_verdict(
+    m: Mutant,
+    verdict: str,
+    equivalents: list[dict[str, Any]],
+    tolerated: list[dict[str, Any]],
+    root: Path,
+) -> tuple[str, dict[str, Any] | None]:
+    """Map excused ``missed`` / ``timeout`` verdicts to ``equivalent`` or ``tolerated``."""
+    if verdict not in ("missed", "timeout") or (not equivalents and not tolerated):
+        return verdict, None
+    mr = _mutants_report()
+    rec = m.as_record()
+    if verdict == "missed":
+        if (entry := mr.matching_entry(rec, equivalents, root)) is not None:
+            return "equivalent", entry
+        kept = [t for t in tolerated if t.get("kind") != "loop"]
+        if (entry := mr.matching_entry(rec, kept, root)) is not None:
+            return "tolerated", entry
+    elif verdict == "timeout":
+        loops = [t for t in tolerated if t.get("kind") == "loop"]
+        if (entry := mr.matching_entry(rec, loops, root)) is not None:
+            return "tolerated", entry
+    return verdict, None
+
+
 def pending_mutants(
     chosen: list[Mutant],
     done: dict[str, dict[str, Any]],
     again: set[str] | None = None,
+    *,
+    equivalents: list[dict[str, Any]] | None = None,
+    tolerated: list[dict[str, Any]] | None = None,
+    root: Path | None = None,
 ) -> list[Mutant]:
     """Return mutants in ``chosen`` that are unsettled or whose verdict is in ``again``."""
     rerun = again or set()
-    return [m for m in chosen if m.name not in done or done[m.name]["verdict"] in rerun]
+    eq, tol, check_root = _resolve_excused(equivalents, tolerated, root)
+    todo: list[Mutant] = []
+    for m in chosen:
+        rec = done.get(m.name)
+        if rec is None:
+            todo.append(m)
+            continue
+        verdict, _ = effective_verdict(m, rec["verdict"], eq, tol, check_root)
+        if verdict in rerun:
+            todo.append(m)
+    return todo
 
 
 def settled(
@@ -1250,15 +1351,33 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def report_lines(mutants: list[Mutant], done: dict[str, dict[str, Any]]) -> list[str]:
+def report_lines(
+    mutants: list[Mutant],
+    done: dict[str, dict[str, Any]],
+    *,
+    equivalents: list[dict[str, Any]] | None = None,
+    tolerated: list[dict[str, Any]] | None = None,
+    root: Path | None = None,
+) -> list[str]:
     """Summarize verdict counts per file, average timings, and non-caught mutants."""
+    eq, tol, check_root = _resolve_excused(equivalents, tolerated, root)
     by_file: dict[str, Counter[str]] = defaultdict(Counter)
     seconds: dict[str, list[tuple[float, float]]] = defaultdict(list)
+    open_details: list[str] = []
+    excused_details: list[str] = []
     for m in mutants:
         rec = done.get(m.name)
-        by_file[Path(m.file).name][rec["verdict"] if rec else "to run"] += 1
-        if rec:
-            seconds[rec["verdict"]].append((rec.get("build_s", 0.0), rec.get("test_s", 0.0)))
+        if not rec:
+            by_file[Path(m.file).name]["to run"] += 1
+            continue
+        verdict, entry = effective_verdict(m, rec["verdict"], eq, tol, check_root)
+        by_file[Path(m.file).name][verdict] += 1
+        seconds[verdict].append((rec.get("build_s", 0.0), rec.get("test_s", 0.0)))
+        if entry is not None:
+            why = " ".join(entry["why"].split())
+            excused_details.append(f"{verdict}: {m.name} {why}")
+        elif verdict not in ("caught", "unviable"):
+            open_details.append(f"{verdict}: {m.name} {rec.get('msg', '')} {rec.get('notes', '')}")
     lines = [
         f"{file}: " + ", ".join(f"{v} {k}" for k, v in counts.most_common())
         for file, counts in by_file.items()
@@ -1267,10 +1386,8 @@ def report_lines(mutants: list[Mutant], done: dict[str, dict[str, Any]]) -> list
         b = sum(p[0] for p in pairs) / len(pairs)
         t = sum(p[1] for p in pairs) / len(pairs)
         lines.append(f"{verdict}: {len(pairs)}, {b:.1f} s to build and {t:.1f} s to test, each")
-    for m in mutants:
-        rec = done.get(m.name)
-        if rec and rec["verdict"] not in ("caught", "unviable"):
-            lines.append(f"{rec['verdict']}: {m.name} {rec.get('msg', '')} {rec.get('notes', '')}")
+    lines.extend(open_details)
+    lines.extend(excused_details)
     return lines
 
 

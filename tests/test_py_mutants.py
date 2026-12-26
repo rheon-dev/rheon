@@ -344,3 +344,188 @@ def test_import_and_pure_helpers_work_under_simulated_win32(monkeypatch: pytest.
     assert mod.parse_shard("2/8") == (2, 8)
     with pytest.raises(SystemExit, match="POSIX"):
         mod.main()
+
+
+def test_report_lines_separates_equivalent_and_tolerated_from_missed(tmp_path: Path):
+    src_rel = "crates/rheon-py/src/sample.rs"
+    src_path = tmp_path / src_rel
+    src_path.parent.mkdir(parents=True)
+    src_path.write_text(
+        "\n".join(
+            [
+                "fn f(x: i32) -> i32 {",
+                "    if x > 0 { 1 } else { 0 }",
+                "    let a = x < 10;",
+                "    let b = x + 1;",
+                "    let c = x - 1;",
+                "    a as i32 + b + c",
+                "}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    mutants = [
+        py_mutants.Mutant(f"{src_rel}:2:10: replace > with >= in f", src_rel, "f", "", 2, 10),
+        py_mutants.Mutant(f"{src_rel}:3:15: replace < with <= in f", src_rel, "f", "", 3, 15),
+        py_mutants.Mutant(f"{src_rel}:4:15: replace + with * in f", src_rel, "f", "", 4, 15),
+        py_mutants.Mutant(f"{src_rel}:5:15: replace - with + in f", src_rel, "f", "", 5, 15),
+        py_mutants.Mutant(f"{src_rel}:6:5: replace + with - in f", src_rel, "f", "", 6, 5),
+    ]
+    done = {
+        mutants[0].name: {"verdict": "missed", "build_s": 2.0, "test_s": 10.0},
+        mutants[1].name: {"verdict": "missed", "build_s": 2.0, "test_s": 12.0},
+        mutants[2].name: {"verdict": "timeout", "build_s": 2.0, "test_s": 120.0},
+        mutants[3].name: {"verdict": "missed", "build_s": 4.0, "test_s": 20.0},
+        mutants[4].name: {"verdict": "timeout", "build_s": 4.0, "test_s": 120.0},
+    }
+    equivalents = [
+        {
+            "file": src_rel,
+            "function": "f",
+            "mutation": "replace > with >=",
+            "line_has": "if x > 0 {",
+            "why": "x is strictly nonzero",
+        }
+    ]
+    tolerated = [
+        {
+            "file": src_rel,
+            "function": "f",
+            "mutation": "replace < with <=",
+            "line_has": "let a = x < 10;",
+            "kind": "tie",
+            "why": "continuous tie",
+        },
+        {
+            "file": src_rel,
+            "function": "f",
+            "mutation": "replace + with *",
+            "line_has": "let b = x + 1;",
+            "kind": "loop",
+            "why": "makes loop endless",
+        },
+        # Non-loop tolerated entry must not excuse a timeout; lapsed line_has must not match.
+        {
+            "file": src_rel,
+            "function": "f",
+            "mutation": "replace + with -",
+            "line_has": "a as i32 + b + c",
+            "kind": "rounding",
+            "why": "only for missed, not timeout",
+        },
+    ]
+
+    lines = py_mutants.report_lines(
+        mutants, done, equivalents=equivalents, tolerated=tolerated, root=tmp_path
+    )
+    assert lines[0] == "sample.rs: 2 tolerated, 1 equivalent, 1 missed, 1 timeout"
+    assert "equivalent: 1, 2.0 s to build and 10.0 s to test, each" in lines
+    assert "tolerated: 2, 2.0 s to build and 66.0 s to test, each" in lines
+    assert "missed: 1, 4.0 s to build and 20.0 s to test, each" in lines
+    assert "timeout: 1, 4.0 s to build and 120.0 s to test, each" in lines
+
+    missed_lines = [ln for ln in lines if ln.startswith(f"missed: {src_rel}")]
+    timeout_lines = [ln for ln in lines if ln.startswith(f"timeout: {src_rel}")]
+    assert len(missed_lines) == 1 and mutants[3].name in missed_lines[0]
+    assert len(timeout_lines) == 1 and mutants[4].name in timeout_lines[0]
+    assert any(
+        ln.startswith("equivalent:") and mutants[0].name in ln and "x is strictly nonzero" in ln
+        for ln in lines
+    )
+    assert any(
+        ln.startswith("tolerated:") and mutants[1].name in ln and "continuous tie" in ln
+        for ln in lines
+    )
+    assert any(
+        ln.startswith("tolerated:") and mutants[2].name in ln and "makes loop endless" in ln
+        for ln in lines
+    )
+
+
+def test_pending_mutants_skips_excused_entries_under_again_missed(tmp_path: Path):
+    src_rel = "crates/rheon-py/src/sample.rs"
+    src_path = tmp_path / src_rel
+    src_path.parent.mkdir(parents=True)
+    src_path.write_text(
+        "fn f(x: i32) -> i32 {\n    if x > 0 { 1 } else { 0 }\n    let a = x < 10;\n    x + 1\n}\n",
+        encoding="utf-8",
+    )
+    mutants = [
+        py_mutants.Mutant(f"{src_rel}:2:10: replace > with >= in f", src_rel, "f", "", 2, 10),
+        py_mutants.Mutant(f"{src_rel}:3:15: replace < with <= in f", src_rel, "f", "", 3, 15),
+        py_mutants.Mutant(f"{src_rel}:4:7: replace + with - in f", src_rel, "f", "", 4, 7),
+        py_mutants.Mutant(f"{src_rel}:4:7: replace + with * in f", src_rel, "f", "", 4, 7),
+    ]
+    done = {
+        mutants[0].name: {"verdict": "missed"},
+        mutants[1].name: {"verdict": "missed"},
+        mutants[2].name: {"verdict": "missed"},
+    }
+    equivalents = [
+        {
+            "file": src_rel,
+            "function": "f",
+            "mutation": "replace > with >=",
+            "line_has": "if x > 0 {",
+            "why": "unreachable",
+        }
+    ]
+    tolerated = [
+        {
+            "file": src_rel,
+            "function": "f",
+            "mutation": "replace < with <=",
+            "line_has": "let a = x < 10;",
+            "kind": "tie",
+            "why": "continuous tie",
+        }
+    ]
+
+    kwargs = {"equivalents": equivalents, "tolerated": tolerated, "root": tmp_path}
+    assert [m.name for m in py_mutants.pending_mutants(mutants, done, {"missed"}, **kwargs)] == [
+        mutants[2].name,
+        mutants[3].name,
+    ]
+    assert [
+        m.name for m in py_mutants.pending_mutants(mutants, done, {"equivalent"}, **kwargs)
+    ] == [mutants[0].name, mutants[3].name]
+    assert [m.name for m in py_mutants.pending_mutants(mutants, done, {"tolerated"}, **kwargs)] == [
+        mutants[1].name,
+        mutants[3].name,
+    ]
+
+
+def test_repo_kind_errno_equivalents_excuse_only_the_five_unreachable_arms():
+    lib_rs = "crates/rheon-py/src/lib.rs"
+    equivalents, tolerated = py_mutants.load_excused()
+    arms = [
+        (285, "NotFound"),
+        (286, "PermissionDenied"),
+        (287, "IsADirectory"),
+        (288, "NotADirectory"),
+        (289, "AlreadyExists"),
+    ]
+    for line, arm in arms:
+        m = py_mutants.Mutant(
+            f"{lib_rs}:{line}:9: delete match arm {arm} in kind_errno",
+            lib_rs,
+            "kind_errno",
+            "",
+            line,
+            9,
+        )
+        verdict, entry = py_mutants.effective_verdict(m, "missed", equivalents, tolerated, REPO)
+        assert verdict == "equivalent" and entry is not None, arm
+
+    # InvalidInput IS reachable from Python and must remain an open miss if ever missed.
+    reachable = py_mutants.Mutant(
+        f"{lib_rs}:290:9: delete match arm InvalidInput in kind_errno",
+        lib_rs,
+        "kind_errno",
+        "",
+        290,
+        9,
+    )
+    verdict, entry = py_mutants.effective_verdict(reachable, "missed", equivalents, tolerated, REPO)
+    assert verdict == "missed" and entry is None
