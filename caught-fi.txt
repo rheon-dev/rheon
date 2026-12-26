@@ -46,3 +46,15 @@ crates/rheon-core/src/hmm.rs:2243:49: replace * with + in spread_metric
 crates/rheon-core/src/hmm.rs:2243:49: replace * with / in spread_metric
 crates/rheon-core/src/hmm.rs:254:9: replace HmmCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/hmm.rs:645:13: delete field held from struct Self expression in <impl Clone for Factors>::clone
+crates/rheon-core/src/hmm.rs:2243:37: replace - with / in spread_metric
+crates/rheon-core/src/hmm.rs:2243:57: replace - with / in spread_metric
+crates/rheon-core/src/hmm.rs:2244:31: replace / with % in spread_metric
+crates/rheon-core/src/hmm.rs:2244:31: replace / with * in spread_metric
+crates/rheon-core/src/hmm.rs:3019:21: delete field max_state_bytes from struct HmmCfgExtras expression in <impl crate::OnlineModel for Hmm>::set_state_cap
+crates/rheon-core/src/hmm.rs:3174:21: delete match arm (None, None) in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm.rs:2243:37: replace - with + in spread_metric
+crates/rheon-core/src/hmm.rs:2243:44: replace - with + in spread_metric
+crates/rheon-core/src/hmm.rs:2243:44: replace - with / in spread_metric
+crates/rheon-core/src/hmm.rs:2243:57: replace - with + in spread_metric
+crates/rheon-core/src/hmm.rs:2243:64: replace - with + in spread_metric
+crates/rheon-core/src/hmm.rs:2243:64: replace - with / in spread_metric
