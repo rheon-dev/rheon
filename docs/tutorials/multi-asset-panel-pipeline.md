@@ -186,8 +186,8 @@ day 1 bank: ModelBank(['parent', 'panel'], groups=4, rows_fed=1560), live state 
   parent mom slope: 0.504
   symbol A mom slope: 0.165 (planted 0.25)
   symbol B mom slope: 0.481 (planted 0.50)
-  symbol C mom slope: 0.551 (planted 0.75)
-  symbol D mom slope: 0.963 (planted 1.00)
+  symbol C mom slope: 0.550 (planted 0.75)
+  symbol D mom slope: 0.962 (planted 1.00)
 ```
 
 After day 1, the entire two-spec, four-group bank occupies `15,741` bytes in memory (well below the 8 MiB cap), including rows still buffered under the five-minute embargo. The pooled `parent` estimates a `0.504` momentum slope while the per-symbol `panel` models separate clearly across assets `A` through `D` in the exact order of their planted slopes (`0.25` to `1.00`).
@@ -278,14 +278,14 @@ for ts, sym, pred, w in served.select("ts", "symbol", "panel__pred_fwd_5m", "pan
 09:30  A  pred_fwd_5m  0.317  weight_sum 309.33
 09:30  B  pred_fwd_5m  0.531  weight_sum 309.33
 09:30  C  pred_fwd_5m  0.549  weight_sum 309.33
-09:30  D  pred_fwd_5m  0.698  weight_sum 309.33
+09:30  D  pred_fwd_5m  0.697  weight_sum 309.33
 09:31  A  pred_fwd_5m -0.331  weight_sum 309.33
 09:31  B  pred_fwd_5m -0.518  weight_sum 309.33
 09:31  C  pred_fwd_5m -0.525  weight_sum 309.33
 09:31  D  pred_fwd_5m -0.707  weight_sum 309.33
 ```
 
-Given identical positive inputs at 09:30, predicted returns increase from asset `A` (`0.317`) to asset `D` (`0.698`), mirroring their learned slopes. Because serving never mutates the saved state, `weight_sum` stays fixed at `309.33` on every asset and across both timestamps.
+Given identical positive inputs at 09:30, predicted returns increase from asset `A` (`0.317`) to asset `D` (`0.697`), mirroring their learned slopes. Because serving never mutates the saved state, `weight_sum` stays fixed at `309.33` on every asset and across both timestamps.
 
 ## Where to go next
 

@@ -626,3 +626,350 @@ def test_a_windows_fit_reads_nothing_of_the_rows_it_dropped(window, penalties):
     assert preds
     for c in preds:
         assert got[c][0] == pytest.approx(want[c][0], abs=1e-6), c
+
+
+@pytest.mark.parametrize("mode", ["decayed_weighted", "positive", "no_intercept"])
+@pytest.mark.parametrize("l1_ratio", [1.0, 0.5])
+def test_correlated_features_decayed_positive_and_no_intercept_match_sklearn(mode, l1_ratio):
+    """Correlated features reach scikit-learn's optimum at the default 100
+    sweeps (0 solve failures) across decayed/weighted streams, ``positive=True``
+    sign constraints, and ``fit_intercept=False`` raw-moment scaling (PLAN 908,
+    SLV-02)."""
+    from sklearn.linear_model import ElasticNet
+
+    k, rho, n = 20, 0.9, 1000
+    path = [0.3, 0.1, 0.03, 0.01]
+    names = [f"x{i}" for i in range(k)]
+    rng = np.random.default_rng(
+        {"decayed_weighted": 90891, "positive": 90892, "no_intercept": 90893}[mode]
+    )
+    shift = 2.5 if mode == "no_intercept" else 0.0
+    x = (
+        shift
+        + np.sqrt(rho) * rng.standard_normal((n, 1))
+        + np.sqrt(1 - rho) * rng.standard_normal((n, k))
+    )
+    slopes_true = (
+        np.concatenate([np.full(k // 2, -0.5), np.linspace(0.2, 2.0, k - k // 2)])
+        if mode == "positive"
+        else np.linspace(-1.0, 1.0, k)
+    )
+    y = x @ slopes_true + rng.standard_normal(n)
+    cols: dict[str, object] = {
+        "t": np.arange(n, dtype=float),
+        "y": y,
+        **{names[i]: x[:, i] for i in range(k)},
+    }
+    spec_kw: dict[str, object] = dict(
+        targets=["y"],
+        features=names,
+        penalties=path,
+        l1_ratio=l1_ratio,
+        max_rows_between_solves=50,
+    )
+    if mode == "decayed_weighted":
+        hl = 200.0
+        w_row = rng.uniform(0.5, 2.0, n)
+        cols["w"] = w_row
+        spec_kw.update(
+            clock="t",
+            gap_cap=100.0,
+            weight="w",
+            half_life=hl,
+            solve_every=0.0,
+            max_rows_between_solves=1,
+        )
+        sw = w_row * (0.5 ** (((n - 1) - np.arange(n, dtype=float)) / hl))
+        sw_norm = sw / sw.sum() * n
+        mu_x = np.average(x, axis=0, weights=sw)
+        scale = np.sqrt(np.average((x - mu_x) ** 2, axis=0, weights=sw))
+        z = (x - mu_x) / scale
+        en_kw: dict[str, object] = {"fit_intercept": True, "positive": False}
+        fit_kw: dict[str, object] = {"sample_weight": sw_norm}
+    elif mode == "positive":
+        spec_kw.update(half_life=float("inf"), positive=True)
+        scale = x.std(axis=0)
+        z = (x - x.mean(axis=0)) / scale
+        en_kw = {"fit_intercept": True, "positive": True}
+        fit_kw = {}
+    else:
+        spec_kw.update(half_life=float("inf"), fit_intercept=False)
+        scale = np.sqrt(np.mean(x**2, axis=0))
+        z = x / scale
+        en_kw = {"fit_intercept": False, "positive": False}
+        fit_kw = {}
+
+    df = pl.DataFrame(cols)
+    bank = rp.ModelBank([rp.spec.lasso("m", **spec_kw)])
+    bank.fit_predict(df)
+    assert bank.solve_failures()["solve_failures"].sum() == 0
+    coef = bank.coef()
+    for penalty in path:
+        want = ElasticNet(
+            alpha=penalty, l1_ratio=l1_ratio, tol=1e-14, max_iter=1_000_000, **en_kw
+        ).fit(z, y, **fit_kw)
+        rows = coef.filter(pl.col("penalty") == penalty)
+        slopes = dict(zip(rows["term"], rows["coef"], strict=True))
+        got = np.array([slopes[c] for c in names]) * scale
+        assert np.abs(got - want.coef_).max() < 1e-6, (mode, l1_ratio, penalty)
+
+
+@pytest.mark.parametrize(
+    ("window", "positive"), [(8.0, False), (13.0, False), (20.0, False), (8.0, True)]
+)
+def test_windowed_lone_penalty_matches_geometric_walk_and_fresh_window(window, positive):
+    """Under a window, a lone penalty walks down by factors of 3 from the null
+    penalty, matching an explicit geometric path bit for bit across singular,
+    boundary, full-rank, and ``positive=True`` regimes (PLAN 908, SLV-02)."""
+    k = 12
+    names = [f"x{i}" for i in range(k)]
+    df = _factor_frame(k, 0.8, 80, 90894)
+    way = [0.01]
+    while way[-1] < 100.0:
+        way.append(3.0 * way[-1])
+    way.reverse()
+    kw = dict(
+        targets=["y"],
+        features=names,
+        half_life=float("inf"),
+        window_size=window,
+        min_weight=0.0,
+        positive=positive,
+        solve_every=1.0,
+        max_rows_between_solves=1,
+    )
+    lone = rp.ModelBank([rp.spec.lasso("m", penalties=[0.01], **kw)]).fit_predict(df)["m"]
+    walked = rp.ModelBank([rp.spec.lasso("m", penalties=way, **kw)]).fit_predict(df)["m"]
+    assert lone.struct.field("pred_y").equals(walked.struct.field("pred_y__p0.01"), null_equal=True)
+    # Chunk invariance and mid-stream save/load across the walk.
+    bank = rp.ModelBank([rp.spec.lasso("m", penalties=[0.01], **kw)])
+    parts = []
+    for at in range(0, df.height, 13):
+        if at == 39:
+            bank = rp.ModelBank.load_bytes(bank.save_bytes())
+        parts.append(bank.fit_predict(df[at : at + 13])["m"])
+    many = pl.concat(parts)
+    assert many.struct.field("pred_y").equals(lone.struct.field("pred_y"), null_equal=True)
+
+
+@pytest.mark.parametrize("window", [12.0, 24.0])
+def test_windowed_closed_both_and_right_drop_expired_rows_on_correlated_features(window):
+    """On an exact dyadic clock, ``closed="right"`` drops rows of age
+    ``== window_size`` while ``closed="both"`` keeps them; each matches a fresh
+    bank fed only the rows inside its window (for both singular ``window < k``
+    and full-rank ``window > k``), and the two differ at the exact boundary
+    (PLAN 908, SLV-02)."""
+    k = 16
+    names = [f"x{i}" for i in range(k)]
+    df = _factor_frame(k, 0.8, 90, 90895)
+    for l1_ratio in (1.0, 0.5):
+        preds = {}
+        for closed in ("right", "both"):
+            spec = rp.spec.lasso(
+                "m",
+                targets=["y"],
+                features=names,
+                penalties=[0.01],
+                l1_ratio=l1_ratio,
+                clock="t",
+                gap_cap=100.0,
+                half_life=float("inf"),
+                window_size=window,
+                closed=closed,
+                min_weight=5.0,
+                solve_every=1.0,
+                max_rows_between_solves=1,
+            )
+            long = rp.ModelBank([spec])
+            long.fit_predict(df[:89])
+            got = long.fit_predict(df[89:])["m"].struct.unnest()
+            # Row 89 has t=89: "right" keeps age < window; "both" keeps age <= window.
+            start = 89 - int(window) + (1 if closed == "right" else 0)
+            fresh = rp.ModelBank([spec])
+            fresh.fit_predict(df[start:89])
+            want = fresh.fit_predict(df[89:])["m"].struct.unnest()
+            assert got["weight_sum"][0] == pytest.approx(want["weight_sum"][0], abs=1e-12)
+            assert got["pred_y"][0] == pytest.approx(want["pred_y"][0], abs=1e-6)
+            preds[closed] = got["pred_y"][0]
+        assert abs(preds["right"] - preds["both"]) > 1e-4, (window, l1_ratio)
+
+
+def test_windowed_default_floor_after_gap_matches_predict_on_both_sides():
+    """Under a clock window with default ``min_weight``, a gap trims expired
+    rows before gating: gaps leaving fewer rows than the ``k + 1`` Kish floor
+    are withheld with ``below_min_weight`` and report the trimmed weight, while
+    a shorter gap keeping enough rows serves and matches a fresh bank fed only
+    the kept rows; ``fit_predict`` and ``predict`` agree on every branch, and
+    chunking plus save/load preserve the result (PLAN 1075)."""
+    rng = np.random.default_rng(1075)
+    n0 = 30
+    x = rng.standard_normal((n0 + 1, 4))
+    y = 1.0 + x @ np.array([1.0, -0.5, 0.3, 0.8]) + 0.2 * rng.standard_normal(n0 + 1)
+    names = [f"x{i}" for i in range(4)]
+    base = pl.DataFrame(
+        {"t": np.arange(n0, dtype=float), "y": y[:n0], **{names[i]: x[:n0, i] for i in range(4)}}
+    )
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=names,
+        penalties=[0.1, 0.01],
+        clock="t",
+        gap_cap=100.0,
+        half_life=float("inf"),
+        window_size=10.0,
+        solve_every=1.0,
+        max_rows_between_solves=1,
+    )
+    for gap, expect_weight, expect_served in (
+        (4.5, 6.0, True),
+        (9.5, 1.0, False),
+        (10.5, 0.0, False),
+    ):
+        nxt = pl.DataFrame(
+            {"t": [29.0 + gap], "y": [y[n0]], **{names[i]: [x[n0, i]] for i in range(4)}}
+        )
+        full = pl.concat([base, nxt])
+        whole = rp.ModelBank([spec]).fit_predict(full)["m"].struct.unnest()[-1:]
+
+        b1 = rp.ModelBank([spec])
+        b1.fit(base)
+        b2 = rp.ModelBank.load_bytes(b1.save_bytes())
+        fp = b1.fit_predict(nxt)["m"].struct.unnest()
+        pr = b2.predict(nxt)["m"].struct.unnest()
+
+        assert fp["weight_sum"][0] == pytest.approx(expect_weight, abs=1e-12), gap
+        assert pr["weight_sum"][0] == pytest.approx(expect_weight, abs=1e-12), gap
+        assert whole.drop("coef").equals(fp.drop("coef"), null_equal=True), gap
+        for col in ("pred_y__p0.1", "pred_y__p0.01", "weight_sum", "withheld_reason"):
+            assert fp[col].equals(pr[col], null_equal=True), (gap, col)
+        if expect_served:
+            assert fp["withheld_reason"][0] is None
+            assert np.isfinite(fp["pred_y__p0.01"][0])
+            # Matches a fresh bank fed only the 6 rows kept inside the window (t=24..29).
+            fresh = rp.ModelBank([spec])
+            fresh.fit_predict(base[24:])
+            want = fresh.fit_predict(nxt)["m"].struct.unnest()
+            assert fp["pred_y__p0.01"][0] == pytest.approx(want["pred_y__p0.01"][0], abs=1e-6)
+        else:
+            assert fp["withheld_reason"][0] == "below_min_weight"
+            assert fp["pred_y__p0.01"][0] is None
+
+
+def test_windowed_selection_keeps_penalty_across_absence_and_first_row_back():
+    """After a target is absent longer than ``window_size``, rows that fold no
+    selection error (a weight-0 row, a null-target row, and the target's first
+    row back before it is predicted) must keep its last ``penalty_selected``
+    rather than re-selecting on dropped history remnants; once it warms back up
+    and is scored on new errors, selection updates normally (PLAN 1126)."""
+    rng = np.random.default_rng(1126)
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y0", "y1"],
+        features=["x0", "x1"],
+        penalties=[0.05, 0.0],
+        clock="t",
+        gap_cap=10.0,
+        weight="w",
+        lam=0.75,
+        window_size=5.0,
+        min_weight=0.0,
+        solve_every=1.0,
+        max_rows_between_solves=1,
+    )
+    bank = rp.ModelBank([spec])
+    t = 0.0
+    # 59 rows at legal weight 1e-100: clean linear signal makes whole-history sel_err favor 0.0.
+    for _ in range(59):
+        x0, x1 = float(rng.standard_normal()), float(rng.standard_normal())
+        y0 = 0.5 + x0 - x1 + 0.1 * float(rng.standard_normal())
+        y1 = -0.2 + 0.8 * x0 + 0.6 * x1 + 0.05 * float(rng.standard_normal())
+        bank.fit_predict(
+            pl.DataFrame({"t": [t], "x0": [x0], "x1": [x1], "y0": [y0], "y1": [y1], "w": [1e-100]})
+        )
+        t += 1.0
+    # Row 59 hits the 0.05 prediction exactly so the active window chooses 0.05 while the 60-row
+    # history still favors 0.0.
+    x0, x1 = float(rng.standard_normal()), float(rng.standard_normal())
+    y0 = 0.5 + x0 - x1 + 0.1 * float(rng.standard_normal())
+    probe59 = pl.DataFrame(
+        {"t": [t], "x0": [x0], "x1": [x1], "y0": [y0], "y1": [0.0], "w": [1e-100]}
+    )
+    p05 = float(bank.predict(probe59)["m"].struct.field("pred_y1__p0.05")[0])
+    bank.fit_predict(
+        pl.DataFrame({"t": [t], "x0": [x0], "x1": [x1], "y0": [y0], "y1": [p05], "w": [1e-100]})
+    )
+    t += 1.0
+
+    # 1,800 rows without y1: sel_w[1] decays to the 0.75 subnormal fixed point (> 0) with zero
+    # rows of y1 inside the 5-unit window.
+    n_abs = 1800
+    x_abs = rng.standard_normal((n_abs, 2))
+    y0_abs = 0.5 + x_abs[:, 0] - x_abs[:, 1] + 0.1 * rng.standard_normal(n_abs)
+    abs_df = pl.DataFrame(
+        {
+            "t": t + np.arange(n_abs, dtype=float),
+            "x0": x_abs[:, 0],
+            "x1": x_abs[:, 1],
+            "y0": y0_abs,
+            "y1": pl.Series([None] * n_abs, dtype=pl.Float64),
+            "w": np.ones(n_abs),
+        }
+    )
+    out_abs = bank.fit_predict(abs_df)["m"].struct.unnest()
+    t += n_abs
+    assert out_abs["penalty_selected_y1"][-1] == 0.05
+
+    # Save/load check right before the non-scoring probes.
+    restored = rp.ModelBank.load_bytes(bank.save_bytes())
+    for b in (bank, restored):
+        # (1) weight-0 row with y1 present leaves penalty_selected_y1 at 0.05
+        r_w0 = pl.DataFrame(
+            {"t": [t], "x0": [0.5], "x1": [-0.3], "y0": [0.4], "y1": [0.4], "w": [0.0]}
+        )
+        b.fit_predict(r_w0)
+        assert b.predict(r_w0)["m"].struct.field("penalty_selected_y1")[0] == 0.05
+
+        # (2) weight-1 row with y1 null leaves penalty_selected_y1 at 0.05
+        r_null = pl.DataFrame(
+            {
+                "t": [t],
+                "x0": [0.5],
+                "x1": [-0.3],
+                "y0": [0.4],
+                "y1": pl.Series([None], dtype=pl.Float64),
+                "w": [1.0],
+            }
+        )
+        b.fit_predict(r_null)
+        assert b.predict(r_null)["m"].struct.field("penalty_selected_y1")[0] == 0.05
+
+        # (3) y1's first row back (weight 1, not yet predicted -> no error folded) keeps 0.05.
+        r_back = pl.DataFrame(
+            {"t": [t + 1.0], "x0": [0.7], "x1": [-0.2], "y0": [0.6], "y1": [0.6], "w": [1.0]}
+        )
+        o_back = b.fit_predict(r_back)["m"].struct.unnest()
+        assert o_back["pred_y1__p0"][0] is None
+        assert o_back["penalty_selected_y1"][0] == 0.05
+        # Probing at the same timestamp reads the post-first-back selection without
+        # advancing the window.
+        assert b.predict(r_back)["m"].struct.field("penalty_selected_y1")[0] == 0.05
+
+    # Other side: once y1 returns for enough rows with clean linear signal, it gets scored and
+    # switches penalty_selected_y1 to 0.0.
+    x_ret = rng.standard_normal((15, 2))
+    y0_ret = 0.5 + x_ret[:, 0] - x_ret[:, 1] + 0.1 * rng.standard_normal(15)
+    y1_ret = -0.2 + 0.8 * x_ret[:, 0] + 0.6 * x_ret[:, 1]
+    out_ret = bank.fit_predict(
+        pl.DataFrame(
+            {
+                "t": (t + 2.0) + np.arange(15, dtype=float),
+                "x0": x_ret[:, 0],
+                "x1": x_ret[:, 1],
+                "y0": y0_ret,
+                "y1": y1_ret,
+                "w": np.ones(15),
+            }
+        )
+    )["m"].struct.unnest()
+    assert out_ret["penalty_selected_y1"][-1] == 0.0
