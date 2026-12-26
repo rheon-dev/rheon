@@ -1,14 +1,7 @@
-crates/rheon-polars/src/formula.rs:2433:9: delete field carry from struct OpNode expression in stl_of
-crates/rheon-polars/src/formula.rs:2434:9: delete field max_age from struct OpNode expression in stl_of
 crates/rheon-polars/src/gramfit.rs:527:25: delete field cross_moments from struct GramArrays expression in JobContext<'_, '_>::subset
 crates/rheon-polars/src/gramfit.rs:572:29: delete field coef from struct RidgeFit expression in JobContext<'_, '_>::group
 crates/rheon-polars/src/gramfit.rs:573:29: delete field se from struct RidgeFit expression in JobContext<'_, '_>::group
 crates/rheon-polars/src/gramfit.rs:574:29: delete field t from struct RidgeFit expression in JobContext<'_, '_>::group
-crates/rheon-polars/src/spec/pinned.rs:1681:25: delete field alpha from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1682:25: delete field window_rows from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1683:25: delete field stat_size from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1684:25: delete field seed from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1685:25: delete field restart from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/stream/label_delay.rs:844:17: delete field session_changed from struct RowPlan expression in Stream::apply_label_delay
 crates/rheon-polars/src/stream/label_delay.rs:845:17: delete field blend from struct RowPlan expression in Stream::apply_label_delay
 crates/rheon-polars/src/stream/label_delay.rs:846:17: delete field capped from struct RowPlan expression in Stream::apply_label_delay
