@@ -1570,3 +1570,7 @@ mod prior_tests {
 #[cfg(test)]
 #[path = "label_delay_held_tests.rs"]
 mod held_tests;
+
+#[cfg(test)]
+#[path = "label_delay_break_tests.rs"]
+mod break_tests;
