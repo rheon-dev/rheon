@@ -142,7 +142,14 @@ fn a_residual_off_the_doubles_leaves_no_level() {
 /// (15 off).
 #[test]
 fn a_neighbour_far_past_the_values_near_0_still_counts() {
-    let (under, over) = either_side_of_0(&[5.0, -10.0, 19.0], &[0.4, 0.4, 0.2], 0.4, 0.4);
+    let (under, over) = either_side_of_0(
+        &[5.0, -10.0, 19.0],
+        &[0.4, 0.4, 0.2],
+        0.4,
+        0.4,
+        &mut Vec::new(),
+        &mut [Side::default(), Side::default()],
+    );
     let g = (0.2 * 14.0 + 0.2 * 15.0) / 0.4;
     let want = 0.4 + 0.4 * (0.5 - 5.0 / g);
     assert!((under - want).abs() < 1e-12, "{under} {want}");
@@ -159,7 +166,18 @@ fn only_values_within_a_rows_weight_of_0_read_their_neighbours() {
     for (sign, want) in [(1.0, (2.75, 3.25)), (-1.0, (3.25, 2.75))] {
         let r = [-1.0, 3.0, -6.0, 8.0, -10.0, 12.0].map(|r| sign * r);
         let before = SPREAD_ASKED.with(Cell::get);
-        assert_eq!(either_side_of_0(&r, &[1.0; 6], 1.0, 1.0), want, "{sign}");
+        assert_eq!(
+            either_side_of_0(
+                &r,
+                &[1.0; 6],
+                1.0,
+                1.0,
+                &mut Vec::new(),
+                &mut [Side::default(), Side::default()],
+            ),
+            want,
+            "{sign}"
+        );
         assert_eq!(SPREAD_ASKED.with(Cell::get) - before, 1, "{sign}");
     }
 }

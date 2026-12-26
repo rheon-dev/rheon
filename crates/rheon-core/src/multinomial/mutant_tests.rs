@@ -567,7 +567,7 @@ pub(super) fn feature(i: usize, j: usize) -> f64 {
 fn gate(m: &Multinomial, x: &[f64], w: &mut Work) -> bool {
     augment(m.cfg.fit_intercept, x, &mut w.xt);
     fit::softmax(&m.params, m.cfg.kt(), &w.xt, &[], &mut w.z, &mut w.p);
-    m.gate_passes(x, None, w)
+    m.gate_passes(x, None, false, w)
 }
 
 /// The gate's three solves stay where they were put from one row to the

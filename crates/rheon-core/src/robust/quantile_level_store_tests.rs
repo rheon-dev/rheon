@@ -44,7 +44,11 @@ fn the_radius_is_the_distance_the_weight_reaches() {
         let half = (total / 2.0).floor().max(1.0);
         for w in [0.5, 1.0, 2.0, 3.5, half, total.max(1.0), total + 1.0] {
             let want = reach_by_definition(&r, &v, w);
-            assert_eq!(radius(&r, &v, w), want, "{i} {w}: {r:?} {v:?}");
+            assert_eq!(
+                radius(&r, &v, w, &mut Vec::new()),
+                want,
+                "{i} {w}: {r:?} {v:?}"
+            );
             let met: f64 = (r.iter().zip(&v))
                 .filter(|(r, _)| r.abs() <= want)
                 .map(|(_, v)| v)
@@ -64,7 +68,7 @@ fn rows_past_the_reach_are_not_kept() {
     let v = vec![1.0; 500];
     let kept = |r: &[f64], v: &[f64]| {
         let before = RADIUS_KEPT.with(Cell::get);
-        let got = radius(r, v, 3.0);
+        let got = radius(r, v, 3.0, &mut Vec::new());
         (got, RADIUS_KEPT.with(Cell::get) - before)
     };
     assert_eq!(kept(&r, &v), (3.0, 3));
@@ -118,7 +122,14 @@ fn the_weight_either_side_is_the_definitions_in_any_unit() {
         let total: f64 = v.iter().sum();
         let row = total / kish_of_weights(&v);
         let heaviest = v.iter().copied().fold(0.0, f64::max);
-        let (under, over) = either_side_of_0(&r, &v, row, heaviest);
+        let (under, over) = either_side_of_0(
+            &r,
+            &v,
+            row,
+            heaviest,
+            &mut Vec::new(),
+            &mut [Side::default(), Side::default()],
+        );
         let want = under_by_definition(&r, &v, row);
         assert!((under - want).abs() < 1e-9 * total, "{i}: {under} {want}");
         assert!((under + over - total).abs() < 1e-12 * total, "{i}");
@@ -384,8 +395,28 @@ fn a_store_that_lacks_no_row_has_all_of_them() {
 #[test]
 fn a_neighbour_lost_to_rounding_moves_nothing_across_0() {
     let v = [1.0, 0.5 * f64::EPSILON];
-    assert_eq!(either_side_of_0(&[1.875, 2.5], &v, 1.0, 1.0), (0.0, 1.0));
-    assert_eq!(either_side_of_0(&[-1.875, -2.5], &v, 1.0, 1.0), (1.0, 0.0));
+    assert_eq!(
+        either_side_of_0(
+            &[1.875, 2.5],
+            &v,
+            1.0,
+            1.0,
+            &mut Vec::new(),
+            &mut [Side::default(), Side::default()],
+        ),
+        (0.0, 1.0)
+    );
+    assert_eq!(
+        either_side_of_0(
+            &[-1.875, -2.5],
+            &v,
+            1.0,
+            1.0,
+            &mut Vec::new(),
+            &mut [Side::default(), Side::default()],
+        ),
+        (1.0, 0.0)
+    );
 }
 
 /// A store that lacks no row does not look at where the fit of the rows it

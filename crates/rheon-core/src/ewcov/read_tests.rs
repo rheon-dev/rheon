@@ -635,3 +635,112 @@ fn a_late_row_with_its_own_step_leaves_no_residue() {
     let want = (0.25 * 6.0 + 7.0) / 1.25;
     assert!((got - want).abs() < 1e-9, "{got} {want}");
 }
+
+/// Restored `EwCovModel` caches the Cholesky factor of `C + prior·scale·I`
+/// across immutable `predict`, `mahal`, and `loglik` reads, stays bit-identical
+/// to in-memory reads, and invalidates cleanly on `step` and window trims.
+#[test]
+fn load_predict_mahal_loglik_caches_factor_and_clears_on_update_and_trim() {
+    let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+    let factors = || MAHAL_CACHE_FACTORS.with(std::cell::Cell::get);
+    let data = rows(5, 60);
+    let probe = &data[55].0;
+
+    for (label, stats, shrinkage, window) in [
+        ("mahal", vec![EwCovStat::Mahal], None, None),
+        (
+            "mahal_loglik_lw",
+            vec![EwCovStat::Mahal, EwCovStat::Loglik],
+            Some(Shrinkage::LedoitWolfDiag),
+            None,
+        ),
+        (
+            "windowed",
+            vec![EwCovStat::Mahal, EwCovStat::Loglik],
+            None,
+            Some(20.0),
+        ),
+    ] {
+        let mut c = cfg(stats, shrinkage);
+        c.n_features = 5;
+        c.decay = Decay::Halflife(30.0);
+        c.window = window;
+        let mut m = EwCovModel::new(c).unwrap();
+        for (i, (x, w)) in data[..50].iter().enumerate() {
+            if window.is_some() {
+                m.stamp_next(crate::Stamp::from((i + 1) as f64));
+            }
+            m.step(x, &[], if i == 0 { 0.0 } else { 1.0 }, *w);
+        }
+
+        // In-memory baseline from an uncached step clone (`step` passes `use_cache = false`).
+        let mut uncached = crate::Step::default();
+        m.clone().step_row_into(probe, &[], 1.0, 0.0, &mut uncached);
+        let want_mahal = m.mahal(probe);
+        let want_ll = m.loglik(probe);
+
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        let mut restored = EwCovModel::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert!(!restored.mahal_factor.is_populated(), "{label}");
+        let n0 = factors();
+        let first = restored.predict(probe, 1.0);
+        assert_eq!(factors(), n0 + 1, "{label}: first predict populates cache");
+        assert!(restored.mahal_factor.is_populated(), "{label}");
+        assert_eq!(bits(&first.pred), bits(&uncached.pred), "{label}");
+
+        for _ in 0..4 {
+            let again = restored.predict(probe, 1.0);
+            assert_eq!(factors(), n0 + 1, "{label}: cached predict reused");
+            assert_eq!(bits(&again.pred), bits(&uncached.pred), "{label}");
+        }
+        assert_eq!(
+            restored.mahal(probe).to_bits(),
+            want_mahal.to_bits(),
+            "{label}"
+        );
+        assert_eq!(
+            restored.loglik(probe).to_bits(),
+            want_ll.to_bits(),
+            "{label}"
+        );
+        assert_eq!(
+            factors(),
+            n0 + 1,
+            "{label}: mahal/loglik reuse cached factor"
+        );
+
+        // Mutating `step` clears `mahal_factor` so subsequent reads reflect new state.
+        if window.is_some() {
+            m.stamp_next(crate::Stamp::from(51.0));
+            restored.stamp_next(crate::Stamp::from(51.0));
+        }
+        m.step(&data[51].0, &[], 1.0, data[51].1);
+        restored.step(&data[51].0, &[], 1.0, data[51].1);
+        assert!(
+            !restored.mahal_factor.is_populated(),
+            "{label}: cleared on step"
+        );
+        let n1 = factors();
+        let after = restored.predict(probe, 1.0);
+        assert_eq!(factors(), n1 + 1, "{label}: recomputes after step");
+        let want_after = m.predict(probe, 1.0);
+        assert_eq!(bits(&after.pred), bits(&want_after.pred), "{label}");
+
+        // Window trim via `settle` invalidates `mahal_factor` when the window moves.
+        if window.is_some() {
+            assert!(restored.mahal_factor.is_populated(), "{label}");
+            let mut m_trimmed = m.clone();
+            m_trimmed.settle(crate::Stamp::from(60.0));
+            restored.settle(crate::Stamp::from(60.0));
+            assert!(
+                !restored.mahal_factor.is_populated(),
+                "{label}: cleared on window trim"
+            );
+            let n2 = factors();
+            let trimmed = restored.predict(probe, 1.0);
+            assert_eq!(factors(), n2 + 1, "{label}: recomputes after trim");
+            let want_trimmed = m_trimmed.predict(probe, 1.0);
+            assert_eq!(bits(&trimmed.pred), bits(&want_trimmed.pred), "{label}");
+        }
+    }
+}

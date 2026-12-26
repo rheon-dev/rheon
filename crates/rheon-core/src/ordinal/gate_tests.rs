@@ -328,3 +328,63 @@ fn four_classes_read_the_shares_scale_far_from_and_near_the_cuts() {
         assert!((got.1 / new - 1.0).abs() < 1e-6, "{link:?} {eta}: {got:?}");
     }
 }
+
+/// `Ordinal::predict` reuses `work.read_l` when warm, populates `predict_l`
+/// once after `restore()`, stays bit-identical to in-memory `predict()`, and
+/// clears `predict_l` cleanly on `step()`.
+#[test]
+fn load_predict_caches_factor_matches_in_memory_and_clears_on_step() {
+    let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+    let factors = || GATE_FACTORS.with(std::cell::Cell::get);
+    for h in [f64::INFINITY, 50.0] {
+        let mut m = fitted(OrdinalLink::Logit, h, &[-0.8, 0.8], 400, false);
+        assert!(m.start.installed, "h={h}");
+        // Warm `m.work.read_l` via one in-memory step/read check.
+        let probe = [0.4, -0.5];
+        let in_mem = m.predict(&probe, 1.0);
+        assert!(in_mem.pred.iter().all(|v| v.is_finite()), "h={h}");
+        let n_mem = factors();
+        let in_mem2 = m.predict(&probe, 1.0);
+        assert_eq!(factors(), n_mem, "h={h}: in-memory predict reuses factor");
+        assert_eq!(bits(&in_mem2.pred), bits(&in_mem.pred));
+
+        // Restored model from msgpack (`read_ok == false`) factors once into `predict_l` and reuses it.
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        let mut restored = Ordinal::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert!(!restored.work.read_ok);
+        assert!(!restored.work.predict_l.is_populated());
+
+        let n0 = factors();
+        let first = restored.predict(&probe, 1.0);
+        assert_eq!(
+            factors(),
+            n0 + 1,
+            "h={h}: first restored predict factors once"
+        );
+        assert!(restored.work.predict_l.is_populated());
+        assert_eq!(bits(&first.pred), bits(&in_mem.pred), "h={h}");
+        assert_eq!(first.withheld, in_mem.withheld, "h={h}");
+
+        for _ in 0..4 {
+            let again = restored.predict(&probe, 1.0);
+            assert_eq!(factors(), n0 + 1, "h={h}: subsequent predict reuses cache");
+            assert_eq!(bits(&again.pred), bits(&in_mem.pred), "h={h}");
+            assert_eq!(again.withheld, in_mem.withheld, "h={h}");
+        }
+
+        // Mutating step invalidates `predict_l` so subsequent reads reflect new state.
+        m.step(&[1.2, -0.7], &[Some(2.0)], 1.0, 1.0);
+        restored.step(&[1.2, -0.7], &[Some(2.0)], 1.0, 1.0);
+        assert!(
+            !restored.work.predict_l.is_populated(),
+            "h={h}: cleared on step"
+        );
+        restored.work.read_ok = false;
+        let n1 = factors();
+        let after = restored.predict(&probe, 1.0);
+        let want = m.predict(&probe, 1.0);
+        assert_eq!(factors(), n1 + 1, "h={h}: recomputes after step");
+        assert_eq!(bits(&after.pred), bits(&want.pred), "h={h}");
+        assert_eq!(after.withheld, want.withheld, "h={h}");
+    }
+}

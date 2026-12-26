@@ -424,18 +424,10 @@ pub(super) fn two_r_tobit(
 /// The gate's stream-level bound `q / (n_eff,gate − q − 1)` for target `j`
 /// (infinite where `G̃` has no factor, weights are zero, or `n_eff,gate ≤ q + 1`).
 pub(super) fn gate_bound(t: &Tobit, j: usize) -> f64 {
-    let np = t.cfg.design().np();
-    crate::scratch::lend(&GATE_BUFS, |b| {
-        let (own, scratch) = (&mut b.l, &mut b.a);
-        let l: &[f64] = if t.work.fac_ok.get(j).copied().unwrap_or(false) {
-            &t.work.fac[j]
-        } else if fit::factor(&t.gram[j], np, own) {
-            own
-        } else {
-            return f64::INFINITY;
-        };
-        bound_from_factor(t, j, l, scratch)
-    })
+    let Some(l) = t.factor_ref(j) else {
+        return f64::INFINITY;
+    };
+    crate::scratch::lend(&GATE_BUFS, |b| bound_from_factor(t, j, l, &mut b.a))
 }
 
 /// The gate's exact row statistic `2 R_Tobit` for target `j` at `(f, o, lo, hi)`.
@@ -452,17 +444,11 @@ pub(super) fn gate_row(
     if !ordered(lo, hi) {
         return f64::NAN;
     }
-    let np = t.cfg.design().np();
+    let Some(l) = t.factor_ref(j) else {
+        return f64::INFINITY;
+    };
     crate::scratch::lend(&GATE_BUFS, |b| {
-        let (own, scratch) = (&mut b.l, &mut b.a);
-        let l: &[f64] = if t.work.fac_ok.get(j).copied().unwrap_or(false) {
-            &t.work.fac[j]
-        } else if fit::factor(&t.gram[j], np, own) {
-            own
-        } else {
-            return f64::INFINITY;
-        };
-        let Some(rp) = row_params(t, j, l, f, o, lo, hi, scratch) else {
+        let Some(rp) = row_params(t, j, l, f, o, lo, hi, &mut b.a) else {
             return f64::INFINITY;
         };
         two_r_tobit(rp.s_c, rp.s_d, rp.a_p, rp.e_lo, rp.e_hi)
@@ -486,16 +472,11 @@ pub(super) fn gate_combined(
     if !ordered(lo, hi) {
         return f64::NAN;
     }
-    let np = t.cfg.design().np();
+    let Some(l) = t.factor_ref(j) else {
+        return f64::INFINITY;
+    };
     crate::scratch::lend(&GATE_BUFS, |b| {
-        let (own, scratch) = (&mut b.l, &mut b.a);
-        let l: &[f64] = if t.work.fac_ok.get(j).copied().unwrap_or(false) {
-            &t.work.fac[j]
-        } else if fit::factor(&t.gram[j], np, own) {
-            own
-        } else {
-            return f64::INFINITY;
-        };
+        let scratch = &mut b.a;
         let bound = bound_from_factor(t, j, l, scratch);
         if bound.is_infinite() {
             return f64::INFINITY;

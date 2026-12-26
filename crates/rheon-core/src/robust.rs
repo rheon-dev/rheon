@@ -242,6 +242,7 @@ use crate::solve::{CholWork, QuadWork, dot_aug_inline};
 use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFactor};
 
 mod bread_penalty;
+mod huber_step;
 mod norms;
 mod older_squares;
 mod own_curvature;
@@ -1234,6 +1235,16 @@ pub struct Robust {
     /// ([`Self::band`]). Not state.
     #[serde(skip)]
     band: OnceLock<Arc<QuantileBand>>,
+    /// Per-target cached residual level for `&self` reads (`predict`, `coef`).
+    /// Cleared on `&mut self` updates (`step_row_into`, `refit_give_up`).
+    #[serde(skip)]
+    level_cache: crate::OnceCache<Vec<crate::OnceCache<f64>>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Evaluations of [`Robust::level`] that missed [`Robust::level_cache`].
+    pub(super) static LEVEL_COMPUTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A step's [`Serving`]s. Two models are equal whatever they hold.
@@ -1309,6 +1320,7 @@ impl Serialize for Robust {
             row_age: _,
             serving: _,
             band: _,
+            level_cache: _,
         } = self;
         // Positional msgpack: skip trailing optional fields strictly from the back.
         let has_level = !level.is_empty();
@@ -1479,6 +1491,7 @@ impl std::fmt::Debug for Robust {
             row_age: _,
             serving: _,
             band: _,
+            level_cache: _,
             warm_by_variance,
         } = self;
         let eff_spread_scale = self.effective_spread_scale();
@@ -1848,6 +1861,7 @@ impl Robust {
             row_age: Default::default(),
             serving: Servings::default(),
             band: OnceLock::new(),
+            level_cache: crate::OnceCache::new(),
             seen: if cfg.min_weight_holds_learning {
                 Vec::new()
             } else {
@@ -2314,7 +2328,7 @@ impl Robust {
     /// nearly all of the quantile; one of Newton rows is near the quantile,
     /// and the level is 0 wherever its residuals cannot tell it from it.
     #[inline]
-    fn serving(&self, j: usize) -> Serving {
+    fn serving(&self, j: usize, use_cache: bool) -> Serving {
         if !self.reads_level(j) {
             return Serving::Fit;
         }
@@ -2322,7 +2336,12 @@ impl Robust {
         if !Self::leans(kish, self.cfg.k_total(), self.cfg.fit_intercept) {
             return Serving::Withheld;
         }
-        match self.level(j) {
+        let level = if use_cache {
+            self.level(j)
+        } else {
+            self.level_uncached(j)
+        };
+        match level {
             0.0 => Serving::Fit,
             level => Serving::Level(level),
         }
@@ -2349,10 +2368,12 @@ impl Robust {
     /// What the residuals of target `j` add to its fit ([`quantile_level`]):
     /// 0 for a fit at its level as far as they can tell, for one of no rows,
     /// and for one served as it is ([`Self::reads_level`]).
-    fn level(&self, j: usize) -> f64 {
+    fn level_uncached(&self, j: usize) -> f64 {
         let (RobustLoss::Quantile { tau }, Some(store)) = (self.cfg.loss, self.level.get(j)) else {
             return 0.0;
         };
+        #[cfg(test)]
+        LEVEL_COMPUTES.with(|c| c.set(c.get() + 1));
         if !self.level_reads_rows(j) {
             return store.level(tau);
         }
@@ -2364,6 +2385,18 @@ impl Robust {
             }
             _ => 0.0,
         }
+    }
+
+    fn level(&self, j: usize) -> f64 {
+        if !matches!(self.cfg.loss, RobustLoss::Quantile { .. }) || j >= self.level.len() {
+            return 0.0;
+        }
+        let slots = self.level_cache.get_or_init(|| {
+            (0..self.level.len())
+                .map(|_| crate::OnceCache::new())
+                .collect()
+        });
+        *slots[j].get_or_init(|| self.level_uncached(j))
     }
 
     /// Target `j`'s store told of a row of weight `w` that it was off by
@@ -2398,15 +2431,22 @@ impl Robust {
     /// be served: a solve is due every few rows, and between two only the last
     /// row's is new.
     #[inline(never)]
-    fn hold_residuals(&mut self) {
+    fn hold_residuals(&mut self, pred: &[f64], may_read_own: bool) {
         let mut kept = std::mem::take(&mut self.scratch.residuals);
         kept.resize_with(self.level.len(), Default::default);
+        let (k, intercept, nc) = (
+            self.cfg.k_total(),
+            self.cfg.fit_intercept,
+            self.cfg.n_sets(),
+        );
         for (j, kept) in kept.iter_mut().enumerate() {
             if self.level_reads_rows(j)
+                && (may_read_own || pred[j * nc..(j + 1) * nc].iter().any(|p| p.is_finite()))
+                && Self::leans(self.counts(j, 1.0).1, k, intercept)
                 && let (Some(b), Some(held)) = (&self.beta, self.refit.get(j))
             {
                 let rows = held.rows(self.cfg.n_features);
-                kept.update(&rows, &b[j], self.cfg.fit_intercept);
+                kept.update(&rows, &b[j], intercept);
             }
         }
         self.scratch.residuals = kept;
@@ -2532,7 +2572,7 @@ impl Robust {
     /// predictions. A target with none is served as it is, and `to` is left
     /// empty under Huber's loss.
     #[inline]
-    fn servings(&self, pred: &[f64], to: &mut Vec<Serving>) {
+    fn servings(&self, pred: &[f64], to: &mut Vec<Serving>, use_cache: bool) {
         to.clear();
         if matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
             to.extend(
@@ -2540,7 +2580,7 @@ impl Robust {
                     .enumerate()
                     .map(|(j, slots)| {
                         if slots.iter().any(|p| p.is_finite()) {
-                            self.serving(j)
+                            self.serving(j, use_cache)
                         } else {
                             Serving::Fit
                         }
@@ -2666,7 +2706,7 @@ impl Robust {
                 .collect(),
         });
         let mut servings = Vec::new();
-        self.servings(&pred, &mut servings);
+        self.servings(&pred, &mut servings, true);
         let mut out = Step {
             pred,
             n_eff,
@@ -2809,6 +2849,7 @@ impl Robust {
     /// group whose reservation the budget cannot take, and to the models
     /// a reset rebuilds for it.
     pub fn refit_give_up(&mut self) {
+        self.level_cache.clear();
         for j in 0..self.refit.len() {
             if let Some(t) = self.refit[j].give_up_over_budget() {
                 self.scale_from_held(j, &t);
@@ -2909,6 +2950,35 @@ impl Robust {
     /// ([`Self::row_band`]): with none the quantile fit takes an ordinary
     /// least-squares row. That is the warm-up, and it is what rebuilds the
     /// fit after a gap or a reset has aged the weight away (the module docs).
+    #[inline]
+    pub(super) fn huber_row_weight(
+        &self,
+        yj: f64,
+        pred: f64,
+        scale: Option<f64>,
+        weight: f64,
+        delta: f64,
+    ) -> f64 {
+        let w_rob = match scale {
+            Some(scale) if pred.is_finite() => {
+                if self.cfg.norm.is_huber() {
+                    let cut = delta * scale;
+                    let a = (yj - pred).abs();
+                    if a <= cut || a == 0.0 { 1.0 } else { cut / a }
+                } else {
+                    let a = (yj - pred).abs();
+                    if a == 0.0 {
+                        1.0
+                    } else {
+                        self.cfg.norm.weight(a / scale, delta)
+                    }
+                }
+            }
+            _ => 1.0,
+        };
+        weight * w_rob
+    }
+
     fn row_update(
         &self,
         yj: f64,
@@ -2918,32 +2988,10 @@ impl Robust {
         band: Option<Drawn>,
     ) -> RowUpdate {
         match self.cfg.loss {
-            RobustLoss::Huber { delta } => {
-                // No prediction is no residual, and no scale is nothing to
-                // judge one against: either way the row is down-weighted by
-                // nothing.
-                let w_rob = match scale {
-                    Some(scale) if pred.is_finite() => {
-                        if self.cfg.norm.is_huber() {
-                            let cut = delta * scale;
-                            let a = (yj - pred).abs();
-                            if a <= cut || a == 0.0 { 1.0 } else { cut / a }
-                        } else {
-                            let a = (yj - pred).abs();
-                            if a == 0.0 {
-                                1.0
-                            } else {
-                                self.cfg.norm.weight(a / scale, delta)
-                            }
-                        }
-                    }
-                    _ => 1.0,
-                };
-                RowUpdate::Fit {
-                    w: weight * w_rob,
-                    target: yj,
-                }
-            }
+            RobustLoss::Huber { delta } => RowUpdate::Fit {
+                w: self.huber_row_weight(yj, pred, scale, weight, delta),
+                target: yj,
+            },
             RobustLoss::Quantile { .. } => {
                 let least_squares = RowUpdate::Fit {
                     w: weight,
@@ -4745,6 +4793,9 @@ impl OnlineModel for Robust {
         weight: f64,
         out: &mut Step,
     ) {
+        if let RobustLoss::Huber { delta } = self.cfg.loss {
+            return self.step_row_huber(x, y, d_clock, weight, delta, out);
+        }
         // A value that is not usable, by the rule every model keeps
         // (`OnlineModel`): learned as a row of weight 0, so counted nowhere,
         // `n_eff` and the target's present weight included. A feature that
@@ -4783,9 +4834,10 @@ impl OnlineModel for Robust {
         if matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
             std::mem::swap(&mut servings, &mut self.serving);
             if (0..self.level.len()).any(|j| self.level_reads_rows(j)) {
-                self.hold_residuals();
+                let may_read_own = !self.cfg.min_weight_holds_learning && any_withheld;
+                self.hold_residuals(&out.pred, may_read_own);
             }
-            self.servings(&out.pred, &mut servings.0);
+            self.servings(&out.pred, &mut servings.0, false);
         }
         // The fit learns from the prediction it makes, whether or not
         // `min_weight` withholds it from the output; only a state written
@@ -4798,7 +4850,7 @@ impl OnlineModel for Robust {
         // How a row withheld by `min_weight` would have been served.
         let own_servings = own.as_ref().filter(|_| !self.level.is_empty()).map(|own| {
             let mut to = Vec::new();
-            self.servings(own, &mut to);
+            self.servings(own, &mut to, false);
             to
         });
         // Each target's scale as this row's cut reads it, after its decay
@@ -5299,6 +5351,7 @@ impl OnlineModel for Robust {
                 self.refit[j] = held;
             }
         }
+        self.level_cache.clear();
         self.serve_row(out, servings);
         out.extra = emit.then_some(crate::Extra::Huber { scale: seen });
     }

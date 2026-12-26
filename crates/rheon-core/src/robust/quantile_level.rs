@@ -205,6 +205,8 @@ struct HeldRead {
     r: Vec<f64>,
     v: Vec<f64>,
     between: Vec<(u64, f64)>,
+    kept: Vec<(f64, f64)>,
+    sides: [Side; 2],
 }
 
 thread_local! {
@@ -245,7 +247,13 @@ fn held_level_in(
     intercept: bool,
     tau: f64,
 ) -> f64 {
-    let HeldRead { r, v, between } = read;
+    let HeldRead {
+        r,
+        v,
+        between,
+        kept: kept_buf,
+        sides,
+    } = read;
     r.clear();
     v.clear();
     r.reserve(rows.len());
@@ -277,7 +285,7 @@ fn held_level_in(
     let Some(scale) = unshrunk(b.len(), m).filter(|_| finite) else {
         return 0.0;
     };
-    let (under, over) = either_side_of_0(r, v, total / m, heaviest);
+    let (under, over) = either_side_of_0(r, v, total / m, heaviest, kept_buf, sides);
     let total = under + over;
     let d = ((1.0 - tau) * under - tau * over) / total;
     let share = kept(d, tau, 1.0 / m);
@@ -312,15 +320,23 @@ fn held_level_in(
 /// row held twice is off its fit by the same bits, and as its own neighbour it
 /// would be a point again. Two rows an ulp apart are neighbours, so there `g`
 /// jumps as the residuals meet.
-fn either_side_of_0(r: &[f64], v: &[f64], row: f64, heaviest: f64) -> (f64, f64) {
+fn either_side_of_0(
+    r: &[f64],
+    v: &[f64],
+    row: f64,
+    heaviest: f64,
+    kept: &mut Vec<(f64, f64)>,
+    sides: &mut [Side; 2],
+) -> (f64, f64) {
     // A value with a row's weight nearer 0 than it is has that weight within
     // twice its own distance, and is whole on its side. Around the rest, three
     // times the radius that holds a row's weight beside any one value's does.
     let mut most = heaviest;
     loop {
-        let reach = 3.0 * radius(r, v, row + most);
+        let reach = 3.0 * radius(r, v, row + most, kept);
         let (mut at_0, mut whole) = (0.0, [0.0; 2]);
-        let mut sides = [Side::default(), Side::default()];
+        sides[0].clear();
+        sides[1].clear();
         for (&r, &v) in r.iter().zip(v) {
             // Added on every row, as 0 where it is not whole there: which side
             // the next residual is on is a coin's toss to a branch.
@@ -343,7 +359,7 @@ fn either_side_of_0(r: &[f64], v: &[f64], row: f64, heaviest: f64) -> (f64, f64)
             most = one;
             continue;
         }
-        return spread(&sides, at_0, whole, row);
+        return spread(sides, at_0, whole, row);
     }
 }
 
@@ -390,6 +406,11 @@ struct Side {
 }
 
 impl Side {
+    fn clear(&mut self) {
+        self.rows.clear();
+        self.before.clear();
+    }
+
     /// Put the rows in order and sum them; the most weight at one value.
     fn sum(&mut self) -> f64 {
         self.rows.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -470,8 +491,9 @@ thread_local! {
 /// How far from 0 the nearest `w` of the weight reaches, infinite where there
 /// is less: those kept are the nearest so far, with no more of them than `w`
 /// takes. The heaviest come first, as the newest.
-fn radius(r: &[f64], v: &[f64], w: f64) -> f64 {
-    let (mut kept, mut held) = (Vec::<(f64, f64)>::new(), 0.0);
+fn radius(r: &[f64], v: &[f64], w: f64, kept: &mut Vec<(f64, f64)>) -> f64 {
+    kept.clear();
+    let mut held = 0.0;
     let mut most = f64::INFINITY;
     for (&r, &v) in r.iter().zip(v) {
         let size = r.abs();

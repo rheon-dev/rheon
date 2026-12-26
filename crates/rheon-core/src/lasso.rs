@@ -1362,20 +1362,11 @@ impl Lasso {
             // A new correlation matrix, its finiteness not yet read.
             support.reset();
             // How many of the path's first penalties have a problem with one
-            // solution. The path decreases, and `l2` with it, so those that
-            // do come first: the least `l2` is tried, then the next that is
-            // more.
+            // solution. Computed lazily only when warm-start selection (`own`)
+            // needs it or `face::due` triggers an active-face step, avoiding an
+            // eager O(k^3) Cholesky when coordinate descent settles on its own.
             let l2_of = |lam: f64| lam * (1.0 - self.cfg.l1_ratio);
-            let mut tried = f64::NAN;
-            let one_solution = (0..np)
-                .rev()
-                .find(|&li| {
-                    let l2 = l2_of(self.cfg.lasso_path[li]);
-                    let more = l2 != tried;
-                    tried = l2;
-                    more && face::definite(&c, k, l2)
-                })
-                .map_or(0, |li| li + 1);
+            let mut one_solution: Option<usize> = None;
             for (jj, &j) in readers.iter().enumerate() {
                 // No row of this target inside the window: no fit to report
                 // (C2). Without a window, no weight and no fit from an
@@ -1420,8 +1411,15 @@ impl Lasso {
                     // with no window, where every row is still in the fit, it
                     // starts from its own, and under one from 0, by way of
                     // the penalties 0 is near the solution at ([`walk`]).
-                    let definite = li < one_solution;
-                    let own = definite || (li == 0 && self.cfg.window.is_none());
+                    let own = if li == 0 && self.cfg.window.is_none() {
+                        true
+                    } else if self.beta.is_none() && (li > 0 || self.cfg.l1_ratio == 0.0) {
+                        false
+                    } else {
+                        let n_def = *one_solution
+                            .get_or_insert_with(|| one_solution_count(&c, k, &self.cfg));
+                        li < n_def
+                    };
                     if let Some(prev) = self.beta.as_ref().filter(|_| own) {
                         for i in 0..k {
                             // In the new scale, where that is a number: a
@@ -1449,7 +1447,7 @@ impl Lasso {
                             let l2 = l2_of(l1 / self.cfg.l1_ratio);
                             #[cfg(test)]
                             switches::walked(l1, l2);
-                            descend(
+                            descend_inner(
                                 &c,
                                 k,
                                 &d[jj],
@@ -1459,13 +1457,23 @@ impl Lasso {
                                 &mut b,
                                 self.cfg.max_iter,
                                 limit,
-                                false,
+                                Definiteness::Known(false),
                                 support,
                             );
                         }
                         support.walk = way;
                     }
-                    let converged = descend(
+                    let known = one_solution;
+                    let mut check_definite = || {
+                        let n_def = *one_solution
+                            .get_or_insert_with(|| one_solution_count(&c, k, &self.cfg));
+                        li < n_def
+                    };
+                    let definiteness = match known {
+                        Some(n_def) => Definiteness::Known(li < n_def),
+                        None => Definiteness::Lazy(&mut check_definite),
+                    };
+                    let converged = descend_inner(
                         &c,
                         k,
                         &d[jj],
@@ -1475,7 +1483,7 @@ impl Lasso {
                         &mut b,
                         self.cfg.max_iter,
                         limit,
-                        definite,
+                        definiteness,
                         support,
                     );
                     // Out of sweeps before `tol`: the fit is where the
@@ -1561,7 +1569,32 @@ impl Lasso {
 /// rather than per path point cost `lasso` 16% more instructions a row at
 /// four features on arm64. `c` is its own transpose to the bit, as
 /// `standardized` makes it.
-#[inline(never)]
+/// How many of the path's first penalties have a unique solution (`C + l2 I`
+/// definite). The path decreases, and `l2` with it, so those that do come
+/// first: the least `l2` is tried, then each distinct larger `l2`.
+fn one_solution_count(c: &[f64], k: usize, cfg: &LassoCfg) -> usize {
+    let np = cfg.n_lambdas();
+    let l2_of = |lam: f64| lam * (1.0 - cfg.l1_ratio);
+    let mut tried = f64::NAN;
+    (0..np)
+        .rev()
+        .find(|&li| {
+            let l2 = l2_of(cfg.lasso_path[li]);
+            let more = l2 != tried;
+            tried = l2;
+            more && face::definite(c, k, l2)
+        })
+        .map_or(0, |li| li + 1)
+}
+
+/// Whether `C + l2 I` is known to be definite (`Known`) or computed on demand
+/// (`Lazy`) only when `face::due` fires.
+enum Definiteness<'a> {
+    Known(bool),
+    Lazy(&'a mut dyn FnMut() -> bool),
+}
+
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 fn descend(
     c: &[f64],
@@ -1574,6 +1607,36 @@ fn descend(
     max_iter: u32,
     limit: f64,
     definite: bool,
+    support: &mut Support,
+) -> bool {
+    descend_inner(
+        c,
+        k,
+        d,
+        s,
+        (l1, l2),
+        positive,
+        b,
+        max_iter,
+        limit,
+        Definiteness::Known(definite),
+        support,
+    )
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn descend_inner(
+    c: &[f64],
+    k: usize,
+    d: &[f64],
+    s: &[f64],
+    (l1, l2): (f64, f64),
+    positive: bool,
+    b: &mut [f64],
+    max_iter: u32,
+    limit: f64,
+    mut definite: Definiteness<'_>,
     support: &mut Support,
 ) -> bool {
     debug_assert!(is_symmetric(c, k), "the sweeps read a column as a row");
@@ -1621,14 +1684,26 @@ fn descend(
             return crate::gramfit::finite(b);
         }
         since = since.map(|s| s + 1);
-        if definite && face::due(since, k, b, (before, delta), limit) {
-            if sweep >= max_iter / 4 {
-                systems = (2 * systems).min(k as u32);
+        if !matches!(definite, Definiteness::Known(false))
+            && face::due(since, k, b, (before, delta), limit)
+        {
+            let ok = match definite {
+                Definiteness::Known(d) => d,
+                Definiteness::Lazy(f) => {
+                    let d = f();
+                    definite = Definiteness::Known(d);
+                    d
+                }
+            };
+            if ok {
+                if sweep >= max_iter / 4 {
+                    systems = (2 * systems).min(k as u32);
+                }
+                #[cfg(test)]
+                switches::step(sweep, systems);
+                face::step(c, k, d, (l1, l2), positive, b, systems);
+                since = Some(0);
             }
-            #[cfg(test)]
-            switches::step(sweep, systems);
-            face::step(c, k, d, (l1, l2), positive, b, systems);
-            since = Some(0);
         }
         before = delta;
     }

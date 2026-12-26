@@ -54,12 +54,15 @@ impl EwCovModel {
                 cov: &self.cov,
                 lam: 1.0,
             });
-        if moved && let Some(first) = win.firsts.as_mut() {
-            if win.snaps.is_emptied() {
-                first.snapshot(self.cov.rows_learned());
-            }
-            if let Some(edge) = win.snaps.boundary().and_then(|(_, old)| old.rows) {
-                first.trim(edge);
+        if moved {
+            self.mahal_factor.clear();
+            if let Some(first) = win.firsts.as_mut() {
+                if win.snaps.is_emptied() {
+                    first.snapshot(self.cov.rows_learned());
+                }
+                if let Some(edge) = win.snaps.boundary().and_then(|(_, old)| old.rows) {
+                    first.trim(edge);
+                }
             }
         }
         self.settle_fit(moved);
@@ -132,6 +135,7 @@ impl EwCovModel {
             settle_held: false,
             min_weight_kish: self.min_weight_kish,
             decay_cache: crate::shrink::ExpCache::default(),
+            mahal_factor: crate::OnceCache::new(),
         })
     }
 
@@ -190,6 +194,7 @@ impl EwCovModel {
             &mut Vec::new(),
             &mut crate::window::Kept::default(),
             &mut crate::window::Kept::default(),
+            true,
         );
     }
 }
