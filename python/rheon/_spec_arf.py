@@ -302,22 +302,21 @@ def arf_classifier(
 
     .. rubric:: Notes
 
-    **State size.** Each tree takes ``max_state_bytes / n_models``, shared
-    with its background tree. Each tree reserves ``1,040`` bytes for each of
-    its two ADWIN detectors (at most ``2048`` errors in exponential buckets;
-    none at ``adwin_delta=0``). Beside them each branch holds ``20`` bytes,
-    each leaf ``35 + 4 * m + 8 * C``, and each active leaf's observers
-    ``40 * m * C + 8 * C`` for ``m`` drawn features and ``C`` classes. At the
-    cap the leaves of least promise give up their observers and stop
-    splitting, and a background tree is not started; the trees go on
-    learning their class counts and detectors.
+    **Detectors.** Only a statistically significant *rise* in a tree's error
+    triggers a warning or replacement (matching the original ARF algorithm); a
+    drop indicates the tree is converging and resets the detector without
+    discarding the tree. Setting ``adwin_delta=0`` disables both detectors and
+    their memory overhead on stationary streams.
 
-    **Detectors.** river's ARF replaces a tree on a detector cut either way,
-    so a tree whose error falls as it learns is replaced while it learns:
-    on a stationary 3-class stream in 4 features (5 runs of 20,000 rows, 10
-    trees), river's rule replaced 41 trees and erred 0.084 against 0.075
-    without detectors. Here only a rise counts, as in the authors' own
-    implementation, and the same stream replaced none.
+    **State size and cost.** Each tree takes ``max_state_bytes / n_models``,
+    shared with its background tree. Each tree reserves ``1,040`` bytes per
+    ADWIN detector (at most ``2048`` errors in exponential buckets; none at
+    ``adwin_delta=0``), ``20`` bytes per branch, ``35 + 4 * m + 8 * C`` per
+    leaf, and ``40 * m * C + 8 * C`` per active leaf's observers for ``m``
+    drawn features and ``C`` classes. At the cap, leaves of least promise drop
+    their observers and stop splitting (and no background tree starts) while
+    continuing to update class counts and detectors. Larger ``grace_period`` or
+    ``leaf_prediction="majority"`` reduces per-row cost.
     """
     if "targets" in common:
         msg = (
@@ -541,21 +540,21 @@ def arf_regressor(
 
     .. rubric:: Notes
 
-    **State size.** Each target's forest takes ``max_state_bytes /
-    n_targets``, and each tree a ``1 / n_models`` share of it, with its
-    background tree. Each tree reserves ``1,976`` bytes for each of its two
-    ADWIN detectors (none at ``adwin_delta=0``). Beside them each branch
-    holds ``20`` bytes, each leaf ``51 + 4 * m`` and its linear model, and
-    each active leaf's observers what :func:`hoeffding_tree_regressor`'s do
-    for its ``m`` drawn features. At the cap the leaves of least promise give
-    up their observers and stop splitting, and a background tree is not
-    started; the trees go on learning their leaf sums, leaf models, and
-    detectors.
+    **Detectors.** Only a statistically significant *rise* in a tree's absolute
+    error triggers a warning or replacement; a drop indicates convergence and
+    resets the detector without replacing the tree (see :func:`arf_classifier`).
+    Setting ``adwin_delta=0`` disables detectors on stationary streams.
 
-    **Detectors.** Only a rise in a tree's error counts as a change; a fall
-    is the tree converging (see :func:`arf_classifier`). On a stationary
-    linear stream in 16 features, river's rule of acting on a cut either
-    way replaced trees 268 times in 100,000 rows; here, none.
+    **State size and cost.** Each target's forest takes
+    ``max_state_bytes / n_targets``, split equally across its ``n_models``
+    trees (each sharing its budget with its background tree). Each tree
+    reserves ``1,976`` bytes per ADWIN detector (none at ``adwin_delta=0``),
+    ``20`` bytes per branch, ``51 + 4 * m`` plus its linear model per leaf, and
+    :func:`hoeffding_tree_regressor`'s observers for its ``m`` drawn features.
+    At the cap, leaves of least promise drop their observers and stop splitting
+    while continuing to update leaf sums, leaf models, and detectors. Larger
+    ``grace_period``, ``aggregation="mean"``, or ``leaf_prediction="mean"``
+    reduces per-row cost.
     """
     radius_val = None if radius == "auto" else radius
     model: dict[str, Any] = {

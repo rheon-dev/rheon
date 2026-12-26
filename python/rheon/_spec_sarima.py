@@ -77,20 +77,17 @@ def sarima(
         return a non-invertible fit because its Kalman filter does not invert
         the polynomial; the conditional recursion here does.
     ``max_se``
-        Maximum coefficient standard error required to accept the initial
-        startup fit, finite and above ``0``. Default ``0.1``; smaller values
-        wait longer for tighter startup estimates. Checks raw standard errors
-        for ARMA terms (``sigma2`` is unchecked) and, in units of the
-        innovations' standard deviation, what a prediction one slot ahead
-        reads of the level the features carry and of each feature's
-        coefficient (see Notes). Across a gap a prediction reads more of the
-        level, and nothing is promised of that. Features the rows cannot tell
-        apart stay ``not_identified``. A constant or slowly changing feature
-        needs ``1 / max_se ** 2`` rows by Kish's count, 100 at the default,
-        and a ``half_life`` holds about ``2.9 * half_life``: under 35 rows it
-        is never served at the default. Give ``max_se`` of at least
-        ``1 / (2.8 * half_life) ** 0.5`` there. A start is tried on the rows
-        its buffer holds, at most its share of ``max_state_bytes``.
+        Maximum coefficient standard error required to accept the startup fit
+        (and enforced by the running gate under decay), finite and above ``0``
+        (default ``0.1``). Smaller values wait longer for tighter estimates.
+        Checks raw standard errors for ARMA terms (``sigma2`` is unchecked) and
+        innovation-standardized level and slope errors for exogenous features
+        (see *Notes*). Collinear features remain ``not_identified``. Because a
+        constant or slowly moving feature needs roughly ``1 / max_se**2`` rows
+        by Kish's count (100 at the default) while decay holds at most
+        ``~2.885 * half_life`` rows, half-lives below ``~35`` rows require
+        raising ``max_se`` to at least ``1 / (2.8 * half_life) ** 0.5``. The
+        startup buffer holds at most its share of ``max_state_bytes``.
     ``spacing``
         Duration of one slot in clock units (a number of clock units, or a
         duration such as ``"1h"`` on a temporal clock). Steps of ``n`` slots
@@ -224,26 +221,28 @@ def sarima(
 
     .. rubric:: Notes
 
-    **Startup identification gate.** Each target buffers differenced slots
-    until Kish's effective count ``(sum w)² / sum w²`` exceeds the parameter
-    count plus ``d + s * D``, then maximizes the concentrated conditional
-    log-likelihood ``-(W / 2) ln(S / W)``. Acceptance requires convergence
-    strictly off stationarity and invertibility bounds (including
+    **Startup and running identification gate.** Each target buffers differenced
+    slots until Kish's effective count ``(sum w)² / sum w²`` exceeds the
+    parameter count plus ``d + s * D``, then maximizes the concentrated
+    conditional log-likelihood ``-(W / 2) ln(S / W)``. Acceptance requires
+    convergence strictly off stationarity and invertibility bounds (including
     ``|par| + 2 se < 1`` for one-coefficient factors), every coefficient
     standard error at most ``max_se``, and a chi-squared(2) likelihood-ratio
     test at spent level ``0.001 / (j * (j + 1))`` on try ``j`` confirming that
-    each AR/MA pair does not cancel (such as ``(1, 0, 1)`` on white noise).
-    Standardized feature checks reject collinear exogenous columns (at
-    correlation ``0.99995``, polynomial SE hit ``0.044`` while feature SE
-    remained ``3.7``). Rejected startups retry whenever Kish's count grows by
-    50%; once accepted, the buffer replays into the online filter and is freed.
+    no AR/MA pair cancels (such as ``(1, 0, 1)`` on white noise). Rejected
+    startups retry whenever Kish's count grows by 50%; once accepted, the
+    buffer replays into the online filter and is freed. Under decay, the gate
+    also runs on every post-startup row using the decayed Kish count,
+    withholding targets whose factor hits a bound (``on_bound``), exceeds
+    ``max_se``, or fails the Wald form of the canceling-pair test
+    (``not_identified``) while continuing to step (the ``|par| + 2 se < 1``
+    startup margin is omitted once projected online).
 
     **Features and the level.** With ``n`` Kish's count, ``C`` the
-    coefficients' covariance over ``sigma2``, ``H`` the information a row
-    gives (``C = H^-1 / n``), ``m`` and ``r`` the differenced features' means
-    and root mean squares, and ``g = |A(1) / C(1)|`` the share of a level that
-    the two polynomials' filter passes to a prediction (``0.2`` for an
-    autoregression of ``0.8``), each feature's ``Q`` and the level are held to
+    coefficients' covariance over ``sigma2``, ``H`` the per-row information
+    (``C = H^-1 / n``), ``m`` and ``r`` the differenced features' means and
+    root mean squares, and ``g = |A(1) / C(1)|`` the level pass-through of the
+    ARMA filter, each feature's error ``Q`` and the level are held to
     ``max_se``:
 
     .. code-block:: text
@@ -255,79 +254,41 @@ def sarima(
         Q^2      = max(0, Y^2 - l) + min(l, 1 / n)
         level    = min(g lambda, 1 / sqrt(n))
 
-    ``r_i^2 C_ii`` is the error on a row where the feature alone moves by its
-    own size. ``Y`` leaves out the level's own error, once, and ``l`` is what
-    the feature's rows leave of its coefficient, read no larger than the
-    prediction reads it. What is left is what the other features add, held in
-    full: two features that are nearly equal, or one that is nearly constant
-    beside a constant, are predicted well until one of them moves alone, and
-    are then off by hundreds of innovations. A fit that passes is off by at
-    most ``lambda + 2 (l + max_se^2)^(1/2)`` innovations on such a row. A feature
-    is read by its distance from 0, so one whose mean is many deviations
-    away waits longer beside a constant (with a mean of 5 deviations, to row
-    1,065, and of 29, past row 8,000, at an autoregression of 0.8): subtract
-    its mean.
+    Passing guarantees at most ``lambda + 2 (l + max_se^2)^(1/2)`` innovations
+    of error when one feature moves alone, rejecting collinear features or
+    nearly constant columns beside an intercept. Because features are measured
+    from zero, subtract large means from exogenous features to avoid prolonged
+    startup waits beside a constant column.
 
-    **Reference parity and outliers.** Across five specs and eight seeds at
-    10,000 rows, default ``max_se=0.1`` kept final parameters within ``0.4``
-    statsmodels ``SARIMAX.fit`` standard errors (versus ``4.5`` to ``8`` off at
-    ``0.15``–``0.2`` on near-canceling seasons). Online predictions use the
-    conditional recursion so state stays linear in ``s``; passing ``params``
-    runs the exact Kalman filter instead. Because ``sarima`` has no bounded
-    loss, clean gross outliers before the bank: without a decay a single
-    ``100``-sigma spike on an ARMA(1, 1) can flip the autoregressive sign for
-    thousands of rows (under a decay it leaves at the decay's rate).
+    **Decay and regime shifts.** Under ``half_life`` or ``lam``, estimation
+    tracks the decayed conditional likelihood ``sum_t w_t f(age_t) e_t**2``.
+    At unit weights, Kish's count approaches ``2.885 * half_life``, ``V``
+    approaches ``half_life / ln 2``, and the step gain approaches
+    ``ln 2 / half_life``; half-lives too short to meet ``max_se`` stay
+    withheld. Stepping directly in natural coordinates avoids boundary
+    overshoots, leaving ``par`` unchanged (while stepping ``R`` and ``sigma2``)
+    if a candidate leaves the invertible or stationary region. If decayed
+    weight (including the current row) drops below ``n * w`` after a long gap,
+    that target re-enters startup. After an abrupt parameter jump, the online
+    recursion lags an exact weighted batch refit for several half-lives while
+    staying accurate in one-step prediction.
 
-    **Decay.** Under ``half_life`` (or ``lam``) the estimate is that of the
-    decayed conditional likelihood ``sum_t w_t f(age_t) e_t**2``. The start
-    buffers its slots at their decayed weights and fits them as an undecayed
-    start fits its slots, under the same gate; Kish's count tends to about
-    ``2.885 * half_life`` rows at unit weights, so a half-life too short for
-    the standard errors to pass ``max_se`` never starts. Once started, ``V``
-    tends to ``half_life / ln 2`` rows and the gain to
-    ``ln 2 / half_life``. The region is every moving-average factor
-    invertible (the filters ``1 / C(B)`` the gradient runs through diverge
-    outside it) and every autoregressive one stationary where
-    ``enforce_stationarity`` is on; a step that would leave it is not taken
-    (its parameters stay; ``R`` and ``sigma2`` step). Both undecayed and
-    decayed runs step in the parameters' own coordinates so boundary stretching
-    of the unconstrained startup transforms cannot overshoot the region. A
-    started target whose decayed
-    weight, the row's own included, falls under ``n`` times the row's weight
-    (``n`` the parameters stepped; after a gap of many half-lives) holds too
-    little evidence to determine its step, and goes back to its start.
+    **Reference parity, outliers, and clock breaks.** Passing ``params`` runs
+    the exact stationary Kalman filter; online estimation uses the conditional
+    recursion so memory stays linear in ``s`` while matching statsmodels
+    ``SARIMAX.fit`` closely without decay. Because ``sarima`` uses squared
+    loss, clean extreme spikes upstream (without decay, a single gross outlier
+    can distort ARMA estimates for thousands of rows). Session changes or gaps
+    past ``gap_cap`` reset differencing and lag buffers while preserving fitted
+    parameters.
 
-    **The running gate.** Under a decay the evidence can shrink after the
-    start: after a gap the rows that follow are fitted from a handful, and a
-    series that turns to white noise lets a factor pair walk the ridge where
-    it cancels. So before every report the start's checks are read again at
-    the running fit with Kish's count of the decayed weights: a factor on its
-    bound (``on_bound``), a standard error past ``max_se`` and a factor pair
-    the evidence does not support, by the Wald form of the start's
-    likelihood-ratio test (``not_identified``). A failing target is withheld
-    while its steps go on. The start's check of a one-coefficient factor
-    within two standard errors of its bound is not read again, since the
-    step's projection holds the run inside: an AR(1) at 0.99 is withheld
-    ``on_bound`` on 0.2% of rows at a half-life of 250 and none at 1,000.
-
-    **After a change.** The recursion is not the decayed likelihood's exact
-    maximum for some half-lives after an abrupt change: an ARMA(1, 1) moved
-    from ``(0.5, 0.4)`` to ``(-0.3, 0.6)`` under a half-life of 300 sat 0.5,
-    1.2, 1.4, 2.9 and 1.3 of the exact fit's standard errors from it at 0.5,
-    1, 2, 4 and 8 half-lives after, its predictions as good as the exact
-    fit's. A path through a ridge where a factor pair cancels sat 8 to 38
-    standard errors off at two half-lives and within 1.3 at eight.
-
-    **Clock breaks and state sizing.** Session changes or gaps past ``gap_cap``
-    reset the differencing and lag buffers while keeping fitted parameters.
-    Before startup, each buffered slot takes ``9 * (2 + k)`` bytes for ``k``
-    features (oldest slots roll off at the cap); after startup, each target
-    holds ``9 * (n + 2 + n² + L * (6 + 2 * k))`` bytes with
-    ``n = k + p + q + P + Q`` and ``L = max(p + s * P, q + s * Q, 1)``. A
-    decay adds its setting (25 bytes for a half-life); each target, while it
-    buffers, a forward scale (17 bytes), and once started ``V2`` (12 bytes)
-    and each feature's decayed mean and mean square (18 bytes a feature, and
-    4 for the list).
+    **State sizing.** Before startup, each buffered slot takes ``9 * (2 + k)``
+    bytes for ``k`` features (oldest slots roll off at ``max_state_bytes``).
+    After startup, each target holds
+    ``9 * (n + 2 + n² + L * (6 + 2 * k))`` bytes with
+    ``n = k + p + q + P + Q`` and ``L = max(p + s * P, q + s * Q, 1)``. Decay
+    adds 25 bytes for the setting plus 17 bytes per buffering target, or
+    ``12 + 18 * k + 4`` bytes per started target.
     """
     model: dict[str, Any] = {
         "type": "sarima",

@@ -206,32 +206,9 @@ def sgt_classifier(
                 V = s^2 sum_j sum_j(w^2) (v_j - v0)^2 / W^2
                 s^2 = sum(w^2 ((g + v0 h) - its side's mean)^2) / (sum(w^2) (1 - 2/n))
 
-    ``W``, the means and ``n`` of a cut are those of the rows in the bins.
-    ``d`` is the slope of a row's loss at the start of the change under test.
-
-    A cut has two tests because each fails alone on a side of few rows. The
-    first takes each row's own squared deviation, so it is right whether or
-    not a weight or a side tells of a row's noise, but few rows that happen to
-    be alike look certain. The second takes the scatter of both sides as one,
-    so few rows that are the noisier look certain. The leaf's step has only the
-    first, so a leaf whose rows are so far all alike moves to near their mean.
-
-    A step of the leaf's value moves both sides of a cut alike, so the bins
-    outlast it: their gradients are moved to the new value (``g`` by the
-    change of ``p``; under a softmax by ``v0 h``, the change to first order in
-    the leaf's own logit alone). They start again only where the rows since the
-    last test differ in mean gradient from the leaf's earlier ones, at ``delta``
-    by both Welch's test and the two-sample test of equal variances.
-
-    Two of these rules are not the published algorithm's. It tests a split
-    against leaving the leaf as it is, so once the leaf's value is
-    significantly off, a cut that adds nothing passes. And it tests the change
-    of loss, whose mean is half its slope's at a fitted step, so it asks for
-    twice the ``t`` that ``delta`` names. A constant factor on the weights
-    changes no output.
-
-    A prediction is the sum of the step values on the row's path from
-    ``init_pred``, as a logit.
+    ``W``, the means, and ``n`` of a cut are read from the bins, and ``d`` is
+    the slope of a row's loss at the start of the candidate update. Predictions
+    sum the step values along the row's root-to-leaf path from ``init_pred``.
 
     .. rubric:: Examples
 
@@ -268,11 +245,25 @@ def sgt_classifier(
 
     .. rubric:: Notes
 
-    **State size.** The trees share ``max_state_bytes`` (one tree for two
-    classes, ``C`` for more). Each active leaf keeps, for each feature, at
-    most ``max_bins`` bins of gradient and Hessian statistics. At the cap
-    the leaves of least promise give up their bins and stop splitting, and
-    go on moving their values.
+    **Split tests and bin retention.** Candidate cuts require both the
+    per-row variance F-test and the pooled-variance F-test (guarding small
+    sides against either artificially tight or unusually noisy clusters),
+    whereas a leaf step uses only the per-row test. Unlike the published SGT
+    rule—which tests a split against an unupdated leaf and tests raw loss
+    change rather than its slope—testing against the updated leaf value ``v0``
+    prevents spurious splits when only the leaf mean is off, and testing the
+    loss slope calibrates the ``t``-statistic to ``delta``. Because a leaf step
+    shifts both sides of a cut alike, feature bins are adjusted in place and
+    retained across leaf updates, resetting only if Welch's test and the
+    equal-variance test at ``delta`` show a gradient shift. Uniform weight
+    rescaling leaves outputs unchanged.
+
+    **State size and cost.** The trees share ``max_state_bytes`` (one tree for
+    two classes, ``C`` for more). Each active leaf keeps up to ``max_bins``
+    gradient/Hessian bins per feature; at the cap, leaves of least promise drop
+    their bins and stop splitting while continuing to update their values.
+    Raising ``grace_period`` or lowering ``max_bins`` reduces per-row split
+    work.
     """
     if "targets" in common:
         msg = (
@@ -436,36 +427,12 @@ def sgt_regressor(
                 V = s^2 sum_j sum_j(w^2) (v_j - v0)^2 / W^2
                 s^2 = sum(w^2 (g - its side's mean)^2) / (sum(w^2) (1 - 2/n))
 
-    ``W``, the means and ``n`` of a cut are those of the rows in the bins.
-    ``d`` is the slope of a row's loss at the start of the change under test. At
-    unit weights the leaf's test is the ``t`` test that its mean error is 0, and
-    the second test of a cut the two-sample ``t`` test of its sides' errors.
-
-    A cut has two tests because each fails alone on a side of few rows. The
-    first takes each row's own squared deviation, so it is right whether or
-    not a weight or a side tells of a row's noise, but few rows that happen to
-    be alike look certain. The second takes the scatter of both sides as one,
-    so few rows that are the noisier look certain. The leaf's step has only the
-    first, so a leaf whose rows are so far all alike moves to near their mean.
-
-    A step of the leaf's value moves both sides of a cut alike, so the bins
-    outlast it, every gradient in them moved by ``v0``. They start again only
-    where the rows since the last test differ in mean error from the leaf's
-    earlier ones, at ``delta`` by both Welch's test and the two-sample test of
-    equal variances.
-
-    Two of these rules are not the published algorithm's. It tests a split
-    against leaving the leaf as it is, so once the leaf's value is
-    significantly off, a cut that adds nothing passes. And it tests the change
-    of loss, whose mean is half its slope's at a fitted step, so it asks for
-    twice the ``t`` that ``delta`` names.
-
-    A constant factor on the weights changes no output. A factor on a target,
-    or a shift of it, carries to that target's predictions and changes no
-    split (a shift needs ``init_pred`` left out).
-
-    A prediction is the sum of the step values on the row's path from the
-    root's starting prediction.
+    ``W``, the means, and ``n`` of a cut are read from the bins, and ``d`` is
+    the slope of a row's loss at the start of the candidate update (at unit
+    weights, the leaf test is a one-sample ``t``-test on mean error and the
+    pooled cut test is a two-sample ``t``-test across sides). Predictions sum
+    the step values along the row's root-to-leaf path from ``init_pred`` (or
+    the root mean).
 
     .. rubric:: Examples
 
@@ -501,10 +468,21 @@ def sgt_regressor(
 
     .. rubric:: Notes
 
-    **State size.** Each target's tree takes ``max_state_bytes / n_targets``.
-    Each active leaf keeps, for each feature, at most ``max_bins`` bins of
-    gradient and Hessian statistics. At the cap the leaves of least promise
-    give up their bins and stop splitting, and go on moving their values.
+    **Split tests, bin retention, and invariance.** Candidate cuts require both
+    the per-row and pooled-variance F-tests against the updated leaf value
+    ``v0``, avoiding spurious splits when only the leaf mean is off and
+    calibrating the ``t``-statistic to ``delta`` (see :func:`sgt_classifier`).
+    Feature bins shift by ``v0`` and persist across leaf updates, resetting
+    only when Welch's test and the equal-variance test at ``delta`` detect a
+    gradient shift. Uniform weight rescaling changes no output; scaling a
+    target (or shifting it when ``init_pred=None``) shifts predictions
+    equivariantly without changing splits.
+
+    **State size and cost.** Each target's tree takes
+    ``max_state_bytes / n_targets``. Each active leaf keeps up to ``max_bins``
+    bins per feature; at the cap, leaves of least promise drop their bins and
+    stop splitting while continuing to update their values. Raising
+    ``grace_period`` or lowering ``max_bins`` reduces per-row split work.
     """
     model: dict[str, Any] = {
         "type": "sgt_regressor",

@@ -413,14 +413,13 @@ def hmm(
     (Kulhavy and Zarrop 1993) prevents an absent state's covariance from
     collapsing onto its first returning row. Under ``"full"``, ``Psi`` is the
     pooled within-state covariance ``diag(sqrt(psi)) * R * diag(sqrt(psi))``
-    (Friedman's regularized discriminant analysis), keeping shared correlations
-    that a diagonal target shrinks away (0.93 vs 0.51 accuracy on 8 correlated
-    features at ``half_life=30``). The pooled scale ``psi`` and correlation ``R``
-    track Huber-winsorized deviations (clip ``c = 5.646``, consistency factor
-    ``kappa = 0.96862``) at ten times the model half-life, with
+    (Friedman's regularized discriminant analysis), preserving shared
+    correlations that a diagonal target would shrink away. The pooled scale
+    ``psi`` and correlation ``R`` track Huber-winsorized deviations (clip
+    ``c = 5.646``, consistency factor ``kappa = 0.96862``) at ten times the
+    model half-life, with
     ``R_ij = (V / (V + P0)) * S_ij / sqrt(psi_i * psi_j)`` keeping ``R``
-    positive definite. A single ``(1000, 1000)`` outlier moved clipped ``psi``
-    to ``0.95`` versus ``500`` unclipped.
+    positive definite and insulating ``psi`` from isolated outliers.
 
     With supplied ``means`` and ``covs``, each state forgets toward its own
     rescaled matrix ``diag(sqrt(psi)) * G_l * diag(sqrt(psi))`` (unless every
@@ -434,34 +433,26 @@ def hmm(
     Cholesky factor ``s * L * L'`` and steps via ``O(d**2)`` plane rotations
     instead of ``O(d**3)`` refactorization, refitting every ``~0.135 * h`` rows
     whenever any cached prior variance drifts past ``1/16`` or cumulative
-    ``w / V`` reaches ``1/64``. On arm64 with two states (13 to 32 features),
-    this takes ``0.57x`` to ``0.83x`` the exact form's runtime at
-    ``half_life >= 500`` and ``1.12x`` to ``1.26x`` at ``half_life = 20``. Below
-    13 features, exact factorization is faster and always used.
+    ``w / V`` reaches ``1/64``. Below 13 features, exact factorization is
+    faster and always used.
 
     **Smoother ring memory.** Under ``smooth_lag``, each group's ring holds
     ``8 * k * (2 * lag + 2) + 16 * lag`` bytes (plus ``8 * k**2 * lag`` under
     ``tvtp_coef``). Under ``smooth_span``, each buffered row takes
-    ``16 * k + 40`` bytes (plus ``8 * k**2`` under ``tvtp_coef``), fitting about
-    2,977 three-state rows under the default ``256 KiB`` cap.
+    ``16 * k + 40`` bytes (plus ``8 * k**2`` under ``tvtp_coef``).
 
-    **Transition prior pull and zero prior.** Because learned counts come from
-    filtered joints read through the matrix being learned, ``transition_prior``
-    pulls harder than raw pseudo-counts suggest (at ``10.0``, 4,000 rows left
-    the matrix ``0.088`` from truth at the 95th percentile vs ``0.035`` at the
-    default ``1.0``), while remaining consistent as rows grow. Under
-    ``transition_prior=0``, an unfavored initial state can starve permanently (7
-    of 50 seeds vs 0 of 50 at ``>= 0.1``).
-
-    **Seeding, outliers, and covariance-only regimes.** Held warm-up rows age
-    with ``weight_sum``; rare regimes absent from warm-up get no state (worst
-    accuracy across 50 seeds of 3 regimes rose from ``0.46`` at 50 warm-up rows
-    to ``0.95`` at 1,000). A single extreme row can still capture one state's
-    mean even though winsorizing protects the shared prior; clip features before
-    the bank or pass fixed states with ``learn=False``. Zero-mean regimes
-    differing only in covariance cannot be separated by k-means seeding (55%
-    accuracy seeded vs 98% with supplied ``covs``); pass ``means`` and ``covs``
-    or add a location-shifting feature.
+    **Transition prior, seeding, outliers, and covariance-only regimes.**
+    Because learned counts come from filtered joints read through ``Pi``
+    itself, large ``transition_prior`` values pull harder than raw
+    pseudo-counts suggest (while remaining consistent as rows grow), whereas
+    ``transition_prior=0`` risks permanently starving an unfavored initial
+    state. Held warm-up rows age with ``weight_sum``, so rare regimes absent
+    from warm-up receive no state. A single extreme row can still capture a
+    state's mean even though winsorizing protects the shared prior; clip
+    extreme outliers upstream or pass fixed states with ``learn=False``.
+    Zero-mean regimes differing only in covariance cannot be separated by
+    k-means seeding; pass ``means`` and ``covs`` or include a location-shifting
+    feature.
     """
     regression = target is not None
     model: dict[str, Any] = {
@@ -847,11 +838,12 @@ def rcov(
     ``0`` counts as absent, so the next return is read as covering its step too.
 
     **Clipping at each row.** ``"lag1"``'s matrix can have negative eigenvalues,
-    often so with many features and a short bandwidth. Clipping them brings the
-    matrix as a whole nearer the truth and raises the variances: in simulations
-    of 20 features with price noise by 19% at a bandwidth of 10 steps, by 1 to 4%
-    at 100 and by nothing at 1000. With many features, prefer a long bandwidth or
-    ``"plain"``.
+    especially with many features and a short bandwidth. Clipping them
+    (``psd=True``) improves the matrix as a whole while biasing diagonal
+    variances upward when bandwidth is short relative to dimension; with many
+    features, prefer a longer ``spot_bandwidth``, ``spot_kind="plain"``, or
+    ``psd=False`` if unbiased diagonals matter more than positive
+    semi-definiteness.
     """
     model: dict[str, Any] = {
         "type": "rcov",

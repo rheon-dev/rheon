@@ -256,13 +256,15 @@ def knn_regressor(
 
     .. rubric:: Notes
 
-    **Cost and memory.** A row scans the window, ``O(W p)`` for ``W`` rows of
-    ``p`` features, its scales' two passes included, and selects each
-    target's neighbors in ``O(W)``; the RBF adds a dense solve of
-    ``n_neighbors`` plus its polynomial terms. The state is the window's
-    rows, ``8 (p + t + 1)`` bytes each for ``t`` targets, and a 32-byte stamp
-    each under ``window_size``: a window of 2,000 rows of 10 features and one
-    target holds 192 KB, 256 KB under ``window_size``.
+    **Cost and memory.** Each row scans the ``W`` window rows in ``O(W p)``
+    time (including two passes for window standard deviations when
+    ``scale=None``; passing explicit ``scale=[...]`` avoids those passes) and
+    selects each target's neighbors in ``O(W)``. Default ``aggregation="mean"``
+    averages neighbors in ``O(n_neighbors)``, whereas ``aggregation="rbf"``
+    adds a dense ``O((n_neighbors + m)^3)`` solve for the ``m`` polynomial
+    terms. State stores ``8 (p + t + 1)`` bytes per window row for ``t``
+    targets, plus 32 bytes per row for timestamps under ``window_size`` (192 KB
+    or 256 KB for 2,000 rows, 10 features, and 1 target).
     """
     model: dict[str, Any] = {
         "type": "knn_regressor",

@@ -2480,15 +2480,15 @@ class ModelBank:
             ``refit_budget`` or buffer age limits (``huber``, ``quantile``,
             ``sgd(loss="huber")``, and binned ``marginal``).
         ``refit_at_room``
-            Targets whose adaptive refit (``glm``, ``expectile``) filled the
-            room ``max_state_bytes`` gives it while its one-pass fit was
-            still more than a quarter of a standard error from the batch fit
-            of the same rows, as where the rows' order tells of their
-            targets or the room holds few rows a coefficient. It then keeps
-            the room and freezes its oldest rows until the two agree, or,
-            under a ``half_life``, until the rows of its last try have faded
-            to 7.5% of their weight (under ``glm``'s inverse and power links
-            it ends the refit there). Said once by a ``ReadinessWarning``.
+            Targets whose adaptive refit (``glm``, ``expectile``,
+            ``multinomial``, ``ordinal``, ``tobit``) filled ``max_state_bytes``
+            while the one-pass fit still differed by more than ``0.25`` SE from
+            the batch fit of the same rows. The model keeps the buffer cap and
+            freezes its oldest rows into quadratic sums until the two agree
+            (or, under ``half_life``, until prior try rows fade to 7.5% of
+            their weight; under ``glm``'s ``"inverse"``, ``"power"``,
+            ``"identity"``, and ``"sqrt"`` links, refitting ends there). Emits
+            one :class:`~rheon.ReadinessWarning`.
         ``labels_missing``, ``labels_dropped``, ``labels_outside_window``
             Under ``label_clock``: non-skipped rows with null ``label_clock``,
             held rows evicted by ``held_overflow="drop_oldest"`` or resets,
@@ -2513,10 +2513,14 @@ class ModelBank:
             which learn nothing and so close nothing, counted as
             ``groups_closed_idle`` is. Null on other specs.
         ``n_replaced``
-            The trees an ``arf_classifier`` or ``arf_regressor`` replaced on a
-            drift, and the subtrees a ``hat_classifier`` or ``hat_regressor``
-            replaced by their alternates, since the group began, over its
-            targets. Null on other specs.
+            Cumulative trees, subtrees, or ensemble members replaced on drift
+            since the group began (summed across targets): trees in
+            ``arf_classifier`` / ``arf_regressor``, subtrees swapped in by
+            alternates in ``hat_classifier`` / ``hat_regressor`` and in
+            ``hoeffding_tree_classifier`` / ``hoeffding_tree_regressor`` with
+            ``alternate_share``, and members replaced in
+            ``online_bagging_classifier``, ``online_bagging_regressor``, and
+            ``online_boosting_classifier``. Null on other specs.
         ``n_dropped``
             The rules an ``amrules`` dropped on a drift since the group
             began, the default rule among them, over its targets.

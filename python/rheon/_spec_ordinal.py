@@ -62,63 +62,46 @@ def ordinal(
         (the standard normal) or ``"cloglog"`` (``1 - exp(-exp(u))``, the
         proportional-hazards model of grouped survival times).
     ``ridge``
-        The prior's strength ``R``, above ``0`` (default ``1``), in rows of
-        the weights' own size (``1`` at unit weights). It keeps the fit
-        finite where a class is empty or the classes separate, in two parts.
-        Each class is topped up to ``R/C`` rows of its own at the features'
-        mean (``C`` the classes), so a class the rows hold at that weight
-        gets none, and one no row has taken gets ``R/C`` of a row, its share
-        that rather than a threshold at infinity. A ridge of ``R`` rows holds
-        the slopes in units of each feature's spread; it ages with the rows
-        once the start has ended, as a row learned then does. Beside a class
-        no row has taken, a ridge of about ``1e-9`` or less can leave the
-        start's batch fit unable to converge, and under ``"cloglog"`` one of
-        about ``0.01`` or less withholds most rows where that class is the
-        top one. Without a
-        half-life the ridge fades beside the rows' weight; under one both
-        parts fade where the classes are all present.
+        Prior strength ``R > 0`` (default ``1.0``), measured in rows of the
+        weights' own scale (``1`` at unit weights). Each class is topped up to
+        ``R / C`` pseudo-rows at the feature mean (preventing infinite
+        thresholds on unseen classes), and a slope ridge of ``R`` rows in each
+        feature's spread units ages with the stream once the start ends. Very
+        small values (``<= 1e-9`` with an unseen class, or ``<= 0.01`` under
+        ``"cloglog"`` when the top class is unseen) can stall batch convergence
+        or withhold most rows. Without decay the ridge fades beside the
+        accumulated weight; under decay both parts fade where every class is
+        present.
     ``offset``
-        Column added to each row's linear index, ``eta = x' beta +
-        offset``, with its coefficient held at ``1``: a known shift of the
-        row along the latent scale. Read as a feature is: a null skips the
-        row. Defaults to ``None``.
+        Column added to each row's linear index ``eta = x' beta + offset`` with
+        coefficient fixed at ``1``. Read as a feature: a null skips the row.
+        Defaults to ``None``.
     ``max_state_bytes``
-        Per-group cap in bytes on the buffer of first rows the start holds
-        (default ``262_144``, 256 KB; at most the bank's
-        ``max_total_bytes``). Refused when it holds fewer rows than the
-        start's first try reads beside the sums that stand for the rows it
-        frees. A start that fills it keeps it, freeing its oldest rows, for
-        as long as it runs: with no half-life, on a stream where the
-        one-pass fit never comes within a quarter of a standard error of
-        the batch fit, for the stream's life.
+        Per-group byte cap on the start buffer (default ``262_144``, 256 KB;
+        at most the bank's ``max_total_bytes``). Refused when too small for the
+        start's first batch fit beside the frozen-row summary. If the start
+        fills it, older rows are frozen into a quadratic summary and freed to
+        stay within the cap.
     ``max_se``
-        The gate's limit (default ``1``): a row is served where its
+        Serving-gate limit ``> 0`` (default ``1.0``): a row is served when its
         probabilities' expected excess log loss is at most ``max_se**2 / 8``
-        nats, what two classes at even odds have when their log-odds'
-        standard error is ``max_se`` (see the update equation). Above ``0``;
-        ``float("inf")`` serves every row of a fit. It is one tolerance
-        whatever the number of classes, and the loss adds over them, so with
-        more classes each must be surer, and a larger ``max_se`` serves more
-        rows. ``coef`` has a stricter test of its own.
+        nats, matching two even-odds classes whose log-odds standard error is
+        ``max_se`` (see *Update equation*). Pass ``float("inf")`` to serve
+        every row once a fit exists. Because excess log loss sums across
+        classes, more classes or a short ``half_life`` require a larger
+        ``max_se`` to serve the same share of rows. ``coef`` uses its own
+        share-level check.
     ``se_gate``
-        What the gate holds to ``max_se**2 / 8``, by :func:`glm`'s two words:
-        ``"log_odds"`` (the default) the row's expected excess log loss and
-        the same with each class at its share of the stream, so a row the
-        features place sharply is withheld while its log-odds are unsure;
-        ``"probability"`` the row's alone, which serves it. ``"probability"``
-        serves many such rows wrongly for about one half-life after a signal
-        dies: at 4 classes, 2 features and a half-life of 20 rows, with steep
-        slopes that dropped to 0, 3 in 10 of the next 20 rows, at 2.2 nats. It
-        also serves some rows far out along a direction the learned rows
-        barely place, confidently and wrongly: at 3 classes and the same
-        half-life, 0.5% of rows 10 standard deviations out across the slope,
-        at 4.1 nats, and 7.1% at 40, at 14.0, where the default serves none.
-        The probabilities emitted are the same under both.
-        ``"log_odds"`` holds the error on the link's own scale, so under
-        ``"probit"`` and ``"cloglog"`` a class deep in a tail has log-odds
-        less sure than the gate reads: under ``"cloglog"``, where a cut value
-        is known to 0.03, a class at a probability of ``1e-16`` is known to a
-        factor of 3.
+        Which variance criterion the gate holds to ``max_se**2 / 8``, using
+        :func:`glm`'s two modes: ``"log_odds"`` (default) enforces both the
+        row's expected excess log loss and the stream-share criterion on the
+        link's scale, withholding sharp rows while their log-odds are
+        uncertain; ``"probability"`` checks the row criterion alone, serving
+        sharp rows earlier at the risk of overconfident errors after a signal
+        drops or far along poorly identified feature directions. Emitted
+        probabilities are identical under both modes; under ``"probit"`` and
+        ``"cloglog"``, extreme-tail probabilities remain more sensitive to cut
+        uncertainty than the link-scale gate alone reflects.
 
     .. rubric:: Output
 
@@ -200,53 +183,18 @@ def ordinal(
         G     <- lambda G + w I_r(phi)
         phi   <- phi + t (G + P)^{-1} g
 
-    A gap between thresholds that the step opens moves by the step itself,
-    and one it closes shrinks by ``exp(step / gap)``, so the thresholds stay
-    ordered. ``t`` in ``(0, 1]`` is the scale along the step that maximizes
-    the row's own log-likelihood and the prior, each read exactly, beside
-    the past rows' quadratic: ``1`` wherever the full step does not
-    overshoot. A row's score grows without bound as its class lies further
-    in a tail under ``"probit"`` and ``"cloglog"``. It is one pass, so under
-    a short half-life it is near that maximum and not at it: at 4 classes and
-    10 features its excess log loss was 0.31 nats against a batch fit's 0.23
-    at a half-life of 5 rows, and 0.091 against 0.098 at 20.
+    A threshold gap that the step widens moves directly, while one it narrows
+    shrinks by ``exp(step / gap)``, preserving strict ordering. ``t`` in
+    ``(0, 1]`` maximizes the row's exact log-likelihood and prior beside the
+    past rows' quadratic (``1`` whenever the full step does not overshoot).
 
-    The start holds its first rows and fits them in a batch (Newton's method
-    with step halving) at each doubling of their count. It ends once the
-    rows determine the fit: every threshold's level is placed to a quarter
-    of a standard error, no row decides the fit (each row's leverage, and
-    the prior's share of the information, at most ``1/16``), and the
-    one-row-at-a-time fit replayed over the same rows lies within a quarter
-    of a standard error of the batch fit. Under a half-life it ends too
-    where the rows of its last try have faded to 7.5% of their weight, as
-    more rows then add nothing. These rules end the start; they do not
-    decide what is served. Where the learned rows,
-    decayed by a clock gap or a stretch of null labels, weigh less than one
-    row of their own and less than the row about to be learned, the fit
-    starts again as a new stream does; that row's prediction is the held
-    fit's. So does a fit that gives a listed class no probability at the
-    features' mean in floating point, which no row can move (the
-    ``"cloglog"`` upper tail at half-lives of a few rows). A start
-    that fills ``max_state_bytes`` before its replay passes keeps the room:
-    its oldest rows are frozen as the quadratic their log-likelihood has at
-    the batch fit of their time, and freed, until a later try's replay
-    passes; it is counted in ``ModelBank.summary()``'s ``refit_at_room``.
-
-    **What is served.** From the first batch fit a row's probabilities are
-    served where the log loss they are expected to add, in nats, over the
-    true ones' is at most ``max_se**2 / 8``: what two classes at even odds
-    lose when their log-odds have a standard error of ``max_se``. The cut values
-    ``theta_j - eta`` have at the row the covariance ``V``, read from
-    ``(G + P)^{-1}`` as :func:`glm` reads its index's variance, and each
-    pair of classes' log-odds the variance ``s_ab^2 = (g_a - g_b)' V (g_a -
-    g_b)``, ``g_c`` the gradient of ``ln p_c`` over the cut values.
-    ``u_ab^2`` is ``s_ab^2`` under ``"logit"``. The other links' factor ``f /
-    (F (1 - F))`` in ``g_c`` grows without bound in a tail, so ``u_ab^2``
-    reads it at the stream's cumulative shares, ``F = pi_1 + ... + pi_j``,
-    and not at the row.
-    With ``pi_c`` the class's
-    share of the learned weight, each class held to the prior's ``R m / C``
-    at least:
+    From the first batch fit onward, the cut values ``theta_j - eta`` have
+    covariance ``V`` from ``(G + P)^{-1}``, giving pairwise log-odds variance
+    ``s_ab^2 = (g_a - g_b)' V (g_a - g_b)`` where ``g_c`` is the gradient of
+    ``ln p_c`` with respect to the cuts (with threshold-only part ``v_ab``).
+    For ``"logit"``, ``u_ab^2 = s_ab^2``; for ``"probit"`` and ``"cloglog"``,
+    ``u_ab^2`` evaluates ``f / (F (1 - F))`` at the cumulative stream shares
+    ``pi_1 + ... + pi_j`` (each class floored at ``R m / C``):
 
     .. code-block:: text
 
@@ -257,28 +205,10 @@ def ordinal(
         E_share = sum_{a<b} pi_a pi_b u_ab^2 / 2
         serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "log_odds")
 
-    ``p_a p_b`` alone would be the pair's weight if the fitted probabilities
-    were right. A thin fit's are overconfident exactly where its error is
-    largest, so ``r`` reads the weight one standard error nearer to even
-    odds. A class known from its count to be rare would then read as a likely
-    one. A count places a class's level, so ``c`` holds the weight of
-    ``v_ab``, the part of ``s_ab^2`` the thresholds have were the slopes
-    known, to the class's share. It says nothing of the slopes, along which a
-    rare class can be the likely one, so their part keeps ``r``. A row that
-    departs from a feature that has not moved over the learned rows is
-    withheld.
-
-    **Where the reading is low.** The expected loss is read from the fit, so
-    it can be under the true one, and then a row past the limit is served. At
-    two classes a rare class alone places the slope, and a fit that has not
-    yet seen it admits too little error: with one class 1% of the rows, a
-    slope of 1.5 on one of 2 features and a half-life of 100 rows, 48% of
-    rows are served where that class's true probability is 0.18, at 0.27
-    nats against the limit's 0.125 (on 10 features 44%, at 0.31), and 1.2%
-    where it is 0.50, at 2.2 nats. With more classes the common ones place
-    the slope: at 4, the top one 0.5% of the rows, the same rows are served
-    within the limit. A larger ``max_se`` serves more of the rows a short
-    half-life withholds.
+    Evaluating ``r`` one standard error closer to even odds guards thin,
+    overconfident fits while ``c`` caps the threshold-only part at the stream's
+    class shares. A row departing from a feature that has not varied over the
+    learned rows is withheld.
 
     .. rubric:: Examples
 
@@ -314,7 +244,8 @@ def ordinal(
 
     .. rubric:: See also
 
-    - :func:`ew_class` and :func:`knn_classifier` for classes with no order.
+    - :func:`multinomial` for unordered classes.
+    - :func:`ew_class` and :func:`knn_classifier` for other classifiers.
     - :func:`glm` for two classes, or a count, with an intercept. With two
       classes, ``ordinal(link="logit")`` is ``glm(family="binomial")`` of
       the upper class with the intercept negated as the threshold, but
@@ -322,6 +253,36 @@ def ordinal(
       eta))``: ``glm``'s binomial ``cloglog`` of the *lower* class with
       ``eta`` negated (R's ``polr`` and ``clm`` convention, and scipy's
       ``gumbel_l``).
+
+    .. rubric:: Notes
+
+    **Start buffer and state cap.** The start buffers initial rows and runs
+    batch Newton fits with step halving at each doubling of their count until
+    every threshold is identified to ``0.25`` SE, each row's leverage and the
+    prior's information share are at most ``1/16``, and replaying the one-pass
+    fit over the buffer agrees with the batch fit within ``0.25`` SE (or, under
+    decay, the previous try's rows have faded to 7.5% of their weight). If
+    ``max_state_bytes`` fills first, older rows are frozen as a quadratic
+    summary at the current batch fit and freed, incremented in
+    :meth:`ModelBank.summary <rheon.polars.ModelBank.summary>`'s
+    ``refit_at_room``. If a clock gap or run of null labels decays accumulated
+    weight below both one typical row and the incoming row's weight—or if a
+    listed class underflows to zero probability at the feature mean (possible
+    in ``"cloglog"``'s upper tail at very short half-lives)—the start
+    re-initializes after predicting that row from the held fit.
+
+    **One-pass approximation and rare classes.** Under short half-lives the
+    one-pass update tracks close to, rather than exactly at, a weighted batch
+    refit, and under ``"probit"`` and ``"cloglog"`` a row's score grows without
+    bound deep in a tail. Because the gate reads variance from the current fit,
+    a two-class stream with a very rare class can underestimate excess loss
+    until enough rare-class rows identify the slope; with three or more
+    classes, the common classes identify the shared slopes earlier.
+
+    **Cost and memory.** With ``k`` features and ``C`` classes, the parameter
+    dimension is ``d = k + C - 1``: steady state stores the ``d x d``
+    information matrix and its Cholesky factor (``O(d^2)`` bytes) plus the
+    start buffer while active, and each learned row takes ``O(d^3)`` work.
     """
     if "targets" in common:
         msg = (

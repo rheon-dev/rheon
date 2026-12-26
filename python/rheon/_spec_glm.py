@@ -155,28 +155,30 @@ def glm(
         Scale used for each slope's penalty ``s_i``: ``True`` (the default,
         weighted feature variance about the mean, or mean square without an
         intercept, giving shift and scale equivariance plus link-scale
-        identification gating on log/logit intercept fits), ``False`` (raw
-        squared feature units, matching scikit-learn and statsmodels), or
-        ``None`` (uncentered feature mean square, scale-invariant but sensitive
-        to uncentered shifts). Constant features take unit penalty ``R`` until
-        they vary.
+        identification gating on ``"log"``, ``"logit"``, ``"probit"``, and
+        ``"cloglog"`` intercept fits), ``False`` (raw squared feature units,
+        matching scikit-learn and statsmodels), or ``None`` (uncentered feature
+        mean square, scale-invariant but sensitive to uncentered shifts).
+        Constant features take unit penalty ``R`` until they vary.
     ``solve_every``
         Clock interval between Fisher-scoring solves, in clock units
         (non-negative; ``0`` steps on every row, ``inf`` never triggers on the
-        clock). Defaults to every row. Between solves, rows accumulate curvature
-        and guarded scores and trigger an early solve if cumulative leverage
+        clock). Defaults to solving every learned row (``O(k^3)`` per row);
+        setting a positive interval batches curvature and guarded scores for
+        higher throughput while still solving early if cumulative leverage
         reaches ``k / 16``. Refused under ``"inverse"``, ``"power"``,
-        ``"identity"`` and ``"sqrt"`` links.
+        ``"identity"``, and ``"sqrt"`` links.
     ``max_rows_between_solves``
         Maximum positive-weight rows between solves (at least ``1``). Defaults
         to ``None``.
     ``max_se``
         Maximum allowed link-scale standard error ``SE(eta_hat)`` on a row under
         the identification gate (active when ``standardize=True``,
-        ``fit_intercept=True``, and link is ``"log"`` or ``"logit"``). Positive,
-        or ``float("inf")`` to disable. Defaults to ``1.0``. Rows exceeding
-        ``max_se`` are withheld as ``not_identified`` while still learned,
-        unless ``se_gate="probability"`` serves them.
+        ``fit_intercept=True``, and ``link`` is ``"log"``, ``"logit"``,
+        ``"probit"``, or ``"cloglog"``). Positive, or ``float("inf")`` to
+        disable. Defaults to ``1.0``. Rows exceeding ``max_se`` are withheld as
+        ``not_identified`` while still learned, unless ``se_gate="probability"``
+        serves them.
     ``se_gate``
         What decides a row past ``max_se`` of a binomial fit with the logit
         link: ``"log_odds"`` (the default) withholds it, and
@@ -295,34 +297,22 @@ def glm(
     W(u))`` curvature updates, and curvature rescaling where ``W`` is a power
     of ``eta``) so ``eta`` never steps outside the domain.
 
-    Under the log link of the Poisson, the Tweedie and the inverse Gaussian,
-    once a target's start is over, each learned row re-reads the past rows'
-    curvature at the fit its step moves to, before the step is solved: every
-    row's ``W`` is ``mu^(2 - p)``, and the step moves ``eta`` on the rows'
-    Fisher-weighted mean by ``a = s / G'[0, 0]`` (``s`` the row's score, ``G'
-    = lam * G`` with the row in it), so ``G <- (1 + a)^(2 - p) * G'`` and the
-    step is taken at the penalty over that scale. For the Poisson ``G[0, 0]``
-    is then the decayed sum of the targets. The one-pass fit follows the
-    decayed maximum-likelihood fit (statsmodels' ``GLM`` with ``freq_weights =
-    0.5 ** (age / half_life)``) under a drifting level, where each row's
-    curvature kept at the fit that scored it put it several of that fit's
-    standard errors away at long half-lives. It is exact for a moving level
-    and first order for a moving slope, which keeps a gap of about two of
-    those standard errors under a slope that drifts by 1 over four
-    half-lives; at short half-lives and low counts, where the term it removes
-    is tiny, it adds a little of the level's noise. The Gamma's ``W`` does not
-    move with the mean, and the binomial's and the negative binomial's are no
-    power of it; theirs stay as each row set them.
+    Under the log link for Poisson, Tweedie, and inverse Gaussian once the start
+    finishes, each learned row rescales past curvature to the updated mean
+    before solving: since ``W = mu^(2 - p)`` and the step shifts the
+    Fisher-weighted mean index by ``a = s / G'[0, 0]`` (``s`` the row score,
+    ``G' = lam * G`` with the row included), ``G <- (1 + a)^(2 - p) * G'`` and
+    the step is solved with the rescaled penalty (for Poisson, ``G[0, 0]`` is
+    then the decayed target sum). This is exact under a drifting level and
+    first-order accurate under drifting slopes; Gamma's ``W`` is independent of
+    ``mu``, while binomial and negative binomial are not power functions of
+    ``mu`` and keep per-row curvature directly.
 
-    After a long gap, or a long run of null targets, a target goes on from its
-    fit: its curvature has decayed, so the next rows move it as they would a
-    new stream's, from the coefficients it holds. ``s_i`` alone is held up.
-    Where the weight its history carries, aged to the row, is less than the
-    row's and less than one of the target's own rows, the history enters the
-    row's update of ``s_i`` at the row's weight. Read off the one row, ``s_i``
-    would be near 0 and the slopes all but unpenalized. So ``s_i`` keeps a
-    memory of one row at the least; the scales set the units ``ridge`` is
-    read in and are no part of the likelihood.
+    After a long gap or stretch of null targets, coefficients continue from the
+    held fit while ``s_i`` floors its historical weight at the incoming row's
+    weight whenever aged history falls below both the row's weight and one
+    typical row, preventing ``s_i`` from collapsing toward zero on a single
+    post-gap observation.
 
     .. rubric:: Examples
 
@@ -360,14 +350,15 @@ def glm(
     .. rubric:: Notes
 
     **Identification gate and dispersion bounds.** Under ``standardize=True``
-    with an intercept and log or logit link, the gate computes
+    with an intercept and a ``"log"``, ``"logit"``, ``"probit"``, or
+    ``"cloglog"`` link, the gate computes
     ``s^2 = rho * x_tilde' * A * x_tilde + (1 - rho) * x_tilde' * A * P * A * x_tilde``
     where ``A = (G + P)^(-1)`` and ``rho = d / weight_sum`` is the decay
     variance share (preserving the prior term under decay so null-target rows
     never open the gate; unseen shifts off a constant feature stay withheld).
-    For Poisson and binomial (``phi = 1``), small-count plug-in Fisher
-    information is bounded by observed weighted event counts via the trigamma
-    variance (``1 / (m - 0.5)`` for Poisson;
+    For Poisson ``"log"`` and binomial ``"logit"`` (``phi = 1``), small-count
+    plug-in Fisher information is bounded by observed weighted event counts via
+    the trigamma variance (``1 / (m - 0.5)`` for Poisson;
     ``1 / (m_1 - 0.5) + 1 / (m_0 - 0.5)`` for binomial) so inflated mean
     estimates cannot understate ``SE(eta_hat)``. For Gamma and Tweedie, ``phi``
     uses the one-sided chi-square upper bound at ``dispersion_confidence`` over
@@ -375,10 +366,9 @@ def glm(
     by the exact compound-Poisson zero-fraction dispersion bound when
     ``1 < p < 2``; Tweedie waits for its first positive target).
 
-    **The gate on the probability.** A probability near 0 or 1 hardly moves
-    with its log-odds, so it can be well determined where its log-odds is not.
-    Under ``se_gate="probability"`` a row with ``s = SE(eta_hat)`` above
-    ``max_se`` is served if and only if
+    **The gate on the probability.** Under binomial ``"logit"`` with
+    ``se_gate="probability"``, a row whose ``s = SE(eta_hat)`` exceeds
+    ``max_se`` is still served if and only if
 
     .. code-block:: text
 
@@ -387,29 +377,17 @@ def glm(
         A0 <- lam * A0 + w,   A1 <- lam * A1 + w * eta_hat
         A2 <- lam * A2 + w * z^2,   z = (eta_hat - m) / s
 
-    where ``F`` is the logistic function, ``KL`` the excess log loss of serving
-    ``F(eta_hat)`` when the true log-odds is ``Z``, and ``R(max_se)`` the same
-    expectation at ``eta_hat = mu = 0``, ``s = max_se``. The sums run over the
-    rows that teach the target, ``m`` in ``z`` being the mean before the row.
-    The pull ``c`` toward the mean is there because extreme log-odds from a thin
-    fit are mostly its own error. Measured on simulated streams of 4,000 rows
-    whose true probabilities are known (24 a setting; 1 to 10 features,
-    half-lives from 5 rows up to none), as the mean excess log loss of the rows
-    served:
-
-    - Where the true log-odds spread widely or sit away from 0, it added 2% to
-      43% of all rows, at 0.002 to 0.035 nats, against 0.019 to 0.047 for the
-      rows the default served.
-    - Where the signal is weak and the classes even, it added under 0.5% of
-      rows, at 0.11 to 0.17 nats, above the limit.
-    - For three half-lives after every slope fell to 0, the rows it added were
-      10% to 16% of rows at 1.9 to 2.2 nats, against 0.10 to 0.14 for the rows
-      the default served: the fit still holds the old signal, and its extreme
-      probabilities are the ones this rule trusts.
+    where ``F`` is the logistic function, ``R(max_se)`` is the expectation at
+    ``eta_hat = mu = 0, s = max_se``, and ``c`` shrinks noisy extreme log-odds
+    toward the running mean ``m``. This serves more confident extreme-probability
+    rows when signal is strong, but risks overconfident errors for roughly
+    three half-lives after a strong signal disappears while the fit still holds
+    the old slopes.
 
     **Algebraic-rank start, fallback withholding, and adaptive refit.** While
-    the initial buffer fills on log/logit intercept fits, each target waits
-    until its level ``g(y_bar)`` is identified within ``max_se``, then starts
+    the initial buffer fills on ``"log"``, ``"logit"``, ``"probit"``, and
+    ``"cloglog"`` intercept fits, each target waits until
+    its level ``g(y_bar)`` is identified within ``max_se``, then starts
     penalized IRLS as soon as buffered rows reach algebraic rank ``k_total``. If
     the start falls back to a bounded one-pass step (before full rank or when a
     step clips), predictions remain withheld as ``not_identified`` under finite
@@ -418,18 +396,16 @@ def glm(
     ``max_i h_i <= 1/16`` (or 95% at ``<= 1/32``), penalty shares are at most
     ``1/16``, and link-scale errors are within ``0.25`` (plus Pregibon
     leave-one-out stability ``<= 0.25`` on ``"inverse"``/``"power"`` links), or
-    until decay drops prior weight below 7.5%, a fade spread over the rows since
-    the last check rather than one gap in the clock, or ``max_state_bytes``
-    fills.
+    until decay drops prior weight below 7.5% across rows since the last check
+    or ``max_state_bytes`` fills.
 
-    **Batch agreement and second-order correction.** Without decay, Poisson and
-    binomial subtract the second-order curvature correction
-    ``0.5 * mu''(eta) * v`` (clamped to ``v <= 1/16``) from ``y`` to cancel
-    frozen-weight Fisher bias. Against statsmodels ``GLM`` and glum across 20
-    coefficients, worst gaps were 0.10–0.15 standard errors at 10,000 rows and
-    0.023–0.058 at 100,000 rows. Under ``solve_every=25`` on 20 features,
-    runtime dropped from 3,674 to 832 ns per row (M4 Pro, two threads) while
-    staying within 0.02 standard errors of per-row updates at 10,000 rows.
+    **Batch agreement and solve cost.** Without decay, Poisson and binomial
+    subtract the second-order curvature correction ``0.5 * mu''(eta) * v``
+    (clamped to ``v <= 1/16``) from ``y`` to cancel frozen-weight Fisher bias,
+    converging closely to statsmodels ``GLM`` and glum. Solving every row costs
+    ``O(k^3)`` per target; setting ``solve_every`` (for example ``25`` on wider
+    feature sets) amortizes Cholesky solves substantially with minimal change
+    in steady-state coefficients.
     """
     model: dict[str, Any] = {
         "type": "glm",

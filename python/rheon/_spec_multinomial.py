@@ -42,74 +42,59 @@ def multinomial(
     .. rubric:: Parameters
 
     Shared stream parameters are documented in :mod:`rheon.spec`; ``label``
-    takes the place of ``targets``. A row with a null label, or a label
-    outside ``classes``, is predicted and teaches nothing.
+    takes the place of ``targets``. A row with a null label is predicted and
+    teaches nothing; a non-null label outside ``classes`` is refused with a
+    ``ValueError`` naming the row.
 
     ``features``
-        Feature columns; none with ``fit_intercept=True`` fits the classes'
-        shares alone.
+        Feature columns; passing ``[]`` with ``fit_intercept=True`` fits the
+        class shares alone.
     ``label``
         Column holding each row's class, read as text.
     ``classes``
-        At least two unique, non-empty class names: the ``p_<class>`` fields
-        and the coefficients are written in their order.
+        At least two unique, non-empty class names: ``p_<class>`` fields and
+        coefficients are written in their order. A non-null label outside
+        ``classes`` is refused at fit time, naming the row.
     ``ridge``
-        The prior's strength ``R``, above ``0`` (default ``1``), in rows of
-        the weights' own size (``1`` at unit weights). It keeps the fit
-        finite where a class is empty or the classes separate, in two parts.
-        Each class is topped up to ``R/C`` rows of its own at the features'
-        mean (``C`` the classes), so a class the rows hold at that weight
-        gets none, and one no row has taken gets ``R/C`` of a row, its share
-        that rather than zero. A ridge of ``R`` rows holds the slopes in
-        units of each feature's spread; it ages with the rows once the start
-        has ended, as a row learned then does. Without a half-life the ridge
-        fades beside the rows' weight; under one both parts fade where the
-        classes are all present.
+        Prior strength ``R > 0`` (default ``1.0``), measured in rows of the
+        weights' own scale (``1`` at unit weights). It keeps the fit finite
+        when a class is unseen or classes separate: each class is topped up to
+        ``R / C`` pseudo-rows at the feature mean (``C`` the number of
+        classes), and a slope ridge of ``R`` rows in each feature's spread
+        units ages with the stream once the start ends. Without decay the ridge
+        fades beside the accumulated weight; under decay both parts fade where
+        every class is present.
     ``offset``
-        One column a class, in the order of ``classes``, added to that
-        class's score, ``z_c = x' beta_c + o_c``, with its coefficient held
-        at ``1``: a known utility of the class at the row. An offset the
-        same for every class cancels. Read as a feature is: a null skips the
-        row. Defaults to ``None``.
+        One column per class, in ``classes`` order, added to that class's score
+        ``z_c = x' beta_c + o_c`` with coefficient fixed at ``1``. An offset
+        shared identically across all classes cancels. Read as a feature: a
+        null skips the row. Defaults to ``None``.
     ``fit_intercept``
         Give each class an intercept (default ``True``).
     ``max_state_bytes``
-        Per-group cap in bytes on the buffer of first rows the start holds
-        (default ``262_144``, 256 KB; at most the bank's
-        ``max_total_bytes``). Refused when it holds fewer rows than the
-        start's first try reads, or the information alone takes more. A
-        start that fills it keeps it, freeing its oldest rows, for as long
-        as it runs.
+        Per-group byte cap on the start buffer (default ``262_144``, 256 KB;
+        at most the bank's ``max_total_bytes``). Refused when too small for the
+        information matrix or the start's first batch fit. If the start fills
+        it, older rows are frozen into a quadratic summary and freed to stay
+        within the cap.
     ``max_se``
-        The gate's limit (default ``1``): a row is served where its
+        Serving-gate limit ``> 0`` (default ``1.0``): a row is served when its
         probabilities' expected excess log loss is at most ``max_se**2 / 8``
-        nats, what two classes at even odds have when their log-odds'
-        standard error is ``max_se`` (see the update equation). Above ``0``;
-        ``float("inf")`` serves every row of a fit. It is one tolerance
-        whatever the number of classes, and the loss adds over them, so with
-        more classes each contrast must be surer: at 8 even classes a
-        squared standard error of at most ``4/7``. A half-life of ``h`` rows
-        holds about ``1.44 h`` rows' weight, so a short one serves few rows:
-        at 3 even classes and 3 features, about 1% at ``h = 5``, 22% at 10,
-        62% at 20, 97% at 50 and all but 0.1% at 100, withholding first the
-        rows whose probabilities are worst (at ``h = 20`` an excess log loss
-        of 0.094 nats, against 0.052 on the rows served). A larger ``max_se``
-        serves more. ``coef`` has a stricter test of its
-        own.
+        nats, matching two even-odds classes whose log-odds standard error is
+        ``max_se`` (see *Update equation*). Pass ``float("inf")`` to serve
+        every row once a fit exists. Because excess log loss sums across
+        classes, more classes or a short ``half_life`` (holding roughly
+        ``1.44 * half_life`` rows of weight) require a larger ``max_se`` to
+        serve the same share of rows. ``coef`` uses its own share-level check.
     ``se_gate``
-        What the gate holds to ``max_se**2 / 8``, by :func:`glm`'s two words:
-        ``"log_odds"`` (the default) the row's expected excess log loss and
-        the same with each class at its share of the stream, so a row the
-        features place sharply is withheld while its log-odds are unsure;
-        ``"probability"`` the row's alone, which serves it. ``"probability"``
-        serves many such rows wrongly for about one half-life after a signal
-        dies: at 2 classes, 2 features and a half-life of 20 rows, with steep
-        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. It
-        also serves some rows far out along a direction the learned rows
-        barely place, confidently and wrongly: at 2 even classes and the same
-        half-life, 1.8% of rows 10 standard deviations out across the slope,
-        at 3.3 nats, and 10.5% at 40, at 11.4, where the default serves none.
-        The probabilities emitted are the same under both.
+        Which variance criterion the gate holds to ``max_se**2 / 8``, using
+        :func:`glm`'s two modes: ``"log_odds"`` (default) enforces both the
+        row's expected excess log loss and the stream-share criterion, so rows
+        with sharp fitted probabilities are still withheld while their log-odds
+        are uncertain; ``"probability"`` checks the row criterion alone,
+        serving sharp rows earlier at the risk of overconfident errors after a
+        signal drops or far along poorly identified feature directions. Emitted
+        probabilities are identical under both modes.
 
     .. rubric:: Output
 
@@ -178,22 +163,15 @@ def multinomial(
         ln pi   = sum_c kappa_c ln p_c(x_bar) - a sum_c sum_i R m s_i beta_ci^2 / 2
         kappa_c = max(R m / C - m_c, 0)
 
-    ``x_bar`` the learned rows' mean, ``s_i`` feature ``i``'s spread,
-    ``m_c`` the class's decayed weight and ``a`` the ridge's age (``1`` at
-    each batch fit, times ``lambda`` on each row after the start). It is
-    fitted in one pass, one row at a time, by a Newton step on the decayed
-    information, so under a short half-life it is near that maximum and not
-    at it: at 4 even classes and 10 features its excess log loss was 0.065
-    nats against a batch fit's 0.063 at a half-life of 100 rows, 0.30 against
-    0.24 at 20 and 0.72 against 0.41 at 5, and 0.0034 for both without one.
-    Where the features nearly separate the classes (slopes five times those,
-    a half-life of 20) it was the better of the two, 0.14 against 0.29.
-    In the first class's frame, ``theta_c = beta_c - beta_0`` for the
-    classes after the first (statsmodels' ``MNLogit``'s coordinates), with
-    ``q`` those classes' probabilities, ``P`` the prior's information there
-    and ``g`` the row's weighted score plus the prior's gradient's move less
-    the second-order debiasing shift ``w mu''[V_pre] x~ / 2`` read from the
-    pre-row contrast covariance ``V_pre``,
+    ``x_bar`` is the learned feature mean, ``s_i`` is feature ``i``'s spread,
+    ``m_c`` is class ``c``'s decayed weight, and ``a`` is the ridge's age
+    (``1`` at each batch fit, multiplied by ``lambda`` on each row after the
+    start). In the first class's reference frame ``theta_c = beta_c - beta_0``
+    for ``c >= 1``, with ``q`` those classes' probabilities, ``P`` the prior
+    information, and ``g`` the weighted score plus the prior gradient shift
+    minus the second-order debiasing term ``w mu''[V_pre] x~ / 2`` from the
+    pre-row contrast covariance ``V_pre``, each row takes one damped Newton
+    step on the full decayed information:
 
     .. code-block:: text
 
@@ -201,44 +179,13 @@ def multinomial(
         theta <- theta + t (G + P)^{-1} g
         beta  <- theta with beta_0 = 0, centered over the classes
 
-    ``t`` in ``(0, 1]`` is the scale along the step that maximizes the row's
-    own log-likelihood and the prior's pseudo-rows, each read exactly,
-    beside the past rows' quadratic: ``1`` wherever the full step does not
-    overshoot. The full information is what lets the one-row fit follow the
-    batch fit of the same rows ever closer as rows come. A cheaper
-    information, one Gram shared by every class (Böhning's bound) or each
-    class's diagonal block alone, leaves a gap of a fixed share of a
-    standard error, or more, however long the stream.
+    ``t`` in ``(0, 1]`` maximizes the row's exact log-likelihood and prior
+    pseudo-rows beside the past rows' quadratic (``1`` whenever the full step
+    does not overshoot).
 
-    The start holds its first rows and fits them in a batch (Newton's method
-    with step halving) at each doubling of their count. It ends once the
-    rows determine the fit: every class's level is placed to a quarter of a
-    standard error on the log-odds scale, no row decides the fit (each
-    row's leverage, and the prior's share of the information, at most
-    ``1/16``), and the one-row-at-a-time fit replayed over the same rows
-    lies within a quarter of a standard error of the batch fit. Under a
-    half-life it ends too where the rows of its last try have faded to 7.5%
-    of their weight, as more rows then add nothing. These rules end the
-    start; they do not decide what is served. Where the learned rows,
-    decayed by a clock gap or a stretch of null labels, weigh less than one
-    row of their own and less than the row
-    about to be learned, the fit starts again as a new stream does; that
-    row's prediction is the held fit's. A start that fills
-    ``max_state_bytes`` before its replay passes keeps the room: its oldest
-    rows are frozen at a Firth bias-reduced expansion center as the quadratic
-    their log-likelihood has there, leaving a quarter of the usable
-    post-freeze room free, until a later try's replay passes; it is
-    counted in ``ModelBank.summary()``'s ``refit_at_room``.
-
-    **What is served.** From the first batch fit a row's probabilities are
-    served where the log loss they are expected to add, in nats, over the
-    true ones' is at most ``max_se**2 / 8``: what two classes at even odds
-    lose when their log-odds have a standard error of ``max_se``. Each contrast ``z_a - z_b``
-    has at the row the variance ``s_ab^2``, read from ``(G + P)^{-1}`` as
-    :func:`glm` reads its index's.
-    With ``pi_c`` the class's
-    share of the learned weight, each class held to the prior's ``R m / C``
-    at least:
+    From the first batch fit onward, each contrast ``z_a - z_b`` has variance
+    ``s_ab^2`` from ``(G + P)^{-1}`` (with intercept-only part ``v_ab``) and
+    stream class share ``pi_c`` floored at ``R m / C``:
 
     .. code-block:: text
 
@@ -249,37 +196,10 @@ def multinomial(
         E_share = sum_{a<b} pi_a pi_b s_ab^2 / 2
         serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "log_odds")
 
-    ``p_a p_b`` alone would be the pair's weight if the fitted probabilities
-    were right. A thin fit's are overconfident exactly where its error is
-    largest, so ``r`` reads the weight one standard error nearer to even
-    odds. A class known from its count to be rare would then read as a likely
-    one. A count places a class's level, so ``c`` holds the weight of
-    ``v_ab``, the part of ``s_ab^2`` the intercepts have were the slopes
-    known, to the class's share. It says nothing of the slopes, along which a
-    rare class can be the likely one, so their part keeps ``r``. A row that
-    departs from a feature that has not moved over the learned rows is
-    withheld.
-
-    **Where the reading is low.** The expected loss is read from the fit, so
-    it can be under the true one, and then a row past the limit is served. A
-    fit that has not yet seen a rare class's slope admits too little error
-    along it: at 2 classes, one 1% of the rows with a slope of 1.5 on one of
-    2 features, and a half-life of 100 rows, 30% of rows are served where
-    that class's true probability is 0.25, at 0.20 nats against the limit's
-    0.125 (on 10 features 19%, at 0.27), and 1% where it is 0.60, at 1.6
-    nats. Weighing the slopes' part whole costs served rows under a short
-    half-life: at 4 classes, one 1% of the rows, 2 features and a half-life
-    of 20 rows, 67% are served, 91% at ``max_se=1.5`` and 98% at ``2``;
-    ``se_gate="probability"`` serves the 67% too.
-
-    State: ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (``C`` more with
-    offsets), ``k`` the number of coefficients a class has, ``n`` the
-    features and ``f = (C - 1) k``, plus the factor the gate reads and its
-    solves, ``8 f (f + 1) / 2 + 24 (C - 1) f`` bytes, and the start's buffer until it ends: on 20
-    features, 2.9 KB at two classes, 8.6 KB at three and 147 KB at ten,
-    each beside its factor. A row costs
-    ``f^3 / 6`` multiply-adds, the information's Cholesky factor, and the
-    gate ``C - 1`` triangular solves (twice that under a half-life).
+    Evaluating ``r`` one standard error closer to even odds guards thin,
+    overconfident fits while ``c`` caps the intercept-only contribution at the
+    empirical class shares. A row departing from a feature that has not varied
+    over the learned rows is withheld.
 
     .. rubric:: Examples
 
@@ -320,7 +240,40 @@ def multinomial(
     .. rubric:: See also
 
     - :func:`glm` with ``family="binomial"`` for two classes.
+    - :func:`ordinal` for ordered classes.
     - :func:`ew_class` and :func:`knn_classifier` for other classifiers.
+
+    .. rubric:: Notes
+
+    **Start buffer and state cap.** The start buffers initial rows and runs
+    batch Newton fits with step halving at each doubling of their count until
+    every class level is identified to ``0.25`` log-odds SE, each row's
+    leverage and the prior's information share are at most ``1/16``, and
+    replaying the one-pass fit over the buffer agrees with the batch fit within
+    ``0.25`` SE (or, under decay, the previous try's rows have faded to 7.5% of
+    their weight). If ``max_state_bytes`` fills first, the oldest rows are
+    frozen at a Firth bias-reduced expansion center as a quadratic summary,
+    leaving a quarter of the post-freeze room free, and incremented in
+    :meth:`ModelBank.summary <rheon.polars.ModelBank.summary>`'s
+    ``refit_at_room``. If a clock gap or run of null labels decays accumulated
+    weight below both one typical row and the incoming row's weight, the start
+    re-initializes after predicting that row from the held fit.
+
+    **One-pass approximation and rare classes.** Keeping the full block
+    information ``G`` lets the one-pass update converge toward the batch
+    maximum without the fixed bias of Böhning or block-diagonal bounds; under
+    very short half-lives it stays close to, rather than identical to, an exact
+    weighted batch refit. Because the serving gate estimates variance from the
+    current fit, it can underestimate excess loss along a rare class's slope
+    until enough observations of that class arrive.
+
+    **Cost and memory.** With ``n`` features, ``k`` coefficients per class, and
+    ``f = (C - 1) k``, steady state takes
+    ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (plus ``8 C`` with offsets),
+    alongside ``8 f (f + 1) / 2 + 24 (C - 1) f`` bytes for the gate's Cholesky
+    factor and solves (plus the start buffer until it finishes). Each learned
+    row performs an ``f^3 / 6`` multiply-add Cholesky factorization and
+    ``C - 1`` triangular solves for the gate (twice that under decay).
     """
     if "targets" in common:
         msg = (

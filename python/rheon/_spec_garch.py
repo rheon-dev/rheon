@@ -257,36 +257,30 @@ def garch(
     then slide indefinitely. Very persistent interior processes (0.999) can exceed the
     default buffer cap under default cuts; pass explicit ``warm_rows`` to start sooner.
 
-    **Stability guards and accuracy.** Pre-sample lags initialize to ``arch``'s
-    ``0.94**i`` backcast of the first 75 squared returns. Student's t steps in
-    ``ln(nu - 2)`` so ``nu > 2``. EGARCH holds ``0 <= alpha <= 1``, ``|gamma| <= 1``,
-    ``0 <= beta < 1``, clamps variance within ``[1e-6, 1e6]`` of the running mean square
-    (logarithmic growth above), and backtracks any step breaking the empirical Lyapunov
-    contraction condition ``mean(ln |beta - (alpha * |z| + gamma * z) / 2|) < 0``.
-    EGARCH horizons evaluate Nelson's (1991) exact closed-form normal news MGF. Across
-    50 simulated 10,000-row series per form against ``arch``, all parameters fell within
-    two standard errors on 46–50 series. Fixed state takes
-    ``8 * (2k + q + m + n*(n + 1)/2 + 9)`` bytes per target (+ 512 bytes for EGARCH,
-    ``8 * M`` for FIGARCH, + 16 bytes under a decay).
+    **Stability guards, accuracy, and state size.** Pre-sample lags initialize
+    to ``arch``'s ``0.94**i`` backcast of the first 75 squared returns.
+    Student's t steps in ``ln(nu - 2)`` so ``nu > 2``. EGARCH holds
+    ``0 <= alpha <= 1``, ``|gamma| <= 1``, ``0 <= beta < 1``, clamps variance
+    within ``[1e-6, 1e6]`` of the running mean square (logarithmic growth
+    above), backtracks any step breaking the empirical Lyapunov contraction
+    condition ``mean(ln |beta - (alpha * |z| + gamma * z) / 2|) < 0``, and
+    uses Nelson's (1991) exact closed-form normal news MGF for multi-step
+    horizons. Undecayed runs match batch ``arch`` fits closely. Fixed state
+    takes ``8 * (2k + q + m + n*(n + 1)/2 + 9)`` bytes per target (+ 512 bytes
+    for EGARCH, ``8 * M`` for FIGARCH, + 16 bytes under decay); ``"garch"`` and
+    ``"gjr"`` run in ``O(1)`` lag work per row, whereas ``"figarch"`` scans
+    ``truncation`` lags.
 
-    **Decay.** The decayed recursion is first-order to the exact weighted QML fit of
-    the same decayed rows: on simulated GARCH(1,1) series it lands a quarter to three
-    quarters of a standard error from it, as near the true parameters as the exact
-    fit. The start buffers its rows at their decayed weights and fits them as an
-    undecayed start fits its rows, under the explicit start's (full-width) localization
-    cuts whether or not ``warm_rows`` is given. Once started, each report reads the
-    start's localization cuts at the held information ``H``, Kish's count ``n_t`` and
-    ``c_z`` (from the running mean of ``z**4``): standard errors
-    ``sqrt(c_z * (H**-1)_ii / n_t)``. Where they fail the row withholds
-    ``"not_identified"`` while the parameters keep stepping. Measured on simulated
-    GARCH(1,1) series, a fit is identified on none of the rows at half-lives of 25 to
-    50 rows, about 10% at 100, 80% at 250 and all from 500; at 250 rows 10 to 16% of
-    rows flicker between reported and withheld, under 2% at 500 and under 0.1% from
-    1,000. For a shorter memory use :func:`ew_cov`, whose decayed mean square is an
-    IGARCH with no constant. A started target whose decayed weight, the row's own
-    included, falls under ``n_free`` times the row's weight (``n_free`` the fit's free
-    parameters; after a gap of many half-lives) has too little evidence to determine
-    its parameters, and goes back to its start.
+    **Decay.** Under ``half_life`` or ``lam``, the recursion is first-order to
+    exact decayed QML. Startup buffers rows at decayed weights under the
+    full-width localization cuts; once started, every report re-checks those
+    cuts using ``H``, Kish's count ``n_t``, and ``c_z`` from the running mean
+    of ``z**4`` (``SE = sqrt(c_z * (H**-1)_ii / n_t)``), withholding
+    ``"not_identified"`` while parameters keep stepping whenever decayed
+    evidence is too thin (half-lives under ~100 rows rarely identify GARCH; use
+    :func:`ew_cov` for short-memory variance). If decayed weight (including the
+    current row) drops below ``n_free`` times the row's weight after a long
+    gap, that target returns to its startup buffer.
     """
     model: dict[str, Any] = {"type": "garch"}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

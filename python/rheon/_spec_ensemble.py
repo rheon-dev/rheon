@@ -264,11 +264,12 @@ def online_bagging_classifier(
     member is not handed or does not emit. A ``refit_rows`` whose rows do
     not fit a member's share is refused with the bytes the members need.
 
-    **State size.** The wrapper holds ``64`` bytes, the base once as the
-    copy a replacement starts from, and per member ``8`` bytes beside the
-    member's own and, under a detector, its detector's ``1,040``; the
-    calibration holds ``864``. The rest of ``max_state_bytes`` is split
-    equally among the members.
+    **State size and cost.** The wrapper holds ``64`` bytes, the base once as
+    the copy a replacement starts from, ``8`` bytes per member beside each
+    member's own state (plus ``1,040`` bytes per detector when enabled), and
+    ``864`` bytes for probability calibration (set ``calibration=False`` to
+    skip calibration overhead when raw mean probabilities suffice). Remaining
+    ``max_state_bytes`` are split equally among members.
     """
     if "targets" in common:
         msg = (
@@ -507,17 +508,14 @@ def online_bagging_regressor(
 
     which is 49 atoms for ten members of two features under the default
     ``max_state_bytes``, and ``100`` under 1 MiB. The count is fixed when the
-    bank is built and saved with it. Where a stream needs more, the fit is
-    worse: on ``y = sin(2 x0) cos(x1)`` plus noise of standard deviation
-    ``0.3``, 4,000 rows at ``gamma=1.0``, ten members of 49 atoms were
-    ``0.101`` from the noiseless surface in root mean square over the second
-    half, and of 100 atoms ``0.055`` (12 streams). ``krls`` with
-    ``emit_n_atoms=True`` alone shows how many a stream takes. A
-    ``max_atoms`` the table sets is never cut: one that does not fit is
-    refused, with the bytes the members need and the count that would fit.
-    Before its first atom a member also measures the kernel's width, in
-    about 5 KB a feature, so ten members of five features or more need a
-    larger ``max_state_bytes`` or a ``gamma`` in the table.
+    bank is built and saved with it; inspect :func:`krls` with
+    ``emit_n_atoms=True`` to see how many atoms a stream needs, and raise
+    ``max_state_bytes`` if members saturate early. An explicit ``max_atoms`` in
+    the table is never reduced: if it exceeds a member's share, the bank
+    refuses it and reports both the needed bytes and the fitting count. Before
+    its first atom a member also estimates kernel width (~5 KB per feature), so
+    wide feature sets need a larger ``max_state_bytes`` or an explicit
+    ``gamma``.
 
     **An isotonic base** keeps one point a distinct ``x``, so the rows size
     it. A member past its share would learn nothing more, so the bank
@@ -729,11 +727,11 @@ def online_boosting_classifier(
     share a draw, nor does a member share one with the wrapper. The base's
     ``seed`` is the wrapper's unless its table sets one.
 
-    **State size.** The wrapper holds ``64`` bytes, the base once as the
-    copy a replacement starts from, and per member ``32`` bytes beside the
-    member's own and, under a detector, its detector's; the calibration
-    holds ``864``. The rest of ``max_state_bytes`` is split equally among
-    the members.
+    **State size and cost.** The wrapper holds ``64`` bytes, the base once as
+    the copy a replacement starts from, ``32`` bytes per member beside each
+    member's own state and optional detector, and ``864`` bytes for probability
+    calibration (set ``calibration=False`` to skip calibration). Remaining
+    ``max_state_bytes`` are split equally among members.
     """
     if "targets" in common:
         msg = (
@@ -910,7 +908,7 @@ def online_boosting(
         A spec a builder of :mod:`rheon.spec` returned. Its model becomes the
         base; its other keys stay the wrapper's.
     the keyword arguments
-        The wrapper's settings, as :func:`online_boosting_classifier` document them.
+        The wrapper's settings, as :func:`online_boosting_classifier` documents them.
 
     .. rubric:: Returns
 

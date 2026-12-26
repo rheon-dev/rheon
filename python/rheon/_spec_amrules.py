@@ -110,9 +110,8 @@ def amrules(
         inputs. Defaults ``1.0``, ``True``.
     ``fading_factor``
         ``"adaptive"``'s fading factor for each predictor's error, in
-        ``(0, 1]``. Default ``0.95``, not river's ``0.99``: over 20 seeds of
-        two linear pieces, ``0.95`` left a tail MAE of ``0.395`` against
-        ``0.439``.
+        ``(0, 1]``. Default ``0.95`` (adapts faster to piecewise regime shifts
+        than river's ``0.99``).
     ``min_samples_split``
         Least weight on each side of a candidate threshold, at least ``1``.
         Default ``5.0``.
