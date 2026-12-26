@@ -3512,7 +3512,12 @@ nearer even odds: on the same rows and the same members the pool's loss goes
 from 0.089 to 0.111, where the members now withheld account for 3 points of the
 rise (8 streams, 20 members). A `glm` on its own does the same on the same
 bootstrap weights, and starts over 21 to 28 times in 2,000 rows there against 6
-or 7 at weights of 1 (PLAN 920). No `weight_sum` moves, of any kind. One-time
+or 7 at weights of 1 (PLAN 920). PLAN 915 subsequently removed that restart and
+closed PLAN 920: on the rows every build serves at half-life 5 (24 streams, labels
+`exp(15)` late), a 20-member `glm` bag's excess log loss moves from 0.0823 before
+PLAN 890 (0.1142 with 890 alone) to 0.0757 with both (-8.0% vs before 890; 5
+members 0.0975 -> 0.0881, 10-member boost 0.1236 -> 0.0981), with no member
+starting over. No `weight_sum` moves, of any kind. One-time
 decisions that read the sums: the row the scaler's warm-up ends on (up to 41
 rows apart at a half-life of 5, 13 at 20 and 3 at 100, over 12 streams of
 `pa`), the end of the level's running mean (not counted apart), and `kmeans`'s
