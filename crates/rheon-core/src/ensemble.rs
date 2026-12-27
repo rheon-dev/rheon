@@ -74,9 +74,10 @@ use serde::{Deserialize, Serialize};
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
 use crate::model::{OnlineModel, Step};
 use crate::{
-    AmRules, AmfClassifier, AmfRegressor, ArfClassifier, ArfRegressor, EwClass, EwRidge, Expectile,
-    Ftrl, Glm, HatClassifier, HatRegressor, HoeffdingTreeClassifier, HoeffdingTreeRegressor,
-    Isotonic, Krls, Lasso, Pa, Rls, Robust, Sgd, SgtClassifier, SgtRegressor,
+    AmRules, AmfClassifier, AmfRegressor, ArfClassifier, ArfRegressor, Decay, EwClass, EwRidge,
+    Expectile, Ftrl, Glm, HatClassifier, HatRegressor, HoeffdingTreeClassifier,
+    HoeffdingTreeRegressor, Isotonic, Krls, Lasso, Pa, Rls, Robust, Sgd, SgtClassifier,
+    SgtRegressor,
 };
 
 pub mod bagging;
@@ -267,6 +268,14 @@ pub trait EnsembleMember: Clone {
         let w = weight * (k as f64);
         let w = if w.is_finite() { w } else { weight };
         self.member_step_into(x, y, d_clock, w, out);
+    }
+
+    /// What this learner's own weights decay by over `d_clock` under its
+    /// spec's `decay`, which is the wrapper's: a wrapper ages its sums by it,
+    /// so its `n_eff` is the base's own to the bit. The platform's power (the
+    /// default), or the one the learner takes in its place.
+    fn member_decay_factor(&self, decay: Decay, d_clock: f64) -> f64 {
+        decay.factor(d_clock)
     }
 
     /// The next step's row is learned late, at a decay `age` it has already
@@ -550,6 +559,13 @@ macro_rules! impl_online_model_member {
         }
     };
     (@own { data_sized }) => {
+        /// `isotonic` decays by one power on every platform
+        /// ([`Decay::portable_factor`]).
+        #[inline]
+        fn member_decay_factor(&self, decay: Decay, d_clock: f64) -> f64 {
+            decay.portable_factor(d_clock)
+        }
+
         #[inline]
         fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
             OnlineModel::set_state_cap(self, cap);

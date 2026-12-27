@@ -4162,8 +4162,18 @@ fn differs_from_another_writer(case: &Case, f: &Fixture) -> Option<String> {
                 .collect::<Vec<_>>()
         };
         let (g, w) = (numbers(&got), numbers(&want));
-        if g.len() != w.len() || g.iter().zip(&w).any(|(a, b)| !agree(*a, *b, tol)) {
-            return Some(format!("row {i} after the save: another report"));
+        if g.len() != w.len() {
+            return Some(format!(
+                "row {i} after the save: {} numbers against {}",
+                g.len(),
+                w.len()
+            ));
+        }
+        if let Some(j) = (0..g.len()).find(|&j| !agree(g[j], w[j], tol)) {
+            return Some(format!(
+                "row {i} after the save, number {j} of its report: {:e} against {:e}",
+                g[j], w[j]
+            ));
         }
     }
     None

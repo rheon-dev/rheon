@@ -54,7 +54,7 @@ fn both(m: &mut Ordinal, x: f64, c: f64, weight: f64) -> (Ordinal, bool) {
 /// same row's step is taken, and the pull starts again.
 #[test]
 fn an_undone_step_keeps_the_prior_s_pull() {
-    let kept = 1.0 - 0.5f64.powf(1.0 / HALF_LIFE);
+    let kept = 1.0 - Decay::Halflife(HALF_LIFE).factor_at_run_time(1.0);
     for link in [OrdinalLink::Logit, OrdinalLink::Probit] {
         for (weight, undone) in [(1e50, true), (1.0, false)] {
             let mut m = started(link, 1e-100, weight);
@@ -89,7 +89,7 @@ fn rnd(s: &mut u64) -> f64 {
 /// again.
 #[test]
 fn a_failed_factor_keeps_the_prior_s_pull() {
-    let lam = 0.5f64.powf(1.0 / HALF_LIFE);
+    let lam = Decay::Halflife(HALF_LIFE).factor_at_run_time(1.0);
     for link in [
         OrdinalLink::Logit,
         OrdinalLink::Probit,

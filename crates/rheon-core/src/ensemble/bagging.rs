@@ -1558,7 +1558,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         // The wrapper's own sums age on the stream's clock on every row, as
         // its base's do, a row of weight 0 and a row with no target
         // included: `W <- f W + w`, the base's own recursion to the bit.
-        let f = self.cfg.decay.factor(d_clock);
+        let f = self.template.member_decay_factor(self.cfg.decay, d_clock);
         for tw in &mut self.target_weights {
             *tw *= f;
         }

@@ -35,7 +35,7 @@ fn started(ridge: f64, weight: f64) -> Multinomial {
 /// is taken, and the pull starts again.
 #[test]
 fn an_undone_step_keeps_the_prior_s_pull() {
-    let kept = 1.0 - 0.5f64.powf(0.5);
+    let kept = 1.0 - Decay::Halflife(2.0).factor_at_run_time(1.0);
     for (weight, undone) in [(1e50, true), (1.0, false)] {
         let mut m = started(1.0, weight);
         assert!(m.started() && m.pull == 0.0);

@@ -126,8 +126,9 @@ fn test_sums(v: &rmpv::Value) -> usize {
 
 /// 2.1.0's file loads under its specs and under none, saying once a spec
 /// what it withholds and how to have it; it goes on as 2.1.0 did, to the
-/// bit, but for the three tests, null on every row where 2.1.0 read them,
-/// and the breaks; and it saves the current file's bytes, without the
+/// bit on the platform that wrote it and within [`TOL`] on another, whose
+/// decay may be another's last bit, but for the three tests, null on every row
+/// where 2.1.0 read them, and the breaks; and it saves the current file's bytes, without the
 /// tests' sums, which load back the same.
 pub(crate) fn held(f: &Fixture, what: &str) {
     let (bytes, input) = (unhex(f.state), from_ipc(f.input));
@@ -172,6 +173,7 @@ pub(crate) fn held(f: &Fixture, what: &str) {
             assert!(back.save_bytes().unwrap() == again, "{what}: not stable");
         }
     }
+    let tol = if f.writer == writer() { 0.0 } else { TOL };
     let (_, frames) = run(&bytes, &input).unwrap();
     let (got, want) = (&frames[0].1, from_ipc(f.output[0].1));
     for (name, withheld) in WITHHELD {
@@ -188,7 +190,7 @@ pub(crate) fn held(f: &Fixture, what: &str) {
             } else if RESTARTED.iter().any(|p| field.starts_with(p)) {
                 assert!(numbers(g) > 0, "{what}: {name}.{field}: read again");
             } else {
-                same_series(&format!("{what}: {name}.{field}"), g, w, 0.0);
+                same_series(&format!("{what}: {name}.{field}"), g, w, tol);
             }
         }
         assert_eq!(null, withheld, "{what}: {name}");

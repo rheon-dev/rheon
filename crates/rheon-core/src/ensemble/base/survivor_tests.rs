@@ -1,6 +1,7 @@
 //! What a wrapper asks of its base learner, whatever its kind.
 
 use super::*;
+use crate::ensemble::bagging::{OnlineBaggingRegressor, OnlineBaggingRegressorCfg};
 use crate::isotonic::OutOfBounds;
 use crate::{
     Decay, EwRidgeCfg, IsotonicCfg, KernelKind, KrlsCfg, LearningRate, SgdCfg, SgdLoss, TargetGaps,
@@ -95,6 +96,10 @@ fn krls(max_atoms: usize) -> Box<Krls> {
 }
 
 fn isotonic() -> EnsembleBase {
+    isotonic_under(Decay::Halflife(f64::INFINITY))
+}
+
+fn isotonic_under(decay: Decay) -> EnsembleBase {
     let m = Isotonic::new(IsotonicCfg {
         n_targets: 1,
         increasing: true,
@@ -105,7 +110,7 @@ fn isotonic() -> EnsembleBase {
         window_rows: None,
         window_clock: None,
         closed: WindowClosed::Right,
-        decay: Decay::Halflife(f64::INFINITY),
+        decay,
         max_state_bytes: None,
     });
     EnsembleBase::Isotonic(Box::new(m.unwrap()))
@@ -158,4 +163,34 @@ fn a_base_is_warned_only_once_marked() {
     let mut base = isotonic();
     base.member_mark_warned();
     assert!(base.member_warned());
+}
+
+/// A bag's weight is its base's own to the bit, which `isotonic` decays by the
+/// power it takes on every platform. The steps all differ, so that some meet a
+/// row where the platform's own power is another double: under `lam` on macOS,
+/// at the least.
+#[test]
+fn a_bag_weighs_its_rows_by_its_bases_own_decay() {
+    let mut parted = 0;
+    for decay in [Decay::Halflife(37.3), Decay::Lam(0.97)] {
+        let mut alone = isotonic_under(decay);
+        let cfg = OnlineBaggingRegressorCfg {
+            n_models: 2,
+            decay,
+            ..OnlineBaggingRegressorCfg::default()
+        };
+        let mut bag = OnlineBaggingRegressor::new(cfg, isotonic_under(decay)).unwrap();
+        let mut out = Step::default();
+        for i in 0..2000 {
+            let (x, d) = ([f64::from(i % 7)], 0.3 + f64::from(i) * 0.00137);
+            let y = [(i % 5 > 0).then_some(x[0])];
+            parted += i32::from(decay.factor(d).to_bits() != decay.portable_factor(d).to_bits());
+            alone.member_step_into(&x, &y, d, 1.0, &mut out);
+            let want = out.n_eff;
+            bag.step_into(&x, &y, d, 1.0, &mut out);
+            assert_eq!(out.n_eff.to_bits(), want.to_bits(), "{decay:?} row {i}");
+        }
+    }
+    println!("the two powers part on {parted} steps");
+    assert!(parted > 0 || !cfg!(target_os = "macos"));
 }
