@@ -191,8 +191,8 @@ pub(super) fn ridge_rows(
 /// ridge written as rows ([`ridge_rows`]) at each regime's own mean: each
 /// term that does not switch is one column for all regimes, and a regime's
 /// rows weigh `1 / σ²` where the variances switch and some term is shared.
-/// Each variance is `(rss + p₀ ψ) / (n + p₀)`, the ridge's rows in the
-/// residual sum but not in `n`, one pooled where it does not switch.
+/// Each variance is `(rss + p₀ ψ) / (n + p₀)` over the rows alone, one pooled
+/// where it does not switch.
 #[test]
 fn the_m_step_is_the_joint_ridge_regression() {
     joint_ridge_regression(true, 1.5);
@@ -301,7 +301,7 @@ fn joint_ridge_regression(intercept: bool, y0: f64) {
                 .collect();
             let rss: Vec<f64> = (0..k)
                 .map(|l| {
-                    fit_rows[l]
+                    fit_rows[l][..rows[l].len()]
                         .iter()
                         .map(|(z, y, w)| {
                             let fit: f64 = (0..m).map(|j| z[j] * beta[l * m + j]).sum();
@@ -324,8 +324,13 @@ fn joint_ridge_regression(intercept: bool, y0: f64) {
                     }
                 })
                 .collect();
-            let stats: Vec<f64> = rows.iter().flat_map(|r| stat(r, y0)).collect();
+            let stats: Vec<f64> = rows
+                .iter()
+                .flat_map(|r| stat(r, y0))
+                .map(|v| lam * v)
+                .collect();
             let ms = MStep {
+                unit: 1.0,
                 cfg: &cfg,
                 k,
                 m,
@@ -337,7 +342,7 @@ fn joint_ridge_regression(intercept: bool, y0: f64) {
                 y0,
             };
             let (mut coef, mut got_var, mut s) = (Vec::new(), Vec::new(), Solve::default());
-            assert!(ms.solve(&stats, lam, &mut coef, &mut got_var, &mut s));
+            assert!(ms.solve(&stats, &mut coef, &mut got_var, &mut s));
             let what = format!("{intercept} {switching:?} {switching_variance}");
             for l in 0..k {
                 for j in 0..m {
@@ -945,6 +950,7 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
         .collect();
     let step = |stats: &[f64], var_in: &[f64]| {
         let ms = MStep {
+            unit: 1.0,
             cfg: sc,
             k,
             m,
@@ -956,7 +962,7 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
             y0,
         };
         let (mut coef, mut var) = (Vec::new(), Vec::new());
-        assert!(ms.solve(stats, 1.0, &mut coef, &mut var, &mut Solve::default()));
+        assert!(ms.solve(stats, &mut coef, &mut var, &mut Solve::default()));
         (coef, var)
     };
     let (mut coef, mut var) = step(&stats, &psi);
@@ -1214,6 +1220,7 @@ fn a_variance_of_0_or_a_coefficient_not_finite_is_refused() {
     }
     let solves = |p0: f64, centre: [f64; 2]| {
         let ms = MStep {
+            unit: 1.0,
             cfg: &c,
             k: 1,
             m: 2,
@@ -1225,7 +1232,7 @@ fn a_variance_of_0_or_a_coefficient_not_finite_is_refused() {
             y0: 0.0,
         };
         let (mut coef, mut var) = (Vec::new(), Vec::new());
-        ms.solve(&stats, 1.0, &mut coef, &mut var, &mut Solve::default())
+        ms.solve(&stats, &mut coef, &mut var, &mut Solve::default())
     };
     assert!(solves(1.0, [0.0, 0.0]));
     // A target of 0 fits exactly: the variance is 0 with no prior.

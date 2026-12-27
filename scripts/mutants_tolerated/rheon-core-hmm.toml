@@ -80,3 +80,13 @@ kind = "rounding"
 why = """the start is uniform either way, and its size cancels in the first row's ratios: \
 the statistics differ only in their rounding, 1.2e-16 of the largest at three \
 regimes, and not at all at two"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "MStep<'_>::solve"
+mutation = "replace > with >="
+line_has = "let coupled = shared > 0 && self.cfg.switching_variance;"
+kind = "rounding"
+why = """where nothing is shared each regime has its own system, which the mutant \
+multiplies through, right side and floor alike, by that regime's `1 / σ²`: the same \
+solution, to the rounding of the products"""

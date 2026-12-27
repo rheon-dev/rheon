@@ -49,7 +49,7 @@ fn settings(sc: SwitchingCfg, d: usize, ridge: f64) -> crate::hmm::HmmCfg {
 /// A feature's shift `c` is read to the rounding of its square against its
 /// spread, `ε c²` a row; the factor holds the rows' and the solve's.
 fn rounding(c: f64) -> f64 {
-    1e-9 + 200.0 * f64::EPSILON * c * c
+    1e-9 + 1000.0 * f64::EPSILON * c * c
 }
 
 #[test]
@@ -184,6 +184,7 @@ fn fit_one(rows: &[(Vec<f64>, f64, f64)], centre: &[f64], ridge: f64) -> Vec<f64
         add_stat(&mut stats, z, y - y0, *w);
     }
     let ms = MStep {
+        unit: 1.0,
         cfg: &c,
         k: 1,
         m,
@@ -195,13 +196,13 @@ fn fit_one(rows: &[(Vec<f64>, f64, f64)], centre: &[f64], ridge: f64) -> Vec<f64
         y0,
     };
     let (mut coef, mut var) = (Vec::new(), Vec::new());
-    assert!(ms.solve(&stats, 1.0, &mut coef, &mut var, &mut Solve::default()));
+    assert!(ms.solve(&stats, &mut coef, &mut var, &mut Solve::default()));
     coef
 }
 
 /// A feature is read until its spread is at the rounding of its square, and
 /// then keeps the prior's slope; the level at the rows is the target's on
-/// both sides. The pivot is `n d²` against a floor of `16ε n c²`.
+/// both sides. The pivot is `n d²` against a floor of `(16 + 4n)ε n c²`.
 #[test]
 fn a_feature_whose_spread_is_lost_keeps_the_priors_slope() {
     let rows = |c: f64| -> Vec<(Vec<f64>, f64, f64)> {
@@ -216,8 +217,9 @@ fn a_feature_whose_spread_is_lost_keeps_the_priors_slope() {
     for (c, slope) in [
         (2f64.powi(10), 2.0),
         (2f64.powi(20), 2.0),
-        // The floor `16ε c²` is 1/4 of `d²`, then `d²`.
+        // Four rows' floor, `32ε c²`, is half of `d²`, then `2d²`.
         (2f64.powi(23), 2.0),
+        (2f64.powi(23) * 1.5, 0.5),
         (2f64.powi(24), 0.5),
         (2f64.powi(40), 0.5),
     ] {
@@ -250,6 +252,66 @@ fn a_row_that_outweighs_the_rest_moves_the_level_alone() {
     }
 }
 
+/// A feature that is a multiple of the one before it leaves a pivot of
+/// rounding: it keeps the prior's slope and the other has the whole of the
+/// fit. One that is a multiple but for a thousandth of its spread is fitted.
+#[test]
+fn a_multiple_of_another_feature_keeps_the_priors_slope() {
+    // The rounding's sign is any: the pivot is above 0 at some of these.
+    for by in [3.0, 7.0, 11.0, 13.0, 19.0, 23.0] {
+        for (own, slope) in [(0.0, 0.0), (1e-3, 4.0)] {
+            let rows: Vec<(Vec<f64>, f64, f64)> = (0..60)
+                .map(|i| {
+                    let x = ((i * 7) % 11) as f64 / 3.0 + 100.0;
+                    let z = x / by + own * (((i * 5) % 13) as f64 / 6.0 - 1.0);
+                    (vec![1.0, x, z], 1.0 + 2.0 * x + slope * z, 1.0)
+                })
+                .collect();
+            let coef = fit_one(&rows, &[0.0; 3], 1e-20);
+            for (g, w) in coef[1..].iter().zip([2.0, slope]) {
+                assert!((g - w).abs() < 1e-4, "{by} {own}: {coef:?}");
+            }
+        }
+    }
+}
+
+/// The rows' roundings add up in the raw sums, so what they leave of a
+/// constant feature's spread grows with the rows: it is no spread, and the
+/// slope is the prior's to the bit, not the quotient of two roundings, which
+/// the first row where the feature moves would be predicted by.
+#[test]
+fn a_constant_feature_keeps_the_priors_slope() {
+    let made = two_regimes(6_000, 26, 0.97);
+    let scale = 2f64.powi(30);
+    for half_life in [30.0, 300.0, 3_000.0] {
+        for value in [0.0525, 1e3 / 3.0, 1e6 / 3.0, 1e9 / 3.0] {
+            for (uneven, unit) in [(0.0, 1.0), (1.0, 1.0 / scale), (1.0, scale)] {
+                let what = format!("{half_life} {value} {uneven} {unit}");
+                let mut c = settings(sc(true, 0, vec![true; 3], true), 2, 1e-3);
+                c.decay = Decay::Halflife(half_life);
+                let mut m = Hmm::new(c).unwrap();
+                for (i, r) in made.iter().enumerate() {
+                    let w = unit * (1.0 + uneven * (i % 7) as f64 / 3.0);
+                    let y = r.1 + 1e-3 * i as f64;
+                    m.step(&[r.0, value], &[Some(y)], 1.0, w);
+                    let sw = m.sw().unwrap();
+                    if m.seeded {
+                        assert_eq!([sw.coef[2], sw.coef[5]], [0.0; 2], "{what} row {i}");
+                        assert_eq!([sw.centre[2], sw.centre[5]], [0.0; 2], "{what}");
+                    }
+                }
+                // The feature beside it is fitted: 1 and -0.5.
+                let sw = m.sw().unwrap();
+                let (a, b) = (sw.coef[1].max(sw.coef[4]), sw.coef[1].min(sw.coef[4]));
+                assert!(
+                    (a - 1.0).abs() < 0.3 && (b + 0.5).abs() < 0.3,
+                    "{what}: {a} {b}"
+                );
+            }
+        }
+    }
+}
+
 /// A constant feature far from 0, in values and weights that round, is served
 /// and moves nothing: the raw sums' spread is rounding alone, of either sign.
 #[test]
@@ -278,63 +340,174 @@ fn a_constant_feature_far_from_0_is_served() {
     }
 }
 
-/// A regime no row has reached keeps the prior's line and variance, whatever
-/// is shared, and so do all of them before the first row.
+/// The M-step of two regimes of an intercept and `slopes` features.
+fn fit_two(
+    switching: &[bool],
+    sv: bool,
+    ridge: f64,
+    centre: &[f64],
+    psi: &[f64],
+    stats: &[f64],
+) -> (Vec<f64>, Vec<f64>) {
+    let c = sc(true, 0, switching.to_vec(), sv);
+    let ms = MStep {
+        unit: 1.0,
+        cfg: &c,
+        k: 2,
+        m: switching.len(),
+        ridge,
+        p0: 1.0,
+        centre,
+        psi,
+        var_in: psi,
+        y0: 0.0,
+    };
+    let (mut coef, mut var) = (Vec::new(), Vec::new());
+    assert!(ms.solve(stats, &mut coef, &mut var, &mut Solve::default()));
+    (coef, var)
+}
+
+/// A regime no row has reached keeps what the prior gives it, and moves
+/// nothing the other shares with it: the other's fit is the one it has alone.
+/// Before the first row all of them are the prior's.
 #[test]
 fn a_regime_with_no_rows_is_the_priors() {
     let dl = SwitchingCfg::stat_len(2);
     let psi = [1.0, 3.0];
-    let solve = |switching: [bool; 2], centre: &[f64], stats: &[f64]| {
-        let c = sc(true, 0, switching.to_vec(), true);
-        let ms = MStep {
-            cfg: &c,
-            k: 2,
-            m: 2,
-            ridge: 0.1,
-            p0: 1.0,
-            centre,
-            psi: &psi,
-            var_in: &psi,
-            y0: 0.0,
-        };
-        let (mut coef, mut var) = (Vec::new(), Vec::new());
-        assert!(ms.solve(stats, 1.0, &mut coef, &mut var, &mut Solve::default()));
-        (coef, var)
-    };
+    let ridge = 0.1;
+    let rows: Vec<(Vec<f64>, f64, f64)> = (0..20)
+        .map(|i| {
+            let x = (i % 5) as f64 + 100.0;
+            (vec![1.0, x], 0.8 * x + ((i * 3) % 4) as f64 / 8.0, 1.0)
+        })
+        .collect();
     let mut one = vec![0.0; 2 * dl];
-    for i in 0..20 {
-        let x = (i % 5) as f64 + 100.0;
-        add_stat(&mut one[..dl], &[1.0, x], 0.5 * x, 1.0);
+    for (z, y, w) in &rows {
+        add_stat(&mut one[..dl], z, *y, *w);
     }
     for (switching, centre) in [
-        ([true, true], [5.0, 0.5, -7.0, 0.5]),
+        ([true, true], [5.0, 0.5, -7.0, 0.25]),
         ([true, false], [5.0, 0.5, -7.0, 0.5]),
         ([false, true], [5.0, 0.5, 5.0, 0.25]),
         ([false, false], [5.0, 0.5, 5.0, 0.5]),
     ] {
-        let none = solve(switching, &centre, &vec![0.0; 2 * dl]);
+        let none = fit_two(&switching, true, ridge, &centre, &psi, &vec![0.0; 2 * dl]);
         assert_eq!(none, (centre.to_vec(), psi.to_vec()), "{switching:?}");
-        // The rows of the first regime fit `y = x / 2`, the prior's slope.
-        if switching[0] {
-            let (coef, var) = solve(switching, &centre, &one);
-            assert!((coef[2] + 7.0).abs() < 1e-12, "{coef:?}");
-            assert!((coef[3] - 0.5).abs() < 1e-12, "{coef:?}");
-            assert_eq!(var[1], 3.0);
+        let (coef, var) = fit_two(&switching, true, ridge, &centre, &psi, &one);
+        assert_eq!(var[1], 3.0, "{switching:?}");
+        // The first regime's own least squares: its rows, the ridge at their
+        // mean, and the second regime's ridge on a slope they share.
+        let mut fit = rows.clone();
+        fit.extend(ridge_rows(&rows, &centre[..2], ridge, 0.0, true));
+        if !switching[1] {
+            // Weighed by its own variance, 3 for the first regime's 1.
+            fit.push((vec![0.0, 1.0], centre[1], ridge / 3.0));
+        }
+        let (mut a, mut h) = ([0.0; 4], [0.0; 2]);
+        for (z, y, w) in &fit {
+            for i in 0..2 {
+                for j in 0..2 {
+                    a[i * 2 + j] += w * z[i] * z[j];
+                }
+                h[i] += w * z[i] * y;
+            }
+        }
+        let want = crate::oracle::solve(&a, &h);
+        assert!(
+            (coef[1] - want[1]).abs() < 1e-9,
+            "{switching:?}: {coef:?} {want:?}"
+        );
+        assert!(
+            (coef[0] - want[0]).abs() < 1e-7,
+            "{switching:?}: {coef:?} {want:?}"
+        );
+        for j in 0..2 {
+            let first = if switching[j] { centre[2 + j] } else { coef[j] };
+            assert!(
+                (coef[2 + j] - first).abs() < 1e-12,
+                "{switching:?}: {coef:?}"
+            );
         }
     }
 }
 
-/// Given the responsibilities the step maximizes the expected penalised
-/// log-likelihood,
+/// Under a shared intercept, a regime of no weight has no level to pull, and
+/// one of a weight too small for its sums to hold digits is read as it is: a
+/// shared slope is the same on both sides, wherever its feature's zero is.
+#[test]
+fn a_regime_of_vanishing_weight_does_not_pull_a_shared_intercept() {
+    let m = 3;
+    let dl = SwitchingCfg::stat_len(m);
+    let psi = [1.0, 1.0];
+    let slope = |switches: bool, c: f64, weight: f64| {
+        let mut stats = vec![0.0; 2 * dl];
+        for i in 0..300 {
+            let x0 = ((i * 7) % 11) as f64 / 4.0 + 50.0;
+            let x1 = ((i * 5) % 13) as f64 / 4.0 - 1.5;
+            let e = ((i * 3) % 7) as f64 / 8.0 - 0.375;
+            add_stat(
+                &mut stats[..dl],
+                &[1.0, x0, x1 + c],
+                5.0 + x0 + 0.8 * x1 + e,
+                1.0,
+            );
+        }
+        add_stat(&mut stats[dl..], &[1.0, 50.3, 0.3 + c], 155.3, weight);
+        let b0 = 5.0 - 0.2 * c;
+        let other = if switches { 3.0 } else { 1.0 };
+        let centre = [b0, 1.0, 0.2, b0, other, 0.2];
+        fit_two(
+            &[false, switches, false],
+            false,
+            1e-2,
+            &centre,
+            &psi,
+            &stats,
+        )
+        .0[2]
+    };
+    let at_0 = slope(true, 0.0, 0.0);
+    assert!((at_0 - 0.8).abs() < 0.02, "{at_0}");
+    for c in [0.0, 30.0, 1e3, 1e4] {
+        for weight in [
+            0.0,
+            f64::from_bits(1),
+            f64::MIN_POSITIVE.next_down(),
+            f64::MIN_POSITIVE,
+            1e-290,
+        ] {
+            let s = slope(true, c, weight);
+            // With a weight to read a mean from, the regime's `ridge` rows at
+            // that mean count, 0.01 rows beside 300.
+            assert!((s - at_0).abs() < 2e-3, "{c} {weight:e}: {s} {at_0}");
+        }
+    }
+    // The least weight with a level is the least normal double: where all is
+    // shared, the regime's `ridge` rows show in the one line.
+    let none = slope(false, 0.0, 0.0);
+    let some = slope(false, 0.0, 1e-290);
+    assert!((some - none).abs() > 1e-7, "{none} {some}");
+    for (weight, want) in [
+        (f64::from_bits(1), none),
+        (f64::MIN_POSITIVE.next_down(), none),
+        (f64::MIN_POSITIVE, some),
+    ] {
+        let s = slope(false, 0.0, weight);
+        assert!((s - want).abs() < 1e-11, "{weight:e}: {s} {want}");
+    }
+}
+
+/// Given the responsibilities and the variances `v` in force, the step raises
 ///
 /// ```text
-/// −½ Σₗ [(nₗ + p₀) ln σₗ² + (RSSₗ + Pₗ + p₀ψₗ)/σₗ²],
+/// Q(β, σ²; v) = −½ Σₗ [(nₗ + p₀) ln σₗ² + (RSSₗ + p₀ψₗ)/σₗ²] − ½ Σₗ Pₗ/vₗ,
 /// ```
 ///
-/// the ridge `Pₗ` its rows' residual sum ([`ridge_rows`]): no move of a
-/// coefficient or a variance raises it, and from any parameters it rises.
+/// the ridge `Pₗ` its rows' residual sum ([`ridge_rows`]): the coefficients
+/// are its maximum at `σ² = v`, the variances its maximum at the
+/// coefficients, and where the steps end no move of either raises it.
 #[test]
-fn the_m_step_maximizes_the_expected_penalised_likelihood() {
+fn the_m_step_raises_the_expected_penalised_likelihood() {
     let (k, m, ridge, p0) = (2, 3, 0.8, 1.5);
     let made = two_regimes(120, 25, 0.9);
     let rows: Vec<Vec<(Vec<f64>, f64, f64)>> = (0..k)
@@ -352,6 +525,25 @@ fn the_m_step_maximizes_the_expected_penalised_likelihood() {
         .collect();
     let centre = [1.0, 0.3, -0.2, 1.0, 0.3, -0.2];
     let psi = [0.7, 0.7];
+    let sum = |rows: &[(Vec<f64>, f64, f64)], beta: &[f64]| -> f64 {
+        rows.iter()
+            .map(|(z, y, w)| {
+                let fit: f64 = z.iter().zip(beta).map(|(z, b)| z * b).sum();
+                w * (y - fit).powi(2)
+            })
+            .sum()
+    };
+    let prior: Vec<_> = (0..k)
+        .map(|l| ridge_rows(&rows[l], &centre[l * m..(l + 1) * m], ridge, 0.0, true))
+        .collect();
+    let stats: Vec<f64> = rows
+        .iter()
+        .flat_map(|r| {
+            let mut s = vec![0.0; SwitchingCfg::stat_len(m)];
+            r.iter().for_each(|(z, y, w)| add_stat(&mut s, z, *y, *w));
+            s
+        })
+        .collect();
     for switching in [
         [true; 3],
         [true, true, false],
@@ -360,41 +552,24 @@ fn the_m_step_maximizes_the_expected_penalised_likelihood() {
     ] {
         for sv in [true, false] {
             let c = sc(true, 0, switching.to_vec(), sv);
-            let objective = |coef: &[f64], var: &[f64]| -> f64 {
-                let mut q = 0.0;
-                for l in 0..k {
-                    let beta = &coef[l * m..(l + 1) * m];
-                    let prior = ridge_rows(&rows[l], &centre[l * m..(l + 1) * m], ridge, 0.0, true);
-                    let rss: f64 = rows[l]
-                        .iter()
-                        .chain(&prior)
-                        .map(|(z, y, w)| {
-                            let fit: f64 = z.iter().zip(beta).map(|(z, b)| z * b).sum();
-                            w * (y - fit).powi(2)
-                        })
-                        .sum();
-                    let n: f64 = rows[l].iter().map(|r| r.2).sum();
-                    // One pooled variance has one prior.
-                    let share = if sv { p0 } else { p0 / k as f64 };
-                    q -= 0.5 * ((n + share) * var[l].ln() + (rss + share * psi[l]) / var[l]);
-                }
-                q
+            let q = |coef: &[f64], var: &[f64], v: &[f64]| -> f64 {
+                (0..k)
+                    .map(|l| {
+                        let beta = &coef[l * m..(l + 1) * m];
+                        let n: f64 = rows[l].iter().map(|r| r.2).sum();
+                        // One pooled variance has one prior.
+                        let share = if sv { p0 } else { p0 / k as f64 };
+                        let fit = sum(&rows[l], beta) + share * psi[l];
+                        -0.5 * ((n + share) * var[l].ln() + fit / var[l])
+                            - 0.5 * sum(&prior[l], beta) / v[l]
+                    })
+                    .sum()
             };
-            let stats: Vec<f64> = rows
-                .iter()
-                .flat_map(|r| {
-                    let mut s = vec![0.0; SwitchingCfg::stat_len(m)];
-                    r.iter().for_each(|(z, y, w)| add_stat(&mut s, z, *y, *w));
-                    s
-                })
-                .collect();
             let what = format!("{switching:?} {sv}");
-            // Repeated at its own variances, the conditional step climbs to
-            // the joint maximum.
             let (mut coef, mut var) = (centre.to_vec(), vec![1.0; k]);
-            let mut last = objective(&coef, &var);
             for _ in 0..200 {
                 let ms = MStep {
+                    unit: 1.0,
                     cfg: &c,
                     k,
                     m,
@@ -406,11 +581,15 @@ fn the_m_step_maximizes_the_expected_penalised_likelihood() {
                     y0: 0.0,
                 };
                 let (mut c2, mut v2) = (Vec::new(), Vec::new());
-                assert!(ms.solve(&stats, 1.0, &mut c2, &mut v2, &mut Solve::default()));
-                let now = objective(&c2, &v2);
-                assert!(now >= last - 1e-10 * last.abs(), "{what}: {last} to {now}");
-                (coef, var, last) = (c2, v2, now);
+                assert!(ms.solve(&stats, &mut c2, &mut v2, &mut Solve::default()));
+                let (was, half, now) =
+                    (q(&coef, &var, &var), q(&c2, &var, &var), q(&c2, &v2, &var));
+                let tol = 1e-10 * was.abs();
+                assert!(half >= was - tol, "{what}: {was} to {half}");
+                assert!(now >= half - tol, "{what}: {half} to {now}");
+                (coef, var) = (c2, v2);
             }
+            let top = q(&coef, &var, &var);
             for l in 0..k {
                 for j in 0..=m {
                     for h in [1e-4, -1e-4] {
@@ -426,13 +605,46 @@ fn the_m_step_maximizes_the_expected_penalised_likelihood() {
                                 }
                             }
                         }
-                        let moved = objective(&b, &v);
-                        assert!(moved < last, "{what} {l} {j} {h}: {moved} {last}");
+                        let moved = q(&b, &v, &var);
+                        assert!(moved < top, "{what} {l} {j} {h}: {moved} {top}");
                     }
                 }
             }
         }
     }
+}
+
+/// The variance is the spread about the regime's fit, however far the levels
+/// have moved from the start's line: here 100 standard deviations, with a
+/// ridge of 0.01 rows against one of 1e-9.
+#[test]
+fn a_drifting_level_does_not_raise_the_variance() {
+    let made = two_regimes(10_000, 27, 0.97);
+    let rows: Vec<Row> = made
+        .iter()
+        .enumerate()
+        .map(|(t, r)| {
+            let e = r.1 - [-2.0 + r.0, 3.0 - 0.5 * r.0][r.2];
+            let e = 0.1 * e / [0.5, 1.0][r.2];
+            let y = 3.0 * r.2 as f64 + 1e-3 * t as f64 + 0.5 * r.0 + e;
+            (vec![r.0], y)
+        })
+        .collect();
+    let fit = |ridge: f64| {
+        let mut c = settings(sc(true, 0, vec![true; 2], true), 1, ridge);
+        c.decay = Decay::Halflife(30.0);
+        let (m, out) = run(&c, &rows);
+        let sw = m.sw().unwrap();
+        let tail = &out[9_000..];
+        // The row's log-likelihood is the output before the mean.
+        let ll = tail.iter().map(|p| p[p.len() - 2]).sum::<f64>() / tail.len() as f64;
+        (sw.var.clone(), ll)
+    };
+    let ((v0, ll0), (v, ll)) = (fit(1e-9), fit(1e-2));
+    for (a, b) in v.iter().zip(&v0) {
+        assert!((a / b - 1.0).abs() < 0.05, "{v:?} {v0:?}");
+    }
+    assert!((ll - ll0).abs() < 0.02, "{ll} {ll0}");
 }
 
 /// Two regimes of one feature, `y = 1 + 2x` or `−1 − 2x`: the one-step error

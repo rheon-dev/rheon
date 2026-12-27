@@ -351,7 +351,7 @@ def hmm(
         RSS_l     = c_l - 2 beta_l' b_l + beta_l' G_l beta_l
         pull_l    = r [(zbar_l' (beta_l - beta0_l))^2 + sum_slopes (beta_lj - beta0_lj)^2]
         beta      = argmin sum_l [RSS_l + pull_l]
-        sigma2_l  = (RSS_l + pull_l + P0 * psi_l) / (n_l + P0)
+        sigma2_l  = (RSS_l + P0 * psi_l) / (n_l + P0)
         Pi_kl     = (S_kl + tau_kl) / sum_j (S_kj + tau_kj)
 
     with ``r = precision_prior`` a ridge toward the prior's coefficients
@@ -359,17 +359,25 @@ def hmm(
     given parameters, or the start's fit), both in rows of the stream's mean
     weight. ``zbar_l`` is the mean of the terms in regime ``l``, 1 for the
     intercept, so the ridge pulls the regime's level at its own mean and moving
-    a feature's zero changes only the intercepts. With ``fit_intercept=False``
+    a feature's zero changes only the intercepts, unless an intercept the
+    regimes share stands beside a slope that switches: their lines then cross
+    at the feature's 0, which is part of the model. With ``fit_intercept=False``
     the line passes through 0, and ``pull_l = r |beta_l - beta0_l|^2``. The
     slopes' part is in the features' units: a feature times 1,000 has slopes
-    1,000 times smaller, and is pulled a millionth as hard. A slope whose
-    feature's spread is lost to rounding, under about ``6e-8`` of its size,
-    keeps ``beta0``. Where some coefficients are shared
-    and the variances switch, ``RSS_l + pull_l`` is weighted by
-    ``1 / sigma2_l`` at the variances in force. At fixed parameters ``rho`` is the exact smoothed
-    expectation of the decayed statistic given every row so far; the online
-    fit reads each row's statistic at the parameters in force when it came, so
-    it approaches statsmodels' batch maximum likelihood only under slow decay,
+    1,000 times smaller, and is pulled a millionth as hard. Keep a
+    feature within about ``1e5`` of its own spreads of 0: the sums are raw, and
+    past that their rounding shows in the predictions. Where its variance is under
+    ``(16 + 4 N) * 2.2e-16`` of the feature's mean square, ``N`` the decayed
+    count of rows, it cannot be told from rounding and the slope stays at
+    ``beta0``: 1.6 million spreads from 0 under a ``half_life`` of 300 rows. An
+    epoch clock in seconds, at rows a second apart, is past it; subtract a
+    constant first. Where some coefficients
+    are shared and the variances switch, ``RSS_l + pull_l`` is weighted by
+    ``1 / sigma2_l`` at the variances in force. The variance is the spread
+    about the fit, so it leaves ``pull_l`` out. At fixed parameters ``rho`` is
+    the exact smoothed expectation of the decayed statistic given every row so
+    far; the online fit reads each row's statistic at the parameters in force
+    when it came, so it approaches statsmodels' batch maximum likelihood only under slow decay,
     and like any EM it finds a local optimum, its regimes in either order.
 
     .. rubric:: Examples

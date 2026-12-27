@@ -1971,7 +1971,12 @@ functions or window operators, outside the `Moves:` grammar.
   (default 1) in the M-step. The ridge pulls the slopes toward the prior's,
   and each regime's level at that regime's own mean of the features, so
   moving a feature's zero, or the target's under `order`, changes the
-  intercepts and nothing else; with `fit_intercept=False` it is about 0. Without `coefs` and `variances` it fits its
+  intercepts and nothing else, except under a shared intercept beside a
+  slope that switches, where the regimes' lines cross at the feature's 0;
+  with `fit_intercept=False` it is about 0. A feature whose spread
+  cannot be told from its sums' rounding (a constant; an epoch clock, 4
+  million spreads from 0) keeps the prior's slope: subtract a constant from
+  a clock. Without `coefs` and `variances` it fits its
   first `warm_rows` learned rows by batch EM to convergence first, each row
   weighed over the paths of the chain, also where its likeliest regime is
   one the chain can hardly be in; with
@@ -1986,9 +1991,8 @@ functions or window operators, outside the `Moves:` grammar.
   the test's stream (2.2 at worst over 20 simulated streams, where the
   regimes overlap most). Hamilton's mean-form autoregression
   (`MarkovAutoregression`, `K^(p+1)` joint states) is not offered: its
-  statistics outgrow the state cap at four lags. Cost: about 500 ns a row at
-  two regimes and three terms (the Gaussian `hmm` on two features,
-  350 ns), 180 ns at given parameters; state `8·(2Km + 2K + p + 1 + K²D +
+  statistics outgrow the state cap at four lags. Cost: 180 ns a row
+  at given parameters (the Gaussian `hmm` on two features, 350 ns); state `8·(2Km + 2K + p + 1 + K²D +
   K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2`, 752 bytes at two
   regimes and four terms. Saved states without a target are
   unchanged.

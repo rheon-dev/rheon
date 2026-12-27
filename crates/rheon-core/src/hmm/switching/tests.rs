@@ -274,6 +274,7 @@ fn the_m_step_solves_the_normal_equations() {
     let (psi, var_in) = (vec![1.0, 2.0], vec![0.7, 1.9]);
     let ridge = 0.3;
     let ms = MStep {
+        unit: 1.0,
         cfg: &c,
         k,
         m,
@@ -285,7 +286,7 @@ fn the_m_step_solves_the_normal_equations() {
         y0: 0.0,
     };
     let (mut coef, mut var) = (Vec::new(), Vec::new());
-    assert!(ms.solve(&stats, 1.0, &mut coef, &mut var, &mut Solve::default()));
+    assert!(ms.solve(&stats, &mut coef, &mut var, &mut Solve::default()));
     // θ = (β₁ shared, β₀⁰, β₂⁰, β₀¹, β₂¹).
     let idx = |l: usize, j: usize| match j {
         1 => 0,
@@ -321,8 +322,7 @@ fn the_m_step_solves_the_normal_equations() {
             let (g, w) = (coef[l * m + j], theta[idx(l, j)]);
             assert!((g - w).abs() < 1e-12 * (1.0 + w.abs()), "{l} {j}: {g} {w}");
         }
-        // The variance: the residual sum and the ridge's at the solution, with
-        // the prior.
+        // The variance: the residual sum at the solution, with the prior.
         let base = l * dl;
         let beta = &coef[l * m..(l + 1) * m];
         let mut rss = stats[base + 6 + m];
@@ -330,8 +330,6 @@ fn the_m_step_solves_the_normal_equations() {
             rss -= 2.0 * beta[i] * stats[base + 6 + i];
             for j in 0..m {
                 rss += beta[i] * packed(&stats[base..], i, j) * beta[j];
-                let (di, dj) = (beta[i] - centre[l * m + i], beta[j] - centre[l * m + j]);
-                rss += di * pulled(&stats[base..], i, j) * dj;
             }
         }
         let want = (rss + 2.0 * psi[l]) / (stats[base + 6 + m + 1] + 2.0);

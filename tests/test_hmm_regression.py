@@ -358,7 +358,8 @@ def test_each_regimes_fit_is_scikit_learns_ridge(shift, ridge):
     regime's slopes are scikit-learn's ``Ridge`` (which leaves the level out
     of its penalty) of its own rows less the prior's line, its level at the
     features' mean is the rows' mean and ``ridge`` rows of the prior's, and
-    its variance holds the ridge's own sum."""
+    its variance is the rows' about that fit, with ``prior_rows`` of the
+    given one."""
     rng = np.random.default_rng(5)
     n = 400
     s = (np.arange(n) // 20) % 2
@@ -389,8 +390,7 @@ def test_each_regimes_fit_is_scikit_learns_ridge(shift, ridge):
         fit = Ridge(alpha=ridge, tol=1e-14).fit(xk, off)
         mean = off.mean() * len(yk) / (len(yk) + ridge)
         resid = off - mean - (xk - xk.mean(axis=0)) @ fit.coef_
-        pull = ridge * (mean**2 + (fit.coef_**2).sum())
-        variance = (resid @ resid + pull + 2.0 * [1.0, 2.0][k]) / (len(yk) + 2.0)
+        variance = (resid @ resid + 2.0 * [1.0, 2.0][k]) / (len(yk) + 2.0)
         at_mean = level[k] + xk.mean(axis=0) @ prior[k] + mean
         tol = 1e-9 + 1e-13 * shift**2
         np.testing.assert_allclose(got[k, 1:3], prior[k] + fit.coef_, atol=tol, rtol=0)
