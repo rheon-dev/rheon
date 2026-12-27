@@ -295,7 +295,12 @@ impl Oracle {
         let (Some(y), true) = (row.y[self.j], row.w > 0.0) else {
             return;
         };
-        let before = (!self.rows.is_empty()).then(|| self.beta());
+        // `moved` is read only as a difference from what it was at a scored
+        // row, so it starts at the first. A fit before that may have none: one
+        // row under `standardize` has no variance to penalize, and whether the
+        // LU of its singular system gives numbers is the rounding's.
+        let scored = fit.is_finite() || self.rows.iter().any(|r| r.v.is_finite());
+        let before = scored.then(|| self.beta());
         let z = self.z(&row.x);
         // The row whole up to a leverage of 1, and past that at its inverse.
         let mut phi = 1.0;
@@ -361,20 +366,24 @@ fn edge(k: usize, intercept: bool) -> f64 {
 /// target's rows passes the edge, and withheld with a reason before.
 #[test]
 fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
-    // (intercept, standardize, uneven weights and clock, refit rows)
+    // (intercept, standardize, uneven weights and clock, refit rows), each
+    // from a first row as drawn and from one whose products are exact, whose
+    // system alone is singular to the bit on every processor.
     let mut cases = Vec::new();
     for intercept in [true, false] {
         for standardize in [true, false] {
             for uneven in [true, false] {
                 for refit in [0, 100_000] {
-                    cases.push((intercept, standardize, uneven, refit));
+                    for exact in [false, true] {
+                        cases.push((intercept, standardize, uneven, refit, exact));
+                    }
                 }
             }
         }
     }
     let mut all = Vec::new();
-    for (intercept, standardize, uneven, refit) in cases {
-        let what = format!("{intercept} {standardize} {uneven} {refit}");
+    for (intercept, standardize, uneven, refit, exact) in cases {
+        let what = format!("{intercept} {standardize} {uneven} {refit} {exact}");
         let mut c = cfg(4.0, refit);
         c.n_targets = 2;
         c.fit_intercept = intercept;
@@ -391,7 +400,11 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
         let mut m = Robust::new(c.clone()).unwrap();
         let mut oracles = [0, 1].map(|j| Oracle::new(&c, j));
         let (mut served, mut withheld) = (0, 0);
-        for (i, row) in stream(300, 17, 2, uneven).iter().enumerate() {
+        let mut rows = stream(300, 17, 2, uneven);
+        if exact {
+            (rows[0].x, rows[0].w) = ([0.5, 1.5], 1.0);
+        }
+        for (i, row) in rows.iter().enumerate() {
             let lam = 0.5f64.powf(row.d / half_life);
             assert!(
                 (0..2).all(|j| m.row_band(j, lam).is_none()),
