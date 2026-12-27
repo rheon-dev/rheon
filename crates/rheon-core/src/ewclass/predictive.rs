@@ -9,27 +9,46 @@
 //! while they are few and the Gaussian once they are many, with nothing that
 //! switches between.
 //!
-//! The prior it is averaged under for `"full"` is on each class's covariance
-//! matrix, an inverse-Wishart of `ν₀ = 2k + 2` degrees of freedom and scale
-//! matrix `Ψ₀ = h τ_c P` with `h = ν₀ − k − 1 = k + 1`, and flat on its mean.
-//! That places the prior covariance mean at `E[Σ] = Ψ₀ / (ν₀ − k − 1) = τ_c P`
-//! identically for all `k ≥ 1`, without `O(k)` variance inflation on young
-//! classes, and gives a single-row class (`n = 1`, zero scatter) exact
-//! posterior predictive covariance `2 τ_c P` (`ν = k + 3`). `P` is the
-//! debiased pooled covariance (`N / max(N − means, 1)` correcting biased MLE
-//! scatter so `E[P] = Σ`), itself read under `h` rows of prior at its own
-//! diagonal, so that the stream's early rows are read as features with no
-//! covariance shown yet, in whatever units they come; and `τ_c` is the
-//! class's mean variance against the pool's, with 3 rows of prior at 1 on its
-//! log ([`centre_scale`]), so that a class much tighter than the others is
-//! not swamped by them. Under `"tied"`, all classes share one pooled matrix
-//! under the weakest finite-mean prior `ν₀ = k + 2` (`h = k + 2`,
-//! `ν = N − means + 3`), keeping heavy early-row tails against the diagonal
-//! shrinkage target. Under `"diag"`, each feature is scored independently
-//! as `k = 1` (`ν₀ = 4`, `h = 2`, `ν = n + 3`), so `"full"` and `"diag"`
-//! agree identically at `k = 1`. The conjugate posterior and its predictive
-//! are those of Murphy (2007), *Conjugate Bayesian analysis of the Gaussian
-//! distribution*, sections 8 and 9.
+//! For a block of dimension `d` (`"full"`: `d = k`; `"diag"`: `d = 1`, a
+//! feature at a time, so the two agree at `k = 1`) the prior is flat on the
+//! class's mean and an inverse-Wishart on its covariance, of `ν₀ = 2d + 1`
+//! degrees of freedom and scale matrix `Ψ₀ = h τ_c P`, `h = d + 2`. The
+//! predictive of a class of `n` rows and scatter `n M_c` is then a t of
+//! `ν = ν₀ + n − d = n + d + 1` degrees and scale matrix
+//! `(n M_c + h τ_c P) / ν · (1 + 1/n)`. The two constants say two things:
+//!
+//! - The scale matrix is what a log score reads, and it is unbiased. The `n`
+//!   rows about their own mean hold `(n − 1) Σ` of scatter on average, so for
+//!   a class like the pool (`τ_c P = Σ`) the sum averages `(n − 1 + h) Σ`,
+//!   which is `ν Σ` when `ν = n + h − 1`. One row, which shows no scatter,
+//!   predicts the next at the scale `2 τ_c P`.
+//! - The weight is the least that leaves a class of one row a finite
+//!   variance: its `ν` is `h`, which must pass 2, so `h = 3` at one feature,
+//!   and each further feature, one more direction for the matrix to hold,
+//!   adds a row.
+//!
+//! `ν` has to grow with `d` as `h` does. At the least whole `ν₀` whose prior
+//! has a mean, `d + 2`, `ν` is `n + 2` whatever `d`, and the scale comes out
+//! `(n + d + 1) / (n + 2)` times too wide: a class of few rows loses its own
+//! rows to the older classes until it holds several times `d` of them.
+//!
+//! `P` is the classes' pooled covariance, debiased: each class's moments
+//! divide its scatter by its weight, so the pool averages `(N − means) / N`
+//! of `Σ`, and `N / max(N − means, 1)` takes that out. It is itself read
+//! under `h` rows of prior at its own diagonal, so that the stream's early
+//! rows are read as features with no covariance shown yet, in whatever units
+//! they come. `τ_c` is the class's mean variance against the pool's, with 3
+//! rows of prior at 1 on its log ([`centre_scale`]), so that a class much
+//! tighter than the others is not swamped by them.
+//!
+//! Under `"tied"` the classes share one pooled matrix, and the prior is the
+//! weakest with a finite mean, `ν₀ = k + 2` (`h = k + 2`,
+//! `ν = N − means + 3`). Its centre is that matrix's own diagonal, read from
+//! the same rows, so it brings no knowledge that would be worth more degrees;
+//! and the width it leaves is every class's alike, so it favours none and only
+//! tempers the first rows' probabilities. The conjugate posterior and its
+//! predictive are those of Murphy (2007), *Conjugate Bayesian analysis of the
+//! Gaussian distribution*, sections 8 and 9.
 //!
 //! A declared class no row has carried has no density: it is given its share
 //! exactly, as if its rows were drawn as the seen classes' are.
@@ -39,11 +58,10 @@ use super::*;
 /// The rows of prior behind the log of a class's size `τ_c` ([`centre_scale`]).
 const SCALE_PRIOR_ROWS: f64 = 3.0;
 
-/// The effective prior rows `h = ν₀ − d − 1 = d + 1` of an inverse-Wishart
-/// prior `W⁻¹(h τ_c P, 2d + 2)` in dimension `d`: `E[Σ] = τ_c P` identically
-/// for all `d ≥ 1`.
+/// The rows the prior on a class's covariance is worth in dimension `d`: the
+/// `h` of its scale matrix `h τ_c P`.
 fn prior_rows(d: usize) -> f64 {
-    d as f64 + 1.0
+    d as f64 + 2.0
 }
 
 /// The prior rows of the shared (`"tied"`) matrix's shrinkage toward its own
@@ -53,11 +71,11 @@ fn tied_prior_rows(d: usize) -> f64 {
 }
 
 /// The predictive's degrees of freedom at `n` rows about `means` estimated
-/// means in dimension `d` under `W⁻¹(·, 2d + 2)`: `n − means + d + 3`,
-/// at least the prior predictive's `d + 3`.
+/// means in dimension `d`, under a prior of `2d + 1`: `n − means + d + 2`, at
+/// least the `d + 2` of a class of one row.
 fn dof(n: f64, means: f64, d: usize) -> f64 {
-    let prior_nu = d as f64 + 3.0;
-    (n - means + prior_nu).max(prior_nu)
+    let one_row = d as f64 + 2.0;
+    (n - means + one_row).max(one_row)
 }
 
 /// The shared (`"tied"`) predictive's degrees of freedom at `n` rows about

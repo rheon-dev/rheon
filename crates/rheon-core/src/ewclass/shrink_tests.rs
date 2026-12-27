@@ -121,11 +121,11 @@ fn definition(
         }
         m
     };
-    // The predictive density's prior: `k + 1` effective rows (`ν₀ = 2k + 2`)
-    // of the debiased pooled matrix under `full`, and `k + 2` (`ν₀ = k + 2`)
-    // under `tied`, taken toward its diagonal.
+    // The predictive density's prior: `k + 2` rows of the pooled matrix taken
+    // toward its diagonal, debiased under `full` (`ν₀ = 2k + 1`) and as it is
+    // under `tied` (`ν₀ = k + 2`).
     let tied = matches!(covariance, Covariance::Shared);
-    let h = if tied { k as f64 + 2.0 } else { k as f64 + 1.0 };
+    let h = k as f64 + 2.0;
     let debias = if tied {
         1.0
     } else {
@@ -162,7 +162,7 @@ fn definition(
             let nu = if tied {
                 (total - nc as f64 + 3.0).max(3.0)
             } else {
-                (n + k as f64 + 2.0).max(k as f64 + 3.0)
+                (n + k as f64 + 1.0).max(k as f64 + 2.0)
             };
             let s = (1.0 + 1.0 / n) / nu;
             let a: Vec<f64> = (0..k * k)

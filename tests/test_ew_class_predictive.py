@@ -208,7 +208,7 @@ def test_fixed_priors_with_unseen_classes_avoid_cancellation_and_nan(shape, prio
 
 def test_full_p50_unbalanced_identical_classes_no_dimension_penalty():
     """At p=50 on two identical N(0, I_50) classes (n0=5, n1=500, equal priors),
-    the NIW prior E[Sigma] = tau_c * P avoids the old -22 nat O(p) penalty."""
+    the small class is scored as wide as the pool, not 8 times wider."""
     rng = np.random.default_rng(2026)
     p = 50
     features = [f"x{i}" for i in range(p)]
@@ -239,13 +239,13 @@ def test_full_p50_unbalanced_identical_classes_no_dimension_penalty():
     p_large = out["p_large"].to_numpy()
     log_odds = np.log(p_small / p_large)
     # Exact known-Sigma Bayes mean-uncertainty penalty is -25 * ln(1.2/1.002) = -4.51 nats;
-    # the old O(p)-inflated prior gave ~-15 nats (p_small < 1e-3).
+    # degrees of freedom that do not grow with p give ~-15 nats (p_small < 1e-3).
     assert log_odds.mean() > -7.5
     assert p_small.mean() > 0.05
 
 
 def test_full_and_diag_agree_identically_at_p1():
-    """With 1 feature, 'full' (nu0=4, h=2) and 'diag' (nu0=4, h=2) agree identically."""
+    """With 1 feature, 'full' and 'diag' are one prior (nu0=3, h=3) and agree."""
     rng = np.random.default_rng(7)
     labels = rng.choice(CLASSES, size=40)
     shifts = {"a": -1.0, "b": 0.0, "c": 1.2}

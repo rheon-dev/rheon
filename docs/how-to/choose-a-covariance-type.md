@@ -65,8 +65,8 @@ for data in ("crossed", "shifted"):
 ```
 
 ```text
-crossed: full 0.799, tied 0.467, diag 0.490
-shifted: full 0.783, tied 0.784, diag 0.775
+crossed: full 0.799, tied 0.466, diag 0.489
+shifted: full 0.783, tied 0.783, diag 0.775
 ```
 
 On `crossed`, `"tied"` and `"diag"` fall to coin-flip accuracy while `"full"` reaches `0.799`. On `shifted`, all three shapes achieve roughly `0.78`, making `"tied"` or `"diag"` the leaner choice.
@@ -108,15 +108,15 @@ for spec in specs:
 ```
 
 ```text
-            full: 0.668 right
+            full: 0.666 right
         full_oas: 0.741 right
 full_ledoit_wolf: 0.740 right
   full_reg_param: 0.715 right
-            tied: 0.736 right
+            tied: 0.738 right
             diag: 0.741 right
 ```
 
-Plain `"full"` drops to `0.668`, whereas `"oas"` (`0.741`) and `"ledoit_wolf"` (`0.740`) recover full accuracy without assuming shared feature units. Every feature here shares unit variance, so `shrinkage_target="identity"` may shrink the sample variances together too, which gives `0.743` for both.
+Plain `"full"` drops to `0.666`, whereas `"oas"` (`0.741`) and `"ledoit_wolf"` (`0.740`) recover full accuracy without assuming shared feature units. Every feature here shares unit variance, so `shrinkage_target="identity"` may shrink the sample variances together too, which gives `0.743` for both.
 
 ## Fix the class priors
 
@@ -191,7 +191,7 @@ for lo, hi in ((2_000, 3_000), (3_000, 3_500), (3_500, 6_000)):
 
 ```text
 rows 2000-2999: whole 0.848, window 0.847
-rows 3000-3499: whole 0.136, window 0.486
+rows 3000-3499: whole 0.136, window 0.488
 rows 3500-5999: whole 0.182, window 0.829
 ```
 
