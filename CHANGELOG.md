@@ -2238,14 +2238,14 @@ The entries hold the rest, each with the fields it moves.
 
 - **`isotonic`'s decay is the same on every system.** It takes `libm::exp2` and
   `libm::pow` (`Decay::portable_factor`), since a block's weight decides which
-  blocks merge. Moves, under a decay on any clock, a row clock too:
-  `isotonic.pred_*` and `isotonic.resid_*` by at most `2^-51` of the largest
-  target, on up to one row in 50 under a `half_life` and one in 7 under `lam`;
-  `isotonic.weight_sum` by at most `2^-52` of itself for each row it holds in
-  effect (`8e-14` of itself at 1,400 rows). That is over 436 states of 2.2.0,
-  each gone on with here and there: half-lives of 2 to 1e5, `lam` of 0.9 to
-  0.9997, equal and uneven steps, with and without a window, 3,000 to 100,000
-  rows. Each kept weight is one power, so nothing builds up in the fit
+  blocks merge. Moves: `isotonic.pred_*`, `isotonic.resid_*`,
+  `isotonic.weight_sum`, under a decay on any clock, a row clock too. The first
+  two move by at most `2^-51` of the largest target, on up to one row in 50 under
+  a `half_life` and one in 7 under `lam`; the weight by at most `2^-52` of itself
+  for each row it holds in effect (`8e-14` of itself at 1,400 rows). That is over
+  436 states of 2.2.0, each gone on with by both: half-lives of 2 to 1e5, `lam`
+  of 0.9 to 0.9997, equal and uneven steps, with and without a window, 3,000 to
+  100,000 rows. Each kept weight is one power, so nothing builds up in the fit
   (`tests/test_released_state.py`).
 
 - **`dist_fit` gamma binned log-likelihood avoids large-shape quadrature
