@@ -350,42 +350,22 @@ impl EwClass {
             return true;
         }
 
-        // The pooled matrix `Σ π_c (scale * C_c + r_c I)`, its lower triangle.
-        let tied = self.cfg.covariance == Covariance::Shared;
-        let h = if tied {
-            tied_prior_rows(k)
-        } else {
-            prior_rows(k)
-        };
-        let pool_scale = if tied { 1.0 } else { debias };
-        pooled.clear();
-        pooled.resize(k * k, 0.0);
-        for &c in seen.iter() {
-            let pi = weights[c] / total;
-            let ridge = self.class_ridge(&classes[c]);
-            let cl = classes[c].comoments().packed();
-            for i in 0..k {
-                let at = crate::ewcov::row_at(i);
-                let run = i * k..i * k + i;
-                for (p, v) in pooled[run].iter_mut().zip(&cl[at..at + i]) {
-                    *p += pi * (v * pool_scale);
-                }
-                // One term a class, so two classes add alike in either order.
-                pooled[i * k + i] += pi * (cl[at + i] * pool_scale + ridge);
+        // The pooled matrix is `Σ π_c (scale * C_c + r_c I)`, its lower
+        // triangle, then read toward its own diagonal under `h` rows of
+        // prior: the diagonal stays.
+        let row_at = crate::ewcov::row_at;
+        if self.cfg.covariance == Covariance::Shared {
+            // In a square, which the pooled shrinkage and the factorization
+            // read.
+            let h = tied_prior_rows(k);
+            let square = |i: usize| i * k;
+            pooled.clear();
+            pooled.resize(k * k, 0.0);
+            self.pool_into(pooled, square, seen, weights, total, classes, 1.0);
+            if self.cfg.shrinkage.is_some() {
+                self.shrink_pooled(pooled, seen, weights, total, classes, shrunk);
             }
-        }
-        if tied && self.cfg.shrinkage.is_some() {
-            self.shrink_pooled(pooled, seen, weights, total, classes, shrunk);
-        }
-        // Toward its own diagonal, `h` rows of prior: the diagonal stays.
-        let keep = n_all / (n_all + h);
-        for i in 0..k {
-            for p in &mut pooled[i * k..i * k + i] {
-                *p *= keep;
-            }
-        }
-
-        if tied {
+            scale_below_diagonal(pooled, square, k, n_all / (n_all + h));
             let Some(f) = factor.factor(pooled, k) else {
                 return false;
             };
@@ -401,30 +381,27 @@ impl EwClass {
             share_unseen(weights, priors, ell);
             return true;
         }
+        // Packed row by row, as each class's co-moments are kept, so a
+        // class's blend is one pass over both.
+        let h = prior_rows(k);
+        pooled.clear();
+        pooled.resize(row_at(k), 0.0);
+        self.pool_into(pooled, row_at, seen, weights, total, classes, debias);
+        scale_below_diagonal(pooled, row_at, k, n_all / (n_all + h));
         for &c in seen.iter() {
             // The class's rows and the prior's, `(n_c M_c + h τ_c P)` over
             // `n_c + h τ_c`.
             let n = sizes[c];
             let (h, nu) = (h * centre(c), dof(n, 1.0, k));
             let (own, prior) = (n / (n + h), h / (n + h));
-            m.clear();
-            m.resize(k * k, 0.0);
             let cl = if self.shrunk_class(c, &classes[c], shrunk) {
                 shrunk.as_slice()
             } else {
                 classes[c].comoments().packed()
             };
+            blend_into(own, cl, prior, pooled, m);
             let ridge = own * self.class_ridge(&classes[c]);
-            for i in 0..k {
-                let at = crate::ewcov::row_at(i);
-                let run = i * k..i * k + i + 1;
-                let rows = cl[at..=at + i].iter().zip(&pooled[run.clone()]);
-                for (a, (v, p)) in m[run].iter_mut().zip(rows) {
-                    *a = own * v + prior * p;
-                }
-                m[i * k + i] += ridge;
-            }
-            let Some(f) = factor.factor(m, k) else {
+            let Some(f) = factor.factor_ridged(m, ridge, k) else {
                 return false;
             };
             let s = (n + h) / nu * widened(n);
@@ -435,6 +412,58 @@ impl EwClass {
         share_unseen(weights, priors, ell);
         true
     }
+
+    /// Adds `π_c (scale * C_c + r_c I)` of each class of `seen` into the lower
+    /// triangle of `m`, whose row `i` starts at `start(i)`.
+    #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
+    fn pool_into(
+        &self,
+        m: &mut [f64],
+        start: impl Fn(usize) -> usize,
+        seen: &[usize],
+        weights: &[f64],
+        total: f64,
+        classes: &[EwCov],
+        scale: f64,
+    ) {
+        let k = self.cfg.n_features;
+        for &c in seen {
+            let pi = weights[c] / total;
+            let ridge = self.class_ridge(&classes[c]);
+            let cl = classes[c].comoments().packed();
+            for i in 0..k {
+                let (at, into) = (crate::ewcov::row_at(i), start(i));
+                for (p, v) in m[into..into + i].iter_mut().zip(&cl[at..at + i]) {
+                    *p += pi * (v * scale);
+                }
+                // One term a class, so two classes add alike in either order.
+                m[into + i] += pi * (cl[at + i] * scale + ridge);
+            }
+        }
+    }
+}
+
+/// `m`'s entries below the diagonal by `by`, its row `i` starting at
+/// `start(i)`.
+#[inline(always)]
+fn scale_below_diagonal(m: &mut [f64], start: impl Fn(usize) -> usize, k: usize, by: f64) {
+    for i in 0..k {
+        let into = start(i);
+        for p in &mut m[into..into + i] {
+            *p *= by;
+        }
+    }
+}
+
+/// `own * A + prior * B` into `out`, of two lower triangles packed row by
+/// row: a class's rows and the prior's, before the ridge
+/// ([`FactorWork::factor_ridged`] adds that).
+#[inline(always)]
+fn blend_into(own: f64, a: &[f64], prior: f64, b: &[f64], out: &mut Vec<f64>) {
+    debug_assert_eq!(a.len(), b.len());
+    out.clear();
+    out.extend(a.iter().zip(b).map(|(a, b)| own * a + prior * b));
 }
 
 #[cfg(test)]
@@ -499,18 +528,40 @@ pub(super) fn features_log_density(
     nu: f64,
 ) -> Option<f64> {
     let k = delta.len();
-    let jitter = if (0..k).all(|i| var(i) > 0.0) {
-        0.0
-    } else {
-        #[cfg(test)]
-        LADDERS.with(|n| n.set(n.get() + 1));
-        crate::solve::diagonal_jitter(k, &var)?
-    };
     let scale = 1.0 / (s * nu);
+    // Each variance is read once where every one is positive, which needs no
+    // jitter; the rungs of the ladder are read only where one is not.
+    let (log_det, tail) = match features_logs(delta, &var, 0.0, scale) {
+        Some(logs) => logs,
+        None => {
+            #[cfg(test)]
+            LADDERS.with(|n| n.set(n.get() + 1));
+            let jitter = crate::solve::diagonal_jitter(k, &var)?;
+            features_logs(delta, &var, jitter, scale)?
+        }
+    };
+    let each = t_constant(nu, 1) - 0.5 * s.ln();
+    Some(k as f64 * each - 0.5 * log_det - 0.5 * (nu + 1.0) * tail)
+}
+
+/// The two sums of logs behind [`features_log_density`], with `jitter` on
+/// every variance: the log of the variances' product and of the tail terms'.
+/// `None` at the first jittered variance that is not above 0.
+#[inline(always)]
+fn features_logs(
+    delta: &[f64],
+    var: &impl Fn(usize) -> f64,
+    jitter: f64,
+    scale: f64,
+) -> Option<(f64, f64)> {
     let (mut log_det, mut det) = (0.0, 1.0_f64);
     let (mut tail, mut over) = (0.0, 0.0_f64);
     for (i, d) in delta.iter().enumerate() {
         let v = var(i) + jitter;
+        let positive = v > 0.0;
+        if !positive {
+            return None;
+        }
         let term = d * (d / v) * scale;
         // Taken out before a factor carries either product past the doubles.
         if !(1e-100..1e100).contains(&v) || !(1e-100..1e100).contains(&(det * v)) {
@@ -532,8 +583,7 @@ pub(super) fn features_log_density(
     }
     log_det += det.ln();
     tail += over.ln_1p();
-    let each = t_constant(nu, 1) - 0.5 * s.ln();
-    Some(k as f64 * each - 0.5 * log_det - 0.5 * (nu + 1.0) * tail)
+    Some((log_det, tail))
 }
 /// How often [`t_constant`]'s product was taken into the sum early, for the
 /// test that holds its logs to a few.

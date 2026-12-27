@@ -73,6 +73,28 @@ fn variances_of_0_take_the_jitter_and_positive_ones_none() {
     assert_eq!(features_log_density(&[0.5], |_| f64::NAN, 1.0, 4.0), None);
 }
 
+/// One variance of 0 after positive ones takes the jitter too, and the
+/// features before it are read again with it: nothing of the pass without
+/// jitter is kept.
+#[test]
+fn a_late_variance_of_0_jitters_every_feature() {
+    let (d, vars) = ([0.5, 1.0, -2.0], [2.0, 3.0, 0.0_f64]);
+    let got = features_log_density(&d, |i| vars[i], 1.5, 4.0).unwrap();
+    let jitter = crate::solve::diagonal_jitter(3, |i| vars[i]).unwrap();
+    assert!(jitter > 0.0);
+    let want: f64 = d
+        .iter()
+        .zip(vars)
+        .map(|(d, v)| {
+            t_constant(4.0, 1)
+                - 0.5 * 1.5_f64.ln()
+                - 0.5 * (v + jitter).ln()
+                - 0.5 * 5.0 * (d * d / (v + jitter) / (1.5 * 4.0)).ln_1p()
+        })
+        .sum();
+    assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} {want}");
+}
+
 /// The logs `features_log_density` takes before its two products could leave
 /// the doubles, counted: of the variances, `(products, tails)`, over `vars`
 /// and the deviations `d` at scale `1/4` (`s = 1`, `nu = 4`), with the
