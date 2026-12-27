@@ -765,13 +765,15 @@ def hoeffding_tree_regressor(
     quantiles (at the window's mean weight) under unequal weights.
 
     **State sizing and leaf deactivation.** Per-target tree state takes
-    ``40 + 20 * B + 43 * L + k * (obs_hdr + 48 * max_slots) * L_active`` bytes
+    ``40 + 20 * B + 51 * L + k * (obs_hdr + 48 * max_slots) * L_active`` bytes
     (``obs_hdr = 11`` under ``radius=None``, ``2`` under explicit ``radius``),
     plus per-leaf model bytes (``80 + 24 * k`` standardized perceptron,
-    ``64 + 8 * k`` raw perceptron, ``72 + 32 * k + 4 * k * (k + 1)`` ridge, and
-    8 more a leaf once a row of a weight other than 1 is learned)
+    ``64 + 8 * k`` raw perceptron, ``72 + 32 * k + 4 * k * (k + 1)`` ridge)
     and either up to ``64 + 20 * leaf_max_bins`` bytes per leaf sketch or
     ``48 + 16 * leaf_conformal_window_rows`` bytes per target conformal window.
+    A linear leaf's mean row weight, 8 bytes that a saved state holds only where
+    it is not 1, is not counted, so that a full tree is the same in every unit of
+    weight: at most 3.6% of what is counted at three features, 5.6% at one.
     At the cap, trees pause splitting and rank leaves by ``S_L`` every
     ``ceil(grace_period) * max(1, active_leaves)`` learned rows, dropping
     lowest-promise observers while continuing to step leaf means.

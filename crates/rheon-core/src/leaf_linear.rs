@@ -130,8 +130,11 @@ const RIDGE_HEADER_BYTES: u64 = 72;
 
 /// Packed bytes of a leaf's mean row weight (`own_size`), which a node array
 /// writes for every leaf once one leaf's is not 1, and for none until then
-/// ([`columns`]).
-pub(crate) const OWN_SIZE_BYTES: u64 = 8;
+/// ([`columns`]). No cap counts it where it is written: a count that read the
+/// unit of the weights would put other leaves to sleep in another unit.
+/// `HoeffdingTreeRegressor` never counts it, as before its leaves kept one;
+/// the others reserve it for every leaf ([`LeafLinearCfg::most_leaf_bytes`]).
+const OWN_SIZE_BYTES: u64 = 8;
 
 /// Packed base bytes of a [`LeafQuantiles`] sketch header.
 const LEAF_QUANTILE_HEADER_BYTES: u64 = 64;
@@ -301,7 +304,7 @@ impl LeafLinearCfg {
     }
 
     /// Packed byte footprint of one [`LeafLinear`] for `n_features` features
-    /// whose rows' mean weight is 1, which is not written.
+    /// less its rows' mean weight ([`OWN_SIZE_BYTES`]).
     pub fn leaf_bytes(&self, n_features: usize) -> u64 {
         let k = n_features as u64;
         match self.kind {
@@ -1332,23 +1335,7 @@ impl LeafLinear {
             LeafLinearInner::Perceptron(p) => p.weights.len(),
             LeafLinearInner::Ridge(r) => r.coef.len(),
         };
-        let own = if self.keeps_own_size() {
-            OWN_SIZE_BYTES
-        } else {
-            0
-        };
-        cfg.leaf_bytes(k).saturating_add(own)
-    }
-
-    /// Whether the mean weight of the leaf's rows is other than 1, so that a
-    /// saved state holds it.
-    #[inline]
-    pub(crate) fn keeps_own_size(&self) -> bool {
-        let own = match &self.inner {
-            LeafLinearInner::Perceptron(p) => p.own_size,
-            LeafLinearInner::Ridge(r) => r.own_size,
-        };
-        !is_unit_size(&own)
+        cfg.leaf_bytes(k)
     }
 
     /// Structural integrity check for restored states.

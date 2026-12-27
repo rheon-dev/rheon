@@ -2238,21 +2238,25 @@ The entries hold the rest, each with the fields it moves.
   Kish's effective row count when `sum > 0.0` and `sum_sq` underflows to `0.0`,
   keeping the first-row state finite without changing serialized state layout.
 
-- **`rcov`'s spot estimator reads or waits at a `spot_bandwidth` of any size,
-  and its state loads.** It keeps the share of its kernel's weight that the
-  noise of the increments takes, a ratio, where it kept that noise beside the
-  squared weight: at a bandwidth under about 1e-154 of the row spacing the
-  squares left the doubles, a covariance of one increment was served, and the
-  bank saved then refused to load. Such a bandwidth holds no two rows, and
+- **`rcov`'s spot estimator, new in this release, reads or waits at a
+  `spot_bandwidth` of any size, and its state loads.** A row is served once the
+  relative variance of a reading is under 1. The state keeps that ratio itself,
+  and not its numerator, a square of the clock, which at a bandwidth under about
+  1e-154 of the row spacing is no double. Such a bandwidth holds no two rows, and
   every row is withheld as `not_identified`. A saved state whose sums are not
   finite is refused, and the kernel's weight comes from `libm::exp`, the same
   on every system.
 
 - **`isotonic`'s decay is the same on every system.** It takes `libm::exp2` and
   `libm::pow` (`Decay::portable_factor`), since a block's weight decides which
-  blocks merge. Moves: under a `half_life` on an uneven clock, 1 to 6
-  predictions in 3,000, by at most 2 units in the last place; on a clock of
-  equal steps, none. A state of 2.2.0 goes on within `2^-51`
+  blocks merge. Moves: `isotonic.pred_*`, `isotonic.resid_*`,
+  `isotonic.weight_sum`, under a decay on any clock, a row clock too. The first
+  two move by at most `2^-51` of the largest target, on up to one row in 50 under
+  a `half_life` and one in 7 under `lam`; the weight by at most `2^-52` of itself
+  for each row it holds in effect (`8e-14` of itself at 1,400 rows). That is over
+  436 states of 2.2.0, each gone on with by both: half-lives of 2 to 1e5, `lam`
+  of 0.9 to 0.9997, equal and uneven steps, with and without a window, 3,000 to
+  100,000 rows. Each kept weight is one power, so nothing builds up in the fit
   (`tests/test_released_state.py`).
 
 - **`dist_fit` gamma binned log-likelihood avoids large-shape quadrature
@@ -2262,9 +2266,14 @@ The entries hold the rest, each with the fields it moves.
   reducing `ln_p` error at `a = 1e6` from `~2.5e-9` to `~1e-12` while leaving
   `a < 20` bit-exact. Moves: under a `resolution`, at a shape of 20 and up, a
   row's score by up to `1e-11 * sqrt(a)`, and the fit by where its search stops
-  within its tolerance. A state of 2.2.0 at shape 400 goes on within `2.5e-7` of
-  it, relative, this release's other changes to that fit included
-  (`tests/test_released_state.py`).
+  within its tolerance. States of 2.2.0 at shapes of 20 to 1e5, half-lives of 20
+  rows to none and three widths of `resolution`, 270 of them, go on within
+  `1.5e-6` of its shape and scale, relative, wherever both serve: the gap grows
+  with the shape and as the half-life shortens, and is under 1e-5 of the shape's
+  standard error throughout. At a shape of 1e6 it reached `2e-3`, a hundredth of
+  one. Rows that 2.2.0 withheld as `not_converged` for its information sum are
+  served here (`tests/test_released_state.py`; the entry on data rounded to a
+  step far below its level).
 
 - **`ew_class` eliminates `O(p)` NIW prior covariance inflation on full and
   diagonal Gaussian predictive densities.** Under `covariance_type="full"`, the
@@ -2298,22 +2307,28 @@ The entries hold the rest, each with the fields it moves.
   side of 5 at a factor that is no power of two, so a split was taken at one
   factor and not at another. The floor now allows for that rounding, one part
   in 1e9, as `amrules`' `m_min` does. On unit weights nothing moves. On others
-  a `hoeffding_tree_regressor` of 2.2.0, of mean leaves too, now takes a split
-  whose lighter side is exactly the floor and was counted a last bit under it.
-  A leaf counts 8 more bytes towards `max_state_bytes` once it has learned a
-  row of a weight other than 1 (`80 + 24k` standardized perceptron, `64 + 8k`
-  raw perceptron, `72 + 32k + 4k(k + 1)` ridge without them); `hat_regressor`,
-  `arf_regressor` and `amrules` reserve them for every leaf. On `arf_regressor`'s
-  50-seed drift grid under the default 256 KiB forest cap, mean tail MAE stays
-  `0.193` against river's `0.61` and `p95` stays `0.274` (`0.272` before), while
-  one seed's cap boundary shifts `worst` from `0.2805` to `0.3236`. Saved
+  a `hoeffding_tree_regressor`, of mean leaves too, now takes a split whose
+  lighter side is exactly the floor and which 2.2.0 counted a last bit under it.
+  Of 12 streams of 20,000 rows and a target of standard deviation 2.6, a tree of
+  mean leaves at `grace_period=50` moved in 10 at weights all 0.1, 1/3 or
+  123.456 and in 5 at all 0.7, by up to 7.9, to the tree 2.2.0 grows at weights
+  of 1; on log-normal weights in none. `m` is 8 bytes a leaf, which
+  `hoeffding_tree_regressor`'s `max_state_bytes` does not count, so that a full
+  tree is the same in every unit of weight and a 2.2.0 one goes on to the bit on
+  weights of 1. They are at most 3.6% of what is counted for a default leaf at
+  three features, and 5.6% for the smallest leaf there is. `hat_regressor`,
+  `arf_regressor` and `amrules`, new in this release, reserve them for every
+  leaf. On `arf_regressor`'s 50-seed drift grid under the default 256 KiB forest
+  cap, mean tail MAE stays `0.193` against river's `0.61` and `p95` stays
+  `0.274` (`0.272` before), while one seed's cap boundary shifts `worst` from
+  `0.2805` to `0.3236`. Saved
   pre-76 states load with `own_size = 1.0`, continuing unit-weight streams to
   the bit and non-unit weighted streams under the normalized rule (Rule 5
   Exception 116); a tree at its `max_state_bytes` on unit weights too. Moves:
   `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`, on
-  weighted rows with linear leaves. Against 2.2.0, on 3,000 rows of log-normal
-  weights and a target of standard deviation 2.3, the predictions at the
-  defaults moved by 0.02 at the median and 3.6 at most, with standardized
+  weighted rows with linear leaves, and with mean leaves at such a floor.
+  Against 2.2.0, on 3,000 rows of log-normal weights and a target of standard
+  deviation 2.3, the predictions at the defaults moved by 0.02 at the median and 3.6 at most, with standardized
   perceptron leaves alone by 0.04 and 1.5, with ridge leaves by 0.0005 and 0.7.
 
 - **`hmm` switching regressions normalize priors by the stream's decayed mean
