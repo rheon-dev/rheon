@@ -943,7 +943,7 @@ impl ModelKind {
                 | ModelKind::Micro { .. }
                 | ModelKind::Deco { .. }
                 | ModelKind::Rcov { .. }
-                | ModelKind::Hmm { target: None, .. }
+                | ModelKind::Hmm { targets: None, .. }
                 | ModelKind::CorrChange { .. }
                 | ModelKind::Bocpd { .. }
                 | ModelKind::Audit { .. }

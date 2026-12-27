@@ -196,7 +196,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | a target with gaps | numpy's `lstsq` on the target's own rows, pandas' pairwise `cov`, and statsmodels' `WLS`, ridge and elastic net (`TestATargetWithGaps`) | 1e-10 to 1e-8; the elastic net 1e-7 |
 | `kalman`'s explicit `q`, `obs_var` with `p0`, a `coef_half_life` per coefficient with `inf` pinning, and no intercept under `standardize` | filterpy's `KalmanFilter`, the last on rows scaled by each feature's EW root mean square from numpy (`TestKalmanSettingsAreFilterpy`) | 1e-11 (1.0e-14 measured) |
 | `sgd`'s squared, epsilon-insensitive (at `eps = 0`, its tube being in the target's own EW std) and logistic losses under `"constant"`, weighted or not; `"inv_scaling"` at unit weights; the Huber cut is `sgd_ref`'s | scikit-learn's `SGDRegressor` and `SGDClassifier(loss="log_loss")`, `partial_fit` one row at a time (`TestSgdIsScikitLearnsSgd`) | 1e-12 (1.0e-15 measured) |
-| `hmm` at fixed parameters (Gaussian and Markov-switching regression) | hmmlearn's `GaussianHMM` (`TestHmmIsHmmlearns`) and statsmodels' `MarkovRegression.filter` for switching regressions with `target=` (including `exog_tvtp`) | 1e-10 (1.4e-13 measured); 1e-14 (2.3e-12 under `exog_tvtp`) |
+| `hmm` at fixed parameters (Gaussian and Markov-switching regression) | hmmlearn's `GaussianHMM` (`TestHmmIsHmmlearns`) and statsmodels' `MarkovRegression.filter` for switching regressions with `targets=` (including `exog_tvtp`) | 1e-10 (1.4e-13 measured); 1e-14 (2.3e-12 under `exog_tvtp`) |
 | `rls` | padasip's `FilterRLS`, at unit weights on a row clock (`TestRlsIsPadasips`) | 1e-11 (1.6e-14 measured) |
 | `realized` | the papers' estimators in numpy (`tests/reference_realized.py`) on simulated days and Binance's data; `hfvol` on RV, BV and the jump variation; R's `highfrequency` (`rRVar`, `rBPCov`, `rMPVar`, `rTPQuar`, `BNSjumpTest`, `intradayJumpTest`) and `yuima` (`bns.test`) in `tests/r_oracle/`, their small-sample factors divided out | a few ulps (RV, BV, `lm`), 64 ulps (TV, TQ), 64 units of `cond · ε` (the ratio test) |
 | `power_variation` | the definitions in numpy (`tests/reference_power_variation.py`) on simulated returns with a bid-ask bounce and ETCUSDT's trades; `arch`'s kernel long-run covariances (plain and centered) and `hfhd`'s `krvm` (flat-top Parzen) and `tsrc` (two scales, composed in Polars); R's `yuima` (`mpv`, any powers), `highfrequency` (`rMPVar`, `rKernelCov`) and `sandwich` (`kernHAC`) in `tests/r_oracle/`, their conventions divided out | 16 ulps (one pass, windows), 256 under a decay; 9 ulps (`mpv`, `rMPVar`); 3 ulps (`krvm`, `tsrc`); 4 to 8 ε of a kernel sum's scale `(2H + 1) Σ r²` (`arch`, `rKernelCov`, `kernHAC`) |
@@ -1890,8 +1890,8 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent/` does not list. Those files hold 2590
-entries (2026-12-26), each an equivalent mutant -- a few
+`scripts/mutants_equivalent/` does not list. Those files hold 2589
+entries (2026-12-27), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
 2026-10-03, reports its survivors without failing on them: every test
@@ -1907,7 +1907,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated/`, a file a module, names 996, in 950 entries, each
+`scripts/mutants_tolerated/`, a file a module, names 997, in 951 entries, each
 with its kind and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 

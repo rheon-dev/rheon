@@ -56,8 +56,10 @@
 //!
 //! ```text
 //! (G, b, c, n)ₗ = Ŝ's regime-l block       Σ w z z', Σ w z ỹ, Σ w ỹ², Σ w
-//! β = argmin Σₗ ωₗ [β'(Gₗ + rI)β − 2β'(bₗ + rβ̄ₗ)]   ωₗ = 1/σₗ² where both switch
-//! RSSₗ = cₗ − 2βₗ'bₗ + βₗ'Gₗβₗ
+//! RSSₗ(β) = cₗ − 2β'bₗ + β'Gₗβ
+//! Pₗ(β) = r [(z̄ₗ'(β − β̄ₗ))² + Σⱼ vⱼ (βⱼ − β̄ₗⱼ)²]   j over the slopes, z̄ₗ = Σwz/Σw
+//! vⱼ = Σₗ Σw(zⱼ − z̄ₗⱼ)² / Σₗ nₗ             a regime's rows about its own mean, pooled
+//! β = argmin Σₗ ωₗ [RSSₗ(β) + Pₗ(β)]       ωₗ = 1/σₗ² where the variances switch
 //! σₗ² = (RSSₗ + P₀ψₗ)/(nₗ + P₀)             or pooled over ℓ when it is shared
 //! Πₖₗ = (Ŝₖₗ + τₖₗ)/Σₗ(Ŝₖₗ + τₖₗ)
 //! ```
@@ -66,13 +68,125 @@
 //! and `P₀ = prior_rows` rows of a prior variance `ψ`: given parameters, or
 //! the seed's fit. Without them a regime the rows have left keeps
 //! no fit: its Gram is singular and its residual variance 0, where the
-//! likelihood is unbounded. Where every coefficient switches, or the
-//! variance is shared, the coefficient step is exact; where some are shared
-//! and the variances switch, the two are coupled and the step is the
-//! conditional one at the variances in force (ECM, Meng and Rubin 1993),
-//! which still raises the expected likelihood. `ỹ = y − y₀`, `y₀` the first
-//! learned target, under an intercept: a shift the intercept absorbs, which
-//! keeps `c − 2β'b + β'Gβ` from cancelling at a target far from 0.
+//! likelihood is unbounded.
+//!
+//! # Where the ridge pulls
+//!
+//! `z̄ₗ` is the regressors' mean in regime `l` (its first entry, the
+//! intercept's, is 1), so the ridge's first term is `r` rows that lie on the
+//! prior's line at the regime's own mean: it pulls the regression's *level
+//! there*. A ridge on the intercept itself, `(β₀ − β̄₀)²`, pulls the level at
+//! `z = 0`, which for a feature at `c` with a spread of 1 is a penalty of
+//! about `r c²` on the slope: at `r = 1e-3` and `c = 1,000` it outweighs a
+//! thousand rows. At the mean, moving a feature's origin (or the target's,
+//! under lags) moves `β₀` and `β̄₀` by the same line and nothing else, where
+//! the intercept switches or the feature's slope is shared.
+//! Without an intercept the line passes through 0 by definition, 0 is the
+//! model's own origin, and the ridge is `r Σⱼ vⱼ(βⱼ − β̄ⱼ)²` with `vⱼ =
+//! Σwzⱼ²/Σw`, the spread about it. A shared intercept beside a slope that
+//! switches is such an origin too -- the regimes' lines cross at that
+//! feature's 0 -- so there the model itself, not the ridge, depends on it.
+//!
+//! About its own mean each regime's level is orthogonal to its slopes. With
+//! `Sₗ`, `s_xy` the sums about the means and `ᾱₗ = z̄ₗ'β̄ₗ`, an intercept that
+//! switches gives
+//!
+//! ```text
+//! level at z̄ₗ = ᾱₗ + nₗ (ȳₗ − ᾱₗ)/(nₗ + r)
+//! slopes      = β̄ + (Σₗ ωₗ (Sₗ + rV))⁻¹ Σₗ ωₗ (s_xy,ₗ − Sₗβ̄)      l alone where they switch
+//! ```
+//!
+//! and a shared one stays in the slopes' system.
+//!
+//! # The sums' origin, and their rounding
+//!
+//! The sums about the means are formed from raw ones, so a regressor at `c`
+//! from the raw sums' origin, with spread `d`, has its sums read to about
+//! `ε(c/d)²`, and a prediction can move by a few thousand times that share of
+//! the target's spread: a few thousandths at `c = 10⁵ d`. So the raw sums are
+//! `Σ w (z − o)(z − o)'` about an origin `o` ([`SwitchingCfg::origin`]): each
+//! feature's and each lag's middle value over the held rows of the start, or
+//! its value on the first learned row from given parameters. The line about
+//! it is the user's with the level `β₀ + Σⱼ oⱼβⱼ`, and `β₀` is reported. That
+//! needs an intercept to take `Σⱼ oⱼβⱼ` up in each regime: `o` is 0 without
+//! one, and for a slope that switches beside a shared one. A regressor
+//! constant since the origin was taken has sums of exactly 0.
+//!
+//! The origin does not move. A middle value is within a few spreads of the
+//! rows after it where the regressor's level stays, and one that drifts is
+//! read as its distance from the origin says: a clock in seconds at a row a
+//! second and a half-life of 300 is `10⁵` spreads away after 1.4 years.
+//!
+//! A regressor whose spread in a regime is within `(16 + 4C)ε` of the raw sum
+//! it was taken from is not told from a constant, whose sums' rounding can
+//! leave that much ([`pivot_floor`]): it keeps the prior's coefficient, and so
+//! does one whose pivot is, a sum of the regressors before it. `C` counts the
+//! rows whose rounding the regime's sums carry ([`folds_after`]): the rows'
+//! decayed count `N` on a steady stream, and more after a gap or a run of
+//! null targets, which take the weight and leave the rounding its share. A
+//! varying regressor rounds at random and keeps some digits up to about three
+//! times further away, but its sums do not say which of the two it is.
+//!
+//! A regime of no weight has no mean, so no level to pull: under a shared
+//! intercept a term for it would pull the line at `z = 0`. A weight under the
+//! normal doubles counts as none, since its sums have lost their digits.
+//!
+//! # The slopes' ridge has no units
+//!
+//! `vⱼ` makes `r` a count of rows for a slope as it is for the level: `r`
+//! rows whose feature is as spread as the stream's, each on the prior's line.
+//! A slope alone, over `n` rows of that spread, is `β̄ + (β̂ − β̄) n/(n + r)`,
+//! the level's own share. `r` on the bare slopes would be in the feature's
+//! squared units: a feature of spread `1e-4` has `n·1e-8` of its own against `r`, so 400 rows at
+//! `r = 1e-3` leave its slope 0.004 of the least squares'. With `vⱼ`, a
+//! feature times `a` has its slope over `a`, a target times `a` its
+//! coefficients times `a`, and no prediction moves.
+//!
+//! `vⱼ` is the pooled variance: each regime's rows about their own mean, one
+//! number for all regimes, so that a slope that is shared, one that switches,
+//! and one of a regime of few rows are pulled by one measure. It is read from
+//! the sums the step has, and a decay leaves it, a ratio of them, as it is.
+//! The variance about one mean of all rows would not move with the
+//! responsibilities, but regimes `D` spreads apart add `D²/4` to it, and
+//! their slopes are pulled by `r(1 + D²/4)` rows: at 150 rows a regime and
+//! `r = 1` the slopes' median error went from 0.019 to 0.044 at `D = 3` and to
+//! 0.30 at `D = 10`, where the pooled variance left it at 0.019.
+//!
+//! A feature with no spread in any regime has `vⱼ = 0` and no row in the
+//! system: its pivot is at the floor, and its coefficient the prior's. Under
+//! a shared intercept a feature that tells the regimes apart exactly still
+//! has the levels: they fix a shared slope, and one fewer switching slopes
+//! than there are regimes; the last keeps the prior's.
+//!
+//! # What a step raises
+//!
+//! Given the responsibilities and the variances `φ` in force, let
+//!
+//! ```text
+//! Q(β, σ²; φ) = −½ Σₗ [(nₗ + P₀) ln σₗ² + (RSSₗ(β) + P₀ψₗ)/σₗ²] − ½ Σₗ Pₗ(β)/φₗ
+//! ```
+//!
+//! the expected log-likelihood, the variances' prior, and a normal prior on
+//! the level at `z̄ₗ` and on each slope times `√vⱼ`, whose variance is
+//! `φₗ/r`, held at the variances in force. The coefficients above maximize
+//! `Q` at `σ² = φ`, and the variances then maximize it at those
+//! coefficients, so the step raises `Q(·; φ)` (two conditional
+//! maximizations: ECM, Meng and Rubin 1993). `Pₗ` is in no variance. Were
+//! its scale the `σ²` being fitted, `Pₗ` would join `RSSₗ`, and a level that
+//! has moved `Δ` from the prior's line would add `rΔ²/(nₗ + P₀)` to the
+//! variance for as long as it stays there: the line is the start's, so on a
+//! target that drifts the variance would grow with the square of the drift,
+//! where the filter needs the spread about the fit.
+//!
+//! `φ`, `z̄ₗ` and `vⱼ` move between steps, so no one function rises through the
+//! iterations. A mean pooled over the regimes would hold `z̄ₗ` still, but
+//! there a regime far from the pool has the fault above again: with two
+//! regimes' features 50 spreads apart and `r = 0.01` it took the slopes'
+//! median error from 0.05 to 0.13.
+//!
+//! `ỹ = y − y₀`, `y₀` the first learned target, under an intercept: a shift
+//! the intercept absorbs, which keeps the residual sum from cancelling at a
+//! target far from 0. The start's pooled fit pulls its level toward it.
 //!
 //! What this gives up against statsmodels' batch fit: each row's statistic is
 //! weighed by the parameters in force when it came, not by the final ones,
@@ -90,18 +204,53 @@
 //! convergence: a pooled ridge regression, its rows cut into `K` bins of
 //! equal weight by their residual (by its size, where only the variance
 //! switches), each bin's fit the regime's start, then forward-backward
-//! E-steps and the M-step above until the log-likelihood stops rising. A fit
-//! at its iteration cap is a solve failure. The online statistics then start
-//! from one pass of the recursion over the held rows at the fit, so the
-//! first online row continues the batch fit.
+//! E-steps and the M-step above until the likelihood still to come is at the
+//! likelihood's rounding, or a pass's gain at the arithmetic's. A start that
+//! ends with more than [`SOUND`] to come, at the iteration cap or in the
+//! arithmetic's rounding, is a solve failure, and is served. The online
+//! statistics then start from one pass of the recursion over the held rows at
+//! the fit, so the first online row continues the batch fit.
+//!
+//! No likelihood says when the passes have settled. The held rows' own falls
+//! on some passes: the M-step weighs a row by its age, where the likelihood
+//! does not, and it raises the priors' share too. With the priors' share added
+//! it still falls, since the ridge is about means and at variances that move
+//! between passes. What every pass does raise is the `Q` of its own
+//! responsibilities, by
+//!
+//! ```text
+//! g = Q(θ_new; φ) − Q(θ_old; φ) = ½ δ'Hδ + (the variances' and the chances')  ≥ 0,
+//! ```
+//!
+//! `δ` the coefficients' step and `H` their information, so `g` is the step in
+//! the fit's own measure, and is 0 at a fixed point alone ([`MStep::gain`],
+//! [`chances_gain`]). A small step is not a small distance where the passes
+//! close slowly. Near the fixed point each step is `ρ` times the one before,
+//! `ρ² = g/g_before`, and `1 − ρ` is the share of the pass's information `I_c`
+//! (`H` and the like) that the rows hold once the regimes are not known,
+//! `I_obs`. At a distance `e` along that direction
+//!
+//! ```text
+//! g = ½ (1 − ρ)² e'I_c e,        the likelihood still to come = ½ e'I_obs e = g/(1 − ρ),
+//! ```
+//!
+//! which is half the squared distance in standard errors. The passes end where
+//! that is within the likelihood's rounding ([`settled`]).
 
 use serde::{Deserialize, Serialize};
 
 use super::{Hmm, RowWork};
 
-/// The batch EM's iteration cap at the seeding: a fit that has not stopped
-/// rising by then is a solve failure, and the model goes on from it.
+/// The batch EM's iteration cap at the seeding. The model goes on from a fit
+/// that has not settled by then, and counts a solve failure where more than
+/// [`SOUND`] was still to come.
 pub(super) const SEED_ITERATIONS: usize = 1000;
+
+/// The likelihood still to come, per row of mean weight, within which a start
+/// is at its maximum for every use. A fit `z` standard errors from its maximum
+/// has given up `½z²` of log-likelihood, so this is `½(10⁻³)²`: a thousandth
+/// of a standard error, far under what the rows themselves leave open.
+const SOUND: f64 = 5e-7;
 
 /// The settings that make an [`Hmm`] a Markov-switching regression.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -133,10 +282,23 @@ impl SwitchingCfg {
         m * (m + 1) / 2 + m + 2
     }
 
+    /// The statistics' origin of each regressor, from values of them: the
+    /// value where the intercept takes a shift of it up -- it switches, or the
+    /// slope does not -- and 0 elsewhere, where the model's lines meet at the
+    /// user's 0.
+    fn origin(&self, z: &[f64]) -> Vec<f64> {
+        let free = |j: usize| self.intercept && j > 0 && (self.switching[0] || !self.switching[j]);
+        z.iter()
+            .enumerate()
+            .map(|(j, v)| if free(j) { *v } else { 0.0 })
+            .collect()
+    }
+
     /// The state's bytes at `k` regimes and `m` regressors, `None` past
     /// 64 bits: coefficients, the prior's centre, variances and the prior's
     /// (`2·K·m + 2·K`), the lags, and Cappé's statistics, `K²·D` for the
-    /// emissions and `K³` for the transitions where they learn.
+    /// emissions with the `K` counts of their rounding and the `m` origins, and
+    /// `K³` for the transitions, where they learn.
     pub fn bytes(k: usize, m: usize, order: usize, learn: bool, learn_t: bool) -> Option<u64> {
         let (k, m) = (k as u64, m as u64);
         let d = (m.checked_mul(m.checked_add(1)?)? / 2)
@@ -149,7 +311,10 @@ impl SwitchingCfg {
             .checked_add(order as u64)?
             .checked_add(2)?;
         if learn {
-            n = n.checked_add(k.checked_mul(k)?.checked_mul(d)?)?;
+            n = n
+                .checked_add(k.checked_mul(k)?.checked_mul(d)?)?
+                .checked_add(k)?
+                .checked_add(m)?;
         }
         if learn_t {
             n = n.checked_add(k.checked_mul(k)?.checked_mul(k)?)?;
@@ -253,6 +418,8 @@ impl SwitchingCfg {
 #[derive(Default)]
 pub(super) struct SwWork {
     z: Vec<f64>,
+    /// `z` about the statistics' origin.
+    dz: Vec<f64>,
     coef: Vec<f64>,
     var: Vec<f64>,
     mu: Vec<f64>,
@@ -282,12 +449,68 @@ impl std::fmt::Debug for SwWork {
     }
 }
 
-/// The M-step's normal equations and the index maps.
+/// The M-step's normal equations, and each regime's sums about its means.
 #[derive(Default)]
 struct Solve {
     n: Vec<f64>,
     h: Vec<f64>,
-    rss: Vec<f64>,
+    /// Each unknown's pivot floor.
+    floor: Vec<f64>,
+    /// The unknown each regime's terms are, `K*m`.
+    at: Vec<usize>,
+    /// The terms with no spread, in the regime being centred.
+    flat: Vec<bool>,
+    /// Each slope's `v`, its regressor's variance about each regime's mean,
+    /// pooled over the regimes (its mean square, without an intercept).
+    spread: Vec<f64>,
+    /// Each regime's `z̄`, `K*m`; 0 without an intercept.
+    mean: Vec<f64>,
+    /// Each regime's `Σ w (z − z̄)(z − z̄)'`, `K*m*m`, lower triangles.
+    s: Vec<f64>,
+    /// Each regime's `Σ w (z − z̄)(ỹ − ȳ)`, `K*m`.
+    sxy: Vec<f64>,
+    /// Each regime's weight (0 where it has no sums), `ȳ`, `Σ w (ỹ − ȳ)²`
+    /// and `ᾱ`.
+    level: Vec<[f64; 4]>,
+}
+
+/// The share of a raw sum that a pivot formed from it must exceed, at sums
+/// that carry the rounding of `folds` rows ([`folds_after`]): the most that
+/// can leave of a regressor with no spread. A row rounds each sum twice, at
+/// its decay and at its addition, by `ε/2` of it at most, and `Σwz² −
+/// (Σwz)²/Σw` reads four sums' worth of that; equal rows round alike, so it
+/// does add up (a constant feature leaves up to about `1.3ε` a row). The 16 is
+/// the last row's own way there: its products, the mixing over the regimes and
+/// the means. NumPy's rank tolerance grows with the rows for the same reason.
+/// A pivot below it is not told from a constant's, whose coefficient would be
+/// the quotient of two roundings.
+fn pivot_floor(folds: f64) -> f64 {
+    (16.0 + 4.0 * folds) * f64::EPSILON
+}
+
+/// The rows whose rounding a regime's sums carry, once a learned row adds
+/// `added` to the `held` weight, aged to the row. The old sums' rounding comes
+/// through at their share of the new ones, and the row adds its own; a row
+/// that teaches nothing adds its own too, since it decays the sums. The count
+/// is kept, not read from the weight, because a decay scales the sums and
+/// their rounding alike: after a gap the weight is a row's and the rounding
+/// still that of all the rows before.
+fn folds_after(folds: f64, held: f64, added: f64) -> f64 {
+    let all = held + added;
+    if all > 0.0 {
+        folds * (held / all) + 1.0
+    } else {
+        0.0
+    }
+}
+
+impl Solve {
+    /// Regime `l`'s entry `(i, j)` of `s`.
+    #[inline]
+    fn about(&self, m: usize, l: usize, i: usize, j: usize) -> f64 {
+        let (a, b) = if i >= j { (i, j) } else { (j, i) };
+        self.s[(l * m + a) * m + b]
+    }
 }
 
 fn default_unit_size() -> f64 {
@@ -312,6 +535,13 @@ pub struct Switching {
     /// Cappé's emission statistics, `K*K*D`: conditioned on the regime now
     /// (outer), each regime's statistic (inner). Empty where nothing learns.
     pub(super) rho_e: Vec<f64>,
+    /// The rows whose rounding each regime's statistic carries
+    /// ([`folds_after`]). Empty where nothing learns.
+    pub(super) folds: Vec<f64>,
+    /// The origin of each regressor in the statistics
+    /// ([`SwitchingCfg::origin`]), 0 before the first learned row. Empty where
+    /// nothing learns.
+    pub(super) origin: Vec<f64>,
     /// Cappé's transition statistics, `K*K*K`: conditioned on the regime now
     /// (outer), the `K*K` counts. Empty where transitions do not learn.
     pub(super) rho_t: Vec<f64>,
@@ -360,6 +590,8 @@ impl Switching {
             } else {
                 Vec::new()
             },
+            folds: if learn { vec![0.0; k] } else { Vec::new() },
+            origin: if learn { vec![0.0; m] } else { Vec::new() },
             rho_t: if learn_t {
                 vec![0.0; k * k * k]
             } else {
@@ -382,6 +614,10 @@ impl Switching {
             && self.var.len() == k
             && self.psi.len() == k
             && self.rho_e.len() == if learn { k * k * d } else { 0 }
+            && self.folds.len() == if learn { k } else { 0 }
+            && self.folds.iter().all(|v| v.is_finite() && *v >= 0.0)
+            && self.origin.len() == if learn { m } else { 0 }
+            && self.origin.iter().all(|v| v.is_finite())
             && self.rho_t.len() == if lt { k * k * k } else { 0 }
             && self.lags.len() <= order
             && self.lags.iter().flatten().all(|v| v.is_finite())
@@ -407,6 +643,20 @@ impl Switching {
         z.extend(self.lags.iter().flatten());
         true
     }
+}
+
+/// A row's regressors about the statistics' origin, into `out`.
+fn about_origin(z: &[f64], origin: &[f64], out: &mut Vec<f64>) {
+    out.clear();
+    out.extend(z.iter().zip(origin).map(|(z, o)| z - o));
+}
+
+/// The middle one of the values: one of them, so a constant's is the constant
+/// to the bit, and one wild row is not it.
+fn middle(values: impl Iterator<Item = f64>) -> f64 {
+    let mut v: Vec<f64> = values.collect();
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
 }
 
 /// `w` times the row's statistic, added to `dst`: `z z'`'s packed lower
@@ -437,17 +687,23 @@ fn packed(g: &[f64], i: usize, j: usize) -> f64 {
 }
 
 /// Cholesky of the `n*n` row-major symmetric matrix in place (its lower
-/// triangle), `false` at a pivot not above 0.
-fn cholesky(a: &mut [f64], n: usize) -> bool {
+/// triangle). A pivot not above its `floor` has no digit left: its unknown
+/// leaves the system (an infinite pivot, which [`cholesky_solve`] reads as an
+/// answer of 0). `false` at a pivot that is not finite.
+fn cholesky(a: &mut [f64], n: usize, floor: &[f64]) -> bool {
     for j in 0..n {
         let mut s = a[j * n + j];
         for k in 0..j {
             s -= a[j * n + k] * a[j * n + k];
         }
-        if !(s > 0.0 && s.is_finite()) {
+        if !s.is_finite() {
             return false;
         }
-        let d = s.sqrt();
+        let d = if s > floor[j] {
+            s.sqrt()
+        } else {
+            f64::INFINITY
+        };
         a[j * n + j] = d;
         for i in (j + 1)..n {
             let mut s = a[i * n + j];
@@ -483,148 +739,390 @@ pub(super) struct MStep<'a> {
     pub(super) cfg: &'a SwitchingCfg,
     pub(super) k: usize,
     pub(super) m: usize,
+    /// The rows whose rounding each regime's sums carry ([`folds_after`]).
+    pub(super) folds: &'a [f64],
     pub(super) ridge: f64,
     pub(super) p0: f64,
+    /// The prior's coefficients: one number a term that does not switch, as
+    /// the coefficients are.
     pub(super) centre: &'a [f64],
     pub(super) psi: &'a [f64],
     /// The variances in force, the weights of a coupled step.
     pub(super) var_in: &'a [f64],
     pub(super) y0: f64,
+    /// What the regressors are about in `stats` ([`SwitchingCfg::origin`]).
+    /// The centre and the coefficients are about the user's 0.
+    pub(super) origin: &'a [f64],
 }
 
 impl MStep<'_> {
-    /// The parameters of `stats` (`K*D`, each regime's block, `lam` times),
-    /// into `coef` and `var`: `false` where a system will not factorize or a
+    /// The parameters of `stats` (`K*D`, each regime's block),
+    /// into `coef` and `var`: `false` where a system is not finite or a
     /// variance is not positive, and the outputs are then not to be read.
-    fn solve(
-        &self,
-        stats: &[f64],
-        lam: f64,
-        coef: &mut Vec<f64>,
-        var: &mut Vec<f64>,
-        s: &mut Solve,
-    ) -> bool {
+    fn solve(&self, stats: &[f64], coef: &mut Vec<f64>, var: &mut Vec<f64>, s: &mut Solve) -> bool {
         let (k, m, sw) = (self.k, self.m, &self.cfg.switching);
         let dl = SwitchingCfg::stat_len(m);
         let tri = m * (m + 1) / 2;
-        let w = sw.iter().filter(|v| **v).count();
-        let shared = m - w;
-        // `θ`'s index of regime `l`'s coefficient `j`.
-        let pos = |l: usize, j: usize| -> usize {
-            let before = sw[..j].iter().filter(|v| **v == sw[j]).count();
-            if sw[j] {
-                shared + l * w + before
-            } else {
-                before
-            }
+        let r = self.ridge;
+        // The first slope, and whether each regime has its own level.
+        let first = usize::from(self.cfg.intercept);
+        let own_level = self.cfg.intercept && sw[0];
+        let joint_level = self.cfg.intercept && !sw[0];
+        self.centred(stats, s);
+        // The terms the system holds: a level of its own is solved apart.
+        let from = usize::from(own_level);
+        let w = sw[from..].iter().filter(|v| **v).count();
+        let shared = m - from - w;
+        // One system per regime where nothing is shared, else one for all.
+        let (systems, nt) = if shared == 0 {
+            (k, w)
+        } else {
+            (1, shared + k * w)
         };
-        // The intercept's shift: `β̃ = β − y₀ e₀`.
-        let shift = |j: usize| -> f64 {
-            if self.cfg.intercept && j == 0 {
-                self.y0
-            } else {
-                0.0
+        // The unknown of each regime's terms, `K*m`: the shared ones first.
+        s.at.clear();
+        for l in 0..k {
+            let mut next = (0, if shared == 0 { 0 } else { shared + l * w });
+            for (j, own) in sw.iter().enumerate() {
+                let of = if *own { &mut next.1 } else { &mut next.0 };
+                s.at.push(*of);
+                *of += usize::from(j >= from);
             }
-        };
+        }
+        let coupled = shared > 0 && self.cfg.switching_variance;
+        // `coef` holds the deviation from the prior until the variances are read.
         coef.clear();
         coef.resize(k * m, 0.0);
         var.clear();
         var.resize(k, 0.0);
-        let coupled = shared > 0 && self.cfg.switching_variance;
-        if shared == 0 {
-            // Every coefficient switches: one system per regime.
-            for l in 0..k {
-                let g = &stats[l * dl..l * dl + tri];
-                let b = &stats[l * dl + tri..l * dl + tri + m];
-                s.n.clear();
-                s.n.resize(m * m, 0.0);
-                for i in 0..m {
-                    for j in 0..=i {
-                        s.n[i * m + j] =
-                            lam * packed(g, i, j) + if i == j { self.ridge } else { 0.0 };
-                    }
-                }
-                s.h.clear();
-                s.h.extend(
-                    (0..m).map(|j| lam * b[j] + self.ridge * (self.centre[l * m + j] - shift(j))),
-                );
-                if !cholesky(&mut s.n, m) {
-                    return false;
-                }
-                cholesky_solve(&s.n, m, &mut s.h);
-                coef[l * m..(l + 1) * m].copy_from_slice(&s.h);
-            }
-        } else {
-            let nt = shared + k * w;
+        for system in 0..systems {
+            let regimes = if shared == 0 {
+                system..system + 1
+            } else {
+                0..k
+            };
             s.n.clear();
             s.n.resize(nt * nt, 0.0);
             s.h.clear();
             s.h.resize(nt, 0.0);
-            for l in 0..k {
+            s.floor.clear();
+            s.floor.resize(nt, 0.0);
+            for l in regimes.clone() {
                 let om = if coupled { 1.0 / self.var_in[l] } else { 1.0 };
                 let g = &stats[l * dl..l * dl + tri];
-                let b = &stats[l * dl + tri..l * dl + tri + m];
-                for (i, bi) in b.iter().enumerate() {
-                    let pi = pos(l, i);
-                    for j in 0..m {
-                        let pj = pos(l, j);
+                let tol = pivot_floor(self.folds[l]);
+                let [n, ybar, _, abar] = s.level[l];
+                for i in from..m {
+                    let pi = s.at[l * m + i];
+                    s.floor[pi] += om * tol * packed(g, i, i);
+                    for j in from..m {
+                        let pj = s.at[l * m + j];
                         if pj > pi {
                             continue;
                         }
-                        let v = lam * packed(g, i, j) + if i == j { self.ridge } else { 0.0 };
+                        let mut v = s.about(m, l, i, j);
+                        if i == j && i >= first {
+                            v += r * s.spread[i];
+                        }
+                        if joint_level {
+                            // The regime's level is `Σⱼ z̄ₗⱼ uⱼ`: no term, its
+                            // means all 0, where the regime has none.
+                            v += (n + r) * s.mean[l * m + i] * s.mean[l * m + j];
+                        }
                         s.n[pi * nt + pj] += om * v;
                     }
-                    s.h[pi] += om * (lam * bi + self.ridge * (self.centre[l * m + i] - shift(i)));
+                    let mut h = s.sxy[l * m + i];
+                    for j in first..m {
+                        h -= s.about(m, l, i, j) * self.centre[l * m + j];
+                    }
+                    if joint_level {
+                        h += n * (ybar - abar) * s.mean[l * m + i];
+                    }
+                    s.h[pi] += om * h;
                 }
             }
-            if !cholesky(&mut s.n, nt) {
+            if !cholesky(&mut s.n, nt, &s.floor) {
                 return false;
             }
             cholesky_solve(&s.n, nt, &mut s.h);
-            for l in 0..k {
-                for j in 0..m {
-                    coef[l * m + j] = s.h[pos(l, j)];
+            for l in regimes {
+                for j in from..m {
+                    coef[l * m + j] = s.h[s.at[l * m + j]];
                 }
             }
         }
-        // The variances, from each regime's residual sum at its `β̃`.
-        s.rss.clear();
+        // The variances, from each regime's residual sum.
         let (mut rss_all, mut n_all) = (0.0, 0.0);
         for l in 0..k {
-            let base = l * dl;
-            let g = &stats[base..base + tri];
-            let b = &stats[base + tri..base + tri + m];
-            let c = lam * stats[base + tri + m];
-            let n = lam * stats[base + tri + m + 1];
-            let beta = &coef[l * m..(l + 1) * m];
-            let mut quad = 0.0;
-            let mut cross = 0.0;
-            for (i, (bi, ci)) in beta.iter().zip(b).enumerate() {
-                cross += bi * ci;
+            let u = &mut coef[l * m..(l + 1) * m];
+            let [_, ybar, syy, abar] = s.level[l];
+            let n = stats[l * dl + tri + m + 1];
+            let level = if own_level {
+                n * (ybar - abar) / (n + r)
+            } else if joint_level {
+                (0..m).map(|j| s.mean[l * m + j] * u[j]).sum()
+            } else {
+                0.0
+            };
+            let mut rss = syy + n * (ybar - abar - level) * (ybar - abar - level);
+            for i in first..m {
+                let b = self.centre[l * m + i] + u[i];
                 let mut row = 0.0;
-                for (j, bj) in beta.iter().enumerate() {
-                    row += packed(g, i, j) * bj;
+                for j in first..m {
+                    row += s.about(m, l, i, j) * (self.centre[l * m + j] + u[j]);
                 }
-                quad += bi * row;
+                rss += b * (row - 2.0 * s.sxy[l * m + i]);
             }
-            let rss = (c - 2.0 * lam * cross + lam * quad).max(0.0);
-            s.rss.push(rss);
+            let rss = rss.max(0.0);
             rss_all += rss;
             n_all += n;
             if self.cfg.switching_variance {
                 var[l] = (rss + self.p0 * self.psi[l]) / (n + self.p0);
+            }
+            // A level of its own back at 0, as the intercept, and a shared one
+            // from the origin.
+            if own_level {
+                u[0] = level - (first..m).map(|j| s.mean[l * m + j] * u[j]).sum::<f64>();
+            }
+            if self.cfg.intercept {
+                u[0] -= (first..m).map(|j| self.origin[j] * u[j]).sum::<f64>();
             }
         }
         if !self.cfg.switching_variance {
             let v = (rss_all + self.p0 * self.psi[0]) / (n_all + self.p0);
             var.iter_mut().for_each(|x| *x = v);
         }
-        for l in 0..k {
-            for j in 0..m {
-                coef[l * m + j] += shift(j);
-            }
+        for (c, b) in coef.iter_mut().zip(self.centre) {
+            *c += b;
         }
         var.iter().all(|v| v.is_finite() && *v > 0.0) && coef.iter().all(|v| v.is_finite())
+    }
+
+    /// Each regime's sums about its own means, from the raw ones; about 0
+    /// without an intercept. A feature's spread is held to [`pivot_floor`] of
+    /// its raw sum here, before a ridge is on it: a ridge of the rounding's own size
+    /// would lift the pivot past the floor and leave the slope half of it.
+    fn centred(&self, stats: &[f64], s: &mut Solve) {
+        let (k, m) = (self.k, self.m);
+        let dl = SwitchingCfg::stat_len(m);
+        let tri = m * (m + 1) / 2;
+        s.mean.clear();
+        s.mean.resize(k * m, 0.0);
+        s.s.clear();
+        s.s.resize(k * m * m, 0.0);
+        s.sxy.clear();
+        s.sxy.resize(k * m, 0.0);
+        s.level.clear();
+        s.flat.clear();
+        s.flat.resize(m, false);
+        for l in 0..k {
+            let g = &stats[l * dl..l * dl + tri];
+            let b = &stats[l * dl + tri..l * dl + tri + m];
+            let (yy, n) = (stats[l * dl + tri + m], stats[l * dl + tri + m + 1]);
+            // A regime no row has reached, or one its rows left so long ago
+            // that its sums are under the normal doubles, has none to read.
+            if n < f64::MIN_POSITIVE {
+                s.level.push([0.0; 4]);
+                continue;
+            }
+            if self.cfg.intercept {
+                for j in 0..m {
+                    s.mean[l * m + j] = packed(g, 0, j) / n;
+                }
+            }
+            let ybar = if self.cfg.intercept { b[0] / n } else { 0.0 };
+            let tol = pivot_floor(self.folds[l]);
+            // The intercept's own row about its mean is 0.
+            let slopes = usize::from(self.cfg.intercept)..m;
+            for i in slopes.clone() {
+                let mi = s.mean[l * m + i];
+                let raw = packed(g, i, i);
+                // A constant, to the sums' rounding, has no row or column. A
+                // sum past the doubles is not one: the solve is to fail on it.
+                s.flat[i] = raw.is_finite() && raw - mi * packed(g, 0, i) <= tol * raw;
+                if s.flat[i] {
+                    continue;
+                }
+                for j in (slopes.start..=i).filter(|&j| !s.flat[j]) {
+                    s.s[(l * m + i) * m + j] = packed(g, i, j) - mi * packed(g, 0, j);
+                }
+                s.sxy[l * m + i] = b[i] - mi * b[0];
+            }
+            let abar = if self.cfg.intercept {
+                let at_origin: f64 = slopes
+                    .clone()
+                    .map(|j| self.origin[j] * self.centre[l * m + j])
+                    .sum();
+                self.centre[l * m] - self.y0
+                    + at_origin
+                    + slopes
+                        .map(|j| s.mean[l * m + j] * self.centre[l * m + j])
+                        .sum::<f64>()
+            } else {
+                0.0
+            };
+            s.level.push([n, ybar, yy - ybar * b[0], abar]);
+        }
+        s.spread.clear();
+        s.spread.resize(m, 0.0);
+        let total: f64 = s.level.iter().map(|v| v[0]).sum();
+        if total > 0.0 {
+            for j in usize::from(self.cfg.intercept)..m {
+                let sum: f64 = (0..k).map(|l| s.about(m, l, j, j)).sum();
+                s.spread[j] = sum / total;
+            }
+        }
+    }
+}
+
+impl MStep<'_> {
+    /// What the step from `from` (coefficients, variances in force) to `to`,
+    /// [`Self::solve`]'s answer, raises `Q` by (the module docs), `s` the
+    /// sums that solve left. Each part is a square or [`excess`], so none is
+    /// the difference of two large numbers: the coefficients' is the
+    /// quadratic they minimize, about its minimum,
+    ///
+    /// ```text
+    /// ½ Σₗ (1/φₗ) [(nₗ + r)(z̄ₗ'δₗ)² + δₗ'Sₗδₗ + r Σⱼ vⱼ δₗⱼ²],    δ = β_old − β_new
+    /// ```
+    ///
+    /// and a variance's is `½ (nₗ + P₀)(x − 1 − ln x)`, `x = σ²_new/σ²_old`.
+    fn gain(&self, s: &Solve, from: (&[f64], &[f64]), to: (&[f64], &[f64])) -> f64 {
+        let (k, m, r) = (self.k, self.m, self.ridge);
+        let first = usize::from(self.cfg.intercept);
+        let of_variance = |n: f64, l: usize| (n + self.p0) * excess(to.1[l] / from.1[l] - 1.0);
+        let (mut twice, mut n_all) = (0.0, 0.0);
+        for l in 0..k {
+            let n = s.level[l][0];
+            let d = |j: usize| from.0[l * m + j] - to.0[l * m + j];
+            let mut q = 0.0;
+            if self.cfg.intercept && n > 0.0 {
+                // The level at the regime's mean, the mean about the user's 0.
+                let level = d(0)
+                    + (first..m)
+                        .map(|j| (self.origin[j] + s.mean[l * m + j]) * d(j))
+                        .sum::<f64>();
+                q += (n + r) * level * level;
+            }
+            for i in first..m {
+                let row: f64 = (first..m).map(|j| s.about(m, l, i, j) * d(j)).sum();
+                q += d(i) * (row + r * s.spread[i] * d(i));
+            }
+            twice += q / self.var_in[l];
+            n_all += n;
+            if self.cfg.switching_variance {
+                twice += of_variance(n, l);
+            }
+        }
+        if !self.cfg.switching_variance {
+            twice += of_variance(n_all, 0);
+        }
+        0.5 * twice
+    }
+
+    /// The gain that rounding alone gives a pass at a fixed point, to the size
+    /// of it, at the answer `coef` and `var` and the sums `s` it was solved
+    /// from. A coefficient is off by `ε` of itself, and a sum of `N` rows
+    /// (`folds`), rounded at each, by about `ε√N`, so
+    ///
+    /// ```text
+    /// ½ε² Σₗ { (nₗ + r)/σₗ² [Σⱼ |βₗⱼ| (|z̄ₗⱼ| + √(Sₗⱼⱼ/nₗ))]²         the line, about the user's 0
+    ///          + Nₗ (Σwỹ²/σₗ²) Σⱼ Σwz̃ⱼ² / (Sₗⱼⱼ + r vⱼ)              the slopes, from sums about the origin
+    ///          + Nₗ (Σwỹ²/σₗ²)² / (nₗ + P₀) }                        the variance
+    /// ```
+    ///
+    /// which is under the likelihood's rounding until a term of the line is
+    /// some `10⁹` of the regime's standard deviations, or the target's spread
+    /// some `10⁴`. Past that no pass's gain need fall within the likelihood's
+    /// rounding, however many there are.
+    ///
+    /// Not counted: what a slope's own centred sum loses where the sums are
+    /// about 0 and the feature is not ([`SwitchingCfg::origin`]).
+    fn rounding(&self, s: &Solve, coef: &[f64], var: &[f64]) -> f64 {
+        let (k, m, r) = (self.k, self.m, self.ridge);
+        let first = usize::from(self.cfg.intercept);
+        let mut twice = 0.0;
+        for l in (0..k).filter(|&l| s.level[l][0] > 0.0) {
+            let [n, ybar, syy, _] = s.level[l];
+            let yy = (syy + n * ybar * ybar) / var[l];
+            let mut line = if self.cfg.intercept {
+                coef[l * m].abs()
+            } else {
+                0.0
+            };
+            let mut slopes = 0.0;
+            for j in first..m {
+                let (mean, about) = (s.mean[l * m + j], s.about(m, l, j, j));
+                line += coef[l * m + j].abs()
+                    * ((self.origin[j] + mean).abs() + (about / n).max(0.0).sqrt());
+                let held = about + r * s.spread[j];
+                if held > 0.0 {
+                    slopes += (about + n * mean * mean) / held;
+                }
+            }
+            let sums = yy * slopes + yy * yy / (n + self.p0);
+            twice += (n + r) / var[l] * line * line + self.folds[l] * sums;
+        }
+        0.5 * f64::EPSILON * f64::EPSILON * twice
+    }
+}
+
+/// `u − ln(1 + u)`, 0 at 0 and above it elsewhere.
+fn excess(u: f64) -> f64 {
+    u - u.ln_1p()
+}
+
+/// What the chances' step raises `Q` by, from the matrix `old` to `new`, the
+/// counts with their prior over their row sums `size`: `Σₖ Zₖ Σₗ [Πₖₗ
+/// ln(Πₖₗ/Π⁰ₖₗ) − Πₖₗ + Π⁰ₖₗ]`, whose last two terms sum to 0 over a row and
+/// leave each term at or above 0.
+fn chances_gain(old: &[f64], new: &[f64], size: &[f64]) -> f64 {
+    let k = size.len();
+    let term = |(o, n): (&f64, &f64)| {
+        if *n > 0.0 {
+            n * excess(o / n - 1.0)
+        } else {
+            *o
+        }
+    };
+    (0..k)
+        .map(|i| {
+            let row = i * k..(i + 1) * k;
+            size[i]
+                * old[row.clone()]
+                    .iter()
+                    .zip(&new[row])
+                    .map(term)
+                    .sum::<f64>()
+        })
+        .sum()
+}
+
+/// Whether the start's passes have settled at a pass whose gain is `g`, after
+/// one whose gain was `before` (none at the first pass): it moved nothing past
+/// `rounding`, the gain rounding gives ([`MStep::rounding`]), or the likelihood
+/// still to come is within `tol` ([`to_come_within`]).
+fn settled(g: f64, before: Option<f64>, tol: f64, rounding: f64) -> bool {
+    g <= rounding || to_come_within(g, before, tol)
+}
+
+/// Whether the likelihood still to come after a pass whose gain is `g`, at the
+/// rate `ρ = √(g/before)` of it and the pass before, `g/(1 − ρ)`, is within
+/// `limit`. A gain that does not shrink shows no rate, so it is not.
+fn to_come_within(g: f64, before: Option<f64>, limit: f64) -> bool {
+    before.is_some_and(|b| g < b && g <= limit * (1.0 - (g / b).sqrt()))
+}
+
+/// Whether a start that ends at a pass of gain `g` is at its maximum for every
+/// use, within [`SOUND`] of it. Where the pass gained nothing past `rounding`,
+/// that is what the arithmetic resolves: the rounding's own gain, or a fall,
+/// which in exact arithmetic no pass has. Elsewhere it is the likelihood still
+/// to come, whose rounding `tol` may be the larger over a great many rows.
+fn sound(g: f64, before: Option<f64>, tol: f64, rounding: f64) -> bool {
+    if g <= rounding {
+        rounding.max(-g) <= SOUND
+    } else {
+        to_come_within(g, before, SOUND.max(tol))
     }
 }
 
@@ -715,20 +1213,16 @@ impl Hmm {
             cfg: sc,
             k,
             m,
+            folds: &sw.folds,
             ridge: self.cfg.precision_prior * unit,
             p0: self.sw_p0() * unit,
             centre: &sw.centre,
             psi: &sw.psi,
             var_in: &sw.var,
             y0: sw.y0.unwrap_or(0.0),
+            origin: &sw.origin,
         };
-        ms.solve(
-            &work.stats,
-            1.0,
-            &mut work.coef,
-            &mut work.var,
-            &mut work.solve,
-        )
+        ms.solve(&work.stats, &mut work.coef, &mut work.var, &mut work.solve)
     }
 
     /// The row's outputs under a target, written over `out`, with what the
@@ -976,6 +1470,11 @@ impl Hmm {
             }
             return;
         }
+        if learn && !(y.is_some() && matches!(read, SwRead::Read(_))) {
+            // The row's decay rounded the sums, and it adds no weight.
+            let sw = self.sw_mut().expect("switching");
+            sw.folds.iter_mut().for_each(|c| *c += 1.0);
+        }
         let SwRead::Read(_) = read else {
             if read == SwRead::Failed {
                 self.solve_failures += 1;
@@ -996,6 +1495,10 @@ impl Hmm {
                 let held: f64 = sw_work.stats.chunks_exact(dl).map(|s| s[dl - 1]).sum();
                 let sw = self.sw_mut().expect("switching");
                 sw.own_size = crate::own_size::after(sw.own_size, held, weight);
+                for (l, c) in sw.folds.iter_mut().enumerate() {
+                    let n = sw_work.stats[(l + 1) * dl - 1];
+                    *c = folds_after(*c, n, weight * work.post[l]);
+                }
             }
             self.sw_update(y, weight, work, &mut sw_work);
         }
@@ -1050,18 +1553,20 @@ impl Hmm {
                 };
             }
         }
-        let y0 = {
-            let intercept = self.cfg.switching().is_some_and(|c| c.intercept);
-            let sw = self.sw_mut().expect("switching");
-            if intercept && sw.y0.is_none() {
-                sw.y0 = y;
-            }
-            sw.y0.unwrap_or(0.0)
-        };
         sw_work.stat.clear();
         sw_work.stat.resize(dl, 0.0);
         if let Some(yv) = y {
-            add_stat(&mut sw_work.stat, &sw_work.z, yv - y0, weight);
+            let sc = self.cfg.switching().expect("switching");
+            // The first learned row is the origin where no start chose one.
+            if sc.intercept && self.sw().expect("switching").y0.is_none() {
+                let origin = sc.origin(&sw_work.z);
+                let sw = self.sw_mut().expect("switching");
+                (sw.y0, sw.origin) = (y, origin);
+            }
+            let sw = self.sw().expect("switching");
+            about_origin(&sw_work.z, &sw.origin, &mut sw_work.dz);
+            let yt = yv - sw.y0.unwrap_or(0.0);
+            add_stat(&mut sw_work.stat, &sw_work.dz, yt, weight);
         }
         let sw = self.sw_mut().expect("switching");
         let kd = k * dl;
@@ -1224,6 +1729,16 @@ impl Hmm {
             .collect()
     }
 
+    /// The chances' step: the counts are `trans`, and what they raise `Q` by.
+    pub(super) fn sw_chances(&mut self, trans: &[f64]) -> f64 {
+        let (k, unit) = (self.cfg.k, self.sw().expect("switching").own_size);
+        let old = self.transition();
+        self.a.copy_from_slice(trans);
+        let count = |i: usize, j: usize| trans[i * k + j] + unit * self.prior(i, j);
+        let size: Vec<f64> = (0..k).map(|i| (0..k).map(|j| count(i, j)).sum()).collect();
+        chances_gain(&old, &self.transition(), &size)
+    }
+
     /// Seed the regimes from the held rows by batch EM (the module docs).
     pub(super) fn sw_seed(&mut self) {
         let k = self.cfg.k;
@@ -1248,10 +1763,18 @@ impl Hmm {
             })
             .collect();
         let y0 = if sc.intercept { held[0].y } else { 0.0 };
+        let mid: Vec<f64> = (0..m)
+            .map(|j| middle(held.iter().map(|r| r.z[j])))
+            .collect();
+        let origin = sc.origin(&mid);
+        let mut dz = Vec::new();
+        // Each sum below is over every held row, however little of it.
+        let folds = vec![held.len() as f64; k];
         // The pooled ridge fit, its residuals, and their variance.
         let mut pooled = vec![0.0; dl];
         for r in &held {
-            add_stat(&mut pooled, r.z, r.y - y0, r.w);
+            about_origin(r.z, &origin, &mut dz);
+            add_stat(&mut pooled, &dz, r.y - y0, r.w);
         }
         let mut s = Solve::default();
         let mut pc = Vec::new();
@@ -1267,15 +1790,17 @@ impl Hmm {
             cfg: &one,
             k: 1,
             m,
+            folds: &folds[..1],
             ridge,
             p0: 0.0,
             centre: &zeros,
             psi: &one_psi,
             var_in: &one_var,
             y0: 0.0,
+            origin: &origin,
         };
         // `pc` is in shifted units here: the centre is 0 and `y₀` is 0.
-        let ok = pooled_ms.solve(&pooled, 1.0, &mut pc, &mut pv, &mut s);
+        let ok = pooled_ms.solve(&pooled, &mut pc, &mut pv, &mut s);
         let resid: Vec<f64> = held
             .iter()
             .map(|r| {
@@ -1323,7 +1848,8 @@ impl Hmm {
             let mid = cum + 0.5 * r.w;
             cum += r.w;
             let l = ((mid / wsum * k as f64) as usize).min(k - 1);
-            add_stat(&mut stats[l * dl..(l + 1) * dl], r.z, r.y - y0, r.w);
+            about_origin(r.z, &origin, &mut dz);
+            add_stat(&mut stats[l * dl..(l + 1) * dl], &dz, r.y - y0, r.w);
         }
         let mut coef = Vec::new();
         let mut var = Vec::new();
@@ -1331,14 +1857,16 @@ impl Hmm {
             cfg: &sc,
             k,
             m,
+            folds: &folds,
             ridge,
             p0,
             centre: &centre,
             psi: &psi,
             var_in: &psi,
             y0,
+            origin: &origin,
         };
-        if !start.solve(&stats, 1.0, &mut coef, &mut var, &mut s) {
+        if !start.solve(&stats, &mut coef, &mut var, &mut s) {
             coef.clone_from(&centre);
             var.clone_from(&psi);
             self.solve_failures += 1;
@@ -1346,47 +1874,55 @@ impl Hmm {
         let learn_t = self.cfg.tvtp.is_none();
         self.a.iter_mut().for_each(|v| *v = 0.0);
         // Batch EM: forward-backward at the parameters, the M-step of what it
-        // expects, until the log-likelihood stops rising.
-        let mut last = f64::NEG_INFINITY;
-        let mut converged = false;
+        // expects, until the steps end (`settled`).
+        let mut before = None;
+        let mut at_maximum = false;
         let mut trans = vec![0.0; k * k];
         for _ in 0..SEED_ITERATIONS {
-            let Some(ll) = self.sw_forward_backward(&held, &coef, &var, y0, &mut stats, &mut trans)
+            let Some(ll) =
+                self.sw_forward_backward(&held, &coef, &var, (y0, &origin), &mut stats, &mut trans)
             else {
                 self.solve_failures += 1;
                 break;
             };
-            if learn_t {
-                self.a.copy_from_slice(&trans);
-            }
+            let mut gain = if learn_t {
+                self.sw_chances(&trans)
+            } else {
+                0.0
+            };
             let ms = MStep {
                 cfg: &sc,
                 k,
                 m,
+                folds: &folds,
                 ridge,
                 p0,
                 centre: &centre,
                 psi: &psi,
                 var_in: &var,
                 y0,
+                origin: &origin,
             };
             let (mut c2, mut v2) = (Vec::new(), Vec::new());
-            if !ms.solve(&stats, 1.0, &mut c2, &mut v2, &mut s) {
+            if !ms.solve(&stats, &mut c2, &mut v2, &mut s) {
                 self.solve_failures += 1;
                 break;
             }
+            // In log-likelihood units, whatever the weights' scale, and held to
+            // the rounding of the likelihood's size.
+            gain = (gain + ms.gain(&s, (&coef, &var), (&c2, &v2))) / unit;
+            let rounding = ms.rounding(&s, &c2, &v2) / unit;
             coef = c2;
             var = v2;
-            // EM raises the likelihood at every step; a rise at the rounding
-            // of its size is the fixed point.
             let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());
-            if ll - last <= tol {
-                converged = true;
+            // Read off the last pass there is, at the cap too.
+            at_maximum = sound(gain, before, tol, rounding);
+            if settled(gain, before, tol, rounding) {
                 break;
             }
-            last = ll;
+            before = Some(gain);
         }
-        if !converged {
+        if !at_maximum {
             self.solve_failures += 1;
         }
         // The online statistics from one pass of the recursion at the fit,
@@ -1399,9 +1935,9 @@ impl Hmm {
             sw.var.clone_from(&var);
             sw.centre.clone_from(&coef);
             sw.psi.clone_from(&var);
-            sw.y0 = sc.intercept.then_some(y0);
+            sw.folds.clone_from(&folds);
         }
-        self.sw_replay(&held, &coef, &var, y0);
+        self.sw_replay(&held, &coef, &var, (y0, &origin));
         self.buffer.clear();
         if let Some(sm) = self.smoother_mut() {
             sm.discard_row();
@@ -1412,7 +1948,13 @@ impl Hmm {
     /// `coef`, `var`, and the `Π` the counts in force give -- leaving the
     /// statistics, the counts and the filter of the rows at them (`y₀` the
     /// statistics' shift).
-    pub(super) fn sw_replay(&mut self, held: &[HeldRow<'_>], coef: &[f64], var: &[f64], y0: f64) {
+    pub(super) fn sw_replay(
+        &mut self,
+        held: &[HeldRow<'_>],
+        coef: &[f64],
+        var: &[f64],
+        (y0, origin): (f64, &[f64]),
+    ) {
         let k = self.cfg.k;
         let m = coef.len() / k;
         {
@@ -1421,6 +1963,7 @@ impl Hmm {
             sw.rho_e.iter_mut().for_each(|v| *v = 0.0);
             sw.rho_t.iter_mut().for_each(|v| *v = 0.0);
             sw.y0 = intercept.then_some(y0);
+            sw.origin.copy_from_slice(origin);
         }
         // `Π` is the fit's throughout: the counts it is read from are put
         // back for each row's read, and the recursion's left at the end.
@@ -1481,7 +2024,7 @@ impl Hmm {
         held: &[HeldRow<'_>],
         coef: &[f64],
         var: &[f64],
-        y0: f64,
+        (y0, origin): (f64, &[f64]),
         stats: &mut [f64],
         trans: &mut [f64],
     ) -> Option<f64> {
@@ -1541,10 +2084,12 @@ impl Hmm {
         let uniform = vec![1.0 / k as f64; k];
         let mut g = alpha[(n - 1) * k..].to_vec();
         let mut next = vec![0.0; k];
+        let mut dz = Vec::new();
         for t in (0..n).rev() {
             let r = &held[t];
+            about_origin(r.z, origin, &mut dz);
             for l in 0..k {
-                add_stat(&mut stats[l * dl..(l + 1) * dl], r.z, r.y - y0, r.w * g[l]);
+                add_stat(&mut stats[l * dl..(l + 1) * dl], &dz, r.y - y0, r.w * g[l]);
             }
             // From the uniform start at the first row, as the online
             // recursion takes it.
@@ -1577,4 +2122,12 @@ pub(super) mod tests;
 #[path = "switching/ae_tests.rs"]
 mod ae_tests;
 #[cfg(test)]
+mod tests_about;
+#[cfg(test)]
+mod tests_folds;
+#[cfg(test)]
+mod tests_origin;
+#[cfg(test)]
 mod tests_reach;
+#[cfg(test)]
+mod tests_settled;

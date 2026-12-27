@@ -1971,8 +1971,8 @@ The entries hold the rest, each with the fields it moves.
   not it tells them apart. `"spread"` divides each by its weighted standard
   deviation over those rows, and one that is constant there counts for
   nothing. The regimes' means and covariances are the raw rows' either way.
-  Refused with `means` and `covs`, where nothing is seeded, and with a
-  `target`, whose regimes start from fits of it.
+  Refused with `means` and `covs`, where nothing is seeded, and with
+  `targets`, whose regimes start from fits of it.
   - Neither is better on every stream. Two regimes 3 standard deviations
     apart in one feature were tried beside others that tell nothing, on 16
     streams of 8,000 rows a kind at the default warm-up. The figures are the
@@ -1996,7 +1996,7 @@ The entries hold the rest, each with the fields it moves.
     or 13 beside another optional setting, and none once the group has started.
 
 - **`hmm` takes a target: Markov-switching regression and autoregression
-  (PLAN 806).** `rp.spec.hmm(..., target="y")` regresses `y` within each
+  (PLAN 806).** `rp.spec.hmm(..., targets=["y"])` regresses `y` within each
   of `n_components` regimes on an intercept (`fit_intercept`), the
   `features` and `order` lags of `y`, each regime with its own coefficients
   and, under `switching_variance=True`, its own variance;
@@ -2006,10 +2006,32 @@ The entries hold the rest, each with the fields it moves.
   are fitted by online EM (Cappé, 2011): each regime's decayed regression
   statistics, kept as their expectation given the regime now, then a ridge
   (`precision_prior`) and a prior variance worth `prior_rows` rows
-  (default 1) in the M-step. Without `coefs` and `variances` it fits its
+  (default 1) in the M-step. The ridge pulls the slopes toward the prior's,
+  and each regime's level at that regime's own mean of the features, so
+  moving a feature's zero, or the target's under `order`, changes the
+  intercepts and nothing else, except under a shared intercept beside a
+  slope that switches, where the regimes' lines cross at the feature's 0;
+  with `fit_intercept=False` it is about 0. A slope is pulled in
+  proportion to its feature's variance within the regimes, so `precision_prior`
+  counts rows for the slopes as for the level, whatever the features'
+  units. The sums are about each feature's middle value in the start (its
+  first learned value where `coefs` are given), so an epoch clock keeps its
+  slope; about 0 with `fit_intercept=False` and for a slope that switches
+  beside a shared intercept. A feature whose spread is not told from a
+  constant's by its sums, at 1.6 million spreads from their origin under a
+  half-life of 300 rows, keeps the prior's slope, over a gap in the clock or
+  in the targets too.
+  Without `coefs` and `variances` it fits its
   first `warm_rows` learned rows by batch EM to convergence first, each row
   weighed over the paths of the chain, also where its likeliest regime is
-  one the chain can hardly be in; with
+  one the chain can hardly be in. The passes end where the likelihood still
+  to come, read from the gains and the rate they shrink at, is within its
+  rounding. The rows' own likelihood falls on some passes under a decay or a
+  prior, and ending there could leave a shared coefficient more than a
+  standard error off. A start far from 0 ends at the arithmetic's rounding.
+  One that ends more than a thousandth of a standard error short, there or
+  after 1,000 passes, counts in `solve_failures`. Regimes nearly equal, or a
+  shared coefficient that differs between them, can take all 1,000. With
   them and `learn=False` it filters at them. A new field `pred_<t>`, the
   regime means weighted by `predicted_state<j>`, is read before the row;
   `coef` holds each regime's coefficients, then its variance. Against
@@ -2021,11 +2043,11 @@ The entries hold the rest, each with the fields it moves.
   the test's stream (2.2 at worst over 20 simulated streams, where the
   regimes overlap most). Hamilton's mean-form autoregression
   (`MarkovAutoregression`, `K^(p+1)` joint states) is not offered: its
-  statistics outgrow the state cap at four lags. Cost: about 500 ns a row at
-  two regimes and three terms (the Gaussian `hmm` on two features,
-  350 ns), 180 ns at given parameters; state `8·(2Km + 2K + p + 1 + K²D +
-  K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2`, 752 bytes at two
-  regimes and four terms. Saved states without a target are
+  statistics outgrow the state cap at four lags. Cost: 180 ns a row
+  at given parameters (the Gaussian `hmm` on two features, 350 ns) and 770 ns
+  a learned row (two regimes, two features; at a machine load of 5);
+  state `8·(2Km + 2K + p + 2 + K²D + K + m + K³)` bytes beside the chain's,
+  `D = m(m + 1)/2 + m + 2`, 800 bytes at two regimes and four terms. Saved states without a target are
   unchanged.
 
 - **`garch` takes `half_life` or `lam` (PLAN 768).** Each learned row's
@@ -2986,8 +3008,8 @@ The entries hold the rest, each with the fields it moves.
   0.26 to 0.29. On skewed or strongly persistent rows both miss it, the larger
   by less: 0.29 against 0.37 on lognormal rows.
 
-- **`hmm` refuses a `covariance_prior` beside a `target` when it has no
-  features** (PLAN 1044; a `target` is new since 2.2.0). The refusal was
+- **`hmm` refuses a `covariance_prior` beside `targets` when it has no
+  features** (PLAN 1044; `targets` is new since 2.2.0). The refusal was
   written, but the check of the prior's size went on, divided by the number of
   features and crashed.
 

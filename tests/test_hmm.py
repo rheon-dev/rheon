@@ -1129,7 +1129,7 @@ def test_conjugate_prior_weights_move_fit_and_refuse_conflicts():
 def test_a_covariance_prior_is_refused_beside_a_target(features):
     """A regression's regimes have no Gaussian state for it to act on; with
     no features the check of the matrix's size went on and divided by 0."""
-    regression = {"features": features, "target": "x1", "order": 1, "precision_prior": 1.0}
+    regression = {"features": features, "targets": ["x1"], "order": 1, "precision_prior": 1.0}
     with pytest.raises(ValueError, match="Leave covariance_prior out, or leave"):
         rp.ModelBank(
             [

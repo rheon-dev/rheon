@@ -5,6 +5,12 @@
 //! of the transitions, the lag ring, the target's shift and a mix of
 //! switching and shared coefficients under switching variances (the
 //! weighted M-step); the given case freezes the form without statistics.
+//!
+//! Their target has noise of scale 1. Where the line leaves next to nothing,
+//! the regimes' variances are near 0 and their densities steep: a last bit of
+//! a row, or of the platform's math library, came out some hundred times
+//! larger in the report, past the bound the platforms are held to (3e-12
+//! against 1e-12, on Windows).
 
 use super::*;
 
@@ -38,7 +44,7 @@ pub(super) fn cases() -> Vec<Case> {
             ))
             .unwrap(),
             K,
-            Targets::Linear(1),
+            Targets::Noisy(1),
             40
         ),
         case!(
@@ -61,7 +67,7 @@ pub(super) fn cases() -> Vec<Case> {
             ))
             .unwrap(),
             K,
-            Targets::Linear(1),
+            Targets::Noisy(1),
             40
         ),
     ]

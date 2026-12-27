@@ -697,7 +697,7 @@ def test_an_empty_features_list_is_named_by_a_model_with_no_target(builder):
 
 @pytest.mark.parametrize(
     "builder",
-    [rp.spec.deco, rp.spec.bocpd, rp.spec.corrchange, rp.spec.hmm, rp.spec.rcov],
+    [rp.spec.deco, rp.spec.bocpd, rp.spec.corrchange, rp.spec.rcov],
     ids=lambda b: b.__name__,
 )
 def test_a_model_with_no_target_refuses_targets_by_name(builder):

@@ -222,13 +222,6 @@ why = """`Default::default()` here is `Self::default()`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm/switching.rs"
-function = "MStep<'_>::solve"
-mutation = "replace > with >="
-line_has = "let coupled = shared > 0 && self.cfg.switching_variance;"
-why = """`coupled` is read only in the branch where `shared` is not 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm/switching.rs"
 function = "Hmm::sw_read_into"
 mutation = "replace > with >="
 line_has = "if pred[l] > 0.0 {"

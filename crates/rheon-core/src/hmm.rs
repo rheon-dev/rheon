@@ -401,7 +401,9 @@ impl HmmCfg {
             sc.validate(k, d, self.learn, &mut no);
             if self.means.is_some() || self.covs.is_some() {
                 no.refuse(
-                    "hmm: means and covs are a Gaussian state's, and a model with a target has                      regimes of a regression instead. Give coefs and variances, or leave the                      target out.",
+                    "hmm: means and covs are a Gaussian state's, and a model with a target has \
+                     regimes of a regression instead. Give coefs and variances, or leave \
+                     targets out.",
                 );
             }
         }

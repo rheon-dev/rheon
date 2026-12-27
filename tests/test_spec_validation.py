@@ -585,7 +585,7 @@ IGNORED = [
     ),
     (
         rp.spec.hmm,
-        dict(**_HMM, target="s2", init_metric="raw"),
+        dict(**_HMM, targets=["s2"], init_metric="raw"),
         'spec "m": init_metric does not apply with a target: the regimes of a regression start '
         "from fits of the target, not from distances between rows of features.",
     ),

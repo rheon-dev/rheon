@@ -25,7 +25,8 @@ fn the_switching_regression_forms_are_written() {
     let learned = decoded("hmm_switching");
     let sw = at(&learned, &["model", "Hmm", "extras", "switching"]).expect("switching");
     for key in [
-        "coef", "var", "centre", "psi", "rho_e", "rho_t", "lags", "y0", "own_size",
+        "coef", "var", "centre", "psi", "rho_e", "folds", "origin", "rho_t", "lags", "y0",
+        "own_size",
     ] {
         assert!(filled(at(sw, &[key])), "hmm_switching: {key}");
     }
@@ -34,7 +35,7 @@ fn the_switching_regression_forms_are_written() {
     for key in ["coef", "var", "lags"] {
         assert!(filled(at(sw, &[key])), "hmm_switching_given: {key}");
     }
-    for key in ["rho_e", "rho_t", "own_size"] {
+    for key in ["rho_e", "folds", "origin", "rho_t", "own_size"] {
         assert!(
             !filled(at(sw, &[key])),
             "hmm_switching_given: {key} kept unlearned"

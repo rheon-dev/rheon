@@ -263,13 +263,13 @@ pub(crate) fn outputs_per_instance(spec: &Spec) -> Result<usize, String> {
             k,
             smooth_lag,
             smooth_span,
-            target,
+            targets,
             ..
         } => {
             return Ok(Hmm::n_outputs_full(
                 *k,
                 smooth_lag.is_some() || smooth_span.is_some(),
-                target.is_some(),
+                targets.is_some(),
             ));
         }
         ModelKind::Ar { .. } | ModelKind::VectorAr(_) => return Ok(spec.m()),

@@ -22,6 +22,7 @@ _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 def hmm(
     name: str,
     *,
+    targets: list[str] | None = None,
     features: list[str],
     n_components: int,
     precision_prior: float,
@@ -45,7 +46,6 @@ def hmm(
     covariance_prior: float | list[float] | None = None,
     covariance_weight: float | None = None,
     init_metric: Literal["raw", "spread"] | None = None,
-    target: str | None = None,
     order: int | None = None,
     switching_trend: bool | None = None,
     switching_exog: bool | None = None,
@@ -60,7 +60,7 @@ def hmm(
     Use this model when a stream cycles among a fixed number of recurring hidden
     regimes with sticky transitions. Use :func:`ew_class` when a column provides
     observed classes, or :func:`bocpd` when you want regime age without a fixed
-    set of states. Given a ``target``, it is a Markov-switching regression: each
+    set of states. Given one name in ``targets``, it is a Markov-switching regression: each
     regime regresses the target on the features (and the target's own lags
     under ``order``) with its own coefficients and variance, as statsmodels'
     ``MarkovRegression`` does.
@@ -68,15 +68,15 @@ def hmm(
     .. rubric:: Parameters
 
     Shared stream parameters such as ``clock``, ``half_life``, ``gap_cap``,
-    ``min_weight``, and ``group`` are documented in :mod:`rheon.spec`. Without a
-    ``target`` this model reads ``features`` as the regimes' Gaussian
+    ``min_weight``, and ``group`` are documented in :mod:`rheon.spec`. Without
+    ``targets`` this model reads ``features`` as the regimes' Gaussian
     observations and ignores ``fit_intercept``. It refuses residual diagnostics
     and ``emit_feature_health``, and uses ``min_weight`` only to withhold output
     without halting filtering.
 
-    ``target``
-        Optional column regressed within each regime (a Markov-switching
-        regression); the model takes no ``targets``. Its terms are an intercept
+    ``targets``
+        Optional list of exactly one column, regressed within each regime (a
+        Markov-switching regression). Its terms are an intercept
         (``fit_intercept``, default on), the ``features`` (may be empty), and
         ``order`` lags of the target. A ``covariance_type`` other than
         ``"full"``, ``means``, ``covs``, ``init``, ``init_metric``, ``seed``,
@@ -111,7 +111,11 @@ def hmm(
         finite and above ``0``). Acts as the decaying ridge under ``"tied"`` or
         ``learn=False``, and as the fallback scale when every pooled feature
         variance is ``0`` under stabilized forgetting. Keep small relative to
-        feature variance so fixed covariances are not distorted.
+        feature variance so fixed covariances are not distorted. With
+        ``targets``, instead the ridge on each regime's coefficients, in rows:
+        it pulls the slopes, and the level at the regime's mean, toward the
+        prior's as that many rows on the prior's line would, whatever the
+        features' units (the Notes give its form).
     ``covariance_type``
         Covariance parameterization: ``"full"`` (default, captures cross-feature
         correlations per regime), ``"tied"`` (shared full covariance),
@@ -147,7 +151,7 @@ def hmm(
         assignments. Held rows must contain every regime.
     ``init_metric``
         The units the seeding measures distances in (refused beside supplied
-        states, and with a ``target``, whose regimes start from fits of it).
+        states, and with ``targets``, whose regimes start from fits of it).
         ``"raw"`` (default) takes the features as they are, so the one in the
         largest unit decides the states. ``"spread"`` divides each by its
         weighted standard deviation over the held rows, so no unit matters;
@@ -172,7 +176,7 @@ def hmm(
         count-based transition learning and refuses ``transition``,
         ``transition_prior``, and ``"t"`` in ``params``.
     ``prior_rows``
-        With a ``target``: the weight in rows of each regime's prior variance
+        With ``targets``: the weight in rows of each regime's prior variance
         (default ``1.0``), the given ``variances`` or the start's fit, which
         keeps a regime the rows have left from a variance of ``0``. Without:
         weight in rows of each state's stabilized covariance prior under
@@ -237,9 +241,9 @@ def hmm(
         Most probable hidden state under ``predicted_state<j>``.
     ``loglik``
         Row log-likelihood under the predicted mixture (of the target under
-        ``target``; it reads the row's target, null where it is null).
+        ``targets``; it reads the row's target, null where it is null).
     ``pred``
-        With a ``target``: its prediction, ``sum_l p1_l * z'beta_l``, the
+        With ``targets``: the target's prediction, ``sum_l p1_l * z'beta_l``, the
         regime means weighted by ``predicted_state<j>``.
     ``smoothed_state<j>``, ``smoothed_for``
         Emitted when ``smooth_lag`` or ``smooth_span`` is set: smoothed state
@@ -255,18 +259,19 @@ def hmm(
         ``below_warm_rows`` while rows are held for seeding.
     ``coef``
         Post-row state means flattened state by state (:func:`coef_index`), zero
-        on held rows before the final seeding row. With a ``target``: each
+        on held rows before the final seeding row. With ``targets``: each
         regime's coefficients then its variance.
 
     Before seeding completes, all fields except ``weight_sum``,
     ``settled_frac``, ``withheld_reason``, and ``coef`` are null. Rows whose
-    densities cannot be evaluated (and seeding runs hitting their iteration cap)
-    increment :meth:`rheon.polars.ModelBank.solve_failures` without moving the
-    filter.
+    densities cannot be evaluated increment
+    :meth:`rheon.polars.ModelBank.solve_failures` without moving the filter. So
+    do seeding runs that hit their iteration cap, or with ``targets`` those that
+    end more than a thousandth of a standard error short of their maximum.
 
     .. rubric:: Raises
 
-    Raises ``TypeError`` if ``targets`` is passed, and ``ValueError`` for:
+    Raises ``ValueError`` for:
 
     - ``n_components`` outside ``2..1_024``, non-positive ``precision_prior`` or
       ``prior_rows``, or negative ``transition_prior``;
@@ -290,7 +295,8 @@ def hmm(
       ``<= embargo``), both set together, or smoother ring exceeding
       ``max_state_bytes``;
     - any residual diagnostic switch or ``emit_feature_health``;
-    - with a ``target``: a Gaussian state's setting,
+    - ``targets`` that is empty or names more than one column;
+    - with ``targets``: a Gaussian state's setting,
       ``coefs`` without ``variances`` (or vice versa), wrong shapes, a
       non-positive variance, different values for a coefficient or variance
       that does not switch, ``learn=False`` without them, or no term to regress on;
@@ -333,7 +339,7 @@ def hmm(
     ``precision_prior`` ridge. Fixed-lag smoothing runs one backward pass
     ``beta_{s-1} ~ Pi_s * (f_s * beta_s)`` and ``gamma_n ~ alpha_n * beta_n``.
 
-    With a ``target`` the density is the regime's regression,
+    With ``targets`` the density is the regime's regression,
     ``f_l = N(y | z'beta_l, sigma2_l)`` with ``z`` the terms, and the
     parameters are an online EM's (Cappe 2011). The row's complete-data
     statistic ``s = w * (z z', z y, y**2, 1)`` for its regime, and ``w`` for the
@@ -345,19 +351,50 @@ def hmm(
         r(i | k)  = p_i * Pi_ik / p1_k                 (the regime before, given k)
         rho(k)   <- sum_i r(i | k) * lambda * rho(i) + s(i, k, y)
         S         = sum_k p_k * rho(k)                 (G_l, b_l, c_l, n_l per regime)
-        beta      = argmin sum_l [beta_l' (G_l + r I) beta_l - 2 beta_l' (b_l + r beta0_l)]
-        sigma2_l  = (c_l - 2 beta_l' b_l + beta_l' G_l beta_l + P0 * psi_l) / (n_l + P0)
+        RSS_l     = c_l - 2 beta_l' b_l + beta_l' G_l beta_l
+        pull_l    = r [(zbar_l' (beta_l - beta0_l))^2 + sum_slopes v_j (beta_lj - beta0_lj)^2]
+        beta      = argmin sum_l [RSS_l + pull_l]
+        sigma2_l  = (RSS_l + P0 * psi_l) / (n_l + P0)
         Pi_kl     = (S_kl + tau_kl) / sum_j (S_kj + tau_kj)
 
     with ``r = precision_prior`` a ridge toward the prior's coefficients
     ``beta0`` and ``P0 = prior_rows`` rows of a prior variance ``psi`` (the
-    given parameters, or the start's fit). Where some coefficients are shared
-    and the variances switch, the residuals are weighted by ``1 / sigma2_l`` at
-    the variances in force. At fixed parameters ``rho`` is the exact smoothed
-    expectation of the decayed statistic given every row so far; the online
-    fit reads each row's statistic at the parameters in force when it came, so
-    it approaches statsmodels' batch maximum likelihood only under slow decay,
-    and like any EM it finds a local optimum, its regimes in either order.
+    given parameters, or the start's fit), both in rows of the stream's mean
+    weight. ``zbar_l`` is the mean of the terms in regime ``l``, 1 for the
+    intercept, so the ridge pulls the regime's level at its own mean and moving
+    a feature's zero changes only the intercepts, unless an intercept the
+    regimes share stands beside a slope that switches: their lines then cross at
+    the feature's 0, which is part of the model. With ``fit_intercept=False``
+    the line passes through 0, and only the sum over the slopes is left. ``v_j``
+    is feature (or lag) ``j``'s weighted variance about each regime's mean,
+    pooled over the regimes and decayed as the fit is, or its mean square with
+    ``fit_intercept=False``. So a feature times 1,000 has slopes 1,000 times
+    smaller and the same predictions, and a slope on its own, over ``n`` rows as
+    spread as ``v_j``, is ``n / (n + r)`` of the way from ``beta0`` to the least
+    squares'. A feature with no spread keeps ``beta0``. The sums are about each
+    feature's (or lag's) middle value in the start, its first learned value
+    where ``coefs`` are given, and the intercept takes the shift up, so an epoch
+    clock keeps its slope. Under given ``coefs`` the first learned row should be an
+    ordinary one. If its value of a feature is more than about a million of that
+    feature's spreads from the rest, the feature's slope stays at the given one for
+    the life of the stream. The sums' origin is 0 with ``fit_intercept=False`` and
+    for a slope that switches beside a shared intercept; keep those features
+    within about ``1e5`` of their own spreads of 0, past which rounding shows in
+    the predictions. Where a feature's variance in a regime is under
+    ``(16 + 4 N) * 2.2e-16`` of its mean square about the origin, ``N`` the rows
+    whose rounding the sums carry, it is not told from a constant's and the
+    slope stays at ``beta0``: 1.6 million spreads away under a ``half_life`` of
+    300 rows, and without decay 34,000 after a million rows, for a regime that
+    learned them all. ``N`` is the decayed count of rows the regime learned.
+    Every row with a null target, or one the model could not read, adds one more
+    until as many learned rows have come. Where some coefficients are shared and
+    the variances switch, ``RSS_l + pull_l`` is weighted by ``1 / sigma2_l`` at the
+    variances in force. The variance is the spread about the fit, so it leaves
+    ``pull_l`` out. At fixed parameters ``rho`` is the exact smoothed
+    expectation of the decayed statistic given every row so far; the online fit
+    reads each row's statistic at the parameters in force when it came, so it
+    approaches statsmodels' batch maximum likelihood only under slow decay, and
+    like any EM it finds a local optimum, its regimes in either order.
 
     .. rubric:: Examples
 
@@ -454,7 +491,7 @@ def hmm(
     k-means seeding; pass ``means`` and ``covs`` or include a location-shifting
     feature.
     """
-    regression = target is not None
+    regression = targets is not None
     model: dict[str, Any] = {
         "type": "hmm",
         "n_components": n_components,
@@ -494,14 +531,9 @@ def hmm(
     ):
         if val is not None:
             model[key] = val
-    if target is not None:
-        if "targets" in common:
-            raise TypeError(
-                f'spec "{name}": hmm() takes no targets: the column it regresses is its '
-                "target. Leave out targets."
-            )
-        model["target"] = target
-        slot = [target] + ([exog_tvtp] if exog_tvtp is not None else [])
+    if targets is not None:
+        model["targets"] = targets
+        slot = targets + ([exog_tvtp] if exog_tvtp is not None else [])
         return _common(name, model, targets=slot, features=features, **common)
     mirror = _mirror_target(name, "hmm", features, common, "its hidden states are over")
     slot = [exog_tvtp] if exog_tvtp is not None else mirror

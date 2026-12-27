@@ -380,8 +380,8 @@ impl HmmCfg {
                 if given {
                     no.refuse(format!(
                         "hmm: {param} is a Gaussian state's parameter, and a model with a target \
-                         has regimes of a regression instead. Leave {param} out, or leave the \
-                         target out."
+                         has regimes of a regression instead. Leave {param} out, or leave \
+                         targets out."
                     ));
                 }
             }

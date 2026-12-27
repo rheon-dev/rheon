@@ -20,7 +20,10 @@ fn normal(state: &mut u64) -> f64 {
     (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
-fn cfg(k: usize, d: usize, sc: SwitchingCfg, learn: bool) -> HmmCfg {
+/// Statistics about the user's 0.
+pub(super) const NO_ORIGIN: [f64; 16] = [0.0; 16];
+
+pub(super) fn cfg(k: usize, d: usize, sc: SwitchingCfg, learn: bool) -> HmmCfg {
     HmmCfg {
         n_features: d,
         k,
@@ -47,7 +50,7 @@ fn cfg(k: usize, d: usize, sc: SwitchingCfg, learn: bool) -> HmmCfg {
 }
 
 /// Two regimes, `y = a_s + b_s x + e`, staying with chance `stay`.
-fn two_regimes(n: usize, seed: u64, stay: f64) -> Vec<(f64, f64, usize)> {
+pub(super) fn two_regimes(n: usize, seed: u64, stay: f64) -> Vec<(f64, f64, usize)> {
     let mut st = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
     let (a, b, sd) = ([-2.0, 3.0], [1.0, -0.5], [0.5, 1.0]);
     let mut s = 0;
@@ -63,7 +66,7 @@ fn two_regimes(n: usize, seed: u64, stay: f64) -> Vec<(f64, f64, usize)> {
         .collect()
 }
 
-fn sc(intercept: bool, order: usize, switching: Vec<bool>, sv: bool) -> SwitchingCfg {
+pub(super) fn sc(intercept: bool, order: usize, switching: Vec<bool>, sv: bool) -> SwitchingCfg {
     SwitchingCfg {
         intercept,
         order,
@@ -240,12 +243,12 @@ fn cappes_statistics_are_the_smoothed_expectation_of_every_path() {
     let mut stats = vec![0.0; want_s.len()];
     let mut trans = vec![0.0; 4];
     let h = held(&rows);
-    m.sw_forward_backward(&h, &coef, &var, y0, &mut stats, &mut trans)
+    m.sw_forward_backward(&h, &coef, &var, (y0, &NO_ORIGIN), &mut stats, &mut trans)
         .unwrap();
     assert!(rel(&stats, &want_s) < 1e-12, "{:e}", rel(&stats, &want_s));
     assert!(rel(&trans, &want_t) < 1e-12, "{:e}", rel(&trans, &want_t));
     // Cappé's forward recursion, read at the last row's filter.
-    m.sw_replay(&h, &coef, &var, y0);
+    m.sw_replay(&h, &coef, &var, (y0, &vec![0.0; coef.len() / m.cfg.k]));
     let mut got = Vec::new();
     Hmm::sw_expected(m.sw().unwrap(), &m.p, 2, 1.0, &mut got);
     assert!(rel(&got, &want_s) < 1e-12, "{:e}", rel(&got, &want_s));
@@ -255,8 +258,9 @@ fn cappes_statistics_are_the_smoothed_expectation_of_every_path() {
 #[test]
 fn the_m_step_solves_the_normal_equations() {
     // A shared coefficient and switching variances: the coupled system
-    // `Σₗ ωₗ Aₗ'(Gₗ + rI)Aₗ θ = Σₗ ωₗ Aₗ'(bₗ + r β̄ₗ)`, laid out in full and
-    // solved by faer's LU.
+    // `Σₗ ωₗ Aₗ'(Gₗ + Qₗ)Aₗ θ = Σₗ ωₗ Aₗ'(bₗ + Qₗ β̄ₗ)`, `Qₗ` the ridge at the
+    // regime's mean, `r (z̄ₗ z̄ₗ' + diag(0, v₁, v₂))`, laid out in full and solved
+    // by faer's LU.
     let (k, m) = (2, 3);
     let c = sc(true, 0, vec![true, false, true], true);
     let dl = SwitchingCfg::stat_len(m);
@@ -273,6 +277,7 @@ fn the_m_step_solves_the_normal_equations() {
     let (psi, var_in) = (vec![1.0, 2.0], vec![0.7, 1.9]);
     let ridge = 0.3;
     let ms = MStep {
+        folds: &[40.0; 2],
         cfg: &c,
         k,
         m,
@@ -282,9 +287,10 @@ fn the_m_step_solves_the_normal_equations() {
         psi: &psi,
         var_in: &var_in,
         y0: 0.0,
+        origin: &NO_ORIGIN,
     };
     let (mut coef, mut var) = (Vec::new(), Vec::new());
-    assert!(ms.solve(&stats, 1.0, &mut coef, &mut var, &mut Solve::default()));
+    assert!(ms.solve(&stats, &mut coef, &mut var, &mut Solve::default()));
     // θ = (β₁ shared, β₀⁰, β₂⁰, β₀¹, β₂¹).
     let idx = |l: usize, j: usize| match j {
         1 => 0,
@@ -292,6 +298,17 @@ fn the_m_step_solves_the_normal_equations() {
         _ => 2 + 2 * l,
     };
     let nt = 5;
+    // `vⱼ`, the two regimes' sums about their own means over their weight.
+    let v = |j: usize| {
+        let about = |g: &[f64]| packed(g, j, j) - packed(g, 0, j).powi(2) / packed(g, 0, 0);
+        (about(&stats) + about(&stats[dl..])) / (stats[0] + stats[dl])
+    };
+    // `Qₗ`'s entry, `z̄ₗ` read from the Gram's intercept row.
+    let pulled = |g: &[f64], i: usize, j: usize| {
+        let mean = |j: usize| packed(g, 0, j) / packed(g, 0, 0);
+        let slope = if i == j && i > 0 { v(i) } else { 0.0 };
+        ridge * (mean(i) * mean(j) + slope)
+    };
     let mut a = vec![0.0; nt * nt];
     let mut h = vec![0.0; nt];
     for l in 0..k {
@@ -299,11 +316,13 @@ fn the_m_step_solves_the_normal_equations() {
         let b = &stats[l * dl + 6..];
         let om = 1.0 / var_in[l];
         for i in 0..m {
+            let mut pull = 0.0;
             for j in 0..m {
-                a[idx(l, i) * nt + idx(l, j)] +=
-                    om * (packed(g, i, j) + if i == j { ridge } else { 0.0 });
+                let q = pulled(g, i, j);
+                a[idx(l, i) * nt + idx(l, j)] += om * (packed(g, i, j) + q);
+                pull += q * centre[l * m + j];
             }
-            h[idx(l, i)] += om * (b[i] + ridge * centre[l * m + i]);
+            h[idx(l, i)] += om * (b[i] + pull);
         }
     }
     let theta = crate::oracle::solve(&a, &h);
@@ -490,10 +509,11 @@ fn the_settings_are_refused_where_they_do_not_fit() {
 
 #[test]
 fn the_state_is_bounded_by_its_shape() {
-    // `K = 3`, ten regressors: Cappé's statistics are `K²·D` and `K³`.
+    // `K = 3`, ten regressors: Cappé's statistics are `K²·D`, with
+    // the `K` counts of their rounding and the `m` origins, and `K³`.
     let bytes = SwitchingCfg::bytes(3, 10, 0, true, true).unwrap();
     let d = SwitchingCfg::stat_len(10) as u64;
-    assert_eq!(bytes, 8 * (2 * 3 * 10 + 2 * 3 + 2 + 9 * d + 27));
+    assert_eq!(bytes, 8 * (2 * 3 * 10 + 2 * 3 + 2 + 9 * d + 3 + 10 + 27));
     // Past the cap, refused at the call.
     let c = cfg(16, 40, sc(true, 0, vec![true; 41], true), true);
     let e = Hmm::new(c).unwrap_err();
@@ -523,7 +543,7 @@ fn a_covariance_prior_beside_a_target_is_refused_once() {
                 e,
                 format!(
                     "hmm: {param} is a Gaussian state's parameter, and a model with a target has \
-                     regimes of a regression instead. Leave {param} out, or leave the target out."
+                     regimes of a regression instead. Leave {param} out, or leave targets out."
                 )
             );
         }
@@ -609,7 +629,14 @@ fn the_starts_pass_reads_rows_likeliest_where_the_chain_cannot_go() {
         let what = format!("{counts:?} {coef:?} {ys:?}");
         let (mut stats, mut trans) = (vec![0.0; k * dl], vec![0.0; k * k]);
         let ll = m
-            .sw_forward_backward(&held(&rows), &coef, &var, 0.0, &mut stats, &mut trans)
+            .sw_forward_backward(
+                &held(&rows),
+                &coef,
+                &var,
+                (0.0, &NO_ORIGIN),
+                &mut stats,
+                &mut trans,
+            )
             .unwrap_or_else(|| panic!("{what}: no evidence"));
         let first = |y: &f64| -0.5 * ((2.0 * std::f64::consts::PI).ln() + y * y);
         let want = top + total.ln() + ys.iter().map(first).sum::<f64>();
@@ -636,7 +663,14 @@ fn the_starts_pass_gives_up_only_where_a_row_has_no_density() {
     let pass = |ys: &[f64], coef: [f64; 2]| {
         let rows: Vec<Row> = ys.iter().map(|&y| (vec![1.0], y, 1.0)).collect();
         let (mut stats, mut trans) = (vec![0.0; 2 * dl], vec![0.0; 4]);
-        m.sw_forward_backward(&held(&rows), &coef, &[1.0; 2], 0.0, &mut stats, &mut trans)
+        m.sw_forward_backward(
+            &held(&rows),
+            &coef,
+            &[1.0; 2],
+            (0.0, &NO_ORIGIN),
+            &mut stats,
+            &mut trans,
+        )
     };
     assert!(pass(&[0.5, 1e150], [0.0, 1.0]).is_some_and(f64::is_finite));
     let far = pass(&[0.5, 1e200], [0.0, 1.0]);
