@@ -335,11 +335,11 @@ budget = 24375035
 
 [instructions.rcov_spot]
 what = "rcov, 4 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 1324026
+budget = 1362026
 
 [instructions.rcov_spot_k20]
 what = "rcov, 20 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; its budget is CI's first count"
-budget = 18822026
+budget = 19572026
 
 [instructions.hawkes]
 what = "hawkes, one node, three kernels: AnyModel::step_into, into one kept Step, a 4 x 4 solve a row; its budget is CI's first count (locally 1,735,679)"
@@ -5652,6 +5652,22 @@ to = 8050646
 date = 2026-12-27
 reason = "Kish's size of the labelled rows adds each class's sum of squared weights at the largest scale among them, so a long decay after the last label no longer takes every square under the doubles and the size to 0 with them: about 200 instructions a row at 3 classes, the whole of this case's rise, where a row is otherwise two passes over 20 counts (CI's Linux x86-64 Callgrind, run 52133653205 at 4b28695a6: 8,050,646, +2.64%; 7,841,646 before it, run 51423636581 at 0ab74ae5b)"
 changelog = "`ew_class` counts its labelled rows after any decay"
+
+[[raised]]
+key = "instructions.rcov_spot"
+from = 1324026
+to = 1362026
+date = 2026-12-27
+reason = "the spot estimator keeps V/D^2 in place of V, so a bandwidth of any size reads or waits and its state loads (dc32f8431): a few operations a row, two divisions among them. The rest, which grows with the features, is the compiler's: an x86-64 build of the file before and after has the same loops over the matrix, instruction for instruction, and other registers around them. CI's Linux x86-64 Callgrind, run 52157611299 at c844ec336: 1,362,026 (+2.87%). No released code got slower: the reading is new (PLAN 789)"
+changelog = "`rcov`'s covariance at each row"
+
+[[raised]]
+key = "instructions.rcov_spot_k20"
+from = 18822026
+to = 19572026
+date = 2026-12-27
+reason = "the spot estimator keeps V/D^2 in place of V, so a bandwidth of any size reads or waits and its state loads (dc32f8431): a few operations a row, two divisions among them. The rest, which grows with the features, is the compiler's: an x86-64 build of the file before and after has the same loops over the matrix, instruction for instruction, and other registers around them. CI's Linux x86-64 Callgrind, run 52157611299 at c844ec336: 19,572,026 (+3.98%). No released code got slower: the reading is new (PLAN 789)"
+changelog = "`rcov`'s covariance at each row"
 
 [[signoff]]
 key = "instructions.quantile"

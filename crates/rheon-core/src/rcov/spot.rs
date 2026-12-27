@@ -316,9 +316,7 @@ impl Spot {
             out.resize(tri(k) + usize::from(flag), f64::NAN);
             return Reason::NotIdentified;
         }
-        // A local, which the loop does not read again at each entry.
-        let d = self.d;
-        out.extend(self.s.iter().map(|s| s / d));
+        out.extend(self.s.iter().map(|s| s / self.d));
         if flag {
             let clipped = if positive_definite(out, k, &mut work.0) {
                 Some(false)
