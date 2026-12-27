@@ -133,7 +133,7 @@ pub enum ClassSeGate {
     /// classes at its share of the stream, so a row whose log-odds are
     /// unsure is withheld however extreme its probabilities.
     #[default]
-    LogOdds,
+    Link,
     /// The row's expected excess log loss alone.
     Probability,
 }
@@ -187,7 +187,7 @@ impl ClassRisk {
     pub(crate) fn new(max_se: f64, gate: ClassSeGate) -> Self {
         Self {
             limit: max_se * max_se / 8.0,
-            by_share: gate == ClassSeGate::LogOdds,
+            by_share: gate == ClassSeGate::Link,
             row: 0.0,
             share: 0.0,
         }

@@ -2388,7 +2388,7 @@ impl Robust {
     }
 
     fn level(&self, j: usize) -> f64 {
-        if !matches!(self.cfg.loss, RobustLoss::Quantile { .. }) || j >= self.level.len() {
+        if !self.reads_level(j) {
             return 0.0;
         }
         let slots = self.level_cache.get_or_init(|| {

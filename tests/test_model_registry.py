@@ -202,7 +202,7 @@ MINIMAL: dict[str, dict[str, object]] = {
     "dynamic_factor": {
         "targets": ["y", "x0", "x1"],
         "features": None,
-        "factors": 1,
+        "n_factors": 1,
         "half_life": None,
     },
 }

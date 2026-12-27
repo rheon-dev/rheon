@@ -2194,7 +2194,6 @@ impl Glm {
                 Vec::new()
             },
             dispersion: if cfg.uses_gate()
-                && (cfg.max_se.is_finite() || cfg.emit_se_eta)
                 && matches!(cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie)
             {
                 vec![0.0; DISPERSION_SUMS * m]
@@ -2207,7 +2206,6 @@ impl Glm {
                 Vec::new()
             },
             tweedie_pos: if cfg.uses_gate()
-                && (cfg.max_se.is_finite() || cfg.emit_se_eta)
                 && cfg.family == GlmFamily::Tweedie
                 && cfg.var_power < 2.0
             {
@@ -2620,12 +2618,13 @@ impl Glm {
         }
     }
 
-    /// Whether predictions are checked against [`GlmCfg::max_se`] or need
-    /// `se_eta` computed: `standardize = true` beside an intercept under a link
-    /// defined at 0, when `max_se` is finite or `emit_se_eta` is enabled.
+    /// Whether a prediction needs its standard error: `standardize = true`
+    /// beside an intercept under a link defined at 0. An infinite
+    /// [`GlmCfg::max_se`] lifts the limit on it and not the need for one: a
+    /// fit whose `G + P` has no factor is not identified at any limit.
     #[inline]
     fn uses_se_gate(&self) -> bool {
-        self.cfg.uses_gate() && (self.cfg.max_se.is_finite() || self.cfg.emit_se_eta)
+        self.cfg.uses_gate()
     }
 
     /// Borrow target `j`'s cached Cholesky factor of `gram[j] + pen` for `&self`
@@ -2804,7 +2803,7 @@ impl Glm {
     /// zero-fraction dispersion bound (GLF-03).
     #[inline]
     fn tracks_tweedie_zeros(&self) -> bool {
-        self.cfg.uses_gate() && self.cfg.family == GlmFamily::Tweedie && self.cfg.var_power < 2.0
+        self.uses_se_gate() && self.cfg.family == GlmFamily::Tweedie && self.cfg.var_power < 2.0
     }
 
     /// Target `j`'s dispersion estimate and its count, `(φ̃, ν)`: `φ̃` the
@@ -3007,14 +3006,11 @@ impl Glm {
         if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x, o) {
             return (false, None);
         }
-        if !self.cfg.uses_gate() {
+        if !self.uses_se_gate() {
             return (true, None);
         }
         if self.w_target[j] <= 0.0 {
             return (false, None);
-        }
-        if !self.uses_se_gate() {
-            return (true, None);
         }
         match self.row_quad_and_rho_mut(j) {
             Some((_, s2)) => {
@@ -3036,14 +3032,11 @@ impl Glm {
         if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x, o) {
             return (false, None);
         }
-        if !self.cfg.uses_gate() {
+        if !self.uses_se_gate() {
             return (true, None);
         }
         if self.w_target[j] <= 0.0 {
             return (false, None);
-        }
-        if !self.uses_se_gate() {
-            return (true, None);
         }
         match self.reading_at_ref(j, x, o) {
             Some(r) => (self.passes(j, x, o, r), Some(r)),
@@ -3218,7 +3211,7 @@ impl Glm {
             fill_aug(x, self.cfg.fit_intercept, &mut b.x);
             for (j, slot) in out.iter_mut().enumerate() {
                 if self.waits(j) || self.w_target[j] <= 0.0 {
-                    if for_gate && (self.waits(j) || self.cfg.uses_gate()) {
+                    if for_gate && (self.waits(j) || self.uses_se_gate()) {
                         *slot = f64::NAN;
                     }
                     continue;
@@ -5120,6 +5113,8 @@ impl OnlineModel for Glm {
         }
         out.n_eff = n_eff;
         out.extra = emit_se.then_some(crate::Extra::Glm { se_eta });
+        // A read inside the step took its factor before the row was learned.
+        self.work.read_factors.clear();
         if now.is_some() {
             let with = self.refit_held_bytes(0);
             let cap = self.cfg.cap();
@@ -5254,14 +5249,11 @@ impl OnlineModel for Glm {
                 m.bound_z = dispersion_z(m.cfg.dispersion_confidence);
                 m.risk_cut = Self::risk_cut(&m.cfg);
                 let tracked = m.tracks_dispersion();
-                let legacy_dispersion = m.cfg.uses_gate()
-                    && matches!(m.cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie);
                 if tracked && m.dispersion.is_empty() {
                     m.dispersion = vec![0.0; DISPERSION_SUMS * n];
                 }
                 let width = m.cfg.buffer_width();
-                let shaped = (m.dispersion.is_empty()
-                    || (legacy_dispersion && m.dispersion.len() == DISPERSION_SUMS * n))
+                let shaped = m.dispersion.len() == if tracked { DISPERSION_SUMS * n } else { 0 }
                     && (m.obs_events.is_empty()
                         || (m.cfg.counts_events() && m.obs_events.len() == n))
                     && (m.tweedie_pos.is_empty()
@@ -5359,10 +5351,6 @@ impl OnlineModel for Glm {
                         "glm",
                         "its saved weights hold a value no stream writes",
                     ));
-                }
-                if !tracked {
-                    m.dispersion.clear();
-                    m.tweedie_pos.clear();
                 }
                 if m.cfg.refit_clock.is_some() && m.refit.iter().any(|r| !r.rows.is_empty()) {
                     let bytes = m.refit_held_bytes(0);

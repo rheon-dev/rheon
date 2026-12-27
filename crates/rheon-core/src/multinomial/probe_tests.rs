@@ -200,7 +200,7 @@ fn far_rows_across_the_slope_are_served_by_probability_alone() {
         }
         // Whole nats, and more of them the further out.
         assert!(served[3].cost > 3.0 && served[3].cost > served[1].cost);
-        for (r, most) in by(ClassSeGate::LogOdds, h).iter().zip(bounds) {
+        for (r, most) in by(ClassSeGate::Link, h).iter().zip(bounds) {
             assert!(
                 r.share == 0.0 || most == 1.0 && r.cost <= LIMIT,
                 "{h}: {r:?}"

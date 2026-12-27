@@ -41,6 +41,21 @@ const QUANTILE_HI: f64 = 1.0 - QUANTILE_LO;
 /// exact integer grace-period tie while unit-weight streams stay bit-identical.
 pub(crate) const KISH_SCHEDULE_SLACK: f64 = 1.0 - 1.0e-9;
 
+/// Whether rows of total weight `w` and total squared weight `w2` are at least
+/// `least` rows by Kish's count, a tie included.
+///
+/// `k` rows of one weight `c`, which is also what a resampler's `k` copies of
+/// a row are, count exactly `k`, and a default floor is a whole number. The
+/// sums of `c` and `c^2` round, so `W^2 / W2` falls on either side of `k` as
+/// `c` changes, unless `c` is a power of two: the tie is read within
+/// [`KISH_SCHEDULE_SLACK`], as the split schedule's is, so that no factor on
+/// every weight moves it. At unit weights the count is exact, and a whole
+/// floor is met by the same rows as without the slack.
+#[inline]
+pub(crate) fn holds_rows(w: f64, w2: f64, least: f64) -> bool {
+    kish_n(w, w2) >= least * KISH_SCHEDULE_SLACK
+}
+
 /// Predicate for `#[serde(skip_serializing_if)]` on optional zero-initialized
 /// `f64` fields (omits positive `+0.0` so states before the field was populated
 /// stay compact and backwards-compatible).
@@ -284,7 +299,7 @@ pub(crate) fn reliability_var(tv: &TargetVar, w2: f64) -> f64 {
 
 /// [`variance_reduction`] for rows whose weights are importances: each
 /// side's variance is [`reliability_var`] and `min_child_weight` holds each
-/// side's Kish `n` ([`kish_n`]). At unit weights it is
+/// side's Kish `n` ([`holds_rows`]). At unit weights it is
 /// [`variance_reduction`] to the bit.
 #[inline]
 #[cfg_attr(not(test), allow(dead_code))]
@@ -295,7 +310,8 @@ pub(crate) fn variance_reduction_kish(
     min_child_weight: f64,
 ) -> f64 {
     let ((p, pw2), (l, lw2), (r, rw2)) = (pre, left, right);
-    if kish_n(l.n, lw2) >= min_child_weight && kish_n(r.n, rw2) >= min_child_weight && p.n > 0.0 {
+    if holds_rows(l.n, lw2, min_child_weight) && holds_rows(r.n, rw2, min_child_weight) && p.n > 0.0
+    {
         let mut vr = reliability_var(&p, pw2);
         vr -= (l.n / p.n) * reliability_var(&l, lw2);
         vr -= (r.n / p.n) * reliability_var(&r, rw2);
@@ -1312,8 +1328,8 @@ impl QoObserver {
                 let merit = if !pre_pos {
                     0.0
                 } else if kish {
-                    if kish_n(left.n, left_w2) >= min_child_weight
-                        && kish_n(right.n, right_w2) >= min_child_weight
+                    if holds_rows(left.n, left_w2, min_child_weight)
+                        && holds_rows(right.n, right_w2, min_child_weight)
                     {
                         let mut vr = pre_var;
                         vr -= (left.n / pre_obs.n) * reliability_var(&left, left_w2);

@@ -299,7 +299,7 @@
 //! where a share can cap a pair, `p_a + p_b > 4 min(π_a, π_b)`):
 //! a class's count places that part, so it is weighed at most at the
 //! classes' share, and the slopes' part never is (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
-//! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too: the
+//! / 8`, and [`ClassSeGate::Link`], the default, `E_share` too: the
 //! contrasts' errors weighed by how much of the stream each touches, so a
 //! row the features place sharply is withheld while its log-odds are
 //! unsure. At two classes of even share that is `s <= max_se`. A row that
@@ -501,7 +501,7 @@ impl Default for MultinomialCfg {
             min_weight: 0.0,
             max_state_bytes: None,
             max_se: DEFAULT_MULTINOMIAL_MAX_SE,
-            se_gate: ClassSeGate::LogOdds,
+            se_gate: ClassSeGate::Link,
             offset: false,
         }
     }

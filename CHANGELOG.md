@@ -32,6 +32,20 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+**Upgrading from 2.2.0.** A saved bank keeps the settings it was built with,
+defaults included; where an entry below changes what a model computes, the entry
+says what a loaded bank does. To give a new model the numbers of 2.2.0:
+
+- `rls`: `delta=1.0, max_error_inflation=float("inf")`, to the bit.
+- `kalman`: `max_error_inflation=float("inf")`, to the bit.
+- `quantile`, `pca`, `ew_class` with `precision_prior`, `glm` with a `half_life`,
+  `sarima` without one and `ewridge` with a prior on weighted rows have no setting
+  that does: each corrects numbers that were wrong.
+- `ewridge`, `holt` and `huber` at their defaults, on rows of weight 1, have not
+  moved.
+
+The entries hold the rest, each with the fields it moves.
+
 ### Changed
 
 - **`pca` writes a component's variance and share from its first rows, and a
@@ -170,7 +184,7 @@ functions or window operators, outside the `Moves:` grammar.
   says nothing of them. Under
   `ordinal`'s probit and cloglog the shares' sum reads the link's own factor
   at the stream's cumulative shares, so it holds the error on the link's scale.
-  `se_gate="log_odds"`, the default, holds the same sum at the classes' shares
+  `se_gate="link"`, the default, holds the same sum at the classes' shares
   of the stream to the limit too; `"probability"` does not, and serves sharply
   separated rows whose log-odds are unsure. `class` and every `p_<class>` open
   and shut together. `coef` waits as it did, until the rows place every
@@ -237,9 +251,9 @@ functions or window operators, outside the `Moves:` grammar.
     say nothing of the class, no form beats the class shares in the first 200
     rows.
   - `reg_param` and `var_smoothing` are scikit-learn's estimators and keep its
-    Gaussians, to the bit: a model started with `reg_param=0.0` gives the former
-    numbers, but under `shrinkage`, which does not take it. The
-    discrete likelihoods do not change.
+    Gaussians, to the bit. `reg_param=0.0` is not a way back for a model built
+    with `precision_prior`: it scores by another covariance. The discrete
+    likelihoods do not change.
   - *Saved states* do not change in layout or size. A state saved before loads,
     and from its first row predicts what a model that ran on this build
     throughout does. Bagging and boosting over an `ew_class` base move with it.
@@ -1033,7 +1047,7 @@ functions or window operators, outside the `Moves:` grammar.
   logit. Three numbers a target are kept, and saved, only with it on, and a
   learned row costs 0.2% to 14% more instructions, the most where many rows
   are past `max_se`. Off by
-  default (`"log_odds"`): every output and saved byte is then as before.
+  default (`"link"`): every output and saved byte is then as before.
 - **`rcov` reports a covariance at every row under `spot_bandwidth`** (PLAN
   789). `rp.spec.rcov(..., spot_bandwidth=h, spot_kind="plain" | "lag1")`
   writes `spot_cov_<a>_<b>`, the covariance per unit of clock just before the
@@ -1096,7 +1110,13 @@ functions or window operators, outside the `Moves:` grammar.
   `2.169` / `2.134` on abrupt `gra`, `1.708` vs `1.836` / `2.233` / `2.197`
   on abrupt `gsg`). Zero released `v61..v75` or existing `v76` fixtures move;
   schema-76 fixture `hoeffding_tree_regressor_alternates` freezes the new
-  layout.
+  layout. A constant factor on every weight changes no decision of the
+  alternates of either tree: a race with half its weight won, two reads
+  equally far from the target, a residual equal to the spread, a cut between
+  parts of equal mean and Kish size, and a leaf of two classes of equal
+  weight are ties, read within the rounding of what is compared. Compared to
+  the last bit, three rows won of six led at weights of 0.1 and not at 1, and
+  ridge trees on 8,000 rows parted by up to 3.4 on 49 of them.
 
 - **`multinomial`, softmax logistic regression** (PLAN 807).
   `rheon.spec.multinomial` reads a `label` of `classes` (two or more) and
@@ -1262,7 +1282,7 @@ functions or window operators, outside the `Moves:` grammar.
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
 - **`dynamic_factor`, a dynamic factor model** (PLAN 811, 905, 961; Jungbacker
   and Koopman 2015). A panel of two or more series, `targets`, driven by
-  `factors` common factors that follow a VAR of `factor_order`: each row
+  `n_factors` common factors that follow a VAR of `factor_order`: each row
   predicts every series from the factors before its targets (`pred_<t>`),
   then writes the filtered factors (`factor<j>`), and with `smooth_lag` the
   factors of the row that many learned rows back given every row since
@@ -2160,7 +2180,33 @@ functions or window operators, outside the `Moves:` grammar.
   trailing diagnostic or `last_row.dfbetas` entries trim cleanly on load. On
   noise-gated warmup rows `kalman.forecast_*` is now withheld alongside
   `kalman.pred_*`, and `kalman.dfbetas` no longer emits trailing nulls for
-  forecast slots. Moves: `kalman.forecast_*`, `kalman.dfbetas`.
+  forecast slots. With `forecast_spans` and two or more targets, 2.2.0 took the
+  residual of every target after the first against the first target's value, so
+  all that is read from it was wrong for those targets: `resid`, `sigma`, the
+  z-score, intervals and their coverage, metrics and autocorrelation.
+  Moves: `kalman.forecast_*`, `kalman.dfbetas`, `holt.resid_*`, `holt.sigma_*`,
+  `holt.zscore_*`, `holt.lo_*`, `holt.hi_*`, `holt.coverage_*`,
+  `holt.conformal_p_*`, `holt.ic_*`, `holt.r2_*`, `holt.hit_rate_*`,
+  `holt.autocorr_*`, `holt.drift_*`, `holt.calibration_*`, `holt.skew_*`,
+  `holt.kurtosis_*`, `holt.jarque_bera_*`, `kalman.resid_*`, `kalman.sigma_*`,
+  `kalman.zscore_*`, `kalman.lo_*`, `kalman.hi_*`, `kalman.coverage_*`,
+  `kalman.conformal_p_*`, `kalman.ic_*`, `kalman.r2_*`, `kalman.hit_rate_*`,
+  `kalman.autocorr_*`, `kalman.drift_*`, `kalman.calibration_*`,
+  `kalman.skew_*`, `kalman.kurtosis_*`, `kalman.jarque_bera_*`.
+- **A saved bank's wrong residual diagnostics start over (`holt`, `kalman`):**
+  2.1.0 and 2.2.0 read the residuals of every target after the first against
+  the first target's value where `forecast_spans` was set. A bank they saved
+  so loads with everything learned from those residuals started over, for
+  those targets alone: `sigma`, z-scores, intervals and their coverage,
+  p-values, metrics, quantiles, autocorrelation, drift detectors, selection
+  scores and the residual checks are null after the load until they have rows
+  of their own, as in a new bank. So are `selected`, `pred_*__selected` and
+  `pred_*__averaged`, which rank a grid by them. In one stream `sigma` read
+  41.4 at the load where 3.6 is right; it is now null on the first row, 2.8 on
+  the fifth (3.4 is right) and 3.3 on the fiftieth (3.3). The fit, the
+  predictions and the first target's diagnostics go on. A fit that
+  `drift_action="reset"` restarted on a wrong residual is not mended, nor is a
+  `seqtest` that compared such a spec: refit those from their input.
 
 - **Feature-time k-NN windowing and monotone clock frontier under `label_clock`
   (`knn_regressor`, `knn_classifier`, `krls`):** Row-counted k-NN windows
@@ -2213,19 +2259,42 @@ functions or window operators, outside the `Moves:` grammar.
   Kish's effective row count when `sum > 0.0` and `sum_sq` underflows to `0.0`,
   keeping the first-row state finite without changing serialized state layout.
 
-- **`rcov` spot estimator avoids bandwidth-squared underflow, validates restored
-  sums, and uses portable `libm` decay across OSes (alongside `isotonic`).**
-  `Spot` now accumulates dimensionless `dt / bandwidth` sums (staying finite
-  down to `bandwidth = 1e-300`), rejects non-finite entries in `s` or `prev` on
-  restore, and uses `libm::exp`; `isotonic` now uses `libm::exp2` / `libm::pow`
-  via `Decay::portable_factor` upstream of PAV knot merges.
+- **`rcov`'s spot estimator, new in this release, reads or waits at a
+  `spot_bandwidth` of any size, and its state loads.** A row is served once the
+  relative variance of a reading is under 1. The state keeps that ratio itself,
+  and not its numerator, a square of the clock, which at a bandwidth under about
+  1e-154 of the row spacing is no double. Such a bandwidth holds no two rows, and
+  every row is withheld as `not_identified`. A saved state whose sums are not
+  finite is refused, and the kernel's weight comes from `libm::exp`, the same
+  on every system.
+
+- **`isotonic`'s decay is the same on every system.** It takes `libm::exp2` and
+  `libm::pow` (`Decay::portable_factor`), since a block's weight decides which
+  blocks merge. Moves: `isotonic.pred_*`, `isotonic.resid_*`,
+  `isotonic.weight_sum`, under a decay on any clock, a row clock too. The first
+  two move by at most `2^-51` of the largest target, on up to one row in 50 under
+  a `half_life` and one in 7 under `lam`; the weight by at most `2^-52` of itself
+  for each row it holds in effect (`8e-14` of itself at 1,400 rows). That is over
+  436 states of 2.2.0, each gone on with by both: half-lives of 2 to 1e5, `lam`
+  of 0.9 to 0.9997, equal and uneven steps, with and without a window, 3,000 to
+  100,000 rows. Each kept weight is one power, so nothing builds up in the fit
+  (`tests/test_released_state.py`).
 
 - **`dist_fit` gamma binned log-likelihood avoids large-shape quadrature
   cancellation.** For `a >= 20`, `gamma_positive_bin_gl` now centers quadrature
   on the analytical concave mode `clamp(ln a, ua, ub)` with Stirling tail and
   cancellation-free `expm1(h) - h` log-density offsets in a single pass,
   reducing `ln_p` error at `a = 1e6` from `~2.5e-9` to `~1e-12` while leaving
-  `a < 20` bit-exact.
+  `a < 20` bit-exact. Moves: under a `resolution`, at a shape of 20 and up, a
+  row's score by up to `1e-11 * sqrt(a)`, and the fit by where its search stops
+  within its tolerance. States of 2.2.0 at shapes of 20 to 1e5, half-lives of 20
+  rows to none and three widths of `resolution`, 270 of them, go on within
+  `1.5e-6` of its shape and scale, relative, wherever both serve: the gap grows
+  with the shape and as the half-life shortens, and is under 1e-5 of the shape's
+  standard error throughout. At a shape of 1e6 it reached `2e-3`, a hundredth of
+  one. Rows that 2.2.0 withheld as `not_converged` for its information sum are
+  served here (`tests/test_released_state.py`; the entry on data rounded to a
+  step far below its level).
 
 - **`ew_class` eliminates `O(p)` NIW prior covariance inflation on full and
   diagonal Gaussian predictive densities.** Under `covariance_type="full"`, the
@@ -2251,17 +2320,37 @@ functions or window operators, outside the `Moves:` grammar.
   applied raw row weights to proximal/SGD steps, standardized variance
   denominators, and ridge penalties. Each leaf now tracks its running mean
   single-row weight `m` (preserving Poisson resampling multiplicity via
-  `w2_row / w`), making all five learners invariant to uniform positive weight
-  rescaling (`2^+-10` bit-identical in `test_unit_sweep.py`). Per-leaf packed
-  state accounting increases by 8 bytes (`88 + 24k` standardized perceptron,
-  `72 + 8k` raw perceptron, `80 + 32k + 4k(k + 1)` ridge); on `arf_regressor`'s
-  50-seed drift grid under the default 256 KiB forest cap, mean tail MAE stays
-  `0.193` against river's `0.61` and `p95` stays `0.274` (`0.272` before), while
-  one seed's cap boundary shifts `worst` from `0.2805` to `0.3236`. Saved
+  `w2_row / w`), so the five learners give the same predictions in any unit of
+  weight: to the bit at `2^+-10`, and to rounding (1e-9 over 1,500 rows) at 3,
+  0.1, 1e-3 and 123.456 (`test_unit_sweep.py`). That needed one more change.
+  A row a resampler draws five times is five rows by Kish's count, exactly the
+  default `min_child_weight`, and the count is computed a last bit to either
+  side of 5 at a factor that is no power of two, so a split was taken at one
+  factor and not at another. The floor now allows for that rounding, one part
+  in 1e9, as `amrules`' `m_min` does. On unit weights nothing moves. On others
+  a `hoeffding_tree_regressor`, of mean leaves too, now takes a split whose
+  lighter side is exactly the floor and which 2.2.0 counted a last bit under it.
+  Of 12 streams of 20,000 rows and a target of standard deviation 2.6, a tree of
+  mean leaves at `grace_period=50` moved in 10 at weights all 0.1, 1/3 or
+  123.456 and in 5 at all 0.7, by up to 7.9, to the tree 2.2.0 grows at weights
+  of 1; on log-normal weights in none. `m` is 8 bytes a leaf, which
+  `hoeffding_tree_regressor`'s `max_state_bytes` does not count, so that a full
+  tree is the same in every unit of weight and a 2.2.0 one goes on to the bit on
+  weights of 1. They are at most 3.6% of what is counted for a default leaf at
+  three features, and 5.6% for the smallest leaf there is. `hat_regressor`,
+  `arf_regressor` and `amrules`, new in this release, reserve them for every
+  leaf. On `arf_regressor`'s 50-seed drift grid under the default 256 KiB forest
+  cap, mean tail MAE stays `0.193` against river's `0.61` and `p95` stays
+  `0.274` (`0.272` before), while one seed's cap boundary shifts `worst` from
+  `0.2805` to `0.3236`. Saved
   pre-76 states load with `own_size = 1.0`, continuing unit-weight streams to
   the bit and non-unit weighted streams under the normalized rule (Rule 5
-  Exception 116). Moves: `hoeffding_tree_regressor.pred_*`,
-  `hoeffding_tree_regressor.resid_*`.
+  Exception 116); a tree at its `max_state_bytes` on unit weights too. Moves:
+  `hoeffding_tree_regressor.pred_*`, `hoeffding_tree_regressor.resid_*`, on
+  weighted rows with linear leaves, and with mean leaves at such a floor.
+  Against 2.2.0, on 3,000 rows of log-normal weights and a target of standard
+  deviation 2.3, the predictions at the defaults moved by 0.02 at the median and 3.6 at most, with standardized
+  perceptron leaves alone by 0.04 and 1.5, with ridge leaves by 0.0005 and 0.7.
 
 - **`hmm` switching regressions normalize priors by the stream's decayed mean
   row weight.** `precision_prior`, `prior_rows`, and `transition_prior` in
@@ -2275,7 +2364,8 @@ functions or window operators, outside the `Moves:` grammar.
   `P_{lag,f} = G_lag * S^-1` directly instead of subtracting
   `P^- - G * (P^-_ff - S^-1) * G^T`, preserving positive-definiteness and
   full precision against 100-digit exact Joseph updates even at `s2 = 1e-16`
-  where the subtraction form lost all digits.
+  where the subtraction form lost all digits. At ordinary noise the covariance
+  moves by 1e-15 to 1e-14 of itself.
 
 - **Diagonal covariance (`ew_cov` / `ew_class` with `covariance_type="diag"`)
   preserves Kish effective sample size across deep decay gaps.** `EwCovDiag`
@@ -2321,7 +2411,11 @@ functions or window operators, outside the `Moves:` grammar.
   `page_hinkley_threshold` now evaluate the shifted log-MGF without
   cancellation for arbitrarily small `delta` (down to `1e-200`) and search the
   full positive `f64` range via IEEE-754 bit bisection, recovering roots past
-  `1e12` near `cap - E[min(|Z|, cap)]` instead of returning `None`.
+  `1e12` near `cap - E[min(|Z|, cap)]` instead of returning `None`. Moves: the
+  threshold a `false_alarm_rate` sets, by under 5e-13 of itself at a
+  `drift_delta` of 0.005 and up, 1.5e-9 at 1e-4, 7.7e-6 at 1e-6, 3% to 23% at
+  1e-8, and by factors of 3 to 2,700 at 1e-10 and below. The default pair still
+  gives 8.0 exactly.
 
 - **`lasso` keeps a target's penalty on its first rows back after an absence
   longer than `window_size`.** The path point is chosen on the errors inside
@@ -2480,11 +2574,11 @@ functions or window operators, outside the `Moves:` grammar.
   | features | 2.2.0 | now | error of the first 100, now |
   |---|---|---|---|
   | a column of ones | 2,775 | 108 | 1.013 (1.050) |
-  | a column of ones, at 0.95 | never | 162 | 1.006 (1.063) |
-  | ones beside a feature of mean 0 | 2,397 | 140 | 1.013 (1.056) |
+  | a column of ones, at 0.95 | never | 162 on 3,000 rows, 243 on 6,000 | 1.006 (1.063) |
+  | ones beside a feature of mean 0 | 3,596 | 140 | 1.013 (1.056) |
   | ones beside a feature 5 spreads from 0 | 5,394 | 1,065 | 1.005 (1.030) |
   | two indicators that sum to 1 | 710 | 140 | 1.017 (1.052) |
-  | seven indicators that sum to 1 | 506 | 120 | 1.045 (1.132) |
+  | seven indicators that sum to 1 | 405 | 120 | 1.045 (1.132) |
   | a slow feature, an AR(1) of 0.99 | 1,850 | 108 | 1.014 (1.076) |
   | a feature of mean 0 | 72 | 72 | 1.012 (1.055) |
   | mean 1, spread 0.1 or 0.5 | 72 | 108 | 1.006 (1.055), 1.009 (1.043) |
@@ -2493,7 +2587,11 @@ functions or window operators, outside the `Moves:` grammar.
   The last is the one to know of: 2.2.0 started, and was 192 innovations off
   (the median; 617 at most) on the row where one of the two moved by 1. Such
   features now stay `not_identified`, as near-copies of a feature that varies
-  already did: leave one out. A feature with a mean and no constant beside it
+  already did: leave one out. On a series of long memory the level is learned
+  less well at the start than an exact likelihood would: at 0.95 the level a
+  column of ones reads is off by 2.5 innovations (root mean square), against 1.4
+  from the exact likelihood on the same rows. A one-step prediction reads a
+  twentieth of that. A feature with a mean and no constant beside it
   starts one try later. Under a `half_life`, new for `sarima` in this
   release, a constant or slowly changing feature needs `1 / max_se**2` rows
   of the decayed weight, which a half-life under about 35 rows never holds at
@@ -2687,7 +2785,7 @@ functions or window operators, outside the `Moves:` grammar.
 - **`ordinal`'s gate at the classes' shares holds under the probit and cloglog
   links where a class has all but no share** (PLAN 1080). Beside a top class no
   row had taken, at a ridge of 1e-14, the share of the classes below it rounds
-  to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
+  to 1, the link's factor there was 0/0, and `se_gate="link"` withheld every
   row that `"probability"` served. The share above a cut is now summed from the
   classes above it. The model is in no release.
 - **The Tweedie deviance is its value wherever that is a double** (PLAN 1097).
@@ -4526,11 +4624,6 @@ functions or window operators, outside the `Moves:` grammar.
   `ModelBank.load() -> predict()` runs 2.0×–3.0× faster for `ordinal`,
   `ew_cov`, `tobit`, `multinomial`, and `glm` (`5.7×` with `emit_se_eta=True`)
   and `10.3×` faster for open-refit `quantile`.
-
-- **Skipped unneeded gate solves and dispersion tracking in `glm` when
-  `max_se=inf` and `emit_se_eta=False`:** avoids per-row SE-gate triangular
-  solves and Gamma/Tweedie dispersion tracking when the gate is disabled
-  (1.11×–1.17× faster on arm64, bit-identical).
 
 - **Deferred Cholesky inversion in `dcc`:** moved `chol_inverse` out of
   correlation reads into score/information evaluation so fixed-`params`,

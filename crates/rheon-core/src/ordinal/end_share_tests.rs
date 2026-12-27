@@ -144,7 +144,7 @@ fn a_class_never_taken_does_not_withhold_the_others() {
     ] {
         for &ridge in ridges {
             let want = served(link, ClassSeGate::Probability, ridge, skip, at);
-            let got = served(link, ClassSeGate::LogOdds, ridge, skip, at);
+            let got = served(link, ClassSeGate::Link, ridge, skip, at);
             assert!(
                 want.iter().all(|p| p.is_finite()),
                 "{link:?} {skip} {ridge:e}: {want:?}"

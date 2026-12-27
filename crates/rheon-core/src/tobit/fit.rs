@@ -10,6 +10,9 @@
 //! from the rounding (a Newton decrement of `1e-16` of the rows' weight, a
 //! leverage of 1/16, a replay of 1/4), so a last-bit difference between
 //! platforms moves none of them but on a stream built to sit at the cut.
+//! A step's test, that the likelihood does not fall, is read at the rounding
+//! near the maximum, so it has room for all of it, and a decrement that the
+//! score's rounding holds above its cut stops at that rounding ([`rounding`]).
 
 use crate::ordinal::probit_observed_mid;
 use crate::refit_rule::{H_CUT, Leverage};
@@ -195,6 +198,10 @@ fn midpoint(t: f64, t2: f64) -> f64 {
 /// factor known to about `ε/(d M)`: an error of about `1e-12` of it here.
 const NARROW: f64 = 2e-4;
 
+/// The width of a bracket, in standard deviations, up to which its two ends
+/// are formed from its midpoint and its width ([`read_bracket`]).
+const FROM_MIDPOINT: f64 = 0.1;
+
 /// [`RowRead`] of a row of censoring `kind` at its `t` (target or limit,
 /// its offset taken off), at `zg = z'γ` and `θ`.
 pub(super) fn read_row(zg: f64, theta: f64, t: f64, kind: f64) -> Option<RowRead> {
@@ -324,7 +331,7 @@ pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRe
     // keeps `theta * (t₂ − t)`'s precision rather than cancelling two rounded
     // end products `theta * t − zg` (which adds `O(ε |t|/d)` jitter to `ℓ`
     // just above `NARROW`).
-    let (a, b) = if width <= 0.1 {
+    let (a, b) = if width <= FROM_MIDPOINT {
         (m - 0.5 * width, m + 0.5 * width)
     } else {
         (theta * t - zg, theta * t2 - zg)
@@ -428,6 +435,16 @@ impl Design {
         }
         w[off..off + self.nf].copy_from_slice(&x[..self.nf]);
         w[self.p()] = -t;
+    }
+
+    /// `Σ |z_i γ_i|` of features `x` at `ψ`, what [`Design::zg`] sums.
+    fn zg_size(&self, x: &[f64], psi: &[f64]) -> f64 {
+        let off = usize::from(self.icpt);
+        let s = if off == 1 { psi[0].abs() } else { 0.0 };
+        psi[off..off + self.nf]
+            .iter()
+            .zip(x)
+            .fold(s, |s, (b, xi)| s + (b * xi).abs())
     }
 
     /// `z'γ` of features `x` at `ψ`.
@@ -576,8 +593,151 @@ pub(super) fn evaluate(
             }
         }
     }
+    #[cfg(test)]
+    if let Some(seed) = NOISE.get() {
+        f += noise(seed, psi) * rounding(d, rows, decay, frozen, psi, &mut Vec::new());
+    }
     (f.is_finite() && (!deriv || wk.grad.iter().chain(&wk.info).all(|v| v.is_finite())))
         .then_some(f)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Where a test sets it, a seed: [`evaluate`]'s log-likelihood is moved
+    /// within its own rounding ([`rounding`]), as another platform's `exp`,
+    /// `ln` and fused operations move it.
+    pub(super) static NOISE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// A number in `[-1, 1]` fixed by `seed` and the bits of `psi`.
+#[cfg(test)]
+fn noise(seed: u64, psi: &[f64]) -> f64 {
+    let h = psi.iter().fold(seed, |h, v| {
+        // SplitMix64's mixing of each number's bits into the last.
+        let z = (h ^ v.to_bits()).wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    });
+    2.0 * (h as f64 / u64::MAX as f64) - 1.0
+}
+
+/// The rounding, in `ε`, of the few operations and calls (`erfc`, `exp`, `ln`,
+/// each within an ulp or so) that form one row's log-likelihood or score,
+/// relative to the numbers they form.
+const CALLS: f64 = 8.0;
+
+/// Bounds, to first order in `ε`, on the rounding errors of [`evaluate`]'s
+/// log-likelihood, returned, and of each number of its gradient, into `score`,
+/// at `psi`, a point where they are numbers: from the sizes of the numbers
+/// they sum, which their own sizes do not show. With `q = p + 1` numbers in
+/// `ψ`:
+///
+/// - `e = θt − z'γ` is off by `q ε (Σ|z_i γ_i| + θ|t|)`, a target far from 0
+///   beside its noise by many ulps of `e`, and moves `ℓ` by its slope in `e`
+///   times that and the slope by its curvature times it;
+/// - a bracket read by its two ends takes `ln P` of a difference `P` of two
+///   `Φ`, each off by an ulp of itself or of its end: `ε (r_a + r_b)(1 + |a| +
+///   |b|)`, with `r = φ/P` about one over the bracket's width. Its score is a
+///   difference of the two `r`, each off by its own ulps and both by the
+///   share `P` is. A common shift of the two ends moves `ℓ`
+///   by `r_a − r_b` alone where they are formed from the midpoint and the
+///   width, by each where they are not;
+/// - a sum over the rows is off by `ε` of each partial sum;
+/// - the frozen rows' `h'ψ − ½ ψ'G̃ψ` is off by `ε` of its terms, `n (θt)²` and
+///   more, which cancel to about `n`, and `h − G̃ψ` by `ε` of its own.
+///
+/// A second pass over the rows, read only where a step's likelihood seems to
+/// fall or a decrement does not.
+fn rounding(
+    d: &Design,
+    rows: &[f64],
+    decay: f64,
+    frozen: Option<Frozen<'_>>,
+    psi: &[f64],
+    score: &mut Vec<f64>,
+) -> f64 {
+    let (np, p) = (d.np(), d.p());
+    let q = np as f64;
+    let theta = psi[p];
+    let (mut f, mut err) = (0.0_f64, 0.0_f64);
+    score.clear();
+    score.resize(np, 0.0);
+    let (mut grad, mut w, mut w2) = (vec![0.0; np], vec![0.0; np], vec![0.0; np]);
+    for row in rows.chunks_exact(d.width()) {
+        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let v = raw_v * decay;
+        if v == 0.0 {
+            continue;
+        }
+        let zg = d.zg(x, psi);
+        let Some(r) = read_any(zg, theta, t, t2, kind) else {
+            continue;
+        };
+        let shift = q * (d.zg_size(x, psi) + theta * t.abs().max(t2.abs()));
+        let (a, b) = (theta * t - zg, theta * t2 - zg);
+        let ends = r.g.abs() + if r.two { r.g2.abs() } else { 0.0 };
+        let calls = CALLS * ends * (1.0 + a.abs() + b.abs());
+        let (slope, curv) = if !r.two {
+            (ends, r.c)
+        } else if theta * (t2 - t) <= FROM_MIDPOINT {
+            ((r.g + r.g2).abs(), r.c + r.c2)
+        } else {
+            (ends, r.c + r.c2 + 2.0 * r.c12)
+        };
+        // Beside `ℓ`'s own ulps: `P`'s, as a share of it, or `ln θ`'s.
+        let own = if r.two {
+            calls
+        } else {
+            CALLS * theta.ln().abs()
+        };
+        f += v * r.ll;
+        err += v * (slope * shift + CALLS * (1.0 + r.ll.abs()) + own) + f.abs();
+        d.tilde(x, r.at(t, t2), &mut w);
+        d.tilde(x, t2, &mut w2);
+        for i in 0..np {
+            let g = r.g * w[i] + if r.two { r.g2 * w2[i] } else { 0.0 };
+            grad[i] += v * g;
+            let size = w[i].abs().max(w2[i].abs());
+            score[i] += v * ((curv * shift + calls) * size + own * g.abs()) + grad[i].abs();
+        }
+        grad[p] += v * r.alpha / theta;
+        score[p] += CALLS * v * r.alpha / theta;
+    }
+    if let Some(fz) = frozen {
+        let barrier = (fz.exact * theta.ln()).abs();
+        let mut terms = 0.0;
+        for i in 0..np {
+            let g_psi = psi.iter().enumerate().fold(0.0, |s, (m, pm)| {
+                s + (fz.gram[if m <= i { at(i, m) } else { at(m, i) }] * pm).abs()
+            });
+            let size = fz.score[i].abs() + g_psi;
+            terms += psi[i].abs() * size;
+            score[i] += (q + 2.0) * (size + grad[i].abs());
+        }
+        score[p] += (q + 2.0) * fz.exact / theta;
+        err += (q + 2.0) * (terms + barrier + f.abs());
+    }
+    for s in score.iter_mut() {
+        *s *= f64::EPSILON;
+    }
+    f64::EPSILON * err
+}
+
+/// The largest decrement `S'H⁻¹S` that a score off by `score` in its numbers
+/// ([`rounding`]) can read at the maximum, where `S` is 0: `(Σ_i s_i
+/// √[H⁻¹]_ii)²`, by the triangle inequality in the norm of `H⁻¹`, `l` the
+/// factor of `H` and `[H⁻¹]_ii = |L⁻¹e_i|²`.
+fn decrement_rounding(l: &[f64], np: usize, score: &[f64]) -> f64 {
+    let mut e = vec![0.0; np];
+    let mut norm = 0.0;
+    for (i, s) in score.iter().enumerate() {
+        e.fill(0.0);
+        e[i] = 1.0;
+        chol_fwd_in(l, np, &mut e);
+        norm += s * e.iter().map(|v| v * v).sum::<f64>().sqrt();
+    }
+    norm * norm
 }
 
 /// The rows' sums at the fit `b` (the module docs of [`super`], *The
@@ -894,6 +1054,8 @@ pub(super) fn fit(
     let mut psi = start(d, rows, decay);
     let tol = DECREMENT * scale;
     let mut l = Vec::new();
+    // The rounding of the score, and the decrement a pass before.
+    let (mut off, mut last) = (Vec::new(), f64::INFINITY);
     for pass in 1..=PASSES {
         let Some(f) = evaluate(d, rows, decay, frozen, &psi, true, wk) else {
             return Fit::NotConverged;
@@ -925,16 +1087,32 @@ pub(super) fn fit(
         if !dec.is_finite() {
             return Fit::NotConverged;
         }
-        if dec <= tol {
+        // At the cut; or where a step no longer lowers the decrement, at one
+        // the score's own rounding reads at the maximum: with several numbers
+        // far from 0 beside their spread that is above the cut, and the
+        // passes would run out about a maximum the doubles tell no better.
+        if dec <= tol
+            || (dec >= last && {
+                rounding(d, rows, decay, frozen, &psi, &mut off);
+                dec <= decrement_rounding(&l, np, &off)
+            })
+        {
             return Fit::Converged {
                 psi,
                 info: wk.info.clone(),
                 passes: pass,
             };
         }
+        last = dec;
         // Halve the step until `θ` stays above 0 and the likelihood does not
-        // fall, read with room for its own rounding.
-        let slack = 64.0 * f64::EPSILON * (f.abs() + scale);
+        // fall, read with room for its own rounding: a little of its size,
+        // and where it seems to fall by more, the bound of [`rounding`] at
+        // each of its two readings. Near the maximum a step raises it by
+        // `dec/2`, far under that bound, and with less room the last bits
+        // choose among the halvings, each as likely refused: a fit at a
+        // decrement of `1e-12` then never takes the one step left to it.
+        let mut slack = 64.0 * f64::EPSILON * (f.abs() + scale);
+        let mut bounded = false;
         let mut alpha = 1.0;
         let mut moved = false;
         let step = wk.d.clone();
@@ -944,12 +1122,16 @@ pub(super) fn fit(
             }
             if wk.trial[p] > 0.0 {
                 let trial = wk.trial.clone();
-                if let Some(ft) = evaluate(d, rows, decay, frozen, &trial, false, wk)
-                    && ft >= f - slack
-                {
-                    psi = trial;
-                    moved = true;
-                    break;
+                if let Some(ft) = evaluate(d, rows, decay, frozen, &trial, false, wk) {
+                    if ft < f - slack && !bounded {
+                        slack = slack.max(2.0 * rounding(d, rows, decay, frozen, &psi, &mut off));
+                        bounded = true;
+                    }
+                    if ft >= f - slack {
+                        psi = trial;
+                        moved = true;
+                        break;
+                    }
                 }
             }
             alpha *= 0.5;
@@ -1060,3 +1242,7 @@ mod value_tests;
 #[cfg(test)]
 #[path = "fit_edge_tests.rs"]
 mod edge_tests;
+
+#[cfg(test)]
+#[path = "fit_rounding_tests.rs"]
+mod rounding_tests;

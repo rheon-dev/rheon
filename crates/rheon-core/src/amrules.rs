@@ -231,7 +231,7 @@ pub fn amrules_rule_base_bytes(
     drift_adwin_bytes: u64,
 ) -> u64 {
     let model_b = if pred_type.uses_linear() {
-        pred_model.leaf_bytes(n_features)
+        pred_model.most_leaf_bytes(n_features)
     } else {
         0
     };
@@ -555,7 +555,9 @@ impl AmRule {
         let mut score = 0.0;
         let mut beyond = 0usize;
         for ((fs, &fw2), &xj) in self.feat_stats.iter().zip(&self.feat_w2).zip(x) {
-            if kish_n(fs.n, fw2) <= min_feat_weight {
+            // Strictly above the floor, a tie read within the slack the
+            // split schedule's is (`qo::holds_rows`).
+            if kish_n(fs.n, fw2) * KISH_SCHEDULE_SLACK <= min_feat_weight {
                 continue;
             }
             let var = reliability_var(fs, fw2);
@@ -1961,6 +1963,26 @@ mod tests {
                 "k = {k}: score {got}, want ln(0.2) = {want}"
             );
             assert!(got < cfg.anomaly_threshold.unwrap(), "k = {k}");
+        }
+    }
+
+    /// A feature is judged from the row past `m_min` rows on, whatever the
+    /// rows weigh: at `m_min` rows of one weight, which Kish counts as that
+    /// many only up to its rounding, it is not.
+    #[test]
+    fn a_feature_is_judged_past_m_min_rows_at_any_weight() {
+        let cfg = AmRulesCfg {
+            n_features: 1,
+            ..Default::default()
+        };
+        for c in [1.0, 3.0, 0.1, 1e-3, 123.456, 0.7, 1.0 / 3.0] {
+            let mut rule = AmRule::new(&cfg, true, false);
+            for i in 0..=30 {
+                let judged = rule.anomaly_score_with_min(&[1e6], cfg.m_min) != 0.0;
+                assert_eq!(judged, i > 30, "{i} rows of {c}");
+                rule.learn(&[f64::from(i % 5)], 1.0, c, &cfg);
+            }
+            assert!(rule.anomaly_score_with_min(&[1e6], cfg.m_min) < 0.0, "{c}");
         }
     }
 

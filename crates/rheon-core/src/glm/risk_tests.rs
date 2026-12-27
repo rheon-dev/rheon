@@ -277,9 +277,9 @@ fn a_row_past_max_se_is_served_by_its_probabilitys_expected_error() {
 #[test]
 fn the_setting_moves_only_what_is_served() {
     let rows = stream(400, 9);
-    let mut by_se = Glm::new(spec(GlmSeGate::LogOdds)).unwrap();
+    let mut by_se = Glm::new(spec(GlmSeGate::Link)).unwrap();
     let mut by_p = Glm::new(spec(GlmSeGate::Probability)).unwrap();
-    let mut open = [GlmSeGate::LogOdds, GlmSeGate::Probability].map(|g| {
+    let mut open = [GlmSeGate::Link, GlmSeGate::Probability].map(|g| {
         Glm::new(GlmCfg {
             max_se: f64::INFINITY,
             ..spec(g)
@@ -405,7 +405,7 @@ fn a_saved_state_goes_on_to_the_bit() {
         Glm::restore(&b.state()).is_err()
     };
     assert!(broken(&|b| b.risk_sums.clear()));
-    assert!(broken(&|b| b.cfg.se_gate = GlmSeGate::LogOdds));
+    assert!(broken(&|b| b.cfg.se_gate = GlmSeGate::Link));
     assert!(broken(&|b| b.risk_sums[0] = -1.0));
     assert!(broken(&|b| b.risk_sums[5] = -1.0));
     assert!(broken(&|b| b.risk_sums[1] = f64::NAN));

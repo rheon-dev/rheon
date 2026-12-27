@@ -28,7 +28,7 @@ fn cfg() -> GlmCfg {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
-        se_gate: GlmSeGate::LogOdds,
+        se_gate: GlmSeGate::Link,
         offset: false,
         exposure: false,
     }
@@ -148,7 +148,7 @@ fn the_risk_sums_are_kept_only_under_a_finite_limit() {
     for (se_gate, max_se, keeps) in [
         (GlmSeGate::Probability, 1.0, true),
         (GlmSeGate::Probability, f64::INFINITY, false),
-        (GlmSeGate::LogOdds, 1.0, false),
+        (GlmSeGate::Link, 1.0, false),
     ] {
         let c = with(|c| {
             c.se_gate = se_gate;

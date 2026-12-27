@@ -646,7 +646,7 @@ def test_gate_settings_at_their_defaults_write_the_spec_as_before():
         family="gamma",
         half_life=INF,
         max_se=1.0,
-        se_gate="log_odds",
+        se_gate="link",
         dispersion_confidence=0.95,
         emit_se_eta=False,
     )

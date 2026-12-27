@@ -16,7 +16,7 @@ def dynamic_factor(
     name: str,
     *,
     targets: TargetList,
-    factors: int,
+    n_factors: int,
     factor_order: int = 1,
     smooth_lag: int | None = None,
     params: list[float] | None = None,
@@ -51,7 +51,7 @@ def dynamic_factor(
 
     ``targets``
         Two or more numeric series sharing the factors.
-    ``factors``
+    ``n_factors``
         The number of common factors ``r``, at least ``1`` and fewer than the
         targets. Required.
     ``factor_order``
@@ -122,7 +122,7 @@ def dynamic_factor(
     .. rubric:: Raises
 
     ``ValueError``
-        For fewer than two targets, ``factors`` outside ``1`` to the targets
+        For fewer than two targets, ``n_factors`` outside ``1`` to the targets
         less one, ``factor_order < 1``, ``smooth_lag < 1``, ``features``,
         delayed learning, ``params`` of the wrong length or with a
         non-stationary VAR or a variance not above ``0``, a decay beside
@@ -155,8 +155,9 @@ def dynamic_factor(
     statistics of the filtered moments (``E[α αᵀ] = a aᵀ + P``). A row of
     weight ``w`` whose clock step decays by ``d`` multiplies every sum by
     ``d``, then adds to the factors' sums and to those of each series it
-    observes. A series' sums are taken about its own weighted means ``ȳ_i``
-    and ``f̄_i``:
+    observes. The filter's own step above does not read ``w``: a row of any
+    weight above ``0`` moves the factors as a full row does. A series' sums
+    are taken about its own weighted means ``ȳ_i`` and ``f̄_i``:
 
     .. code-block:: text
 
@@ -201,7 +202,7 @@ def dynamic_factor(
         cols = {f"y{i}": np.array(ys)[:, i] for i in range(n)}
         pl.DataFrame(cols).write_parquet("panel.parquet")
 
-        model = rp.spec.dynamic_factor("d", targets=list(cols), factors=2, smooth_lag=5)
+        model = rp.spec.dynamic_factor("d", targets=list(cols), n_factors=2, smooth_lag=5)
         out = pl.scan_parquet("panel.parquet").rheon.fit_predict([model]).collect()
         d = out["d"].struct.unnest()
         print(d["withheld_reason"].drop_nulls().unique().sort().to_list())
@@ -289,7 +290,7 @@ def dynamic_factor(
     ``8 L (m + m² + 3)`` bytes with ``smooth_lag=L``, and ``8 (3 n + 1)`` plus
     ``8 (n + 3)`` per buffered row during startup.
     """
-    model: dict[str, Any] = {"type": "dynamic_factor", "factors": factors}
+    model: dict[str, Any] = {"type": "dynamic_factor", "n_factors": n_factors}
     # Each absent when not given, as the Rust spec leaves it out, so a bank
     # reports the dict this made (`ModelBank.specs`).
     if factor_order != 1:

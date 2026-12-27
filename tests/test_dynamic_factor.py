@@ -43,7 +43,7 @@ def _sim(n: int, r: int, rows: int, seed: int, loading: float = 0.8) -> pl.DataF
 
 
 def _spec(df: pl.DataFrame, **kw) -> dict:
-    return rp.spec.dynamic_factor("d", targets=df.columns, **{"factors": 2, **kw})
+    return rp.spec.dynamic_factor("d", targets=df.columns, **{"n_factors": 2, **kw})
 
 
 def _out(spec: dict, df: pl.DataFrame) -> pl.DataFrame:
@@ -92,7 +92,7 @@ def test_chunks_and_a_save_during_the_trial_change_nothing():
         f = 0.95 * f + rng.standard_normal()
         ys[t] = lam * f + rng.standard_normal(6)
     df = pl.DataFrame({f"y{i}": ys[:, i] for i in range(6)})
-    spec = _spec(df, factors=1, smooth_lag=2, half_life=200.0, coef_every=0)
+    spec = _spec(df, n_factors=1, smooth_lag=2, half_life=200.0, coef_every=0)
     whole = rp.ModelBank([spec]).fit_predict(df)
     opened = int(np.argmax(whole.unnest("d")["pred_y0"].is_not_null().to_numpy()))
     assert opened > 16, opened
@@ -142,33 +142,33 @@ def test_a_total_beside_its_parts_is_named_and_leaving_it_out_starts(extra):
     parts = df.columns
     line = pl.sum_horizontal(parts) if extra == "total" else pl.col(parts[0])
     both = df.with_columns(line.alias("extra"))
-    out = _out(_spec(both, factors=1), both)
+    out = _out(_spec(both, n_factors=1), both)
     assert out["pred_y0"].is_null().all()
     reasons = out["withheld_reason"].cast(pl.String)
     assert reasons[0] == "below_warm_rows"
     assert set(reasons[100:]) == {"series_fitted_exactly"}
-    assert _out(_spec(df, factors=1), df)["pred_y0"][100:].is_not_null().all()
+    assert _out(_spec(df, n_factors=1), df)["pred_y0"][100:].is_not_null().all()
 
 
 def test_coef_is_named_by_series():
     """``coef`` per series is its intercept, its loading on each factor,
     then its idiosyncratic variance: statsmodels' names without the series."""
-    spec = rp.spec.dynamic_factor("m", targets=["a", "b", "c"], factors=2)
+    spec = rp.spec.dynamic_factor("m", targets=["a", "b", "c"], n_factors=2)
     index = rp.spec.coef_index(spec)
     assert index["target"].to_list() == [t for t in "abc" for _ in range(4)]
     assert index["term"].to_list()[:4] == ["intercept", "loading.f0", "loading.f1", "sigma2"]
-    spec = rp.spec.dynamic_factor("m", targets=["a", "b", "c"], factors=1, fit_intercept=False)
+    spec = rp.spec.dynamic_factor("m", targets=["a", "b", "c"], n_factors=1, fit_intercept=False)
     assert rp.spec.coef_index(spec)["term"].to_list()[:2] == ["loading.f0", "sigma2"]
 
 
 def test_the_output_fields_are_the_factors_after_the_predictions():
     """Per series ``pred`` and ``resid``; the filtered factors; with a
     smoother the smoothed ones and the row they describe."""
-    spec = rp.spec.dynamic_factor("m", targets=["a", "b", "c"], factors=2, smooth_lag=3)
+    spec = rp.spec.dynamic_factor("m", targets=["a", "b", "c"], n_factors=2, smooth_lag=3)
     names = rp.spec.output_fields(spec)
     for f in ("pred_a", "resid_c", "factor0", "factor1", "smoothed_factor1", "smoothed_for"):
         assert f in names, (f, names)
-    plain = rp.spec.output_fields(rp.spec.dynamic_factor("m", targets=["a", "b"], factors=1))
+    plain = rp.spec.output_fields(rp.spec.dynamic_factor("m", targets=["a", "b"], n_factors=1))
     assert "smoothed_factor0" not in plain and "smoothed_for" not in plain
 
 
@@ -183,7 +183,7 @@ def test_params_are_read_in_statsmodels_order():
     params[-2:] = [0.3, 0.2]
     df = pl.DataFrame({"a": y[:, 0], "b": y[:, 1], "c": y[:, 2]})
     spec = rp.spec.dynamic_factor(
-        "d", targets=["a", "b", "c"], factors=1, factor_order=2, params=list(params)
+        "d", targets=["a", "b", "c"], n_factors=1, factor_order=2, params=list(params)
     )
     coef = rp.ModelBank([spec], threads=1).fit_predict(df).unnest("d")["coef"][-1].to_list()
     # loading.f1.y<i>, beta.const.y<i>, sigma2.y<i>, per series.
@@ -195,7 +195,7 @@ def test_params_are_read_in_statsmodels_order():
 @pytest.mark.parametrize(
     ("kw", "words"),
     [
-        ({"factors": 3}, "fewer than the series"),
+        ({"n_factors": 3}, "fewer than the series"),
         ({"factor_order": 0}, "factor_order must be at least 1"),
         ({"smooth_lag": 0}, "smooth_lag must be at least 1"),
         (
@@ -214,14 +214,25 @@ def test_params_are_read_in_statsmodels_order():
 def test_refusals_name_the_setting(kw, words):
     """A setting the model cannot take is refused when the bank is built,
     naming it."""
-    args = {"targets": ["a", "b", "c"], "factors": 1, **kw}
+    args = {"targets": ["a", "b", "c"], "n_factors": 1, **kw}
     with pytest.raises(ValueError, match=words):
         rp.ModelBank([rp.spec.dynamic_factor("m", **args)])
 
 
+def test_factors_is_an_unknown_parameter():
+    """The number of factors is ``n_factors``: ``factors`` is refused as any
+    word the model does not know, by the builder and in a spec's own table."""
+    with pytest.raises(TypeError, match='takes no parameter "factors"'):
+        rp.spec.dynamic_factor("m", targets=["a", "b"], factors=1)
+    spec = rp.spec.dynamic_factor("m", targets=["a", "b"], n_factors=1)
+    spec["model"]["factors"] = spec["model"].pop("n_factors")
+    with pytest.raises(ValueError, match="unknown field `factors`, expected .*`n_factors`"):
+        rp.ModelBank([spec])
+
+
 def test_features_are_refused():
     """The targets are the series; a feature has no place in the model."""
-    spec = rp.spec.dynamic_factor("m", targets=["a", "b"], factors=1)
+    spec = rp.spec.dynamic_factor("m", targets=["a", "b"], n_factors=1)
     spec["features"] = ["x"]
     with pytest.raises(ValueError, match="dynamic_factor takes no features"):
         rp.ModelBank([spec])
@@ -232,7 +243,7 @@ def test_a_null_series_is_left_out_of_its_row():
     the row's place: the other series' predictions on the next row are the
     filter's without it, and the series is predicted on its null row."""
     df = _sim(5, 1, 400, 6)
-    spec = _spec(df, factors=1)
+    spec = _spec(df, n_factors=1)
     holed = df.with_columns(
         pl.when(pl.int_range(pl.len()) % 7 == 3).then(None).otherwise(pl.col("y0")).alias("y0")
     )
@@ -334,7 +345,7 @@ def _persistent_panel(phis: tuple[float, ...], mean: float, seed: int):
 
 def _persistent_ours(phis: tuple[float, ...], mean: float, seed: int) -> np.ndarray:
     df, _ = _persistent_panel(phis, mean, seed)
-    out = _out(_spec(df, factors=len(phis)), df)
+    out = _out(_spec(df, n_factors=len(phis)), df)
     return out.select(f"pred_{c}" for c in df.columns).to_numpy()[PERSISTENT_ROWS // 2 :]
 
 

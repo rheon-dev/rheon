@@ -4162,8 +4162,18 @@ fn differs_from_another_writer(case: &Case, f: &Fixture) -> Option<String> {
                 .collect::<Vec<_>>()
         };
         let (g, w) = (numbers(&got), numbers(&want));
-        if g.len() != w.len() || g.iter().zip(&w).any(|(a, b)| !agree(*a, *b, tol)) {
-            return Some(format!("row {i} after the save: another report"));
+        if g.len() != w.len() {
+            return Some(format!(
+                "row {i} after the save: {} numbers against {}",
+                g.len(),
+                w.len()
+            ));
+        }
+        if let Some(j) = (0..g.len()).find(|&j| !agree(g[j], w[j], tol)) {
+            return Some(format!(
+                "row {i} after the save, number {j} of its report: {:e} against {:e}",
+                g[j], w[j]
+            ));
         }
     }
     None
@@ -4412,8 +4422,8 @@ fn restarted_level_rule(
 /// `*_tiny_weights` case is fed every weight times `2^-664`, so each sum of
 /// squared weights it keeps writes a non-zero exponent beside it -- the
 /// warm-up's and every level's `w2_scale` in `sgd`, `rls`'s `s2_scale`,
-/// and every Gram's `q_sum` in `ewridge`, written as `[q, s]` there, and
-/// its targets' `q_scale` (review 584, M11-15) -- and the cases at ordinary
+/// and every Gram's `q_sum` in `ewridge`, `ew_cov` and `ew_class`'s
+/// diagonal shape, written as `[q, s]` there, and `ewridge`'s targets' `q_scale` (review 584, M11-15) -- and the cases at ordinary
 /// weights write none, the bytes they had.
 #[test]
 fn the_kish_sums_exponents_are_written() {
@@ -4458,6 +4468,8 @@ fn the_kish_sums_exponents_are_written() {
         ("rls_tiny_weights", "s2_scale", 1),
         ("ewridge_tiny_weights", "q_sum", 1),
         ("ewridge_tiny_weights", "q_scale", 1),
+        ("ew_cov_tiny_weights", "q_sum", 1),
+        ("ew_class_diag_tiny_weights", "q_sum", 3),
     ] {
         let s = scales(name, key);
         assert!(

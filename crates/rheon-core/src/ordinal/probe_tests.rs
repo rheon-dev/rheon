@@ -144,7 +144,7 @@ fn far_rows_across_the_slope_are_served_by_probability_alone() {
     let served = by(ClassSeGate::Probability);
     assert!(served[..4].iter().all(|r| r.share <= 0.25), "{served:?}");
     assert!(served[3].cost > 3.0 && served[3].cost > served[1].cost);
-    let by_default = by(ClassSeGate::LogOdds);
+    let by_default = by(ClassSeGate::Link);
     assert!(
         by_default[..4].iter().all(|r| r.share == 0.0),
         "{by_default:?}"

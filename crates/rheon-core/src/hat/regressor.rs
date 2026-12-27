@@ -161,7 +161,7 @@ pub fn hat_reg_struct_bytes(
     let b = n_branches as u64;
     let det = hat_adwin_bytes(adwin_max_width, true);
     let lin = if leaf_prediction.uses_linear() {
-        leaf_model.leaf_bytes(n_features)
+        leaf_model.most_leaf_bytes(n_features)
     } else {
         0
     };

@@ -5,7 +5,7 @@
 fn dynamic_factor_cfg() -> DynamicFactorCfg {
     DynamicFactorCfg {
         n_targets: 3,
-        factors: 1,
+        n_factors: 1,
         factor_order: 1,
         fit_intercept: true,
         params: None,

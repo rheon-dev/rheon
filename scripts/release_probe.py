@@ -296,7 +296,7 @@ def _fullest() -> dict[str, dict]:
         "holt": dict(targets=["y"], group="g", half_life=25.0, **CLOCK),
         "dynamic_factor": dict(
             targets=["y", "z", "x1", "x2"],
-            factors=1,
+            n_factors=1,
             factor_order=2,
             smooth_lag=3,
             group="g",
@@ -977,7 +977,7 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         "dynamic_factor",
         dict(
             targets=["y", "z", "x1", "x2"],
-            factors=1,
+            n_factors=1,
             factor_order=2,
             smooth_lag=2,
             group="g",

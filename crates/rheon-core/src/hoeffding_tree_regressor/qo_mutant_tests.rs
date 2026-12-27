@@ -1156,3 +1156,55 @@ fn a_scale_too_small_to_size_a_grid_leaves_it() {
     );
     assert_eq!(o.slots.len(), 2);
 }
+
+/// Weights that are not powers of two, among them ones whose sums round.
+const FACTORS: [f64; 8] = [1.0, 3.0, 0.1, 1e-3, 123.456, 0.7, 1.0 / 3.0, 1e30];
+
+/// `k` rows of one weight are `k` rows by Kish's count whatever the weight:
+/// a floor of `k` is met and one of `k + 1` is not, summed a row at a time or
+/// as a resampler's copies are. The count as computed is under `k` for some.
+#[test]
+fn k_rows_of_one_weight_meet_a_floor_of_k_at_any_weight() {
+    let mut under = 0;
+    for c in FACTORS {
+        let (mut w, mut w2) = (0.0, 0.0);
+        for k in 1..=200u32 {
+            w += c;
+            w2 += c * c;
+            let n = f64::from(k);
+            for (w, w2) in [(w, w2), (n * c, n * (c * c))] {
+                assert!(holds_rows(w, w2, n), "{k} rows of {c}");
+                assert!(!holds_rows(w, w2, n + 1.0), "{k} rows of {c}");
+                under += usize::from(kish_n(w, w2) < n);
+            }
+        }
+    }
+    assert!(under > 100, "{under}");
+    assert!(!holds_rows(0.0, 0.0, 1.0));
+}
+
+/// A cut that leaves exactly the floor on a side is scored, and one that
+/// leaves a row fewer is not, at any weight of the rows.
+#[test]
+fn a_cut_at_the_floor_is_scored_at_any_weight() {
+    for c in FACTORS {
+        for (left, scored) in [(5, true), (4, false)] {
+            let mut ob = QoObserver::default();
+            for i in 0..left + 7 {
+                let right = i >= left;
+                let y = f64::from(u8::from(right)) + 0.01 * f64::from(i % 3);
+                ob.update_w2(f64::from(u8::from(right)), y, c, c * c, 0.25, 32);
+            }
+            let got = ob.best_split(5.0, true).unwrap();
+            assert_eq!(got.merit > 0.0, scored, "{left} rows of {c}");
+            let side = |t: TargetVar, w2: f64| (t, w2);
+            let merit = variance_reduction_kish(
+                side(got.left.add(got.right), got.left_w2 + got.right_w2),
+                side(got.left, got.left_w2),
+                side(got.right, got.right_w2),
+                5.0,
+            );
+            assert_eq!(merit > 0.0, scored, "{left} rows of {c}");
+        }
+    }
+}

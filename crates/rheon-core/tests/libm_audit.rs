@@ -514,7 +514,7 @@ const AUDIT: &[Entry] = &[
         path: "rheon-core/src/rcov/spot.rs",
         case: Case::DiscreteOutcome,
         fns: &["exp"],
-        note: "spot kernel decay feeds discrete NotIdentified (v < d^2) and psd_clipped threshold checks",
+        note: "spot kernel decay feeds discrete NotIdentified (V / D^2 < 1) and psd_clipped threshold checks",
     },
     Entry {
         path: "rheon-core/src/realized/series.rs",

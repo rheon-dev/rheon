@@ -1,6 +1,7 @@
 //! What a row costs, held where an output cannot show it: a cache that is
 //! not used gives the same numbers, only slower.
 
+use super::prox_tests::{lcg, normal};
 use super::tests::{cfg_of, stream_of};
 use super::*;
 use crate::OnlineModel;
@@ -138,106 +139,123 @@ fn load_predict_caches_factor_dedups_emit_se_eta_and_clears_on_step() {
     }
 }
 
-/// With `max_se = inf` and `emit_se_eta = false`, `Glm` skips gate Cholesky
-/// solves and Gamma/Tweedie dispersion tracking while staying bit-identical
-/// to an identical model with `emit_se_eta = true` (including row-0
-/// withholding), and cleanly restores legacy states that carry saved
-/// dispersion buffers.
+/// `max_se = inf` lifts the limit on the standard error, not the need for
+/// one: a fit whose `G + P` has no factor is withheld as without the
+/// setting, and `emit_se_eta` adds a column and moves nothing else. Two
+/// copies of a feature under a ridge below the rounding give such fits.
 #[test]
-fn max_se_inf_without_emit_se_eta_skips_gate_solves_and_dispersion() {
+fn an_infinite_max_se_still_withholds_a_fit_without_a_factor() {
     let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
-    for (family, var_power) in [(GlmFamily::Gamma, 0.0), (GlmFamily::Tweedie, 1.5)] {
-        let base_cfg = GlmCfg {
-            var_power,
-            decay: Decay::Halflife(50.0),
-            standardize: Some(true),
-            max_se: f64::INFINITY,
-            emit_se_eta: false,
-            ..cfg_of(family, 2, 0)
+    for (family, var_power) in [
+        (GlmFamily::Poisson, 0.0),
+        (GlmFamily::Gamma, 0.0),
+        (GlmFamily::Tweedie, 1.5),
+    ] {
+        // The Tweedie's targets are the Gamma's, which it takes.
+        let at = match family {
+            GlmFamily::Tweedie => GlmFamily::Gamma,
+            f => f,
         };
-        let ref_cfg = GlmCfg {
-            emit_se_eta: true,
-            ..base_cfg.clone()
-        };
-        let mut fast = Glm::new(base_cfg).unwrap();
-        let mut reference = Glm::new(ref_cfg).unwrap();
-        assert!(fast.dispersion.is_empty(), "{family:?}");
-        assert!(fast.tweedie_pos.is_empty(), "{family:?}");
-
-        let data: Vec<(Vec<f64>, f64)> = match family {
-            GlmFamily::Gamma => stream_of(GlmFamily::Gamma, 3, 220, 47),
-            GlmFamily::Tweedie => stream_of(GlmFamily::Gamma, 3, 220, 47)
-                .into_iter()
-                .enumerate()
-                .map(|(i, (x, y))| (x, if i % 4 == 0 { 0.0 } else { y }))
-                .collect(),
-            _ => unreachable!(),
-        };
-        // Row 0 (`w_target == 0`): both withhold `NotIdentified`.
-        let p0_fast = fast.predict(&data[0].0, 1.0);
-        let p0_ref = reference.predict(&data[0].0, 1.0);
-        assert_eq!(p0_fast.withheld, crate::Reason::NotIdentified);
-        assert_eq!(p0_fast.withheld, p0_ref.withheld);
-        assert_eq!(bits(&p0_fast.pred), bits(&p0_ref.pred));
-
-        let n0 = factors();
-        for (i, (x, y)) in data[..200].iter().enumerate() {
-            let sf = fast.step(x, &[Some(*y)], 1.0, 1.0);
-            let sr = reference.step(x, &[Some(*y)], 1.0, 1.0);
-            assert_eq!(bits(&sf.pred), bits(&sr.pred), "{family:?} row {i}");
-            assert_eq!(sf.withheld, sr.withheld, "{family:?} row {i}");
-        }
-        // Only `reference` ran gate Cholesky solves; verify `fast` itself runs 0.
-        let _ = n0;
-        let n_before = factors();
-        for (x, y) in &data[200..215] {
-            let pf = fast.predict(x, 1.0);
-            let pr = reference.predict(x, 1.0);
-            assert_eq!(bits(&pf.pred), bits(&pr.pred), "{family:?}");
-            assert_eq!(pf.withheld, pr.withheld, "{family:?}");
-            // Count only `fast.predict` + `fast.step` below:
-            let _ = y;
-        }
-        // Run `fast` alone (round-tripped through msgpack) to confirm zero factorizations.
-        let fast_bytes = rmp_serde::to_vec_named(&fast.state()).unwrap();
-        let mut fast_only = Glm::restore(&rmp_serde::from_slice(&fast_bytes).unwrap()).unwrap();
-        let n_fast = factors();
-        for (x, y) in &data[200..215] {
-            let _ = fast_only.predict(x, 1.0);
-            let _ = fast_only.step(x, &[Some(*y)], 1.0, 1.0);
-        }
-        assert_eq!(factors(), n_fast, "{family:?}: max_se=inf must not factor");
-        let _ = n_before;
-
-        // Legacy state compatibility: a saved state with `max_se = inf`,
-        // `emit_se_eta = false`, and non-empty legacy dispersion / tweedie_pos
-        // restores cleanly, clears unused buffers, and continues bit-identically.
-        let mut legacy = reference.state();
-        if let crate::ModelState::Glm(ref mut g) = legacy.model {
-            assert!(!g.dispersion.is_empty(), "{family:?}");
-            if family == GlmFamily::Tweedie {
-                assert!(!g.tweedie_pos.is_empty());
+        for (ridge, singular) in [(1e-16, true), (1e-3, false)] {
+            let cfg = GlmCfg {
+                var_power,
+                decay: Decay::Halflife(50.0),
+                standardize: Some(true),
+                ridge,
+                max_se: f64::INFINITY,
+                emit_se_eta: false,
+                ..cfg_of(family, 3, 0)
+            };
+            let mut m = Glm::new(cfg.clone()).unwrap();
+            let mut with_se = Glm::new(GlmCfg {
+                emit_se_eta: true,
+                ..cfg
+            })
+            .unwrap();
+            let mut withheld = 0;
+            for (i, (x, y)) in stream_of(at, 3, 120, 47).iter().enumerate() {
+                let x = [x[0], x[1], x[0]];
+                let what = format!("{family:?} ridge={ridge} row {i}");
+                let (p, q) = (m.predict(&x, 1.0), with_se.predict(&x, 1.0));
+                assert_eq!(bits(&p.pred), bits(&q.pred), "{what}");
+                assert_eq!(p.withheld, q.withheld, "{what}");
+                let (a, b) = (
+                    m.step(&x, &[Some(*y)], 1.0, 1.0),
+                    with_se.step(&x, &[Some(*y)], 1.0, 1.0),
+                );
+                assert_eq!(bits(&a.pred), bits(&b.pred), "{what}");
+                assert_eq!(a.withheld, b.withheld, "{what}");
+                // NaN: a target past its start whose matrix has no factor.
+                if m.reading_at_ref(0, &x, 0.0).is_some_and(f64::is_nan) {
+                    assert_eq!(
+                        m.predict(&x, 1.0).withheld,
+                        crate::Reason::NotIdentified,
+                        "{what}"
+                    );
+                    withheld += 1;
+                }
             }
-            g.cfg.emit_se_eta = false;
+            assert_eq!(withheld > 0, singular, "{family:?} ridge={ridge}");
         }
-        let mut loaded_legacy = Glm::restore(&legacy).unwrap();
-        assert!(loaded_legacy.dispersion.is_empty(), "{family:?}");
-        assert!(loaded_legacy.tweedie_pos.is_empty(), "{family:?}");
-        for (x, y) in &data[200..215] {
-            let sl = loaded_legacy.step(x, &[Some(*y)], 1.0, 1.0);
-            let sf = fast.step(x, &[Some(*y)], 1.0, 1.0);
-            assert_eq!(bits(&sl.pred), bits(&sf.pred), "{family:?} legacy");
-            assert_eq!(sl.withheld, sf.withheld, "{family:?} legacy");
-        }
-
-        // Corrupt legacy dispersion (negative entry) is still rejected.
-        let mut bad = legacy;
-        if let crate::ModelState::Glm(ref mut g) = bad.model {
-            g.dispersion[0] = -1.0;
-        }
-        assert!(Glm::restore(&bad).is_err(), "{family:?}: corrupt legacy");
     }
+}
 
+/// A read between rows is of the state as the last row left it: a model and
+/// its saved copy predict the same after every row. The probability's gate
+/// reads a factor before a row that no gate read has taken (the row before
+/// taught nothing, this one is under `min_weight`), and where that row then
+/// refits, the factor it read is of a fit that is gone.
+#[test]
+fn a_read_after_a_refit_is_of_the_refitted_state() {
+    let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+    let mut refits = 0;
+    for null_at in 12..30_usize {
+        for min_weight in [3.0, 12.5, 15.5, 18.5, 200.0] {
+            let mut m = Glm::new(GlmCfg {
+                n_targets: 1,
+                decay: Decay::Halflife(50.0),
+                refit_rows: 20,
+                standardize: Some(true),
+                link: GlmLink::Logit,
+                se_gate: GlmSeGate::Probability,
+                emit_se_eta: true,
+                min_weight,
+                ..cfg_of(GlmFamily::Binomial, 1, 0)
+            })
+            .unwrap();
+            let mut s = 5_u64;
+            let data: Vec<(Vec<f64>, f64)> = (0..40)
+                .map(|_| {
+                    let x = normal(&mut s);
+                    let p = 1.0 / (1.0 + (-1.2 * x).exp());
+                    (vec![x], f64::from(lcg(&mut s) < p))
+                })
+                .collect();
+            for (i, (x, y)) in data.iter().enumerate() {
+                let before = m.beta[0].clone();
+                m.step(x, &[(i != null_at).then_some(*y)], 1.0, 1.0);
+                refits += usize::from(i == null_at + 1 && before != m.beta[0]);
+                let copy = Glm::restore(&m.state()).unwrap();
+                for (q, _) in &data[..6] {
+                    let (a, b) = (m.predict(q, 1.0), copy.predict(q, 1.0));
+                    let what = format!("null at {null_at}, min_weight {min_weight}, row {i}");
+                    assert_eq!(bits(&a.pred), bits(&b.pred), "{what}");
+                    assert_eq!(a.withheld, b.withheld, "{what}");
+                    let (mut u, mut v) = (Vec::new(), Vec::new());
+                    m.row_error_inflation_into(q, 1.0, &mut u);
+                    copy.row_error_inflation_into(q, 1.0, &mut v);
+                    assert_eq!(bits(&u), bits(&v), "{what}");
+                }
+            }
+        }
+    }
+    assert!(refits > 0);
+}
+
+/// A saved dispersion where the family's is 1, or where no gate reads one,
+/// is refused.
+#[test]
+fn a_saved_dispersion_that_no_gate_reads_is_refused() {
     // Families without estimated dispersion (e.g. Poisson) and un-gated Gamma
     // states must still reject non-empty saved dispersion buffers.
     for mut bad_cfg in [

@@ -935,7 +935,7 @@ fn case_spec(id: &str) -> (Value, Shape) {
         "dynamic_factor" => (
             json!({
                 "name": "m",
-                "model": {"type": "dynamic_factor", "factors": 1, "factor_order": 2,
+                "model": {"type": "dynamic_factor", "n_factors": 1, "factor_order": 2,
                           "smooth_lag": 5},
                 "targets": (0..100).map(|j| format!("y{j}")).collect::<Vec<_>>(),
                 "features": [],

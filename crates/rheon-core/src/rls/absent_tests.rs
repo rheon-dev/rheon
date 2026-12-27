@@ -795,6 +795,27 @@ fn a_column_with_no_pivot_is_held_in_the_bread() {
     assert_eq!(out, [0.0, 0.0, f64::INFINITY, 0.0]);
 }
 
+/// Under a constraint the same column's coefficient is placed by it, not held
+/// at 0, so its penalty is the others': none.
+#[test]
+fn a_constraint_places_a_column_with_no_pivot_in_the_bread() {
+    let mut m = Rls::new(RlsCfg {
+        constraints: Some(LinearConstraints {
+            matrix: vec![vec![1.0, 1.0, 1.0]],
+            rhs: vec![1.0],
+        }),
+        ..cfg(3, 200.0)
+    })
+    .unwrap();
+    let mut out = Vec::new();
+    for (x, y, d, w) in rows(2, 60, 14) {
+        feed(&mut m, &[(vec![x[0], 0.87, x[1]], y, d, w)]);
+    }
+    assert_eq!(pivots(&m)[2], 0.0);
+    assert!(m.bread_penalty_into(0, 1.0, &mut out));
+    assert_eq!(out, [0.0; 4]);
+}
+
 /// In bare mode (`delta = 0.0`), a huge `R` whose `sum(R^2)` overflows to `+inf`
 /// followed by a `lam == 0.0` decay step (both learning and non-learning rows)
 /// must never compute `0.0 * inf = NaN` in `self.trace.0`, silently disable
@@ -936,4 +957,24 @@ fn clear_run_out_re_solves_when_a_non_learning_decay_clears_a_pivot() {
         }
     }
     panic!("pivot 2 never approached f64::MIN_POSITIVE");
+}
+
+/// The column's size is read at its own unit, the pivot decayed as the row
+/// finds it: a feature `2^-60` beside one of 1 is under the trace's cut on
+/// every row, so the exact test decides each, and it is as excited as in any
+/// other unit. A power of two moves no bit.
+#[test]
+fn a_feature_far_under_the_others_keeps_its_pivot() {
+    let unit = 0.5f64.powi(60);
+    let (mut plain, mut tiny) = (model(2, 50.0), model(2, 50.0));
+    let reads = || ROUNDING_READS.with(std::cell::Cell::get);
+    let before = reads();
+    for (i, (x, y, d, w)) in rows(2, 80, 23).iter().enumerate() {
+        let a = plain.step(x, &[Some(*y)], *d, *w);
+        let b = tiny.step(&[x[0], x[1] * unit], &[Some(*y)], *d, *w);
+        assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits(), "row {i}");
+    }
+    assert!(reads() - before >= 70, "the exact test decides the rows");
+    assert!(pivots(&plain)[2] > 1.0);
+    assert_eq!(pivots(&tiny)[2], pivots(&plain)[2] * unit);
 }

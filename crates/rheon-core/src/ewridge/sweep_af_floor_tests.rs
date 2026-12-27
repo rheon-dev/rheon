@@ -159,6 +159,12 @@ fn a_constant_column_has_no_support() {
 
 /// Two equal columns with all but no penalty share one direction: each has
 /// half of it, whatever the factorization added to its diagonal to stand.
+///
+/// Sixteen rows of ones: the root of 16 is exact, so the second pivot is
+/// exactly 0, fused or not, and the factor needs its jitter on every
+/// processor. At another count the rounding of the root decides it: with
+/// three columns seven rows leave every pivot above 0, and the solve is
+/// withheld as ill-conditioned; eight do so only where nothing is fused.
 #[test]
 fn equal_columns_share_their_support_under_a_jittered_factor() {
     for relative in [true, false] {
@@ -179,14 +185,13 @@ fn equal_columns_share_their_support_under_a_jittered_factor() {
         m.set_ridge_relative(relative).unwrap();
         let k = if relative { 2 } else { 3 };
         m.set_dynamic_prior_flat(Some(&vec![0.0; k]));
-        for i in 0..8 {
-            let x = if relative {
-                f64::from(i % 3) - 0.75
-            } else {
-                1.0
-            };
-            m.step(&[x, x], &[Some(0.5 + f64::from(i % 2))], 1.0, 1.0);
+        let mut before = 0;
+        for i in 0..16 {
+            before = m.solve_failures;
+            m.step(&[1.0, 1.0], &[Some(0.5 + f64::from(i % 2))], 1.0, 1.0);
         }
+        assert_eq!(m.solve_failures - before, 1, "{relative}: one jitter");
+        assert!(!m.ill_conditioned(), "{relative}");
         // Three equal columns, or two, are one direction.
         assert_close(m.ready.edf_at(0), 1.0, 1e-2, &format!("{relative} edf"));
         let support = &m.support_coef().unwrap()[0];

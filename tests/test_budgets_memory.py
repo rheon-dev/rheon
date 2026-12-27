@@ -892,7 +892,7 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
         fullest(
             "dynamic_factor",
             targets=["y", "z", "x1", "x2"],
-            factors=1,
+            n_factors=1,
             factor_order=2,
             smooth_lag=3,
             group="g",

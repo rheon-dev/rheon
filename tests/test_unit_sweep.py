@@ -620,3 +620,249 @@ def test_an_unweighted_kind_refuses_a_weight_of_1024(kind):
     with pytest.raises((TypeError, ValueError)):
         spec = getattr(rp.spec, kind)("m", weight="w", **arguments(kind))
         rp.ModelBank([spec]).fit_predict(df)
+
+
+#: Factors no power of two: a weight times one of them rounds, and so does a
+#: ratio of sums that holds it.
+ODD_FACTORS = (3.0, 0.1, 1e-3, 123.456)
+
+#: The regressors that grow trees or rules, at their defaults and with linear
+#: leaves.
+GROWN: dict[str, tuple[str, dict[str, object]]] = {
+    "hoeffding_tree_regressor": ("hoeffding_tree_regressor", {}),
+    "hoeffding_tree_regressor_ridge": (
+        "hoeffding_tree_regressor",
+        {"leaf_prediction": "model", "leaf_model": "ridge", "grace_period": 50.0},
+    ),
+    "hat_regressor": ("hat_regressor", {}),
+    "hat_regressor_perceptron": (
+        "hat_regressor",
+        {"leaf_prediction": "model", "leaf_model": "perceptron", "grace_period": 50.0},
+    ),
+    "arf_regressor": ("arf_regressor", {}),
+    "arf_regressor_ridge": (
+        "arf_regressor",
+        {"leaf_prediction": "model", "leaf_model": "ridge"},
+    ),
+    "amrules": ("amrules", {}),
+    "amrules_ridge": ("amrules", {"n_min": 50.0, "pred_type": "model", "pred_model": "ridge"}),
+    "online_bagging_regressor": (
+        "online_bagging_regressor",
+        {"base": {"type": "hoeffding_tree_regressor", "leaf_prediction": "model"}},
+    ),
+    "online_bagging_regressor_leveraging": (
+        "online_bagging_regressor",
+        {
+            "method": "leveraging",
+            "base": {
+                "type": "hoeffding_tree_regressor",
+                "leaf_prediction": "model",
+                "grace_period": 50.0,
+            },
+        },
+    ),
+}
+
+
+@functools.cache
+def _grown_frame() -> pl.DataFrame:
+    """Two linear pieces of a feature's sign, under log-normal weights."""
+    n = 1_500
+    rng = np.random.default_rng(11)
+    x0, x1 = rng.normal(size=n), 1.0 + 2.0 * rng.normal(size=n)
+    y = np.where(x0 > 0, 1.0 + 2.0 * x0 - x1, -2.0 + 0.5 * x1) + 0.3 * rng.normal(size=n)
+    return pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": np.exp(rng.normal(size=n))})
+
+
+@pytest.mark.parametrize("case", GROWN)
+def test_weights_in_any_unit_grow_the_same_trees(case: str) -> None:
+    """Every weight times a factor that is no power of two: the same
+    predictions to rounding, so the same splits at the same rows.
+
+    A resampler's row drawn five times is five rows by Kish's count, which is
+    the default ``min_child_weight`` exactly, and at such a factor the count is
+    computed a last bit to either side of it. Read without an allowance for
+    that rounding, the floor let a split through at one factor and not at
+    another, and forests parted by up to half the target's deviation."""
+    kind, extra = GROWN[case]
+    df = _grown_frame()
+    spec = getattr(rp.spec, kind)("m", targets=["y"], features=["x0", "x1"], weight="w", **extra)
+
+    def pred(by: float) -> np.ndarray:
+        out = rp.ModelBank([spec]).fit_predict(df.with_columns(pl.col("w") * by))
+        return out["m"].struct.field("pred_y").to_numpy()
+
+    base = pred(1.0)
+    assert np.isfinite(base).sum() > 1_000
+    assert np.unique(np.round(base[-500:], 6)).size > 4, "nothing was grown"
+    for by in ODD_FACTORS:
+        np.testing.assert_allclose(pred(by), base, rtol=0.0, atol=1e-9, err_msg=f"times {by}")
+
+
+#: The same learners at a ``max_state_bytes`` that binds within the rows of
+#: ``_full_frame``: each splits and sleeps by its cap there. An ensemble's
+#: share of the default cap binds of itself.
+FULL: dict[str, tuple[str, dict[str, object]]] = {
+    "hoeffding_tree_regressor_ridge": (
+        "hoeffding_tree_regressor",
+        {
+            "leaf_prediction": "model",
+            "leaf_model": "ridge",
+            "grace_period": 50.0,
+            "max_state_bytes": 13_000,
+        },
+    ),
+    "hoeffding_tree_regressor_perceptron": (
+        "hoeffding_tree_regressor",
+        {"leaf_prediction": "model", "grace_period": 50.0, "max_state_bytes": 16_000},
+    ),
+    "hat_regressor": (
+        "hat_regressor",
+        {"leaf_prediction": "model", "grace_period": 50.0, "max_state_bytes": 30_000},
+    ),
+    "arf_regressor": (
+        "arf_regressor",
+        {"leaf_prediction": "model", "grace_period": 50.0, "max_state_bytes": 100_000},
+    ),
+    "amrules": (
+        "amrules",
+        {"n_min": 50.0, "pred_type": "model", "max_state_bytes": 16_000},
+    ),
+    "online_bagging_regressor_leveraging": GROWN["online_bagging_regressor_leveraging"],
+}
+
+
+@functools.cache
+def _full_frame() -> pl.DataFrame:
+    """The stream of ``_grown_frame``, longer, on weights of exactly 1."""
+    n = 8_000
+    rng = np.random.default_rng(11)
+    x0, x1 = rng.normal(size=n), 1.0 + 2.0 * rng.normal(size=n)
+    y = np.where(x0 > 0, 1.0 + 2.0 * x0 - x1, -2.0 + 0.5 * x1) + 0.3 * rng.normal(size=n)
+    return pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": np.ones(n)})
+
+
+@pytest.mark.parametrize("case", FULL)
+def test_weights_in_any_unit_fill_a_cap_alike(case: str) -> None:
+    """A learner at its cap: rows of weight 1 and the same rows of weight 3,
+    0.1 or 1e-3 give the same predictions to rounding.
+
+    A linear leaf keeps its rows' mean weight, which a saved state writes only
+    where it is not 1. Counted against the cap where it is written, eight
+    bytes a leaf, it put other leaves to sleep on weights of 1 than on the same
+    stream in any other unit, and the trees and the ensemble here parted by up
+    to 1.8 on a target of standard deviation 2.4."""
+    kind, extra = FULL[case]
+    df = _full_frame()
+
+    def pred(by: float, **over: object) -> np.ndarray:
+        spec = getattr(rp.spec, kind)(
+            "m", targets=["y"], features=["x0", "x1"], weight="w", **(extra | over)
+        )
+        out = rp.ModelBank([spec]).fit_predict(df.with_columns(pl.col("w") * by))
+        return out["m"].struct.field("pred_y").to_numpy()
+
+    base = pred(1.0)
+    assert not np.array_equal(base, pred(1.0, max_state_bytes=1 << 20), equal_nan=True), (
+        "the cap does not bind"
+    )
+    for by in (3.0, 0.1, 1e-3):
+        np.testing.assert_allclose(pred(by), base, rtol=0.0, atol=1e-9, err_msg=f"times {by}")
+
+
+#: The trees that grow alternates (``alternate_share``), with the stream each
+#: grows them on: ``_full_frame``'s, or one of ``_changing_frame``.
+ALTERNATES: dict[str, tuple[str, str, dict[str, object]]] = {
+    "regressor_mean": ("hoeffding_tree_regressor", "full", {}),
+    "regressor_ridge": (
+        "hoeffding_tree_regressor",
+        "full",
+        {"leaf_prediction": "model", "leaf_model": "ridge"},
+    ),
+    "regressor_ridge_capped": (
+        "hoeffding_tree_regressor",
+        "full",
+        {"leaf_prediction": "model", "leaf_model": "ridge", "max_state_bytes": 30_000},
+    ),
+    "regressor_mean_steps": ("hoeffding_tree_regressor", "steps", {}),
+    "regressor_ridge_grid": (
+        "hoeffding_tree_regressor",
+        "grid",
+        {"leaf_prediction": "model", "leaf_model": "ridge"},
+    ),
+    "classifier_majority": (
+        "hoeffding_tree_classifier",
+        "labels",
+        {"leaf_prediction": "majority"},
+    ),
+}
+
+
+@functools.cache
+def _changing_frame(stream: str) -> pl.DataFrame:
+    """The sign of one feature sets the target, the other way round every
+    1,500 rows. ``steps``: a target of -1, 0 and 1. ``grid``: features on a
+    grid. ``labels``: a class, under weights of 1, 2 and 4."""
+    n = 6_000
+    rng = np.random.default_rng([{"steps": 0, "grid": 3, "labels": 1}[stream], 3])
+    x0, x1 = rng.normal(size=n), 1.0 + 2.0 * rng.normal(size=n)
+    if stream == "grid":
+        x0, x1 = np.round(x0 * 4) / 4, np.round(x1 * 2) / 2
+    sign = np.where((x0 > 0) ^ ((np.arange(n) // 1_500) % 2 == 1), 1.0, -1.0)
+    if stream == "steps":
+        y = np.clip(np.round(sign + 0.8 * rng.normal(size=n)), -1.0, 1.0)
+    else:
+        y = sign * (1.0 + x1) + 0.3 * rng.normal(size=n)
+    w = rng.choice([1.0, 2.0, 4.0], n) if stream == "labels" else np.ones(n)
+    df = pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": w})
+    if stream == "labels":
+        return df.with_columns(y=pl.Series(np.where(y > np.median(y), "a", "b")))
+    return df
+
+
+@pytest.mark.parametrize("case", ALTERNATES)
+def test_weights_in_any_unit_swap_the_same_alternates(case: str) -> None:
+    """A tree with alternates on rows at their weights and at 3, 0.1 or 1e-3
+    times them: the same predictions to rounding, and as many alternates
+    swapped in by every row.
+
+    An alternate is read while it has won more than half of its race's weight,
+    and at weights of 0.1 three rows won of six sum to a last bit over half of
+    the six's sum: the read followed it there and not at weights of 1, and the
+    ridge trees here parted by up to 3.4 on 49 of the 8,000 rows. A target of
+    few values, features on a grid and a leaf of two classes at equal weight
+    tie as exactly, in the residuals compared and in the class read."""
+    kind, stream, extra = ALTERNATES[case]
+    df = _full_frame() if stream == "full" else _changing_frame(stream)
+    kw: dict[str, object] = {"grace_period": 50.0, "max_state_bytes": 1 << 20} | extra
+    if kind == "hoeffding_tree_classifier":
+        kw |= {"label": "y", "classes": ["a", "b"]}
+    else:
+        kw |= {"targets": ["y"]}
+
+    def run(by: float) -> pl.DataFrame:
+        spec = getattr(rp.spec, kind)("m", features=["x0", "x1"], weight="w", **kw)
+        out = rp.ModelBank([spec]).fit_predict(df.with_columns(pl.col("w") * by))["m"]
+        return out.struct.unnest()
+
+    plain = run(1.0)
+    kw |= {"alternate_share": 0.3, "emit_n_replaced": True}
+    base = run(1.0)
+    pred = [c for c in base.columns if c.startswith(("pred_", "p_"))]
+    replaced = [c for c in base.columns if c.startswith("n_replaced")]
+    assert pred and replaced
+    assert not base.select(pred).equals(plain.select(pred)), "no alternate was read"
+    if stream != "full":  # a stationary stream, where alternates lead and are not better
+        assert base[replaced[0]].max() > 0, "no alternate was swapped in"
+    for by in (3.0, 0.1, 1e-3):
+        got = run(by)
+        for c in [*pred, *replaced]:
+            np.testing.assert_allclose(
+                got[c].cast(pl.Float64).to_numpy(),
+                base[c].cast(pl.Float64).to_numpy(),
+                rtol=0.0,
+                atol=1e-9,
+                err_msg=f"{c}, times {by}",
+            )
+        if "class" in base.columns:
+            assert got["class"].equals(base["class"], null_equal=True), f"class, times {by}"

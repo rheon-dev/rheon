@@ -47,7 +47,7 @@ def test_dynamic_factor_at_given_params_is_statsmodels_filter_and_smoother():
     cols = [f"y{i}" for i in range(6)]
     model = lambda y: DynamicFactor(y, k_factors=2, factor_order=1, exog=np.ones((len(y), 1)))  # noqa: E731
     res = model(ys).filter(params)
-    spec = rp.spec.dynamic_factor("d", targets=cols, factors=2, params=list(params), smooth_lag=3)
+    spec = rp.spec.dynamic_factor("d", targets=cols, n_factors=2, params=list(params), smooth_lag=3)
     out = (
         rp.ModelBank([spec], threads=1)
         .fit_predict(pl.DataFrame(dict(zip(cols, ys.T, strict=True))))
@@ -77,7 +77,7 @@ def test_dynamic_factor_estimated_predicts_as_statsmodels_dfmq_fit():
 
     ys, params = _factor_panel(10, 2, 3000, 2)
     cols = [f"y{i}" for i in range(10)]
-    spec = rp.spec.dynamic_factor("d", targets=cols, factors=2)
+    spec = rp.spec.dynamic_factor("d", targets=cols, n_factors=2)
     out = (
         rp.ModelBank([spec], threads=1)
         .fit_predict(pl.DataFrame(dict(zip(cols, ys.T, strict=True))))
@@ -112,7 +112,7 @@ def test_dynamic_factor_follows_a_persistent_factor_as_dfmq_does(phi, mean):
             f[t] = phi * f[t - 1] + eps[t]
         ys = mean + np.outer(f, lam) + rng.standard_normal((rows, 8))
         cols = [f"y{i}" for i in range(8)]
-        spec = rp.spec.dynamic_factor("d", targets=cols, factors=1)
+        spec = rp.spec.dynamic_factor("d", targets=cols, n_factors=1)
         out = (
             rp.ModelBank([spec], threads=1)
             .fit_predict(pl.DataFrame(dict(zip(cols, ys.T, strict=True))))
@@ -173,7 +173,7 @@ def test_dynamic_factor_starts_on_the_evidence_statsmodels_and_scipy_give(half_l
     cols = [f"y{i}" for i in range(n)]
     df = pl.DataFrame({**dict(zip(cols, ys.T, strict=True)), "w": weights}, nan_to_null=True)
     spec = rp.spec.dynamic_factor(
-        "d", targets=cols, factors=1, weight="w", half_life=half_life or float("inf")
+        "d", targets=cols, n_factors=1, weight="w", half_life=half_life or float("inf")
     )
 
     def null(seen: np.ndarray, w: np.ndarray, y: np.ndarray) -> float:

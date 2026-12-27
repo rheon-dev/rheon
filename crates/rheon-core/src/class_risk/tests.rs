@@ -47,7 +47,7 @@ const EVEN: [f64; 2] = [0.5, 0.5];
 /// The two sums over every pair, the log-odds read from the probabilities,
 /// `s2` in the order `(0, 1), (0, 2), …, (1, 2), …`.
 fn sums(p: &[f64], pi: &[f64], s2: &[f64]) -> ClassRisk {
-    let mut risk = ClassRisk::new(1.0, ClassSeGate::LogOdds);
+    let mut risk = ClassRisk::new(1.0, ClassSeGate::Link);
     let mut at = s2.iter();
     for a in 0..p.len() {
         for b in a + 1..p.len() {
@@ -84,7 +84,7 @@ struct Case {
     row: f64,
     share: f64,
     by_probability: bool,
-    by_log_odds: bool,
+    by_link: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -96,7 +96,7 @@ fn case(
     row: f64,
     share: f64,
     by_probability: bool,
-    by_log_odds: bool,
+    by_link: bool,
 ) -> Case {
     Case {
         name,
@@ -106,7 +106,7 @@ fn case(
         row,
         share,
         by_probability,
-        by_log_odds,
+        by_link,
     }
 }
 
@@ -257,8 +257,8 @@ fn the_two_sums_and_both_verdicts_on_worked_rows() {
             c.name
         );
         assert_eq!(
-            served(risk, 1.0, ClassSeGate::LogOdds),
-            c.by_log_odds,
+            served(risk, 1.0, ClassSeGate::Link),
+            c.by_link,
             "{}",
             c.name
         );
@@ -284,7 +284,7 @@ fn a_pairs_weight_is_the_lesser_of_near_even_and_its_share() {
 #[test]
 fn the_limit_itself_serves_and_scales_with_the_square_of_max_se() {
     let at = |s2: f64| sums(&EVEN, &EVEN, &[s2]);
-    for gate in [ClassSeGate::Probability, ClassSeGate::LogOdds] {
+    for gate in [ClassSeGate::Probability, ClassSeGate::Link] {
         assert!(served(at(1.0), 1.0, gate));
         assert!(served(at(4.0), 2.0, gate));
         assert!(!served(at(4.0 + 1e-9), 2.0, gate));
@@ -300,7 +300,7 @@ fn an_error_that_is_not_finite_withholds_whichever_pair_has_it() {
             let mut s2 = [0.01; 3];
             s2[i] = bad;
             let risk = sums(&[0.5, 0.3, 0.2], &[0.4, 0.3, 0.3], &s2);
-            for gate in [ClassSeGate::Probability, ClassSeGate::LogOdds] {
+            for gate in [ClassSeGate::Probability, ClassSeGate::Link] {
                 assert!(!served(risk, 1.0, gate), "{bad} at pair {i}");
             }
         }
@@ -325,7 +325,7 @@ fn a_gap_whose_probability_underflows_reads_a_finite_sum() {
     assert_eq!(risk.row, 0.0);
     // Its log-odds are still two standard errors past the other limit.
     assert_eq!(risk.share, 0.5);
-    assert!(!served(risk, 1.0, ClassSeGate::LogOdds));
+    assert!(!served(risk, 1.0, ClassSeGate::Link));
 }
 
 #[test]
@@ -369,7 +369,7 @@ fn exact(l: f64, s: f64) -> f64 {
 
 /// Two classes of even share at log-odds `l` with standard error `s`.
 fn two(l: f64, s: f64) -> ClassRisk {
-    let mut risk = ClassRisk::new(1.0, ClassSeGate::LogOdds);
+    let mut risk = ClassRisk::new(1.0, ClassSeGate::Link);
     let class = |l: f64| Class {
         p: 1.0 / (1.0 + (-l).exp()),
         share: 0.5,
@@ -414,14 +414,14 @@ fn extreme_and_uncertain_log_odds_read_low_by_the_sizes_the_docs_state() {
     let past = two(10.0, 5.0);
     assert!(exact(10.0, 5.0) > 0.25);
     assert!(served(past, 1.0, ClassSeGate::Probability));
-    assert!(!served(past, 1.0, ClassSeGate::LogOdds));
+    assert!(!served(past, 1.0, ClassSeGate::Link));
 }
 
 /// Each sum reads its own variance.
 #[test]
 fn the_two_sums_read_their_own_variances() {
     let half = Class { p: 0.5, share: 0.5 };
-    let mut risk = ClassRisk::new(1.0, ClassSeGate::LogOdds);
+    let mut risk = ClassRisk::new(1.0, ClassSeGate::Link);
     let var = Variance {
         row: 0.4,
         share: 0.8,
@@ -475,7 +475,7 @@ fn the_levels_are_read_only_where_the_share_caps() {
     let read = |p: &[f64], pi: &[f64], s2: f64| {
         let asked = std::cell::Cell::new(false);
         let gap = (p[0].ln() - p[1].ln()).abs();
-        ClassRisk::new(1.0, ClassSeGate::LogOdds).add(
+        ClassRisk::new(1.0, ClassSeGate::Link).add(
             class(p, pi, 0),
             class(p, pi, 1),
             gap,

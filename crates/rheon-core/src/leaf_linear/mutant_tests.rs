@@ -676,9 +676,9 @@ fn the_leaf_bytes() {
         ..LeafLinearCfg::default()
     };
     use LeafLinearKind::{Perceptron, Ridge};
-    assert_eq!(c(Perceptron, true).leaf_bytes(3), 88 + 24 * 3);
-    assert_eq!(c(Perceptron, false).leaf_bytes(3), 72 + 8 * 3);
-    assert_eq!(c(Ridge, true).leaf_bytes(3), 80 + 32 * 3 + 8 * 6);
+    assert_eq!(c(Perceptron, true).leaf_bytes(3), 80 + 24 * 3);
+    assert_eq!(c(Perceptron, false).leaf_bytes(3), 64 + 8 * 3);
+    assert_eq!(c(Ridge, true).leaf_bytes(3), 72 + 32 * 3 + 8 * 6);
     assert_eq!(
         LeafQuantileCfg {
             relative_accuracy: 0.02,
@@ -689,6 +689,7 @@ fn the_leaf_bytes() {
     );
     for (kind, standardize) in [(Perceptron, true), (Ridge, true), (Perceptron, false)] {
         let cfg = c(kind, standardize);
+        assert_eq!(cfg.most_leaf_bytes(3), cfg.leaf_bytes(3) + 8);
         assert_eq!(LeafLinear::new(3, &cfg).bytes(&cfg), cfg.leaf_bytes(3));
     }
 }

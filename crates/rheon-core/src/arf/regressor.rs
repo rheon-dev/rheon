@@ -176,7 +176,7 @@ pub fn arf_reg_struct_bytes(
     let l = n_leaves as u64;
     let b = n_branches as u64;
     let extra_leaf = if leaf_prediction.uses_linear() {
-        leaf_model.leaf_bytes(n_features)
+        leaf_model.most_leaf_bytes(n_features)
     } else {
         0
     };

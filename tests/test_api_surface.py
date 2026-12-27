@@ -377,7 +377,7 @@ def describe_api(cli: Path | None = None) -> str:
         ),
         (
             "dynamic_factor",
-            dict(targets=["y", "z", "w"], factors=1, smooth_lag=2, half_life=100.0),
+            dict(targets=["y", "z", "w"], n_factors=1, smooth_lag=2, half_life=100.0),
         ),
         (
             "arf_classifier",

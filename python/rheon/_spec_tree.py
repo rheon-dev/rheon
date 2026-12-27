@@ -395,6 +395,9 @@ def hoeffding_tree_classifier(
     far) reads the alternate in place of the read from below it, so the
     class emitted can come from an alternate not yet swapped in. That read is
     taken again on every row and moves nothing, so it needs no significance.
+    Sides that are equal, such as a race with half its weight won, are read
+    as a tie within the rounding of their sums, so multiplying every weight
+    by one constant changes no decision here.
     The alternates together hold at most
     ``alternate_share * max_state_bytes`` bytes. Their leaves' observers come
     out of the main tree's budget, so the tree stays within
@@ -765,12 +768,15 @@ def hoeffding_tree_regressor(
     quantiles (at the window's mean weight) under unequal weights.
 
     **State sizing and leaf deactivation.** Per-target tree state takes
-    ``40 + 20 * B + 43 * L + k * (obs_hdr + 48 * max_slots) * L_active`` bytes
+    ``40 + 20 * B + 51 * L + k * (obs_hdr + 48 * max_slots) * L_active`` bytes
     (``obs_hdr = 11`` under ``radius=None``, ``2`` under explicit ``radius``),
-    plus per-leaf model bytes (``88 + 24 * k`` standardized perceptron,
-    ``72 + 8 * k`` raw perceptron, ``80 + 32 * k + 4 * k * (k + 1)`` ridge)
+    plus per-leaf model bytes (``80 + 24 * k`` standardized perceptron,
+    ``64 + 8 * k`` raw perceptron, ``72 + 32 * k + 4 * k * (k + 1)`` ridge)
     and either up to ``64 + 20 * leaf_max_bins`` bytes per leaf sketch or
     ``48 + 16 * leaf_conformal_window_rows`` bytes per target conformal window.
+    A linear leaf's mean row weight, 8 bytes that a saved state holds only where
+    it is not 1, is not counted, so that a full tree is the same in every unit of
+    weight: at most 3.6% of what is counted at three features, 5.6% at one.
     At the cap, trees pause splitting and rank leaves by ``S_L`` every
     ``ceil(grace_period) * max(1, active_leaves)`` learned rows, dropping
     lowest-promise observers while continuing to step leaf means.
@@ -788,11 +794,14 @@ def hoeffding_tree_regressor(
     resists isolated gross outliers. A flagged rise grows an alternate subtree
     beside the node from one empty leaf; the flag's fall drops it. Each
     alternate races the read from below on rows where
-    ``|y - pred_alt| != |y - pred_below|`` via the exact McNemar sign test
+    ``|y - pred_alt| != |y - pred_below|`` by more than the rounding of the
+    two predictions, via the exact McNemar sign test
     (``switch_significance``, default ``0.05``) using Kish effective sizes,
     swapping in or pruning without waiting for a fixed row count. Along a
     row's path bottom-up, any leading alternate controls the emitted
     prediction (and leaf interval when configured) before it is swapped in.
+    Each comparison that can tie is read within its rounding, so multiplying
+    every weight by one constant changes no decision here.
     Alternates per target hold at most
     ``alternate_share * (max_state_bytes / n_targets)`` bytes, drawing their
     active leaves' observers from the target's cap so total state stays within

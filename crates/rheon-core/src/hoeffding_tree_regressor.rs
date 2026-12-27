@@ -44,7 +44,7 @@
 //! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, at most
 //! the run's `max_total_bytes` (1 MB recommended for `n_features >= 20`). Multi-target specs split
 //! the group cap equally across targets (`cap / n_targets` per tree). Packed
-//! bytes per tree are `40 + 20B + 43L + sum(2 + 48 * slots)` (`<= struct +
+//! bytes per tree are `40 + 20B + 51L + sum(2 + 48 * slots)` (`<= struct +
 //! k * (2 + 48 * max_slots) * A`). Splits stop once `struct_bytes(L + 1,
 //! B + 1)` would pass the tree's cap; after every split and, while any leaf
 //! is capped, every `ceil(grace_period) * max(1, active_leaves)` learned rows,
@@ -52,7 +52,10 @@
 //! `(tree_cap - struct_bytes) / (k * (2 + 48 * max_slots))` stay active.
 //! Cap-deactivated leaves keep updating their target statistics and predicting
 //! their mean, and reactivate with fresh observers if their promise ranks back
-//! in. At `max_depth`, a leaf drops its observers immediately (zero effect on
+//! in. A linear leaf counts its model's bytes too, but not the eight of its
+//! rows' mean weight, which a saved state writes only where it is not 1: a
+//! count of them would hold a stream of weights 1 and the same stream in
+//! another unit to different trees. At `max_depth`, a leaf drops its observers immediately (zero effect on
 //! mean predictions).
 //!
 //! **Portability and contracts.** All transcendentals (`log`) go through the
@@ -264,7 +267,9 @@ impl HoeffdingTreeRegressorCfg {
         self.cap() / (self.n_targets.max(1) as u64)
     }
 
-    /// Extra worst-case bytes reserved per leaf for linear models and/or quantile sketches.
+    /// Extra worst-case bytes reserved per leaf for linear models and/or
+    /// quantile sketches, a linear leaf's mean row weight left out
+    /// ([`LeafLinearCfg::leaf_bytes`]).
     pub fn leaf_extra_bytes(&self) -> u64 {
         let lin = if self.leaf_prediction.uses_linear() {
             self.leaf_model.leaf_bytes(self.n_features)
@@ -2212,3 +2217,7 @@ mod attempt_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/accessor_tests.rs"]
 mod accessor_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/own_size_bytes_tests.rs"]
+mod own_size_bytes_tests;

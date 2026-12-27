@@ -92,8 +92,8 @@ why = """the two part only at `d == 0`, where `s / 0.0` is infinite or NaN, whic
 file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
 function = "variance_reduction_kish"
 mutation = "replace > with >="
-line_has = "if kish_n(l.n, lw2) >= min_child_weight && kish_n(r.n, rw2) >= min_child_weight && p.n > 0.0 {"
-columns = [92]
+line_has = "if holds_rows(l.n, lw2, min_child_weight) && holds_rows(r.n, rw2, min_child_weight) && p.n > 0.0"
+columns = [96]
 why = """the two part only at a total weight of 0, where each side's share `n_side / 0` is infinite or NaN, so the merit is not finite and read as 0.0"""
 
 [[equivalent]]
@@ -410,10 +410,10 @@ agree on every radius it sees"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_regressor/drift.rs"
-function = "RegTree::watch_step"
+function = "LeafRead::closer"
 mutation = "replace < with <="
-line_has = "verdict = race.add(r_alt < r_main, w, w2, alt_cfg.switch_significance);"
-why = "The line runs only where `r_alt != r_main`. There `<` and `<=` agree, a NaN error included, which makes both false."
+line_has = "(d.abs() > 0.5 * (self.slack + other.slack)).then_some(d < 0.0)"
+why = "The two differ at `d == 0` alone, which is above no margin (a slack is at least 0), so the read is `None` under both; a NaN `d` is above none either."
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"

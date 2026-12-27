@@ -37,7 +37,7 @@ pub struct OrdinalSpec {
     /// Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_se: Option<Num>,
-    /// What the gate holds to that limit: `"log_odds"` (absent), the row's
+    /// What the gate holds to that limit: `"link"` (absent), the row's
     /// expected excess log loss and the same with each class at its share
     /// of the stream, or `"probability"`, the row's alone. Skipped when
     /// absent.

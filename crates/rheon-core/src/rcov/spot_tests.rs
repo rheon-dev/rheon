@@ -420,7 +420,7 @@ fn a_state_continues_from_any_row() {
             |m| m.spot.as_mut().unwrap().s.truncate(5),
             |m| m.spot.as_mut().unwrap().prev = vec![0.0; 2],
             |m| m.spot.as_mut().unwrap().d = -1.0,
-            |m| m.spot.as_mut().unwrap().v = f64::NAN,
+            |m| m.spot.as_mut().unwrap().rel = f64::NAN,
         ];
         for b in broken {
             let mut m = whole.clone();
@@ -536,6 +536,133 @@ fn tiny_bandwidth_does_not_underflow_and_matches_unit_scale() {
             assert!(unwithheld > 30, "{scale_h:e} {kind:?}: {unwithheld}");
         }
     }
+}
+
+/// The model saved, loaded, and saved again: the same bytes.
+fn reload(m: &Rcov, what: &str) -> Rcov {
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let state = rmp_serde::from_slice::<crate::State>(&bytes).unwrap();
+    let back = Rcov::restore(&state).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+    assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
+    back
+}
+
+/// Both sides of the condition at a bandwidth of any size: under steps far
+/// longer than it no row has a reading, as from a single return, and under
+/// steps a tenth of it a reading comes; and the state of either loads after
+/// every row and goes on to the bit. The square of a step in bandwidths is
+/// past the doubles from 1e154 of them.
+#[test]
+fn a_bandwidth_of_any_size_reads_or_waits_and_its_state_loads() {
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        for h in [1e-150, 1e-160, 1e-200, 1e-300, 1e-310, 1.0, 1e200] {
+            for steps in [0.1, 1e3, 1e153, 1e155, 1e200, 1e308] {
+                let dt: f64 = h * steps;
+                // The clock's own bounds.
+                if !(dt.is_normal() && dt * 40.0 < 1e300) {
+                    continue;
+                }
+                let what = format!("{kind:?}, h {h:e}, step {dt:e}");
+                let mut m = model(1, h, kind);
+                let mut read = 0;
+                for i in 0..40 {
+                    let x = if i % 3 == 0 { 1.0 } else { -0.7 };
+                    let mut back = reload(&m, &what);
+                    let d = if i == 0 { 0.0 } else { dt };
+                    let got = feed(&mut m, f64::from(i) * dt, d, &[x]);
+                    let again = feed(&mut back, f64::from(i) * dt, d, &[x]);
+                    assert_eq!(got.pred[0].to_bits(), again.pred[0].to_bits(), "{what}");
+                    assert_eq!(m, back, "{what}, row {i}");
+                    let served = !got.pred[0].is_nan();
+                    let reason = [Reason::NotIdentified, Reason::None][usize::from(served)];
+                    assert_eq!(got.withheld, reason, "{what}, row {i}");
+                    read += usize::from(served);
+                }
+                if steps < 1.0 {
+                    assert!(read > 20, "{what}: {read} read");
+                } else {
+                    assert_eq!(read, 0, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// A return covers its row's whole step where a `gap_cap` holds the decay to
+/// less: the reading is the products over the clock they cover at steps of
+/// any size, and its state loads.
+#[test]
+fn a_capped_step_covers_its_whole_clock_at_any_size() {
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        let run = |dt: f64| {
+            let mut m = model(1, H, kind);
+            let mut out = Vec::new();
+            for i in 0..40 {
+                let x = if i % 3 == 0 { 1.0 } else { -0.7 };
+                m = reload(&m, "capped");
+                let got = feed(&mut m, f64::from(i) * dt, f64::from(i > 0), &[x]);
+                out.push(got.pred[0] * dt);
+            }
+            out
+        };
+        let one = run(1.0);
+        assert!(one.iter().filter(|v| v.is_finite()).count() > 20);
+        for dt in [1e-200, 1e200] {
+            for (g, w) in run(dt).iter().zip(&one) {
+                assert!(g.is_nan() && w.is_nan() || near(*g, *w, 1.0), "{g} {w}");
+            }
+        }
+    }
+}
+
+/// A step many times shorter than the one before it, whose own weight has
+/// gone, puts the ratio past the doubles: it is held at the largest, the row
+/// waits and the state loads.
+#[test]
+fn a_ratio_past_the_doubles_is_held_at_the_largest() {
+    let mut m = model(1, 1e-290, RcovSpotKind::Lag1);
+    for (t, d) in [(-1e100, 0.0), (0.0, 1e100), (1e-280, 1e-280)] {
+        feed(&mut m, t, d, &[1.0]);
+    }
+    assert_eq!(m.spot.as_ref().unwrap().rel, f64::MAX);
+    let mut back = reload(&m, "held");
+    for m in [&mut m, &mut back] {
+        let got = feed(m, 2e-280, 1e-280, &[1.0]);
+        assert_eq!(got.withheld, Reason::NotIdentified);
+    }
+    assert_eq!(m, back);
+}
+
+/// Decay alone leaves the reading as it is while the clock it is over is a
+/// normal double, and it is withheld from there, where the sums have lost
+/// their digits.
+#[test]
+fn a_reading_is_withheld_once_its_clock_is_under_the_doubles() {
+    let mut m = model(1, 1.0, RcovSpotKind::Plain);
+    for i in 0..40 {
+        feed(
+            &mut m,
+            0.1 * f64::from(i),
+            0.1 * f64::from(i.min(1)),
+            &[1.0],
+        );
+    }
+    let first = m.predict(&[0.0], 0.0).pred[0];
+    let (mut read, mut gone) = (0, 0);
+    for _ in 0..80 {
+        m.step(&[0.0], &[], 10.0, 0.0);
+        let got = m.predict(&[0.0], 0.0);
+        let normal = m.spot.as_ref().unwrap().d.is_normal();
+        if normal {
+            read += 1;
+            assert!(near(got.pred[0], first, first), "{} {first}", got.pred[0]);
+        } else {
+            gone += 1;
+            assert_eq!(got.withheld, Reason::NotIdentified);
+        }
+        m = reload(&m, "aged");
+    }
+    assert!(read > 60 && gone > 5, "{read} {gone}");
 }
 
 /// Non-finite entries in `Spot::s` or `Spot::prev` must be rejected by

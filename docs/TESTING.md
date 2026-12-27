@@ -1402,6 +1402,12 @@ in `rheon-core` and `rheon-polars`, checks each file's `libm::` function
 list against its audit table, and checks that every kept module states its
 case in its module docs.
 
+**A test's own expected value has to come from the same call.** The compiler
+may compute an `exp2` or `powf` of constants while it builds the test, with a
+library of its own, and that can be an ulp from the function the model calls
+as it runs. Take an expected decay from `Decay::factor_at_run_time`, or pass
+the arguments through `std::hint::black_box`.
+
 So a test is one of three kinds:
 
 | kind | what it compares | how it is held |

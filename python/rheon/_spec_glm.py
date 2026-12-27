@@ -36,7 +36,7 @@ def glm(
     solve_every: float | Duration | None = None,
     max_rows_between_solves: int | None = None,
     max_se: float = 1.0,
-    se_gate: Literal["log_odds", "probability"] = "log_odds",
+    se_gate: Literal["link", "probability"] = "link",
     dispersion_confidence: float = 0.95,
     emit_se_eta: bool = False,
     offset: str | None = None,
@@ -181,7 +181,7 @@ def glm(
         serves them.
     ``se_gate``
         What decides a row past ``max_se`` of a binomial fit with the logit
-        link: ``"log_odds"`` (the default) withholds it, and
+        link: ``"link"`` (the default) withholds it, and
         ``"probability"`` serves it where the expected error of its
         probability is under what a log-odds of 0 has at ``max_se`` (0.0937
         nats at ``1.0``; see Notes). It serves more rows whose probability is
@@ -434,7 +434,7 @@ def glm(
     # (and a bank file) at them is the one written before they existed.
     if max_se != 1.0:
         model["max_se"] = max_se
-    if se_gate != "log_odds":
+    if se_gate != "link":
         model["se_gate"] = se_gate
     if dispersion_confidence != 0.95:
         model["dispersion_confidence"] = dispersion_confidence

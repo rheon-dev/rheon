@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use crate::ensemble::EnsembleMember;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step};
 use crate::{
-    AmRules, EwClass, EwRidge, Expectile, Ftrl, Glm, HatClassifier, HatRegressor,
+    AmRules, Decay, EwClass, EwRidge, Expectile, Ftrl, Glm, HatClassifier, HatRegressor,
     HoeffdingTreeClassifier, HoeffdingTreeRegressor, Isotonic, Krls, Lasso, Pa, Rls, Robust, Sgd,
     SgtClassifier, SgtRegressor,
 };
@@ -293,6 +293,11 @@ impl EnsembleBase {
 }
 
 impl EnsembleMember for EnsembleBase {
+    #[inline]
+    fn member_decay_factor(&self, decay: Decay, d_clock: f64) -> f64 {
+        each_base!(self, m => EnsembleMember::member_decay_factor(&**m, decay, d_clock))
+    }
+
     #[inline]
     fn member_n_features(&self) -> usize {
         each_base!(self, m => EnsembleMember::member_n_features(&**m))

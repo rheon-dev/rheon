@@ -13,7 +13,7 @@ use super::*;
 pub(super) fn cfg(n: usize) -> DynamicFactorCfg {
     DynamicFactorCfg {
         n_targets: n,
-        factors: 1,
+        n_factors: 1,
         factor_order: 1,
         fit_intercept: true,
         params: None,
@@ -115,7 +115,7 @@ pub(super) fn cases() -> Vec<Case> {
             "DynamicFactor",
             DynamicFactor,
             DynamicFactor::new(DynamicFactorCfg {
-                factors: 2,
+                n_factors: 2,
                 factor_order: 2,
                 fit_intercept: false,
                 params: Some(given()),
@@ -135,7 +135,7 @@ pub(super) fn cases() -> Vec<Case> {
             "DynamicFactor",
             DynamicFactor,
             DynamicFactor::new(DynamicFactorCfg {
-                factors: 3,
+                n_factors: 3,
                 factor_order: 2,
                 ..cfg(4)
             })
@@ -152,7 +152,7 @@ pub(super) fn cases() -> Vec<Case> {
             "DynamicFactor",
             DynamicFactor,
             DynamicFactor::new(DynamicFactorCfg {
-                factors: 2,
+                n_factors: 2,
                 factor_order: 3,
                 ..cfg(4)
             })
@@ -169,7 +169,7 @@ pub(super) fn cases() -> Vec<Case> {
             "DynamicFactor",
             DynamicFactor,
             DynamicFactor::new(DynamicFactorCfg {
-                factors: 2,
+                n_factors: 2,
                 ..cfg(4)
             })
             .unwrap(),

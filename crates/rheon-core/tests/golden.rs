@@ -2721,7 +2721,7 @@ fn dynamic_factor_golden() {
         let params = given.then(|| DynamicFactorParams::from_flat(&flat, 4, 2, 1, true).unwrap());
         let mut m = DynamicFactor::new(DynamicFactorCfg {
             n_targets: 4,
-            factors: 2,
+            n_factors: 2,
             factor_order: 1,
             fit_intercept: true,
             params,

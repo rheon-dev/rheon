@@ -60,6 +60,7 @@ State = str | os.PathLike[str]
 # The input columns a spec reads, by key (crates/rheon-polars/src/bank.rs
 # `extract`); the rest of the frame is carried through.
 _SCALAR_COLUMN_KEYS = ("clock", "session", "weight", "group", "group_close_on")
+_MODEL_COLUMN_KEYS = ("offset", "exposure", "left_column", "right_column")
 
 
 def _bank(
@@ -352,11 +353,13 @@ def _spec_columns(specs: Iterable[dict[str, Any]]) -> set[str]:
         model = spec.get("model")
         if isinstance(model, dict) and isinstance(model.get("coef_prior"), str):
             cols.add(model["coef_prior"])
-        # A `glm`'s offset and exposure columns.
+        # The model's own columns: an offset, one or one per class, an exposure,
+        # and the two limits of a `tobit`.
         if isinstance(model, dict):
-            for key in ("offset", "exposure"):
-                if isinstance(model.get(key), str):
-                    cols.add(model[key])
+            for key in _MODEL_COLUMN_KEYS:
+                named = model.get(key)
+                if named is not None:
+                    cols.update([named] if isinstance(named, str) else named)
     return cols
 
 

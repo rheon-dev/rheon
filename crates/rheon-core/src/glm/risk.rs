@@ -68,9 +68,9 @@ use super::*;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GlmSeGate {
-    /// The standard error of the log-odds.
+    /// The standard error on the link's scale, the log-odds'.
     #[default]
-    LogOdds,
+    Link,
     /// The expected error of the probability, where the log-odds' standard
     /// error is past the limit.
     Probability,

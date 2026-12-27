@@ -7155,6 +7155,7 @@ pub fn all() -> Vec<Case> {
     .chain(smooth_span::cases())
     .chain(shrink_diag::cases())
     .chain(naive_bayes::cases())
+    .chain(tiny_weights::cases())
     .chain(rcov_auto::cases())
     .chain(rv_bocpd_gmm::cases())
     .chain(kish_floor::cases())
@@ -7777,5 +7778,6 @@ mod sgt;
 mod shrink_diag;
 mod smooth_span;
 mod spectral_owed;
+mod tiny_weights;
 mod tobit;
 mod window_flat;

@@ -1039,14 +1039,15 @@ fn the_fused_sums_are_their_definitions_at_every_width() {
     }
 }
 
-/// The correlation pass reads the same bits at one, two and four lanes, each
-/// width taking the rows it can: a row of `i` entries below the diagonal has
-/// whole lanes of `L` from `i = L`.
+/// The correlation pass reads the same bits at one, two and four lanes (four
+/// where the processor has them), each width taking the rows it can: a row of
+/// `i` entries below the diagonal has whole lanes of `L` from `i = L`.
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn every_lane_width_reads_the_same_sums_over_the_rows_it_can() {
     let two = pulp::x86::V2::try_new().expect("an x86-64 test machine has SSE4.2");
-    let four = pulp::x86::V3::try_new().expect("an x86-64 test machine has AVX2");
+    // Absent before AVX2 and FMA, where the pass never takes four lanes.
+    let four = pulp::x86::V3::try_new();
     for k in [1usize, 2, 3, 4, 5, 6, 8, 9, 12, 17] {
         let (c, m) = moments_of(k, 71 + k as u64);
         let isd: Vec<f64> = (0..k).map(|i| 1.0 / c[row_at(i) + i].sqrt()).collect();
@@ -1065,7 +1066,10 @@ fn every_lane_width_reads_the_same_sums_over_the_rows_it_can() {
             let got = match lanes_taken {
                 1 => pulp::Simd::vectorize(pulp::Scalar::new(), lanes()),
                 2 => pulp::Simd::vectorize(two, lanes()),
-                _ => pulp::Simd::vectorize(four, lanes()),
+                _ => match four {
+                    Some(four) => pulp::Simd::vectorize(four, lanes()),
+                    None => continue,
+                },
             };
             close(2.0 * got.0, r2, &format!("k {k} r² at {lanes_taken}"));
             close(2.0 * got.1, f, &format!("k {k} fourth at {lanes_taken}"));
@@ -1078,8 +1082,8 @@ fn every_lane_width_reads_the_same_sums_over_the_rows_it_can() {
             );
             read.push((got.0.to_bits(), got.1.to_bits()));
         }
-        assert_eq!(read[0], read[1], "k {k}");
-        assert_eq!(read[0], read[2], "k {k}");
+        assert_eq!(read.len(), 2 + usize::from(four.is_some()), "k {k}");
+        assert!(read.iter().all(|r| *r == read[0]), "k {k}");
     }
 }
 

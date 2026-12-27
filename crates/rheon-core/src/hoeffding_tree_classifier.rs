@@ -1938,13 +1938,16 @@ impl HoeffdingTreeClassifier {
         let (cov, var) = if let Some(t) = read_terms {
             t
         } else {
-            let withheld = out.pred[0].is_nan();
+            let class = out.pred[0];
             let _ = self.write_nb_into(leaf, x, tot, out);
             let t = Self::lean_terms(leaf, tot, &out.pred[1..1 + nc], y);
-            if withheld {
+            if class.is_nan() {
                 out.pred.fill(f64::NAN);
             } else {
                 Self::write_majority_into(leaf, nc, tot, out);
+                // The read's own: under `alternates` a tie of shares is read
+                // within its rounding.
+                out.pred[0] = class;
             }
             t
         };

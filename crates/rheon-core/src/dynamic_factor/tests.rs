@@ -56,7 +56,7 @@ fn given(n: usize, r: usize, p: usize, intercept: bool, seed: u64) -> DynamicFac
 fn cfg(n: usize, r: usize, p: usize, intercept: bool) -> DynamicFactorCfg {
     DynamicFactorCfg {
         n_targets: n,
-        factors: r,
+        n_factors: r,
         factor_order: p,
         fit_intercept: intercept,
         params: None,
@@ -603,15 +603,15 @@ fn settings_that_cannot_run_are_refused() {
     for bad in [
         DynamicFactorCfg {
             n_targets: 1,
-            factors: 1,
+            n_factors: 1,
             ..ok.clone()
         },
         DynamicFactorCfg {
-            factors: 5,
+            n_factors: 5,
             ..ok.clone()
         },
         DynamicFactorCfg {
-            factors: 0,
+            n_factors: 0,
             ..ok.clone()
         },
         DynamicFactorCfg {

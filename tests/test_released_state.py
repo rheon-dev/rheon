@@ -1654,8 +1654,8 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
     # since the release is named in `DECLARED`, and held here to its row
     # count, since its rows withheld may move too (task 278's `kalman`);
     # `test_a_moved_spec_goes_on_as_its_release_did` holds every field of it
-    # to the release's own continuation. `OWN_WITHIN` names the specs held
-    # to a bound.
+    # to the release's own continuation. `OWN_WITHIN` and `POWER_WITHIN`
+    # name the specs held to a bound.
     moved = _moved(version)
     gaps = {}
     for name, _, _, reads in probe.WORKLOAD:
@@ -1685,7 +1685,8 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
             if got.height:
                 gap = max(gap, _worst_gap(got, want))
         gaps[name] = gap
-    wrong = {k: f"{v:.1e}" for k, v in gaps.items() if not v <= OWN_WITHIN.get((k, version), 0.0)}
+    within = {**OWN_WITHIN, **POWER_WITHIN}
+    wrong = {k: f"{v:.1e}" for k, v in gaps.items() if not v <= within.get((k, version), 0.0)}
     assert not wrong, wrong
 
 
@@ -1794,6 +1795,17 @@ OWN_WITHIN: dict[tuple[str, str], float] = {
         for version in ("2.1.0", "2.2.0")
     },
     ("full_lasso", "2.2.0"): 2e-3,
+}
+
+#: `isotonic` decays by one power function on every system, where a release up
+#: to 2.2.0 took the platform's, so a file's kept weights part from this build's
+#: own by a last bit where the two powers do: 8 units of 2**-52, relative to
+#: ``1 + |v|``, as in `test_a_2_2_0_isotonic_goes_on_within_its_powers_rounding`.
+#: Measured 0 on macOS arm64 and 6.0e-16 (2.7 units) on windows-2022,
+#: 2026-12-27; a last bit moved at random in every power gives 6.3 at most.
+POWER_WITHIN: dict[tuple[str, str], float] = {
+    ("isotonic", "2.1.0"): 2.0**-49,
+    ("isotonic", "2.2.0"): 2.0**-49,
 }
 
 #: The same exception, a file against its release's own continuation: the
@@ -3003,6 +3015,8 @@ def test_every_declared_move_names_a_spec_and_a_release():
     kinds = {name: kind for name, kind, *_ in probe.WORKLOAD}
     for name, _ in [*OWN_WITHIN, *WIDER]:
         assert kinds[name] == "lasso", name
+    for (name, _), tol in POWER_WITHIN.items():
+        assert kinds[name] == "isotonic" and tol <= 2.0**-49, name
     assert set(WIDER) <= set(WITHIN)
     assert set(RESETS) <= {n for n, _ in DECLARED}
 
@@ -3428,3 +3442,279 @@ def test_a_state_2_2_0_saved_and_refused_loads_and_goes_on(stream, tmp_path):
             a = theirs.to_numpy()
             b = out["m"].struct.field(name).to_numpy()[-then.height :]
             np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-12, err_msg=f"{cut} {name}")
+
+
+#: Fits the rows before ``cut``, saves the bank, and writes what the wheel that
+#: runs it gives for the rows after it.
+_CONTINUED_SCRIPT = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+spec, data, out, cut = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
+df, bank = pl.read_parquet(data), rp.ModelBank([spec])
+bank.fit_predict(df.head(cut))
+bank.save(f"{out}/cut.state")
+bank.fit_predict(df.slice(cut)).write_parquet(f"{out}/rest.parquet")
+"""
+
+
+def _continued(
+    spec: dict, df: pl.DataFrame, cut: int, tmp_path: Path
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """What this build gives for the rows after ``cut`` from the file 2.2.0
+    saved there, and what 2.2.0 gave."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    data = tmp_path / "rows.parquet"
+    df.write_parquet(data)
+    subprocess.run(
+        [
+            str(compare.released_python("2.2.0")),
+            "-I",
+            "-c",
+            _CONTINUED_SCRIPT,
+            json.dumps(spec),
+            str(data),
+            str(tmp_path),
+            str(cut),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    bank = rp.ModelBank.load(tmp_path / "cut.state", specs=[spec])
+    out = bank.fit_predict(df.slice(cut))["m"].struct.unnest()
+    return out, pl.read_parquet(tmp_path / "rest.parquet")["m"].struct.unnest()
+
+
+@pytest.mark.parametrize(
+    ("leaf_model", "cap"),
+    [("ridge", 20_500), ("ridge", 23_500), ("perceptron", 21_000), ("perceptron", 21_500)],
+)
+def test_a_full_tree_of_linear_leaves_goes_on_as_2_2_0_did(leaf_model, cap, tmp_path):
+    """A tree with linear leaves, on rows of weight 1, at a ``max_state_bytes``
+    it fills. Its leaves keep no mean row weight, so none is counted against
+    the cap: the same leaves split and the same go to sleep, at the same rows.
+    Counted, eight bytes a leaf, three of the four parted on 70 to 1,600 of the
+    rows after the load, and the perceptron at 21,000 was refused as damaged."""
+    n = 40_000
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=(n, 3))
+    y = np.sign(x[:, 0]) * x[:, 1] * 2 + np.where(x[:, 2] > 0.5, 3, 0) + x[:, 0]
+    y += 0.2 * rng.normal(size=n)
+    df = pl.DataFrame({"a": x[:, 0], "b": x[:, 1], "c": x[:, 2], "y": y})
+    spec = rp.spec.hoeffding_tree_regressor(
+        "m",
+        targets=["y"],
+        features=["a", "b", "c"],
+        leaf_prediction="model",
+        leaf_model=leaf_model,
+        grace_period=100.0,
+        max_state_bytes=cap,
+    )
+    got, want = _continued(spec, df, n // 2, tmp_path)
+    assert got["pred_y"].equals(want["pred_y"], null_equal=True)
+
+
+@pytest.mark.parametrize("weight", [1.0, 0.1])
+def test_a_2_2_0_tree_takes_a_cut_at_the_floor_in_any_unit_of_weight(weight, tmp_path):
+    """A tree of mean leaves whose cuts leave exactly ``min_child_weight`` rows
+    on a side, on weights all 1 and all 0.1. The count of five rows of 0.1 is
+    computed a last bit under 5: 2.2.0 refused those cuts, and took them at
+    weights of 1. A file of the first goes on to the bit. One of the second,
+    which had met no such cut when it was saved, goes on as the tree of weights
+    of 1 does, and so parts from 2.2.0 by up to 7.9 on a target of standard
+    deviation 2.6."""
+    n = 20_000
+    rng = np.random.default_rng(105)
+    x = rng.normal(size=(n, 3))
+    y = np.sign(x[:, 0]) * x[:, 1] * 2 + np.where(x[:, 2] > 0.5, 3, 0) + x[:, 0]
+    y += 0.2 * rng.normal(size=n)
+    df = pl.DataFrame({"a": x[:, 0], "b": x[:, 1], "c": x[:, 2], "y": y, "w": np.ones(n)})
+    spec = rp.spec.hoeffding_tree_regressor(
+        "m",
+        targets=["y"],
+        features=["a", "b", "c"],
+        weight="w",
+        leaf_prediction="mean",
+        grace_period=50.0,
+    )
+    got, ones = _continued(spec, df, 1_000, tmp_path)
+    assert got["pred_y"].equals(ones["pred_y"], null_equal=True)
+    if weight == 1.0:
+        return
+    got, want = _continued(spec, df.with_columns(w=pl.lit(weight)), 1_000, tmp_path)
+    p = got["pred_y"].to_numpy()
+    np.testing.assert_allclose(p, ones["pred_y"].to_numpy(), rtol=0.0, atol=1e-9)
+    gap = np.max(np.abs(p - want["pred_y"].to_numpy()))
+    assert 7.0 < gap < 8.0, gap
+
+
+def _uneven_isotonic() -> tuple[dict, pl.DataFrame]:
+    n = 3_000
+    rng = np.random.default_rng(42)
+    x = np.round(rng.uniform(0, 1, n), 2)
+    y = (rng.uniform(0, 1, n) < x).astype(float)
+    t = np.cumsum(rng.choice([0.3, 1.0, 1.7, 2.2, 5.1], n))
+    spec = rp.spec.isotonic(
+        "m",
+        targets=["y"],
+        features=["x"],
+        clock="t",
+        gap_cap=1e9,
+        half_life=37.3,
+        out_of_bounds="clip",
+        min_weight=0,
+    )
+    return spec, pl.DataFrame({"t": t, "x": x, "y": y})
+
+
+def _rounded_gamma() -> tuple[dict, pl.DataFrame]:
+    rng = np.random.default_rng(42)
+    y = np.round(rng.gamma(400.0, 2.0, 3_000))
+    spec = rp.spec.dist_fit("m", targets=["y"], family="gamma", resolution=1.0, half_life=200.0)
+    return spec, pl.DataFrame({"y": y})
+
+
+def test_a_2_2_0_isotonic_goes_on_within_its_powers_rounding(tmp_path):
+    """``isotonic`` takes its decay from one power function on every system,
+    where 2.2.0 took the platform's. Either is within a last place of the true
+    power, so a kept weight moves by at most two, and a mean of targets of 0 and
+    1 by twice that and its own rounding: 8 units of ``2**-52`` hold it. The
+    weight a file holds is a product over its rows, two last places each. Whether
+    any row moves is the platform's: Apple's power moves one in 50 at the most
+    under a ``half_life``, by 2 units."""
+    spec, df = _uneven_isotonic()
+    got, want = _continued(spec, df, 1_500, tmp_path)
+    rows = want["weight_sum"].to_numpy()
+    for name in want.columns:
+        if not want[name].dtype.is_float():
+            assert got[name].equals(want[name], null_equal=True), name
+            continue
+        a, b = got[name].to_numpy(), want[name].to_numpy()
+        assert np.array_equal(np.isnan(a), np.isnan(b)), name
+        bound = 2.0**-51 * rows * (rows + 1.0) if name == "weight_sum" else 2.0**-49
+        assert np.nanmax(np.abs(a - b) - bound, initial=-1.0) <= 0.0, name
+
+
+def test_a_2_2_0_gamma_goes_on_within_its_searchs_tolerance(tmp_path):
+    """The score of a rounded row under a ``dist_fit`` gamma of shape 20 and up
+    is computed in another order, so a row's search stops elsewhere within its
+    tolerance, a gain of 1e-15 in the log likelihood: some 4e-8 of a standard
+    error a row. This file is 3,000 rows of gamma(400, 2) rounded to 1 under a
+    half-life of 200, whose shape has a relative standard error of 0.08. It goes
+    on within 1e-5 of that, and serves the same rows; the gap is 9e-8 here, and
+    2.1e-7 at most over 24 other draws. It grows with the shape and as the
+    half-life shortens."""
+    spec, df = _rounded_gamma()
+    got, want = _continued(spec, df, 1_500, tmp_path)
+    moved = 0
+    for name in want.columns:
+        if not want[name].dtype.is_float():
+            assert got[name].equals(want[name], null_equal=True), name
+            continue
+        a, b = got[name].to_numpy(), want[name].to_numpy()
+        assert np.array_equal(np.isnan(a), np.isnan(b)), name
+        gap = np.nanmax(np.abs(a - b) / np.maximum(1.0, np.abs(b)), initial=0.0)
+        assert gap <= 8e-7, (name, gap)
+        moved += int(np.sum(np.isfinite(b) & (a != b)))
+    assert moved > 0, "the rows do not reach the kernel"
+
+
+#: What a release runs under its own interpreter for the test below: each
+#: spec's bank fed the first half and saved.
+_SAVE_MISREAD_SCRIPT = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+specs, df = json.loads(sys.argv[1]), pl.read_parquet(sys.argv[2])
+for name, spec in specs.items():
+    bank = rp.ModelBank([spec])
+    bank.fit_predict(df)
+    bank.save(f"{sys.argv[3]}/{name}.state")
+"""
+
+
+@pytest.mark.parametrize("kind", ["holt", "kalman"])
+@pytest.mark.parametrize("version", ["2.1.0", "2.2.0"])
+def test_a_later_targets_diagnostics_start_over_where_a_release_misread_it(kind, version, tmp_path):
+    """2.1.0 and 2.2.0 took the residuals of a multi-target ``holt`` or
+    ``kalman`` with ``forecast_spans`` against the first target's value (rule
+    5's hundred-and-seventeenth exception). Such a file loads with the later
+    target's diagnostics starting over: its ``sigma`` and ``mae`` are those of
+    the rows after the load, by their definitions. The release read the same
+    spec without ``forecast_spans`` right, and its file goes on with all it
+    learned: every prediction and every field of the first target are that
+    file's, to the bit."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    rng = np.random.default_rng(3)
+    n, half, h = 600, 300, 40.0
+    x, level = rng.normal(size=n), np.cumsum(rng.normal(size=n) * 0.2)
+    df = pl.DataFrame(
+        {
+            "t": np.cumsum(rng.choice([1, 1, 2, 5], n)).astype(float),
+            "x": x,
+            "y0": level + x,
+            "y1": 50 - 2 * level + 3 * rng.normal(size=n),
+        }
+    )
+    build, own = (
+        (rp.spec.holt, {})
+        if kind == "holt"
+        else (rp.spec.kalman, {"features": ["x"], "coef_half_life": 60.0})
+    )
+    common = {
+        "targets": ["y0", "y1"],
+        "clock": "t",
+        "gap_cap": 1e9,
+        "half_life": h,
+        "emit_sigma": True,
+        "emit_zscore": True,
+        "conformal": 0.9,
+        "emit_autocorr": True,
+        "emit_metrics": ["r2", "mae"],
+    }
+    specs = {
+        "spans": build("m", forecast_spans=[3.0, 9.0], **own, **common),
+        "plain": build("m", **own, **common),
+    }
+    data = tmp_path / "rows.parquet"
+    df.head(half).write_parquet(data)
+    python = str(compare.released_python(version))
+    args = [json.dumps(specs), str(data), str(tmp_path)]
+    subprocess.run([python, "-I", "-c", _SAVE_MISREAD_SCRIPT, *args], check=True)
+
+    rest = df.slice(half)
+    banks = {k: rp.ModelBank.load(tmp_path / f"{k}.state", specs=[s]) for k, s in specs.items()}
+    saved = banks["spans"].save_bytes()
+    got, right = (banks[k].fit_predict(rest)["m"].struct.unnest() for k in ("spans", "plain"))
+    for name in right.columns:
+        if name.endswith("_y0") or name.startswith(("pred_", "resid_")):
+            assert got[name].equals(right[name], null_equal=True), name
+
+    t, r = rest["t"].to_numpy(), got["resid_y1"].to_numpy()
+    np.testing.assert_allclose(r, rest["y1"].to_numpy() - got["pred_y1"].to_numpy(), atol=1e-12)
+    w = np.exp2((t - t[-1]) / h)
+
+    def before(v: np.ndarray) -> np.ndarray:
+        """The weighted mean of the rows before each, from the second on."""
+        return np.cumsum(w * v)[:-1] / np.cumsum(w)[:-1]
+
+    want = {"sigma_y1": np.sqrt(before(r**2)), "mae_y1": before(np.abs(r))}
+    for name, value in want.items():
+        assert got[name][0] is None, name
+        np.testing.assert_allclose(got[name].to_numpy()[1:], value, rtol=1e-9, err_msg=name)
+    # As a fresh bank's: nothing on the row the diagnostics start at.
+    for name in ("zscore_y1", "lo_y1", "hi_y1", "coverage_y1", "autocorr_y1", "r2_y1"):
+        assert got[name][0] is None and got[name].null_count() < got.height, name
+    assert got["sigma_y0"][0] is not None
+
+    # Saved again, the file is this build's: it loads as it is and starts
+    # nothing over.
+    again = rp.ModelBank.load_bytes(saved, specs=[specs["spans"]])
+    assert again.save_bytes() == saved
+    assert again.fit_predict(rest)["m"].struct.unnest().equals(got, null_equal=True)
+    bank = rp.ModelBank.load_bytes(banks["spans"].save_bytes(), specs=[specs["spans"]])
+    assert bank.last_row()["sigma_y1"][0] is not None

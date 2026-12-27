@@ -78,6 +78,29 @@
 //! of every alternate above it on the path, which raced the subtree swapped
 //! out: they keep what they learned, and race the tree as it now is.
 //!
+//! **Ties.** Every factor on all the weights gives the same decisions. The
+//! statistics above have no unit, but at a factor that is no power of two
+//! their sums round, so two sides that are equal are computed a few last bits
+//! apart, and a bare comparison decides them by the factor. Each comparison
+//! that can tie is read within the rounding of its two sides, with
+//! `u = 2^-53` and `T` the rows summed. A sum of `T` weights at least 0 is
+//! within `T u` of its value, and a weight times a factor within `u`:
+//!
+//! ```text
+//! the lead      wins - W/2 > (T + 1) u W                       T the race's rows
+//! a cut moves   within (4 T + 10) u (mean + eps)               T the tree's rows
+//! ```
+//!
+//! The cut's bound is both sides' `(2 T + 2) u` of a mean and
+//! `(3 T / 2 + 5) u` of an `eps`. It holds for the sums of rows added; after
+//! the fall side forgets, the rest keeps the rounding of the rows taken out.
+//! A mean's and an `eps`' tie is that of two prefixes of equal mean and equal
+//! Kish size, as rows of weights 1 and 1 and the same two with one of weight
+//! 4, none an error. [`read_slack`] and [`first_of_top`] are the same for
+//! what the trees compare: a row's residuals and a leaf's classes. The flag's,
+//! the swap's and the prune's own bounds need none: each compares a ratio of
+//! the sums with a logarithm of a rational number, which none equals.
+//!
 //! **Portability.** The tests' logarithms call the pure-Rust `libm` crate
 //! (case 1: a comparison at the rounding decides a discrete outcome, a flag,
 //! a swap or a prune).
@@ -236,10 +259,41 @@ fn parted(earlier: ErrSums, later: ErrSums, half: f64, up: bool) -> bool {
     d > 0.0 && d * d >= half * (1.0 / ne + 1.0 / nl)
 }
 
+/// How far apart the rounding of a tree of `rows` rows can carry a residual
+/// `|y - pred|` and the spread it is held to, `pred` a leaf's prediction and
+/// `sd` its targets' standard deviation: `(rows + 4) 2u (|pred| + 3 sd)`.
+///
+/// The running mean of `T` rows is within `(T + 4) u (|mean| + 2 sd)` of its
+/// value: a step's own rounding, `u |m_i|` for the sum and `(i + 2) u` of its
+/// move, is carried to the end at `W_i / W_T`, and `W_i |m_i - m_T|` is at
+/// most `W_T sd` by the Cauchy-Schwarz inequality. The spread adds as much
+/// for its deviations, taken from that mean, and `T u sd` for its sums. Half
+/// of it is a bound on a prediction alone. A linear leaf's prediction is held
+/// to the same bound, which its solve keeps while its rows are not close to
+/// collinear. 0 where the leaf is empty (a spread of NaN) or the bound is past
+/// a double's range.
+#[inline]
+pub(crate) fn read_slack(rows: u64, pred: f64, sd: f64) -> f64 {
+    let s = (rows as f64 + 4.0) * f64::EPSILON * (pred.abs() + 3.0 * sd);
+    if s.is_finite() { s } else { 0.0 }
+}
+
+/// The class a leaf of at most `rows` rows reads from its probabilities `p`:
+/// the first within the rounding of the largest, `(rows + 2) 2u` of it, two
+/// classes' shares of equal weight each being within half of that. `None`
+/// where `p` is empty or withheld (NaN).
+#[inline]
+pub(crate) fn first_of_top(p: &[f64], rows: u64) -> Option<usize> {
+    let top = p.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let least = top - (rows as f64 + 2.0) * f64::EPSILON * top;
+    p.iter().position(|&v| v >= least)
+}
+
 impl ErrorRise {
     /// Add a row's error `e` in `[0, 1]` at weight `w > 0` (squared-weight
-    /// sum `w2`); `true` while the error stands risen.
-    pub(crate) fn add(&mut self, e: f64, w: f64, w2: f64, ln_inv_delta: f64) -> bool {
+    /// sum `w2`), one of at most `rows` this watch has summed; `true` while
+    /// the error stands risen.
+    pub(crate) fn add(&mut self, e: f64, w: f64, w2: f64, ln_inv_delta: f64, rows: u64) -> bool {
         self.a.w += w;
         self.a.w2 += w2;
         self.a.s += w * e;
@@ -250,10 +304,13 @@ impl ErrorRise {
         }
         let half = 0.5 * ln_inv_delta;
         let eps = |x: ErrSums| (half / x.n()).sqrt();
+        // A tie moves the cut to now, read within its rounding.
+        let slack = (2.0 * rows as f64 + 5.0) * f64::EPSILON;
         // The fall side: a new highest lower bound, or the rows after the
         // old one fallen below it by the bound, which forgets the rows up
         // to it (and the rise's earlier part with them, as far as it went).
-        if self.q.is_empty() || self.a.mean() - eps(self.a) >= self.q.mean() - eps(self.q) {
+        let (mean, e) = (self.a.mean(), eps(self.a));
+        if self.q.is_empty() || mean - e >= self.q.mean() - eps(self.q) - slack * (mean + e) {
             self.q = self.a;
         } else if parted(self.q, self.a.minus(self.q), half, false) {
             self.p = if self.p.w >= self.q.w {
@@ -265,7 +322,8 @@ impl ErrorRise {
             self.q = ErrSums::default();
         }
         // The rise side.
-        if self.p.is_empty() || self.a.mean() + eps(self.a) <= self.p.mean() + eps(self.p) {
+        let (mean, e) = (self.a.mean(), eps(self.a));
+        if self.p.is_empty() || mean + e <= self.p.mean() + eps(self.p) + slack * (mean + e) {
             self.p = self.a;
             return false;
         }
@@ -355,9 +413,15 @@ impl AltRace {
     /// Whether the alternate leads its race: right on more than half the
     /// discordant weight so far. The read follows a leader; it needs no
     /// significance, since it is taken again on every row and moves nothing.
+    ///
+    /// Half the weight is a tie, which leads nothing: at rows of one weight,
+    /// half the rows won. `W` and `wins` are sums of at most `looks` weights,
+    /// so at a tie `wins - W / 2` is computed within `(looks + 1) u W` of 0.
+    /// At weights of 1 the least lead is half a row and this is
+    /// `wins > W / 2`, up to `2^26` discordant rows.
     #[inline]
     pub(crate) fn leads(&self) -> bool {
-        self.w > 0.0 && self.wins > 0.5 * self.w
+        self.wins - 0.5 * self.w > (self.looks + 1.0) * (0.5 * f64::EPSILON) * self.w
     }
 
     /// Every sum finite and at least 0, the wins within the weight.

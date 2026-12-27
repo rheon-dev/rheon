@@ -117,16 +117,24 @@ pub const LEAF_QUANTILE_DEFAULT_RELATIVE_ACCURACY: f64 = 0.02;
 const RAW_GRAD_CLIP: f64 = 1e12;
 
 /// Packed base bytes of a [`PerceptronLeaf`] with standardization enabled
-/// (`w_sum`, `bias`, `y_mean`, `y_s`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const PERCEPTRON_STD_HEADER_BYTES: u64 = 88;
+/// (`w_sum`, `bias`, `y_mean`, `y_s`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_STD_HEADER_BYTES: u64 = 80;
 
 /// Packed base bytes of an unstandardized [`PerceptronLeaf`]
-/// (`w_sum`, `bias`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const PERCEPTRON_RAW_HEADER_BYTES: u64 = 72;
+/// (`w_sum`, `bias`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_RAW_HEADER_BYTES: u64 = 64;
 
 /// Packed base bytes of a [`RidgeLeaf`]
-/// (`w_sum`, `y_mean`, `intercept`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const RIDGE_HEADER_BYTES: u64 = 80;
+/// (`w_sum`, `y_mean`, `intercept`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const RIDGE_HEADER_BYTES: u64 = 72;
+
+/// Packed bytes of a leaf's mean row weight (`own_size`), which a node array
+/// writes for every leaf once one leaf's is not 1, and for none until then
+/// ([`columns`]). No cap counts it where it is written: a count that read the
+/// unit of the weights would put other leaves to sleep in another unit.
+/// `HoeffdingTreeRegressor` never counts it, as before its leaves kept one;
+/// the others reserve it for every leaf ([`LeafLinearCfg::most_leaf_bytes`]).
+const OWN_SIZE_BYTES: u64 = 8;
 
 /// Packed base bytes of a [`LeafQuantiles`] sketch header.
 const LEAF_QUANTILE_HEADER_BYTES: u64 = 64;
@@ -289,7 +297,14 @@ impl LeafLinearCfg {
         no.finish()
     }
 
-    /// Packed byte footprint of one [`LeafLinear`] for `n_features` features.
+    /// Packed byte footprint of one [`LeafLinear`] for `n_features` features
+    /// that keeps its rows' mean weight beside its fit: the most a leaf takes.
+    pub fn most_leaf_bytes(&self, n_features: usize) -> u64 {
+        self.leaf_bytes(n_features).saturating_add(OWN_SIZE_BYTES)
+    }
+
+    /// Packed byte footprint of one [`LeafLinear`] for `n_features` features
+    /// less its rows' mean weight ([`OWN_SIZE_BYTES`]).
     pub fn leaf_bytes(&self, n_features: usize) -> u64 {
         let k = n_features as u64;
         match self.kind {

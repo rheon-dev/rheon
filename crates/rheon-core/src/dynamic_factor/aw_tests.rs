@@ -18,7 +18,7 @@ fn given() -> DynamicFactorParams {
 fn cfg(n: usize, r: usize, p: usize, intercept: bool) -> DynamicFactorCfg {
     DynamicFactorCfg {
         n_targets: n,
-        factors: r,
+        n_factors: r,
         factor_order: p,
         fit_intercept: intercept,
         params: None,
