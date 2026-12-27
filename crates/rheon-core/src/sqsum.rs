@@ -281,9 +281,15 @@ pub(crate) fn pair_keeps_digit(q: f64, bound: f64) -> bool {
 /// the square of the least normal double.
 const MIN_DECAYED_SCALE: i64 = -1022;
 
-/// `Q`, a double: 0 where it is below the doubles.
+/// `Q`, a double: 0 where it is below the doubles. A sum at its own scale 0,
+/// every ordinary one, is itself and calls nothing.
+#[inline]
 pub(crate) fn value(q: f64, s: i32) -> f64 {
-    ldexp(q, 2 * i64::from(s))
+    if s == 0 {
+        q
+    } else {
+        ldexp(q, 2 * i64::from(s))
+    }
 }
 
 /// Kish's count `W² / Q` from `W` and the sum in parts; `None` where the
