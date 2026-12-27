@@ -203,7 +203,7 @@ impl ModelKind {
             ModelKind::Bocpd { hazard_col, .. } => hazard_col.as_deref(),
             ModelKind::Hmm {
                 exog_tvtp,
-                target: None,
+                targets: None,
                 ..
             } => exog_tvtp.as_deref(),
             _ => None,

@@ -1419,7 +1419,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         covariance_prior,
         covariance_weight,
         init_metric,
-        target,
+        targets,
         order,
         switching_trend,
         switching_exog,
@@ -1499,7 +1499,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
     }
     // A target makes the regimes a regression's: the Gaussian state's
     // settings are refused beside it, and the regression's without it.
-    if target.is_some() {
+    if targets.is_some() {
         for (param, given) in [
             ("covariance_type", covariance_type.is_some()),
             ("means", means.is_some()),
@@ -1510,7 +1510,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
             if given {
                 no.refuse(format!(
                     "hmm: {param} is a Gaussian state's setting, and a model with a target has \
-                     regimes of a regression instead. Leave {param} out, or leave the target out."
+                     regimes of a regression instead. Leave {param} out, or leave targets out."
                 ));
             }
         }
@@ -1518,7 +1518,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
             no.refuse(
                 "hmm: init_metric does not apply with a target: the regimes of a regression \
                  start from fits of the target, not from distances between rows of features. \
-                 Leave init_metric out, or leave the target out.",
+                 Leave init_metric out, or leave targets out.",
             );
         }
         if (warm_rows.is_some() || warm_span.is_some()) && coefs.is_some() {
@@ -1546,7 +1546,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
             }
         }
     }
-    let switching = target.as_ref().map(|_| {
+    let switching = targets.as_ref().map(|_| {
         let order = order.unwrap_or(0);
         let mut flags = Vec::new();
         if spec.fit_intercept {

@@ -883,7 +883,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "hmm_switching",
-        r#"{"type": "hmm", "n_components": 2, "precision_prior": 0.1, "target": "y", "order": 2, "switching_variance": true, "warm_rows": 30}"#,
+        r#"{"type": "hmm", "n_components": 2, "precision_prior": 0.1, "targets": ["y"], "order": 2, "switching_variance": true, "warm_rows": 30}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),

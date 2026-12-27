@@ -1595,12 +1595,12 @@ pub enum ModelKind {
         /// spread over those rows.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         init_metric: Option<String>,
-        /// A column regressed within each regime: the model is then a
-        /// Markov-switching regression (PLAN 806), `targets` is `[target]`
-        /// (and `exog_tvtp` after it), and the regressors are the intercept
+        /// The one column regressed within each regime: the model is then a
+        /// Markov-switching regression (PLAN 806), the spec's `targets` are
+        /// it (and `exog_tvtp` after it), and the regressors are the intercept
         /// (`fit_intercept`), the features and `order` lags of the target.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        target: Option<String>,
+        targets: Option<Vec<String>>,
         /// Lags of the target among the regressors (default 0).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         order: Option<usize>,
@@ -3339,12 +3339,12 @@ impl Spec {
         }
         if self.targets.is_empty()
             && let ModelKind::Hmm {
-                target: Some(t),
+                targets: Some(t),
                 exog_tvtp,
                 ..
             } = &self.model
         {
-            let mut cols = vec![t.clone()];
+            let mut cols = t.clone();
             cols.extend(exog_tvtp.iter().cloned());
             self.targets = cols.into();
         }
@@ -3734,7 +3734,9 @@ impl Spec {
             // here means either a model that needs targets, or one that would
             // have had them filled but names no features either.
             columns_missing = true;
-            no.refuse(if self.model.is_unsupervised() {
+            no.refuse(if let Some(why) = self.hmm_not_one_target() {
+                why
+            } else if self.model.is_unsupervised() {
                 format!(
                     "spec {name:?}: features must name at least one column, but it is empty: {} \
                      learns from no target, and fills its targets from its first feature. Name \
@@ -4108,7 +4110,7 @@ impl Spec {
                 | ModelKind::VectorAr(_)
                 | ModelKind::Sarima { .. }
                 | ModelKind::Hmm {
-                    target: Some(_),
+                    targets: Some(_),
                     ..
                 }
         ) {

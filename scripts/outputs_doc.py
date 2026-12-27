@@ -777,7 +777,7 @@ MEANING_BY_MODEL: dict[tuple[str, str], str] = {
         "statsmodels' `OrderedModel` order"
     ),
     ("hmm", "pred_<t>"): (
-        "with a `target`, the prediction for `<t>` before this row: each regime's regression "
+        "with `targets`, the prediction for `<t>` before this row: each regime's regression "
         "mean, weighted by `predicted_state<j>`"
     ),
     ("tdigest", "q<level>_<t>"): (
@@ -1028,7 +1028,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
     "bandit": ('policy="epsilon_greedy"', {"policy": "epsilon_greedy"}),
     "vector_ar": ('lags=2, select="bic"', {"lags": 2, "select": "bic"}),
     "holt": ("forecast_spans=[5.0]", {"forecast_spans": [5.0]}),
-    "hmm": ('target="y", smooth_lag=5', {"target": "y", "smooth_lag": 5}),
+    "hmm": ('targets=["y"], smooth_lag=5', {"targets": ["y"], "smooth_lag": 5}),
     "dynamic_factor": ("smooth_lag=5", {"smooth_lag": 5}),
 }
 

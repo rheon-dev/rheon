@@ -57,7 +57,7 @@ BESIDE: dict[str, list[dict[str, object]]] = {
     "ewridge": [{"coef_prior": "prior", "prior_weight": 5.0}],
     "glm": [{"alpha": 0.5}],
     "hmm": [
-        {"target": "y"},
+        {"targets": ["y"]},
         {
             "means": [-1.0, 0.0, 1.0, 0.0],
             "covs": [1.0, 0.0, 0.0, 1.0] * 2,

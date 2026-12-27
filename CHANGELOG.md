@@ -1953,8 +1953,8 @@ The entries hold the rest, each with the fields it moves.
   not it tells them apart. `"spread"` divides each by its weighted standard
   deviation over those rows, and one that is constant there counts for
   nothing. The regimes' means and covariances are the raw rows' either way.
-  Refused with `means` and `covs`, where nothing is seeded, and with a
-  `target`, whose regimes start from fits of it.
+  Refused with `means` and `covs`, where nothing is seeded, and with
+  `targets`, whose regimes start from fits of it.
   - Neither is better on every stream. Two regimes 3 standard deviations
     apart in one feature were tried beside others that tell nothing, on 16
     streams of 8,000 rows a kind at the default warm-up. The figures are the
@@ -1978,7 +1978,7 @@ The entries hold the rest, each with the fields it moves.
     or 13 beside another optional setting, and none once the group has started.
 
 - **`hmm` takes a target: Markov-switching regression and autoregression
-  (PLAN 806).** `rp.spec.hmm(..., target="y")` regresses `y` within each
+  (PLAN 806).** `rp.spec.hmm(..., targets=["y"])` regresses `y` within each
   of `n_components` regimes on an intercept (`fit_intercept`), the
   `features` and `order` lags of `y`, each regime with its own coefficients
   and, under `switching_variance=True`, its own variance;
@@ -2966,8 +2966,8 @@ The entries hold the rest, each with the fields it moves.
   0.26 to 0.29. On skewed or strongly persistent rows both miss it, the larger
   by less: 0.29 against 0.37 on lognormal rows.
 
-- **`hmm` refuses a `covariance_prior` beside a `target` when it has no
-  features** (PLAN 1044; a `target` is new since 2.2.0). The refusal was
+- **`hmm` refuses a `covariance_prior` beside `targets` when it has no
+  features** (PLAN 1044; `targets` is new since 2.2.0). The refusal was
   written, but the check of the prior's size went on, divided by the number of
   features and crashed.
 

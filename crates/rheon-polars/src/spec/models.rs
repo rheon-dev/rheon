@@ -4,6 +4,28 @@
 use super::*;
 
 impl Spec {
+    /// Why an `hmm`'s `targets` do not name its one target, where they are
+    /// given and do not.
+    pub(super) fn hmm_not_one_target(&self) -> Option<String> {
+        let ModelKind::Hmm {
+            targets: Some(ys), ..
+        } = &self.model
+        else {
+            return None;
+        };
+        let held = match ys.len() {
+            0 => "is empty".to_string(),
+            1 => return None,
+            n => format!("lists {n}"),
+        };
+        Some(format!(
+            "spec {:?}: hmm takes one target, the column its regimes regress, but targets {held}. \
+             Name one column in targets, or leave targets out for the regimes of the features \
+             alone.",
+            self.name
+        ))
+    }
+
     /// Every problem in the model's own settings, added to `no`.
     /// Refuses a delay of any of the three kinds (`embargo`, `label_clock`,
     /// a formula target) on a model whose prediction reads `lags`: a row
@@ -2028,7 +2050,7 @@ impl Spec {
             ModelKind::Hmm {
                 k,
                 exog_tvtp,
-                target,
+                targets,
                 ..
             } => {
                 // `k` sizes the transition matrix and the states before the
@@ -2038,7 +2060,7 @@ impl Spec {
                 // `k` stops the model's checks here.
                 let k_ok = no.take(rheon_core::Hmm::check_k(*k));
                 // As `bocpd`'s `hazard_col` (review 2026-09-12, C20).
-                if let Some(y) = target {
+                if let Some([y]) = targets.as_deref() {
                     let mut want = vec![crate::targets::TargetDef::plain(y.clone())];
                     want.extend(
                         exog_tvtp
@@ -2050,17 +2072,20 @@ impl Spec {
                             .chain(exog_tvtp.as_deref())
                             .collect();
                         no.refuse(format!(
-                            "spec {:?}: hmm regresses target {y:?}{} as its targets, but targets \
-                             is {:?}. Set targets to {cols:?}.",
+                            "spec {:?}: hmm regresses its one target, {y:?}{}, so the spec's own \
+                             targets are {cols:?}, but they are given as {:?}. Leave them out, or \
+                             set them to {cols:?}.",
                             self.name,
                             if exog_tvtp.is_some() {
-                                " and reads exog_tvtp after it"
+                                ", and reads exog_tvtp after it"
                             } else {
                                 ""
                             },
                             self.targets.as_slice()
                         ));
                     }
+                } else if let Some(why) = self.hmm_not_one_target() {
+                    no.refuse(why);
                 } else if let Some(z) = exog_tvtp
                     && self.targets.defs() != [crate::targets::TargetDef::plain(z.clone())]
                 {

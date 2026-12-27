@@ -304,7 +304,7 @@ fn a_parameter_its_mode_does_not_read_is_refused() {
     accepted(&hmm(given));
     // The metric the seeding parts the rows in: two words, and neither where
     // no rows are parted.
-    let target = r#", "target": "y""#;
+    let target = r#", "targets": ["y"]"#;
     for word in ["raw", "spread"] {
         let metric = format!(r#", "init_metric": "{word}""#);
         accepted(&hmm(&metric));
@@ -317,6 +317,34 @@ fn a_parameter_its_mode_does_not_read_is_refused() {
         );
     }
     accepted(&hmm(target));
+    // One target: none and two are refused, from the model's own list.
+    for (given, held) in [("[]", "is empty"), (r#"["y", "z"]"#, "lists 2")] {
+        refused(
+            &hmm(&format!(r#", "targets": {given}"#)),
+            &[
+                "hmm takes one target, the column its regimes regress",
+                &format!("but targets {held}. Name one column in targets"),
+            ],
+        );
+    }
+    // The spec's own list, where it is given, is the target and then the
+    // column the transitions read.
+    let tvtp = r#", "targets": ["y"], "exog_tvtp": "z",
+        "tvtp_coef": [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 1.0, 0.0]]"#;
+    let with = |own: &str| {
+        format!(
+            r#"{}, "targets": {own}}}"#,
+            hmm(tvtp).trim_end().strip_suffix('}').unwrap()
+        )
+    };
+    accepted(&hmm(tvtp));
+    accepted(&with(r#"["y", "z"]"#));
+    refused(
+        &with(r#"["z", "y"]"#),
+        &[
+            r#"regresses its one target, "y", and reads exog_tvtp after it, so the spec's own targets are ["y", "z"]"#,
+        ],
+    );
     refused(
         &hmm(r#", "init_metric": "scale""#),
         &[r#"init_metric must be "raw" or "spread", but it is "scale""#],

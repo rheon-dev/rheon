@@ -1,4 +1,4 @@
-"""``hmm`` with a ``target``: a Markov-switching regression (PLAN 806).
+"""``hmm`` with ``targets``: a Markov-switching regression (PLAN 806).
 
 The oracle is statsmodels' ``MarkovRegression``:
 
@@ -132,7 +132,7 @@ def filter_errors(seed: int, case: tuple) -> tuple[float, float, float]:
     coefs, variances = given_params(sim, sw_exog, sw_var)
     spec = rp.spec.hmm(
         "h",
-        target="y",
+        targets=["y"],
         features=features(sim),
         n_components=k,
         precision_prior=1e-2,
@@ -207,7 +207,7 @@ def tvtp_errors(seed: int, k: int) -> tuple[float, float, float]:
     coefs, variances = given_params(sim, True, True)
     spec = rp.spec.hmm(
         "h",
-        target="y",
+        targets=["y"],
         features=["x0"],
         n_components=k,
         precision_prior=1e-2,
@@ -266,7 +266,7 @@ def test_the_prediction_is_the_regime_weighted_mean():
     coefs, variances = given_params(sim, True, True)
     spec = rp.spec.hmm(
         "h",
-        target="y",
+        targets=["y"],
         features=["x0"],
         n_components=2,
         precision_prior=1e-2,
@@ -296,7 +296,7 @@ def fit_spec(warm_rows: int, **kw: Any) -> dict[str, Any]:
         **kw,
     }
     return rp.spec.hmm(
-        "h", target="y", features=["x0"], n_components=2, warm_rows=warm_rows, **settings
+        "h", targets=["y"], features=["x0"], n_components=2, warm_rows=warm_rows, **settings
     )
 
 
@@ -374,7 +374,7 @@ def test_each_regimes_fit_is_scikit_learns_ridge(shift, scale, ridge):
     given = np.c_[level - shift * prior.sum(axis=1), prior / scale]
     spec = rp.spec.hmm(
         "h",
-        target="y",
+        targets=["y"],
         features=["x0", "x1"],
         n_components=2,
         precision_prior=ridge,
@@ -461,14 +461,19 @@ def test_rows_of_weight_zero_are_predicted_and_teach_nothing():
 
 
 def test_settings_that_do_not_fit_are_refused():
-    with pytest.raises(TypeError, match="takes no targets"):
-        rp.spec.hmm(
-            "h", target="y", targets=["y"], features=["x"], n_components=2, precision_prior=1.0
-        )
+    fit = {"features": ["x"], "n_components": 2, "precision_prior": 1.0}
+    for targets, held in [([], "is empty"), (["y", "z"], "lists 2")]:
+        with pytest.raises(ValueError, match=f"hmm takes one target, .* but targets {held}"):
+            rp.ModelBank([rp.spec.hmm("h", targets=targets, **fit)])
+    with pytest.raises(TypeError, match="targets must be a list of strs"):
+        rp.spec.hmm("h", targets="y", **fit)
+    # The parameter is `targets` alone, as every model's.
+    with pytest.raises(TypeError, match='takes no parameter "target"'):
+        rp.spec.hmm("h", target="y", **fit)
     with pytest.raises(ValueError, match="covariance_type"):
         rp.spec.hmm(
             "h",
-            target="y",
+            targets=["y"],
             features=["x"],
             n_components=2,
             precision_prior=1.0,

@@ -67,6 +67,33 @@ fn a_dynamic_factors_factors_is_an_unknown_key() {
     }
 }
 
+/// `hmm` names the column its regimes regress in `targets`, a list of one, as
+/// the other models name theirs: `target` is an unknown key like any other,
+/// from JSON and from TOML, with no word of a rename.
+#[test]
+fn an_hmms_target_is_an_unknown_key() {
+    let json = serde_json::from_str::<super::Spec>(
+        r#"{"name": "m", "model": {"type": "hmm", "n_components": 2, "precision_prior": 0.1,
+                "target": "y"}, "features": ["x"]}"#,
+    )
+    .unwrap_err()
+    .to_string();
+    let toml = toml::from_str::<super::Spec>(
+        "name = \"m\"\nfeatures = [\"x\"]\n[model]\ntype = \"hmm\"\n\
+         n_components = 2\nprecision_prior = 0.1\ntarget = \"y\"\n",
+    )
+    .unwrap_err()
+    .to_string();
+    for msg in [json, toml].map(|m| super::name_renamed(&m)) {
+        assert!(
+            msg.contains("unknown field `target`")
+                && msg.contains("`targets`")
+                && !msg.contains("renamed"),
+            "{msg}"
+        );
+    }
+}
+
 /// Task 544: a window given to a `tdigest` is refused naming the
 /// `ddsketch` spec, from JSON and from TOML; the same unknown key on another model
 /// is told nothing of it.

@@ -24,7 +24,7 @@ for guided examples.
     target (``ew_cov``, ``ewm_moments``, ``kmeans``, ``gmm``, ``micro``,
     ``pca``, ``deco``, ``bocpd``, ``corrchange``, ``hmm``, ``rcov``,
     ``half_space_trees``, and ``random_cut_forest``) takes ``features`` alone
-    (``hmm`` also accepts an optional ``target`` for Markov-switching
+    (``hmm`` also accepts one name in ``targets`` for Markov-switching
     regression). ``bandit`` takes ``features``, ``reward``, and ``arm``;
     classifiers (``ew_class``, ``hoeffding_tree_classifier``,
     ``amf_classifier``, ``hat_classifier``, ``sgt_classifier``,

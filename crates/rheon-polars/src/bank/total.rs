@@ -127,12 +127,12 @@ fn analytic_large_model_bytes(spec: &Spec) -> Option<u64> {
             k,
             smooth_lag,
             exog_tvtp,
-            target,
+            targets,
             order,
             learn,
             ..
         } => {
-            let chain = if target.is_some() {
+            let chain = if targets.is_some() {
                 let order = order.unwrap_or(0);
                 let m = usize::from(spec.fit_intercept) + spec.k() + order;
                 let learn = learn.unwrap_or(true);

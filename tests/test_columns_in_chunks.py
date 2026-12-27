@@ -98,7 +98,7 @@ def _formula(e: pl.Expr) -> dict[str, Any]:
 
 def _hmm(**kw: Any) -> dict[str, Any]:
     return rp.spec.hmm(
-        "m", target="z", n_components=2, precision_prior=1e-2, warm_rows=40, **LINEAR, **kw
+        "m", targets=["z"], n_components=2, precision_prior=1e-2, warm_rows=40, **LINEAR, **kw
     )
 
 

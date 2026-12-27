@@ -3125,7 +3125,7 @@ CASES: list[Case] = [
         {
             **STREAM,
             "features": ["x1", "x2"],
-            "target": "y",
+            "targets": ["y"],
             "n_components": 2,
             "precision_prior": 0.1,
             "warm_rows": 40,
@@ -3142,7 +3142,7 @@ CASES: list[Case] = [
         {
             **STREAM2,
             "features": ["x1"],
-            "target": "y",
+            "targets": ["y"],
             "n_components": 2,
             "precision_prior": 0.1,
             "learn": False,

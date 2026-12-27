@@ -672,7 +672,7 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
             .flat_map(|(f, &n)| (0..n).map(move |c| format!("{f}={c}")))
             .collect()
     } else if let crate::ModelKind::Hmm {
-        target: Some(_),
+        targets: Some(_),
         order,
         ..
     } = &spec.model
@@ -1649,15 +1649,15 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
     // hmm's state is hidden: per instance, the filtered and predicted
     // posteriors, the state, the row's log-likelihood, `n_eff` and the
     // state means as `coef`.
-    if let crate::ModelKind::Hmm { k, target, .. } = &spec.model {
+    if let crate::ModelKind::Hmm { k, targets, .. } = &spec.model {
         let smoothed = spec.has_smoother();
         let list = spec.smoothed_is_list();
-        let labels = rheon_core::Hmm::labels_full(*k, smoothed, target.is_some());
+        let labels = rheon_core::Hmm::labels_full(*k, smoothed, targets.is_some());
         // Flat slots per instance in `pred`: `2*k + 2` (and `pred` under a
         // target) when smoothed states live in `smoothed_state_list`,
         // matching `SpecDerived::per_model`.
         let flat_slots = if list {
-            rheon_core::Hmm::n_outputs_full(*k, false, target.is_some())
+            rheon_core::Hmm::n_outputs_full(*k, false, targets.is_some())
         } else {
             labels.len()
         };
