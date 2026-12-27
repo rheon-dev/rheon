@@ -2162,11 +2162,8 @@ The entries hold the rest, each with the fields it moves.
   forecast slots. With `forecast_spans` and two or more targets, 2.2.0 took the
   residual of every target after the first against the first target's value, so
   all that is read from it was wrong for those targets: `resid`, `sigma`, the
-  z-score, intervals and their coverage, metrics and autocorrelation. A bank
-  saved by 2.2.0 and loaded keeps the spreads it learned that way, and they fade
-  at the half-life: in one stream `sigma` read 40.2 at the load where 3.3 is
-  right, 9.6 after five half-lives and about right after eleven. Moves:
-  `kalman.forecast_*`, `kalman.dfbetas`, `holt.resid_*`, `holt.sigma_*`,
+  z-score, intervals and their coverage, metrics and autocorrelation.
+  Moves: `kalman.forecast_*`, `kalman.dfbetas`, `holt.resid_*`, `holt.sigma_*`,
   `holt.zscore_*`, `holt.lo_*`, `holt.hi_*`, `holt.coverage_*`,
   `holt.conformal_p_*`, `holt.ic_*`, `holt.r2_*`, `holt.hit_rate_*`,
   `holt.autocorr_*`, `holt.drift_*`, `holt.calibration_*`, `holt.skew_*`,
@@ -2175,6 +2172,20 @@ The entries hold the rest, each with the fields it moves.
   `kalman.conformal_p_*`, `kalman.ic_*`, `kalman.r2_*`, `kalman.hit_rate_*`,
   `kalman.autocorr_*`, `kalman.drift_*`, `kalman.calibration_*`,
   `kalman.skew_*`, `kalman.kurtosis_*`, `kalman.jarque_bera_*`.
+- **A saved bank's wrong residual diagnostics start over (`holt`, `kalman`):**
+  2.1.0 and 2.2.0 read the residuals of every target after the first against
+  the first target's value where `forecast_spans` was set. A bank they saved
+  so loads with everything learned from those residuals started over, for
+  those targets alone: `sigma`, z-scores, intervals and their coverage,
+  p-values, metrics, quantiles, autocorrelation, drift detectors, selection
+  scores and the residual checks are null after the load until they have rows
+  of their own, as in a new bank. So are `selected`, `pred_*__selected` and
+  `pred_*__averaged`, which rank a grid by them. In one stream `sigma` read
+  41.4 at the load where 3.6 is right; it is now null on the first row, 2.8 on
+  the fifth (3.4 is right) and 3.3 on the fiftieth (3.3). The fit, the
+  predictions and the first target's diagnostics go on. A fit that
+  `drift_action="reset"` restarted on a wrong residual is not mended, nor is a
+  `seqtest` that compared such a spec: refit those from their input.
 
 - **Feature-time k-NN windowing and monotone clock frontier under `label_clock`
   (`knn_regressor`, `knn_classifier`, `krls`):** Row-counted k-NN windows
