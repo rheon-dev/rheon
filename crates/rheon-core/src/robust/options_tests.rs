@@ -538,6 +538,46 @@ fn the_emitted_scale_is_the_cuts_and_reads_no_row_its_own() {
     }
 }
 
+/// Stepped into a kept `Step`, the scales go into the vector the row before
+/// left there, so the bank allocates none a row. What that vector held, and
+/// its length, leave no mark: a fresh `Step` reads the same scales, one that
+/// brings another number of targets' included.
+#[test]
+fn the_emitted_scale_goes_into_the_vector_the_step_brings() {
+    let cfg = RobustCfg {
+        emit_scale: true,
+        refit_rows: 0,
+        ..huber(3, 2)
+    };
+    let mut m = Robust::new(cfg).unwrap();
+    let mut s = 31u64;
+    let mut kept = Step::default();
+    for i in 0..200 {
+        let (x, y, d, w) = row(i, &mut s);
+        let fresh = scales(&m.clone().step(&x, &y, d, w));
+        let bits = |v: &[f64]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        for held in [vec![], vec![7.0; 5]] {
+            let mut brought = Step {
+                extra: Some(crate::Extra::Huber { scale: held }),
+                ..Step::default()
+            };
+            m.clone().step_row_into(&x, &y, d, w, &mut brought);
+            assert_eq!(bits(&scales(&brought)), bits(&fresh), "row {i}");
+        }
+        let at = |step: &Step| match &step.extra {
+            Some(crate::Extra::Huber { scale }) => Some(scale.as_ptr()),
+            _ => None,
+        };
+        let before = at(&kept);
+        m.step_row_into(&x, &y, d, w, &mut kept);
+        assert_eq!(bits(&scales(&kept)), bits(&fresh), "row {i}");
+        assert_eq!(before.is_some(), i > 0);
+        if i > 0 {
+            assert_eq!(at(&kept), before, "row {i}: another vector");
+        }
+    }
+}
+
 #[test]
 fn the_emitted_scale_is_refused_on_a_quantile_fit() {
     let e = Robust::new(RobustCfg {
