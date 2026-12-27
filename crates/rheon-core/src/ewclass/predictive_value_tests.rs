@@ -103,3 +103,98 @@ fn a_class_like_the_pool_has_an_unbiased_scale_at_any_size() {
     let finite = |nu: f64| nu > 2.0;
     assert!(finite(prior_rows(1)) && !finite(prior_rows(1) - 1.0));
 }
+
+/// A class's blend formed packed and factorized with its ridge is the factor
+/// of the same blend laid out as a square, `own * v + prior * p` below and on
+/// the diagonal and the ridge added to the diagonal after, to the bit: `L`,
+/// its attempts, its jitter and `ln det`. On ordinary matrices, near-singular
+/// ones (a repeated feature, rows fewer than features), rank one and all
+/// zeros, negative zeros included, from one feature to 20.
+#[test]
+fn a_blend_factorized_packed_is_the_factor_of_its_square() {
+    let row_at = crate::ewcov::row_at;
+    let mut s = 0x51u64;
+    let mut draw = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+    };
+    let mut work = FactorWork::default();
+    let (mut jittered, mut plain) = (0, 0);
+    for k in [1, 2, 4, 7, 20] {
+        // The lower triangle, packed, of the Gram of `n` rows of which the
+        // last feature repeats the first one, moved by `apart`.
+        let mut gram = |n: usize, apart: Option<f64>| {
+            let mut x: Vec<Vec<f64>> = (0..n).map(|_| (0..k).map(|_| draw()).collect()).collect();
+            if let Some(apart) = apart
+                && k > 1
+            {
+                for r in &mut x {
+                    r[k - 1] = r[0] + apart * draw();
+                }
+            }
+            let mut c = Vec::with_capacity(row_at(k));
+            for i in 0..k {
+                for j in 0..=i {
+                    c.push(x.iter().map(|r| r[i] * r[j]).sum::<f64>());
+                }
+            }
+            c
+        };
+        let kinds = [
+            gram(3 * k + 2, None),
+            gram(3 * k + 2, Some(1e-7)),
+            gram(3 * k + 2, Some(0.0)),
+            gram(k / 2, None),
+            gram(1, None),
+            vec![0.0; row_at(k)],
+            vec![-0.0; row_at(k)],
+        ];
+        for (which, class) in kinds.iter().enumerate() {
+            for prior_from in [&kinds[0], &kinds[3]] {
+                for (own, prior) in [(0.75, 0.25), (1.0, 0.0), (0.3, 0.7)] {
+                    for ridge in [0.0, 1e-3] {
+                        let mut square = vec![0.0; k * k];
+                        for i in 0..k {
+                            for j in 0..=i {
+                                let at = row_at(i) + j;
+                                square[i * k + j] = own * class[at] + prior * prior_from[at];
+                            }
+                            square[i * k + i] += ridge;
+                        }
+                        let mut packed = vec![f64::NAN; 3];
+                        blend_into(own, class, prior, prior_from, &mut packed);
+                        let want = SpdFactor::of(&square, k);
+                        let got = work.factor_ridged(&packed, ridge, k);
+                        let bits = |f: &Option<SpdFactor>| {
+                            f.as_ref().map(|f| {
+                                (
+                                    rmp_serde::to_vec_named(f).unwrap(),
+                                    f.attempts(),
+                                    f.jitter().to_bits(),
+                                    f.log_det().to_bits(),
+                                )
+                            })
+                        };
+                        assert_eq!(
+                            bits(&got),
+                            bits(&want),
+                            "k {k}, kind {which}, {own} {ridge}"
+                        );
+                        match &got {
+                            Some(f) if f.attempts() > 0 => jittered += 1,
+                            Some(_) => plain += 1,
+                            None => {}
+                        }
+                        if let Some(f) = got {
+                            work.give(f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Both ways through the ladder were taken.
+    assert!(jittered > 20 && plain > 100, "{jittered} {plain}");
+}
