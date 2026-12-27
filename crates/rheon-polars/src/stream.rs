@@ -1389,6 +1389,7 @@ impl Stream {
         let fcast = spec.forecast_slots();
         if before_76 && fcast != 0 {
             restore_slots::trim_pre76_forecast_slots(&mut p, fresh, n_slots, fcast);
+            restore_slots::restart_later_targets(&mut p, fresh, spec, n_slots);
         }
         // The decay time per instance, which every file this build loads
         // keeps: one of the wrong length is damage, refused as the held-rows

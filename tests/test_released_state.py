@@ -3428,3 +3428,101 @@ def test_a_state_2_2_0_saved_and_refused_loads_and_goes_on(stream, tmp_path):
             a = theirs.to_numpy()
             b = out["m"].struct.field(name).to_numpy()[-then.height :]
             np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-12, err_msg=f"{cut} {name}")
+
+
+#: What a release runs under its own interpreter for the test below: each
+#: spec's bank fed the first half and saved.
+_SAVE_MISREAD_SCRIPT = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+specs, df = json.loads(sys.argv[1]), pl.read_parquet(sys.argv[2])
+for name, spec in specs.items():
+    bank = rp.ModelBank([spec])
+    bank.fit_predict(df)
+    bank.save(f"{sys.argv[3]}/{name}.state")
+"""
+
+
+@pytest.mark.parametrize("kind", ["holt", "kalman"])
+@pytest.mark.parametrize("version", ["2.1.0", "2.2.0"])
+def test_a_later_targets_diagnostics_start_over_where_a_release_misread_it(kind, version, tmp_path):
+    """2.1.0 and 2.2.0 took the residuals of a multi-target ``holt`` or
+    ``kalman`` with ``forecast_spans`` against the first target's value (rule
+    5's hundred-and-seventeenth exception). Such a file loads with the later
+    target's diagnostics starting over: its ``sigma`` and ``mae`` are those of
+    the rows after the load, by their definitions. The release read the same
+    spec without ``forecast_spans`` right, and its file goes on with all it
+    learned: every prediction and every field of the first target are that
+    file's, to the bit."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    rng = np.random.default_rng(3)
+    n, half, h = 600, 300, 40.0
+    x, level = rng.normal(size=n), np.cumsum(rng.normal(size=n) * 0.2)
+    df = pl.DataFrame(
+        {
+            "t": np.cumsum(rng.choice([1, 1, 2, 5], n)).astype(float),
+            "x": x,
+            "y0": level + x,
+            "y1": 50 - 2 * level + 3 * rng.normal(size=n),
+        }
+    )
+    build, own = (
+        (rp.spec.holt, {})
+        if kind == "holt"
+        else (rp.spec.kalman, {"features": ["x"], "coef_half_life": 60.0})
+    )
+    common = {
+        "targets": ["y0", "y1"],
+        "clock": "t",
+        "gap_cap": 1e9,
+        "half_life": h,
+        "emit_sigma": True,
+        "emit_zscore": True,
+        "conformal": 0.9,
+        "emit_autocorr": True,
+        "emit_metrics": ["r2", "mae"],
+    }
+    specs = {
+        "spans": build("m", forecast_spans=[3.0, 9.0], **own, **common),
+        "plain": build("m", **own, **common),
+    }
+    data = tmp_path / "rows.parquet"
+    df.head(half).write_parquet(data)
+    python = str(compare.released_python(version))
+    args = [json.dumps(specs), str(data), str(tmp_path)]
+    subprocess.run([python, "-I", "-c", _SAVE_MISREAD_SCRIPT, *args], check=True)
+
+    rest = df.slice(half)
+    banks = {k: rp.ModelBank.load(tmp_path / f"{k}.state", specs=[s]) for k, s in specs.items()}
+    saved = banks["spans"].save_bytes()
+    got, right = (banks[k].fit_predict(rest)["m"].struct.unnest() for k in ("spans", "plain"))
+    for name in right.columns:
+        if name.endswith("_y0") or name.startswith(("pred_", "resid_")):
+            assert got[name].equals(right[name], null_equal=True), name
+
+    t, r = rest["t"].to_numpy(), got["resid_y1"].to_numpy()
+    np.testing.assert_allclose(r, rest["y1"].to_numpy() - got["pred_y1"].to_numpy(), atol=1e-12)
+    w = np.exp2((t - t[-1]) / h)
+
+    def before(v: np.ndarray) -> np.ndarray:
+        """The weighted mean of the rows before each, from the second on."""
+        return np.cumsum(w * v)[:-1] / np.cumsum(w)[:-1]
+
+    want = {"sigma_y1": np.sqrt(before(r**2)), "mae_y1": before(np.abs(r))}
+    for name, value in want.items():
+        assert got[name][0] is None, name
+        np.testing.assert_allclose(got[name].to_numpy()[1:], value, rtol=1e-9, err_msg=name)
+    # As a fresh bank's: nothing on the row the diagnostics start at.
+    for name in ("zscore_y1", "lo_y1", "hi_y1", "coverage_y1", "autocorr_y1", "r2_y1"):
+        assert got[name][0] is None and got[name].null_count() < got.height, name
+    assert got["sigma_y0"][0] is not None
+
+    # Saved again, the file is this build's: it loads as it is and starts
+    # nothing over.
+    again = rp.ModelBank.load_bytes(saved, specs=[specs["spans"]])
+    assert again.save_bytes() == saved
+    assert again.fit_predict(rest)["m"].struct.unnest().equals(got, null_equal=True)
+    bank = rp.ModelBank.load_bytes(banks["spans"].save_bytes(), specs=[specs["spans"]])
+    assert bank.last_row()["sigma_y1"][0] is not None

@@ -2146,6 +2146,20 @@ functions or window operators, outside the `Moves:` grammar.
   noise-gated warmup rows `kalman.forecast_*` is now withheld alongside
   `kalman.pred_*`, and `kalman.dfbetas` no longer emits trailing nulls for
   forecast slots. Moves: `kalman.forecast_*`, `kalman.dfbetas`.
+- **A saved bank's wrong residual diagnostics start over (`holt`, `kalman`):**
+  2.1.0 and 2.2.0 read the residuals of every target after the first against
+  the first target's value where `forecast_spans` was set. A bank they saved
+  so loads with everything learned from those residuals started over, for
+  those targets alone: `sigma`, z-scores, intervals and their coverage,
+  p-values, metrics, quantiles, autocorrelation, drift detectors, selection
+  scores and the residual checks are null after the load until they have rows
+  of their own, as in a new bank. So are `selected`, `pred_*__selected` and
+  `pred_*__averaged`, which rank a grid by them. In one stream `sigma` read
+  41.4 at the load where 3.6 is right; it is now null on the first row, 2.8 on
+  the fifth (3.4 is right) and 3.3 on the fiftieth (3.3). The fit, the predictions and the first
+  target's diagnostics go on. A fit that `drift_action="reset"` restarted on a
+  wrong residual is not mended, nor is a `seqtest` that compared such a spec:
+  refit those from their input.
 
 - **Feature-time k-NN windowing and monotone clock frontier under `label_clock`
   (`knn_regressor`, `knn_classifier`, `krls`):** Row-counted k-NN windows
