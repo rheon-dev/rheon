@@ -8,7 +8,7 @@
 //! as that fixture does, every output to the bit; `weight_sum` and every null
 //! are the frozen continuation's own; and the probabilities part from the
 //! frozen ones by at most the case's bound in [`CASES`], the largest move
-//! measured on macOS arm64 (2026-12-25), rounded up; the class named is the
+//! measured on macOS arm64 (2026-12-27), rounded up; the class named is the
 //! one of the largest probability. `ew_class_window` and
 //! `ew_class_fixed_window` are held by `CUT_AT_READ` as they were, and
 //! `ew_class_priors_reg` and `ew_class_var_smoothing`, scikit-learn's
@@ -17,14 +17,14 @@
 use super::*;
 
 const CASES: &[(&str, f64)] = &[
-    ("ew_class", 0.50),
-    ("ew_class_diag", 0.79),
-    ("ew_class_full_oas", 0.30),
-    ("ew_class_full_oas_diag", 0.33),
+    ("ew_class", 0.65),
+    ("ew_class_diag", 0.72),
+    ("ew_class_full_oas", 0.37),
+    ("ew_class_full_oas_diag", 0.36),
     ("ew_class_tied_lw", 0.25),
     ("ew_class_tied_lw_diag", 0.43),
-    ("ew_class_window_flat", 0.63),
-    ("ew_class_window_flat_diag", 0.16),
+    ("ew_class_window_flat", 0.45),
+    ("ew_class_window_flat_diag", 0.19),
 ];
 
 fn bound(schema: u32, name: &str) -> Option<f64> {

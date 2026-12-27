@@ -18,13 +18,13 @@
 //! shared      M   = Σ_c π_c (C_c + r_c I)    (one factorization scores every class)
 //! diagonal    M_c = diag(v_ci + r_c),  v_ci = C_c[i, i]
 //! prior       δ = N / max(N − Σ_c π_c N/n̂_c, 1),   M_P = Σ_c π_c (δ C_c + r_c I)
-//!             full/diag: h = k + 1 (ν₀ = 2k + 2),  P = (N M_P + h diag M_P) / (N + h)
+//!             full:      h = k + 2 (ν₀ = 2k + 1),  P = (N M_P + h diag M_P) / (N + h)
 //!             shared:    h_t = k + 2 (ν₀ = k + 2), P_t = (N M + h_t diag M) / (N + h_t)
 //!             τ_c = e^u at  n̂_c t_c e^−u − (n̂_c − 1) − 3u = 0,
 //!             t_c = mean_i v_ci / Σ_c' π_c' v_c'i
-//! density     full      ν = n̂_c + k + 2,             S_c = (n̂_c M_c + h τ_c P)/ν · (1 + 1/n̂_c)
+//! density     full      ν = n̂_c + k + 1,             S_c = (n̂_c M_c + h τ_c P)/ν · (1 + 1/n̂_c)
 //!             shared    ν = max(N − Σ_c π_c N/n̂_c, 0) + 3,  S_c = (N + h_t) P_t/ν · (1 + 1/n̂_c)
-//!             diagonal  `full` at k = 1 (h = 2, ν = n̂_c + 3), a feature at a time
+//!             diagonal  `full` at k = 1 (h = 3, ν = n̂_c + 2), a feature at a time
 //! score       ℓ_c = ln π̃_c + ln t_ν(x; μ_c, S_c)         n_c > 0
 //!             p_c = π̃_c exactly                          n_c = 0
 //! outputs     p_c = softmax(ℓ)_c,   class = argmax_c p_c    (first maximum wins)

@@ -4162,17 +4162,17 @@ half-life of 20, that with a window of 40, with `shrinkage="oas"`, with
 `reg_param=0.1`; classes steady, one late, one leaving, spreads of 0.5 to 2):
 none refused, every one saved again to bytes that load and save the same, none
 apart from the model that never stopped, no row null in one build only. The
-first probability after the load moves by a median of 0.05 (`"full"`), 0.03
-(`"tied"`) and 0.02 (`"diag"`) from row 80 on, and by at most 1.00, 0.49 and
-0.77; before row 80 by a median of 0.10, 0.06 and 0.02 and at most 1.00, 0.89
-and 0.32. Under `reg_param` by 0. The new probabilities have the lower log loss
-in every cell of that table.
+first probability after the load moves by a median of 0.04 (`"full"`), 0.02
+(`"tied"`) and 0.01 (`"diag"`) from row 80 on, and by at most 0.94, 0.32 and
+0.16; before row 80 by a median of 0.18, 0.04 and 0.03 and at most 1.00, 0.69
+and 0.18. Under `reg_param` by 0. The new probabilities have the lower log loss
+in every one of the 22 cells (features, shape and setting) of that table.
 Those medians mix the specs. The largest moves are under `"full"` at a
 half-life of 20 with 12 features (rows 1,000 to 3,000 of four streams of three
 classes, variances 0.5, 1 and 2, the features correlated at 0.3): the
-probability moves by a median of 0.32 and the class named changes on 39% of the
-rows; on classes half as far apart by 0.42 and on 46%. That is also where 2.2.0
-was worst: a log loss of 2.89 and 57% right there, 0.77 and 67% now.
+probability moves by a median of 0.17 and the class named changes on 28.5% of the
+rows; on classes half as far apart by 0.24 and on 31%. That is also where 2.2.0
+was worst: a log loss of 2.99 and 56% right there, 0.76 and 69% now.
 A saved state cannot be moved to `reg_param=0.0` to keep its old numbers: the
 load refuses it, since its specs are not the bank's. Only a model started with
 `reg_param=0.0` gives them.
@@ -4188,16 +4188,20 @@ by at most the case's largest move, rounded up:
 
 | case | largest move of a probability |
 |---|---|
-| `ew_class` | 0.50 (was 0.66 before the unbiased NIW prior fix, 2026-12-26) |
-| `ew_class_diag` | 0.79 (was 0.73; measured 0.7823 after the unbiased NIW prior fix) |
-| `ew_class_full_oas` | 0.30 (was 0.38) |
-| `ew_class_full_oas_diag` | 0.33 (was 0.34) |
+| `ew_class` | 0.65 |
+| `ew_class_diag` | 0.72 |
+| `ew_class_full_oas` | 0.37 |
+| `ew_class_full_oas_diag` | 0.36 |
 | `ew_class_tied_lw` | 0.25 |
 | `ew_class_tied_lw_diag` | 0.43 |
-| `ew_class_window_flat` | 0.63 (was 0.44; measured 0.6238 after the unbiased NIW prior fix) |
-| `ew_class_window_flat_diag` | 0.16 |
+| `ew_class_window_flat` | 0.45 |
+| `ew_class_window_flat_diag` | 0.19 |
 
-The 2026-12-26 refinement (approved by the user before `SCHEMA_VERSION = 76` locked) replaced the `O(p)`-inflated `"full"` NIW prior (`ν₀ = p + 2`, `Ψ₀ = (p + 2) τ_c P`, whose prior covariance mean was `(p + 2) τ_c P`) with `ν₀ = 2p + 2`, `Ψ₀ = (p + 1) τ_c P` (`ν = κ_c + p + 2`, giving `E[Σ] = τ_c P` identically for all `p ≥ 1`), matched `"diag"` to `p = 1` (`ν₀ = 4`, `h = 2`, `ν = κ_c + 3`) so `"full"` and `"diag"` agree identically at `p = 1`, debiased the pooled prior scatter `P` by `N / max(N − means, 1)` (leaving `ridge` unscaled) so `E[P] = Σ` on early rows, and left `"tied"` at `ν₀ = p + 2` (`h = p + 2`, `ν = N − means + 3`) where all classes share one matrix. No state layout changed; `ew_class_predictive.rs` holds the updated bounds above.
+The bounds were measured on 2026-12-27, on the prior that ships (the user granted the figures with it that day). It is
+an inverse-Wishart of `ν₀ = 2d + 1` and scale matrix `(d + 2) τ_c P`, `d = k` under `"full"` and 1 under `"diag"`, `P`
+debiased by `N / max(N − means, 1)`: the t of a class of `n` rows has `n + d + 1` degrees and an unbiased scale at any
+`n` and `d`, and `"full"` and `"diag"` agree at one feature. `"tied"` keeps `ν₀ = k + 2`, and its two bounds with it.
+The prior is a function of the saved sums and is in no state, so its constants touch no layout.
 
 `ew_class_window` and `ew_class_fixed_window` are under the fifty-seventh already, and `ew_class_priors_reg` and
 `ew_class_var_smoothing` go on to the bit. No kept file of `rheon-polars` moves. The current set is regenerated for
@@ -4205,7 +4209,7 @@ the ten Gaussian cases, whose saved states keep every byte, and for `online_bagg
 `rheon-polars`, `bank_online_ensembles`, whose members learn from the predictions.
 The rule is `state_fixtures_parts/ew_class_predictive.rs`; `tests/test_released_state.py` holds a file of 2.1.0
 or 2.2.0 to this build's own continuation to the bit in every field, and an older one to its release's own in every
-field but `class` and `p_*`, with those two held to this build's own: within `1e-15` for `ew_class`, and within 0.013 for
+field but `class` and `p_*`, with those two held to this build's own: within `1e-15` for `ew_class`, and within 0.014 for
 `ew_class_window`, whose older sums were cut from the window at another row (the fifty-seventh).
 `crates/rheon-core/src/ewclass/predictive_tests.rs`, `crates/rheon-core/tests/ewclass_first_rows.rs` and
 `ewclass_long_gap.rs`, and `tests/test_ew_class_predictive.py` hold the new definition.

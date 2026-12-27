@@ -212,41 +212,43 @@ The entries hold the rest, each with the fields it moves.
     multivariate Student t: wide while the class has few rows (Kish's size of
     them), the Gaussian once it has many, with nothing that switches at a row.
     The prior behind it is worth `k + 2` rows at the covariance the classes
-    share, taken to the class's own overall size. That size has a prior of its
-    own, 3 rows at the pool's, set on its log: a class 30 times tighter than
-    the pool and one 30 times wider are drawn to it alike.
+    share, taken to the class's own overall size (`"diag"`: 3 rows, a feature
+    at a time). A class of `n` rows is a t of `n + k + 1` degrees of freedom
+    whose scale is unbiased, whatever `n` and `k`, for a class spread as the
+    others are; the entry under Fixed on a class of few rows says why. That
+    size has a prior of its own, 3 rows at the pool's, set on its log: a class
+    30 times tighter than the pool and one 30 times wider are drawn to it alike.
   - The class shares count one row more, spread over the classes, so a
     declared class with no row yet has `1/C` of a row's share.
-  - Measured on streams of three Gaussian classes at a half-life of 20, mean
-    log loss of release 2.2.0 and now. 12 features, `"full"`: 116 and 0.56 on
-    rows 0 to 50, 11.9 and 0.52 on rows 150 to 400; with a window of 40, 110
-    and 0.74 there. `"tied"`: 1.6 and 0.59, then 1.5 and 0.57. `"diag"`: 5.2
-    and 0.42, then 1.9 and 0.75.
+  - Mean log loss of release 2.2.0 and now, on 20 streams of three Gaussian
+    classes of 12 features, correlated at 0.3, the means 0.8 apart in each, at
+    a half-life of 20. `"full"`: 91 and 1.27 on rows 0 to 50, 3.35 and 1.05 on
+    rows 150 to 400; with a window of 40, 99 and 1.17 there. `"tied"`: 3.90 and
+    1.07, then 1.01 and 0.85. `"diag"`: 3.77 and 1.45, then 1.61 and 1.35.
   - Once settled, the log loss was lower than the Gaussians' in all 64 settings
     of three independent Gaussian classes measured (variances of 0.1, 1 and 10
     or of 0.5, 1 and 2, even and uneven shares, half-lives of 20 and 100, 1 to 6
-    features, `"full"` and `"diag"`), and nowhere were over 0.07 rows in 100 fewer called
+    features, `"full"` and `"diag"`), and nowhere were over 0.2 rows in 100 fewer called
     rightly. At variances of 0.1, 1 and 10, a half-life of 20 and 6 features,
-    `"full"` went from 91.8% to 95.3%.
+    `"full"` went from 92.0% to 96.3%.
   - Where fewer rows are called rightly than in 2.2.0, each with a lower log
-    loss. `"diag"` on 20 features correlated at 0.3, two classes with one at 3%
-    of the rows, half-life 20: 95.2% to 92.6% (always naming the common class
-    gives 97%). The 200 rows after one value of 1e4 in one of 3 features at a
-    half-life of 100: 55.7% to 53.4% under `"full"` and to 53.0% under
-    `"diag"`, since a wild row widens the matrix the classes share and not its
-    own class's alone. The first 50 rows of classes with variances of 0.1, 1
-    and 10 at 2 features: 73.4% to 71.1%, `"diag"` 75.7% to 72.4%. Three
-    lognormal features at a half-life of 20: 58.8% to 57.7%. `"diag"` on
+    loss. 20 features correlated at 0.3, two classes with one at 3% of the
+    rows, half-life 20: 95.4% to 92.7% under `"diag"` and 96.9% to 93.9% under
+    `"full"` (always naming the common class gives 97%; `"tied"` went from
+    94.8% to 96.7%). The first 50 rows of classes with variances of 0.1, 1
+    and 10 at 2 features: 72.0% to 69.9%, `"diag"` 74.4% to 70.5%. `"diag"` on
+    three lognormal features at a half-life of 20: 56.8% to 56.4%. `"diag"` on
     12 features, variances of 0.1, 1 and 10 and the first class at 3%: 97.3% to
-    96.2%.
+    96.0%.
   - A row far from every class now goes to the class with the fewest rows, whose
-    density has the heaviest tails. With 3,000 rows of two classes, one at 3%, a
-    row 10 standard deviations out gives the rare class 0.9999 under `"full"`,
-    where the Gaussians gave it next to nothing.
+    density has the heaviest tails. With 3,000 rows of two classes of 2
+    features, one at 3%, a row 10 standard deviations out gives the rare class
+    0.9995 under `"full"` (the median of 12 streams), where the Gaussians gave
+    it next to nothing.
   - On heavy-tailed or skewed features a class's own size is a noisier estimate
-    than the pool's. At a half-life of 20, settled, 12 lognormal features read
-    1.21 where a prior without it reads 1.18, and 12 features of a t of 3
-    degrees 0.884 against 0.876. `"diag"` still takes the features as
+    than the pool's. At a half-life of 20, settled, `"full"` on 12 lognormal
+    features reads 1.32 where a prior without it reads 1.17, and on 12 features
+    of a t of 3 degrees 1.01 against 0.89. `"diag"` still takes the features as
     independent and stays overconfident where they are not. Where the features
     say nothing of the class, no form beats the class shares in the first 200
     rows.
@@ -254,9 +256,14 @@ The entries hold the rest, each with the fields it moves.
     Gaussians, to the bit. `reg_param=0.0` is not a way back for a model built
     with `precision_prior`: it scores by another covariance. The discrete
     likelihoods do not change.
-  - *Saved states* do not change in layout or size. A state saved before loads,
-    and from its first row predicts what a model that ran on this build
-    throughout does. Bagging and boosting over an `ew_class` base move with it.
+  - *Saved states* do not change in layout or size. A state saved before loads
+    and nothing in it restarts: every sum, `coef` and `weight_sum` go on to the
+    bit. `class` and `p_*` move, from the first row after the load, to what a
+    model that ran on this build throughout predicts. On 1,232 states 2.2.0
+    wrote, the first probability after the load moved by a median of 0.04
+    (`"full"`), 0.02 (`"tied"`) and 0.01 (`"diag"`) from row 80 on, and by at
+    most 0.94, 0.32 and 0.16. Bagging and boosting over an `ew_class` base move
+    with it.
   Moves: `ew_class.class`, `ew_class.p_*`, `online_bagging_classifier.*`,
   `online_boosting_classifier.*`.
 
@@ -2281,22 +2288,43 @@ The entries hold the rest, each with the fields it moves.
   served here (`tests/test_released_state.py`; the entry on data rounded to a
   step far below its level).
 
-- **`ew_class` eliminates `O(p)` NIW prior covariance inflation on full and
-  diagonal Gaussian predictive densities.** Under `covariance_type="full"`, the
-  NIW prior previously set `nu_0 = k + 2` and `Psi_0 = (k + 2) * tau_c * P`,
-  whose prior covariance expectation `Psi_0 / (nu_0 - k - 1) = (k + 2) * tau_c
-  * P` inflated the prior variance by `k + 2` (`52x` at `k = 50`), penalizing a
-  small class drawn from the same distribution by `-12.97` nats at typical
-  draws (`||x||^2 = k`) and `-20.99` nats at the origin. The prior now sets
-  `nu_0 = 2k + 2` and `Psi_0 = (k + 1) * tau_c * P` (`E[Sigma] = tau_c * P`
-  for every `k >= 1`, predictive Student-t degrees of freedom `nu = n + k + 2`),
-  matching `covariance_type="diag"` (`nu_0 = 4, Psi_0 = 2 * tau_c * P, nu = n
-  + 3`) identically at `k = 1`, with pooled within-class scatter debiased by
-  `N / max(N - C_active, 1)` while keeping `precision_prior` unscaled. At
-  `k = 50` (`n_0 = 5` vs `n_1 = 500`), the population log-likelihood gap drops
-  from `-12.97` to `-0.45` nats at `||x||^2 = k` (and from `-13.45` to `-4.77`
-  nats on empirical `N(0, I_50)` draws, matching the irreducible `-4.51`-nat
-  mean-estimation Bayes factor). Moves: `ew_class.class`, `ew_class.p_*`.
+- **A class of few rows is scored as wide as the classes are, at any number of
+  features, in `ew_class`.** This is the prior behind the predictive densities
+  that replace 2.2.0's Gaussians (the entry under Changed). For `k` features
+  under `"full"` it is an inverse-Wishart of `nu_0 = 2k + 1` degrees of freedom
+  and scale matrix `(k + 2) * tau_c * P`, `P` the classes' pooled covariance and
+  `tau_c` the class's size against it, so a class of `n` rows has a t of
+  `nu = n + k + 1` degrees and scale
+  `(n * M_c + (k + 2) * tau_c * P) / nu * (1 + 1 / n)`. `"diag"` is the same at
+  `k = 1`, a feature at a time (3 rows, `nu = n + 2`), so the two agree at one
+  feature.
+  - *Its scale is unbiased.* `n` rows hold `n - 1` rows' scatter about their own
+    mean, so for a class spread as the pool is, the scale averages the true
+    covariance times `1 + 1 / n` at every `n` and `k`. For that `P` is debiased
+    too, by `N / max(N - means, 1)`, the classes' means having been estimated
+    from the same rows; `precision_prior` is added after, unscaled.
+  - *Its degrees grow with the features.* The weakest prior that has a mean,
+    `nu_0 = k + 2`, leaves `n + 2` degrees whatever `k` and a scale
+    `(n + k + 1) / (n + 2)` times too wide, on the young class alone, which then
+    loses its own rows to the older ones. On the rows of a class at 5% of a
+    stream of three, settled, that prior's log loss is 1.23 over the true
+    probabilities' at 12 features and 3.79 at 30, and this one's 0.75 and 1.35.
+    It costs where every class is as old as the others and the extra width only
+    tempers the probabilities: up to 0.3 a row, with eight even classes of 50
+    features.
+  - *It is not a prior centred on the pool's covariance*, `nu_0 = 2k + 2` with
+    `k + 1` rows. That one makes the t's variance unbiased and its scale too
+    narrow, by half at one row and one feature. In 180 settings of three classes
+    (1 to 30 features, one covariance, unlike sizes or shapes, a t of 5 degrees;
+    even shares, a rare class, a late one; three half-lives) the prior here has
+    the lower log loss in 115 to 126 under `"full"` by the stage of the stream,
+    and in 87 to 113 under `"diag"`, and the higher in at most 17. The other is
+    better, by 0.03 to 0.05 a row, for `"diag"` on heavy-tailed features with a
+    class at 5%.
+  - `"tied"` keeps the prior of `nu_0 = k + 2` and its numbers to the bit: its
+    classes share one matrix, so its width favors none of them.
+  Moves: `ew_class.class`, `ew_class.p_*`, `online_bagging_classifier.*`,
+  `online_boosting_classifier.*`.
 
 - **Linear tree and rule leaves normalize steps and ridge penalties by each
   leaf's running mean single-row weight (`own_size`).** `PerceptronLeaf` and

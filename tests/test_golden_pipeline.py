@@ -1353,7 +1353,7 @@ def switched_signature() -> dict[str, float | str | None]:
 #: slopes were measured over (0.12 of ``1 + |v|`` at most).
 #: The 109th: the six of ``ew_class``'s ``p_*``, and the six of
 #: ``online_bagging_classifier``, whose members are ``ew_class``, each class
-#: scored by what its rows predict (4.9e-2 and 8.2e-2). No class named
+#: scored by what its rows predict (4.9e-2 and 8.4e-2). No class named
 #: changes. ``tests/test_ew_class_predictive.py`` holds ``ew_class`` to
 #: the definition in ``tests/ew_class_reference.py``.
 #: PLAN 889 (2026-12-24) moved 6: ``quantile``'s ``pred`` and ``resid`` at all
@@ -2046,12 +2046,12 @@ GOLDEN: dict[str, float | str | None] = {
     "online_bagging_classifier.class@25": "hi",
     "online_bagging_classifier.class@60": "lo",
     "online_bagging_classifier.class@119": "lo",
-    "online_bagging_classifier.p_lo@25": 0.10138762490754363,
-    "online_bagging_classifier.p_lo@60": 0.953486289584742,
-    "online_bagging_classifier.p_lo@119": 0.9521502733853883,
-    "online_bagging_classifier.p_hi@25": 0.898612375092456,
-    "online_bagging_classifier.p_hi@60": 0.046513710415257446,
-    "online_bagging_classifier.p_hi@119": 0.047849726614611725,
+    "online_bagging_classifier.p_lo@25": 0.1065722837316315,
+    "online_bagging_classifier.p_lo@60": 0.9519610339825737,
+    "online_bagging_classifier.p_lo@119": 0.9517524838991686,
+    "online_bagging_classifier.p_hi@25": 0.8934277162683686,
+    "online_bagging_classifier.p_hi@60": 0.048038966017426216,
+    "online_bagging_classifier.p_hi@119": 0.04824751610083195,
     "online_bagging_classifier.weight_sum@25": 8.953083478778202,
     "online_bagging_classifier.weight_sum@60": 16.326803180639075,
     "online_bagging_classifier.weight_sum@119": 22.11607130171625,
