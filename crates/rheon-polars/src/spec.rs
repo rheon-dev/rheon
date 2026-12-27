@@ -3487,7 +3487,7 @@ impl Spec {
     /// ones; 0 for every other model.
     pub fn factor_slots(&self) -> usize {
         match &self.model {
-            ModelKind::DynamicFactor(f) => f.factors * if f.smooth_lag.is_some() { 2 } else { 1 },
+            ModelKind::DynamicFactor(f) => f.n_factors * if f.smooth_lag.is_some() { 2 } else { 1 },
             _ => 0,
         }
     }

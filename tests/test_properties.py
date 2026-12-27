@@ -1784,7 +1784,7 @@ def test_a_started_dynamic_factor_keeps_the_properties(sign, smooth_lag):
     spec = rp.spec.dynamic_factor(
         "m",
         targets=list(PANEL),
-        factors=1,
+        n_factors=1,
         smooth_lag=smooth_lag,
         half_life=10.0,
         clock="t",

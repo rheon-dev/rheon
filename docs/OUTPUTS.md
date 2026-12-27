@@ -614,7 +614,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 ## `dynamic_factor`
 
-The fields of `rp.spec.dynamic_factor("m", targets=["y", "x0", "x1"], factors=1)`:
+The fields of `rp.spec.dynamic_factor("m", targets=["y", "x0", "x1"], n_factors=1)`:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|

@@ -284,7 +284,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     // clock: a row of weight 0 steps neither, nor fills the smoother's ring.
     (
         "dynamic_factor",
-        r#"{"type": "dynamic_factor", "factors": 1, "smooth_lag": 2}"#,
+        r#"{"type": "dynamic_factor", "n_factors": 1, "smooth_lag": 2}"#,
         r#""targets": ["f0", "f1", "f2"], "features": [], "half_life": @50"#,
         ALL,
     ),

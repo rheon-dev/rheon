@@ -41,7 +41,7 @@ use rheon_polars::{Bank, RefreshCols, RefreshTime, Spec, WindowsConfig, WindowsR
 const SPECS: &[(&str, &str, &str)] = &[
     (
         "dynamic_factor",
-        r#"{"type": "dynamic_factor", "factors": 1, "factor_order": 2, "smooth_lag": 3}"#,
+        r#"{"type": "dynamic_factor", "n_factors": 1, "factor_order": 2, "smooth_lag": 3}"#,
         r#""targets": ["f0", "f1", "f2"], "features": [], "half_life": 200.0"#,
     ),
     (

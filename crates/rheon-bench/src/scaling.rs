@@ -2074,7 +2074,7 @@ fn model_case(id: &str, n: usize) -> ModelCase {
         ("dynamic_factor", "series" | "history") => {
             let s = json!({
                 "name": "m",
-                "model": {"type": "dynamic_factor", "factors": 1},
+                "model": {"type": "dynamic_factor", "n_factors": 1},
                 "targets": names("y", if dim == "series" { n } else { 4 }),
                 "features": [],
                 "half_life": 1000.0,

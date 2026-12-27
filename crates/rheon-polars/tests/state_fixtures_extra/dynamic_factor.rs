@@ -6,8 +6,8 @@ use super::*;
 /// whose ring holds each slot's clock, and an estimate under a half-life.
 fn specs() -> Vec<Spec> {
     [
-        r#"{"name": "dfm_given", "model": {"type": "dynamic_factor", "factors": 1, "smooth_lag": 3, "params": [0.8, -0.5, 0.4, 0.1, -0.2, 0.0, 0.3, 0.4, 0.5, 0.6]}, "targets": ["y", "x0", "x1"], "features": [], "clock": "t", "gap_cap": 50.0, "weight": "w"}"#,
-        r#"{"name": "dfm_estimated", "model": {"type": "dynamic_factor", "factors": 1, "smooth_lag": 2}, "targets": ["f0", "f1", "f2"], "features": [], "clock": "t", "gap_cap": 50.0, "half_life": 40.0}"#,
+        r#"{"name": "dfm_given", "model": {"type": "dynamic_factor", "n_factors": 1, "smooth_lag": 3, "params": [0.8, -0.5, 0.4, 0.1, -0.2, 0.0, 0.3, 0.4, 0.5, 0.6]}, "targets": ["y", "x0", "x1"], "features": [], "clock": "t", "gap_cap": 50.0, "weight": "w"}"#,
+        r#"{"name": "dfm_estimated", "model": {"type": "dynamic_factor", "n_factors": 1, "smooth_lag": 2}, "targets": ["f0", "f1", "f2"], "features": [], "clock": "t", "gap_cap": 50.0, "half_life": 40.0}"#,
     ]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))

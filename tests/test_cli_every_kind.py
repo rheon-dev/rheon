@@ -1527,7 +1527,7 @@ CASES: list[Case] = [
         {
             **no_features(full(**CLOSE)),
             "targets": ["f0", "f1", "f2"],
-            "factors": 1,
+            "n_factors": 1,
             "factor_order": 2,
             "smooth_lag": 2,
             "max_state_bytes": 1 << 20,
@@ -1541,7 +1541,7 @@ CASES: list[Case] = [
         {
             **without(no_features(full2()), ("embargo", "half_life", "lam")),
             "targets": ["f0", "f1", "f2"],
-            "factors": 1,
+            "n_factors": 1,
             "params": [0.5, 0.4, 0.3, 0.8, 0.9, 1.0, 0.5],
         },
     ),
@@ -1552,7 +1552,7 @@ CASES: list[Case] = [
         {
             **without(no_features(full2()), ("embargo",)),
             "targets": ["f0", "f1", "f2"],
-            "factors": 1,
+            "n_factors": 1,
         },
     ),
     # Each target's power at two periods, its groups run to a close; and the

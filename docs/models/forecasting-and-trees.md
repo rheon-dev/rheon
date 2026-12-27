@@ -1112,7 +1112,7 @@ A panel of `n` series driven by `r` unobserved common factors that follow a VAR(
 | property | specification |
 |---|---|
 | **Use when** | Many series move together because of a few drivers, and you want each series predicted from them or the drivers themselves; use [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) when each series' own lags predict the others, or [`pca`](covariance-and-moments.md#pca--streaming-principal-components) for the directions of most variance with no dynamics. |
-| **Inputs & outputs** | `targets` (two or more), `factors`, optional `factor_order`, `smooth_lag`, `params` → `pred_<t>`, `resid_<t>`, `factor<j>`, optional `smoothed_factor<j>` and `smoothed_for`, `coef`. |
+| **Inputs & outputs** | `targets` (two or more), `n_factors`, optional `factor_order`, `smooth_lag`, `params` → `pred_<t>`, `resid_<t>`, `factor<j>`, optional `smoothed_factor<j>` and `smoothed_for`, `coef`. |
 | **Cost & state** | A row costs $O(nr^3 + m^3)$ with $m = r(p+1)$: the filter collapses the row's series to `r` numbers, and each series is regressed on the `r` factors. State is $O(nr^2 + m^2)$, about 20 KB at `n = 100`, `r = 3`, `p = 2`, plus, until the start, its test's `8 (3n + 1)` bytes and its buffer's `8 (n + 3)` a row within `max_state_bytes`. |
 | **Decay & window** | `half_life` or `lam` decay the estimate's statistics; without one every learned row counts alike, so give one where the loadings may change. A long gap keeps enough of the old rows to hold the fit. Refused beside `params`, and `window_size` is refused. |
 | **Warm-up & gates** | Default `min_weight=0`; buffers the first rows until a batch fit converges, leaves every series' variance more than four residual degrees of freedom, and predicts the rows after it better than each series' own mean and variance do (an e-process at `0.001`), emitting `below_warm_rows`, `not_identified`, `series_fitted_exactly`, `not_converged` or `on_bound` (a VAR that is not stable) meanwhile. |
@@ -1202,7 +1202,7 @@ If the series are independent and normal, the evidence is on average no more tha
 
 **A total beside its parts.** A series that is the sum of others, or a copy of one, is fitted exactly by the factors. Its variance goes to 0, and the filter would read the factors from that series alone. Such a panel never starts, and `withheld_reason` stays `series_fitted_exactly` however many rows come. Leave the total out of `targets` and sum the parts' predictions. Leave a copy out. The same reason on the first rows of an ordinary panel passes with more rows; if it stays and no series is a sum or a copy, give fewer `factors`.
 
-A near copy, one that differs from another series by a little noise, may start. The two share all of the noise that the factors do not explain, which is a factor of its own. On six simulated panels of five series and a copy with noise of standard deviation 0.01, one factor left the five series' squared error at 1.11 to 1.49 times the true filter's. `factors=2` left it at 1.00 to 1.03 times, and leaving the copy out at 1.00.
+A near copy, one that differs from another series by a little noise, may start. The two share all of the noise that the factors do not explain, which is a factor of its own. On six simulated panels of five series and a copy with noise of standard deviation 0.01, one factor left the five series' squared error at 1.11 to 1.49 times the true filter's. `n_factors=2` left it at 1.00 to 1.03 times, and leaving the copy out at 1.00.
 
 **The smoother.** With `smooth_lag = L`, each learned row runs the Rauch-Tung-Striebel recursion back over the last `L` learned rows and writes the factors of the row `L` back, given every row up to this one, with that row's clock in `smoothed_for`. A break (`gap_cap`, a session) starts the filter again at the stationary distribution and empties the smoother; the estimate is kept.
 
@@ -1229,7 +1229,7 @@ cols = {f"y{i}": np.array(ys)[:, i] for i in range(n)}
 pl.DataFrame(cols).write_parquet("panel.parquet")
 
 # The filtered factors on every row, the smoothed ones five rows later.
-model = rp.spec.dynamic_factor("d", targets=list(cols), factors=2, smooth_lag=5)
+model = rp.spec.dynamic_factor("d", targets=list(cols), n_factors=2, smooth_lag=5)
 out = pl.scan_parquet("panel.parquet").rheon.fit_predict([model]).collect()
 d = out["d"].struct.unnest()
 print(d["withheld_reason"].drop_nulls().unique().sort().to_list())

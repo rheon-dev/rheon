@@ -179,7 +179,7 @@ pub struct DynamicFactorCfg {
     /// The series, `n`, at least 2.
     pub n_targets: usize,
     /// The factors, `r`, at least 1 and fewer than the series.
-    pub factors: usize,
+    pub n_factors: usize,
     /// The factors' VAR order, `p`, at least 1.
     pub factor_order: usize,
     /// An intercept per series.
@@ -204,7 +204,7 @@ impl DynamicFactorCfg {
     pub fn shape(&self) -> Shape {
         Shape::new(
             self.n_targets,
-            self.factors,
+            self.n_factors,
             self.factor_order,
             self.fit_intercept,
         )
@@ -214,7 +214,7 @@ impl DynamicFactorCfg {
     pub fn fixed_bytes(&self) -> Option<u64> {
         let (n, r, p) = (
             self.n_targets as u64,
-            self.factors as u64,
+            self.n_factors as u64,
             self.factor_order as u64,
         );
         let m = r.checked_mul(p.checked_add(1)?)?;
@@ -275,12 +275,12 @@ impl DynamicFactorCfg {
                 self.n_targets
             ));
         }
-        if self.factors == 0 || self.factors >= self.n_targets.max(1) {
+        if self.n_factors == 0 || self.n_factors >= self.n_targets.max(1) {
             no.refuse(format!(
-                "dynamic_factor: factors must be at least 1 and fewer than the series ({}), \
+                "dynamic_factor: n_factors must be at least 1 and fewer than the series ({}), \
                  but it is {}: with as many factors as series nothing is common. Give fewer \
                  factors.",
-                self.n_targets, self.factors
+                self.n_targets, self.n_factors
             ));
         }
         if self.factor_order == 0 {
@@ -955,7 +955,7 @@ mod bytes_tests {
     fn the_bytes_grow_by_the_rows_the_start_holds() {
         let cfg = DynamicFactorCfg {
             n_targets: 3,
-            factors: 1,
+            n_factors: 1,
             factor_order: 1,
             fit_intercept: true,
             params: None,

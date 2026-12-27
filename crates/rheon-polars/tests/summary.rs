@@ -1443,7 +1443,7 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
         // statistics and smoother once the start is accepted.
         (
             "dynamic_factor",
-            r#"{"type": "dynamic_factor", "factors": 1, "smooth_lag": 2}"#,
+            r#"{"type": "dynamic_factor", "n_factors": 1, "smooth_lag": 2}"#,
             r#"["y", "x0", "x1"]"#,
             "[]",
             false,

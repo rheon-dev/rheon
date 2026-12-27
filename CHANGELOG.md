@@ -1276,7 +1276,7 @@ The entries hold the rest, each with the fields it moves.
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
 - **`dynamic_factor`, a dynamic factor model** (PLAN 811, 905, 961; Jungbacker
   and Koopman 2015). A panel of two or more series, `targets`, driven by
-  `factors` common factors that follow a VAR of `factor_order`: each row
+  `n_factors` common factors that follow a VAR of `factor_order`: each row
   predicts every series from the factors before its targets (`pred_<t>`),
   then writes the filtered factors (`factor<j>`), and with `smooth_lag` the
   factors of the row that many learned rows back given every row since

@@ -377,7 +377,7 @@
   dynamic_factor:
     name
     targets
-    factors
+    n_factors
     factor_order = 1
     smooth_lag = None
     params = None
@@ -1682,13 +1682,13 @@
     stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0
     stream.tails_half_life = 50.0
-  dynamic_factor(factors=1, targets=['y', 'x0', 'x1']):
+  dynamic_factor(n_factors=1, targets=['y', 'x0', 'x1']):
     model.decay.Halflife = "inf"
     model.factor_order = 1
-    model.factors = 1
     model.fit_intercept = true
     model.max_state_bytes = null
     model.min_weight = 0.0
+    model.n_factors = 1
     model.n_targets = 3
     model.params = null
     model.smooth_lag = null
@@ -5784,7 +5784,7 @@
     deco: alpha, beta, blocks, dynamics, level
     dependence: bin_edges, bin_rule, bin_warm_rows, bin_warm_span, bins, closed, max_state_bytes, measures, rank_every, rank_every_rows, target_bin_edges, target_bins, window_rows, window_size
     dist_fit: es_levels, family, floc, quantiles, resolution
-    dynamic_factor: factor_order, factors, max_state_bytes, params, smooth_lag
+    dynamic_factor: factor_order, max_state_bytes, n_factors, params, smooth_lag
     ew_class: alpha, binarize, classes, closed, covariance_type, likelihood, max_rows_between_snapshots, n_categories, norm, precision_prior, priors, reg_param, shrinkage, shrinkage_target, snapshot_every, var_smoothing, window_budget, window_size
     ew_cov: bias, closed, gram_threads, lags, mahal_quantiles, max_rows_between_pcas, max_rows_between_snapshots, pca, pca_every, precision_prior, shrinkage, shrinkage_target, snapshot_every, stats, window_budget, window_size
     ewm_moments: bias, emit_se, kind, lag_tolerance, max_state_bytes, terms, window_rows, window_size

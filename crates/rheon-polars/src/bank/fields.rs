@@ -589,11 +589,11 @@ pub fn coef_fields(spec: &Spec) -> Vec<CoefField> {
     } else if let crate::ModelKind::DynamicFactor(f) = &spec.model {
         // Each series' intercept, its loading on each factor, then its
         // idiosyncratic variance (`DynamicFactor::coefficients`).
-        let mut t = Vec::with_capacity(f.factors + 2);
+        let mut t = Vec::with_capacity(f.n_factors + 2);
         if spec.fit_intercept {
             t.push("intercept".to_string());
         }
-        t.extend((0..f.factors).map(|j| format!("loading.f{j}")));
+        t.extend((0..f.n_factors).map(|j| format!("loading.f{j}")));
         t.push("sigma2".to_string());
         t
     } else if let crate::ModelKind::Sarima {
@@ -2425,15 +2425,15 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
             let mut put = |name: String, kind: &str, src: Source| {
                 fields.push(FieldMeta::new(name, kind).decay(suffix, d).src(src));
             };
-            for j in 0..f.factors {
+            for j in 0..f.n_factors {
                 put(format!("factor{j}{suffix}"), "factor", Source::Stat(at + j));
             }
             if f.smooth_lag.is_some() {
-                for j in 0..f.factors {
+                for j in 0..f.n_factors {
                     put(
                         format!("smoothed_factor{j}{suffix}"),
                         "smoothed_factor",
-                        Source::Stat(at + f.factors + j),
+                        Source::Stat(at + f.n_factors + j),
                     );
                 }
                 put(

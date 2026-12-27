@@ -216,7 +216,7 @@ COEF_SPECS = [
     rp.spec.dynamic_factor(
         "m",
         targets=["y", "y2", "x1", "x2"],
-        factors=1,
+        n_factors=1,
         params=[0.5, 0.4, 0.3, 0.2, 0.0, 0.0, 0.0, 0.0, 0.8, 0.9, 1.0, 1.1, 0.3],
     ),
 ]
