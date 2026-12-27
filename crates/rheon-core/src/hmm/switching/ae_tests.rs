@@ -903,14 +903,30 @@ fn a_regression_warm_up_is_held_to_its_cap() {
     assert!(restores(&capped(bytes - 1)).is_err());
 }
 
+/// When [`seeded_by_hand`]'s passes end.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Stop {
+    /// By the model's own rule, [`settled`].
+    Settled,
+    /// Where the rows' own log-likelihood stops rising.
+    Likelihood,
+    /// Where a pass moves no parameter by `1e-13` of 1 and its size.
+    FixedPoint,
+}
+
 /// The seeding of a regression written out from its definition: the pooled
 /// ridge fit, its residuals' variance (at the target's rounding where the fit
 /// is exact), the rows cut into `k` bins of equal weight by residual (or by
 /// its size where only the variance switches), the M-step of the bins, then
-/// batch EM until the log-likelihood stops rising.
-fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec<f64>, Vec<f64>) {
+/// batch EM to `stop`: the coefficients, the variances and the passes. `unit`
+/// is the weights' own size.
+pub(super) fn seeded_by_hand(
+    c: &crate::hmm::HmmCfg,
+    rows: &[(f64, f64, f64, f64)],
+    unit: f64,
+    stop: Stop,
+) -> (Vec<f64>, Vec<f64>, usize) {
     let sc = c.switching().unwrap();
-    let unit = rows.iter().map(|r| r.3).sum::<f64>() / rows.len() as f64;
     let (k, m, ridge) = (c.k, 2, c.precision_prior * unit);
     let p0 = c.prior_rows.unwrap_or(1.0) * unit;
     let dl = SwitchingCfg::stat_len(m);
@@ -983,7 +999,7 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
         })
         .collect();
     let folds = vec![rows.len() as f64; k];
-    let step = |stats: &[f64], var_in: &[f64]| {
+    let step = |stats: &[f64], coef_in: &[f64], var_in: &[f64]| {
         let ms = MStep {
             folds: &folds,
             cfg: sc,
@@ -998,28 +1014,48 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
             origin: &NO_ORIGIN,
         };
         let (mut coef, mut var) = (Vec::new(), Vec::new());
-        assert!(ms.solve(stats, &mut coef, &mut var, &mut Solve::default()));
-        (coef, var)
+        let mut s = Solve::default();
+        assert!(ms.solve(stats, &mut coef, &mut var, &mut s));
+        let gain = ms.gain(&s, (coef_in, var_in), (&coef, &var));
+        let rounding = ms.rounding(&s, &coef, &var);
+        (coef, var, gain, rounding)
     };
-    let (mut coef, mut var) = step(&stats, &psi);
+    let (mut coef, mut var, ..) = step(&stats, &centre, &psi);
     let mut model = Hmm::new(c.clone()).unwrap();
     model.sw_mut().unwrap().own_size = unit;
     let mut trans = vec![0.0; k * k];
-    let mut last = f64::NEG_INFINITY;
-    for _ in 0..SEED_ITERATIONS {
+    let (mut last, mut before) = (f64::NEG_INFINITY, None);
+    let mut passes = 0;
+    let most = if stop == Stop::FixedPoint { 100 } else { 1 } * SEED_ITERATIONS;
+    for _ in 0..most {
+        passes += 1;
         let ll = model
             .sw_forward_backward(&held, &coef, &var, (y0, &NO_ORIGIN), &mut stats, &mut trans)
             .unwrap();
+        let mut gain = 0.0;
         if c.tvtp.is_none() {
-            model.a.copy_from_slice(&trans);
+            gain = model.sw_chances(&trans);
         }
-        (coef, var) = step(&stats, &var);
-        if ll - last <= 1e3 * f64::EPSILON * (1.0 + ll.abs()) {
+        let (c2, v2, g, rounding) = step(&stats, &coef, &var);
+        gain = (gain + g) / unit;
+        let moved = coef
+            .iter()
+            .chain(&var)
+            .zip(c2.iter().chain(&v2))
+            .map(|(a, b)| (a - b).abs() / (1.0 + a.abs()))
+            .fold(0.0, f64::max);
+        (coef, var) = (c2, v2);
+        let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());
+        if match stop {
+            Stop::Settled => settled(gain, before, tol, rounding / unit),
+            Stop::Likelihood => ll - last <= tol,
+            Stop::FixedPoint => moved <= 1e-13,
+        } {
             break;
         }
-        last = ll;
+        (last, before) = (ll, Some(gain));
     }
-    (coef, var)
+    (coef, var, passes)
 }
 
 /// Row `i` of a shape: the feature, target, exogenous value and weight.
@@ -1083,7 +1119,8 @@ fn the_regimes_are_seeded_by_batch_em_from_residual_bins() {
             m.step(&[r.0], &ys, 1.0, r.3);
         }
         assert!(m.seeded, "{what}");
-        let (coef, var) = seeded_by_hand(&c, &rows);
+        let unit = rows.iter().map(|r| r.3).sum::<f64>() / n as f64;
+        let (coef, var, _) = seeded_by_hand(&c, &rows, unit, Stop::Settled);
         let sw = m.sw().unwrap();
         for (g, w) in sw.coef.iter().zip(&coef).chain(sw.var.iter().zip(&var)) {
             assert!(

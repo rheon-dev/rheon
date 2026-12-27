@@ -204,17 +204,37 @@
 //! convergence: a pooled ridge regression, its rows cut into `K` bins of
 //! equal weight by their residual (by its size, where only the variance
 //! switches), each bin's fit the regime's start, then forward-backward
-//! E-steps and the M-step above until the log-likelihood stops rising. A fit
-//! at its iteration cap is a solve failure. The online statistics then start
-//! from one pass of the recursion over the held rows at the fit, so the
-//! first online row continues the batch fit.
+//! E-steps and the M-step above until a pass's gain, and the gain still to
+//! come at its rate, are at the rounding of the likelihood. A fit at its
+//! iteration cap is a solve failure. The online statistics then start from
+//! one pass of the recursion over the held rows at the fit, so the first
+//! online row continues the batch fit.
+//!
+//! No likelihood says when the passes have settled. The held rows' own falls
+//! on some passes: the M-step weighs a row by its age, where the likelihood
+//! does not, and it raises the priors' share too. With the priors' share added
+//! it still falls, since the ridge is about means and at variances that move
+//! between passes. What every pass does raise is the `Q` of its own
+//! responsibilities, by
+//!
+//! ```text
+//! g = Q(θ_new; φ) − Q(θ_old; φ) = ½ δ'Hδ + (the variances' and the chances')  ≥ 0,
+//! ```
+//!
+//! `δ` the coefficients' step and `H` their information, so `g` is the step in
+//! the fit's own measure, and is 0 at a fixed point alone ([`MStep::gain`],
+//! [`chances_gain`]). A small step is not a small distance where the passes
+//! close slowly. Near the fixed point each step is `ρ` times the one before,
+//! `ρ² = g/g_before`, so the steps still to come sum to `1/(1 − ρ)` of this
+//! one and their gain to `g/(1 − ρ)²`: the passes end where that is within the
+//! likelihood's rounding ([`settled`]).
 
 use serde::{Deserialize, Serialize};
 
 use super::{Hmm, RowWork};
 
-/// The batch EM's iteration cap at the seeding: a fit that has not stopped
-/// rising by then is a solve failure, and the model goes on from it.
+/// The batch EM's iteration cap at the seeding: a fit that has not settled
+/// by then is a solve failure, and the model goes on from it.
 pub(super) const SEED_ITERATIONS: usize = 1000;
 
 /// The settings that make an [`Hmm`] a Markov-switching regression.
@@ -940,6 +960,138 @@ impl MStep<'_> {
     }
 }
 
+impl MStep<'_> {
+    /// What the step from `from` (coefficients, variances in force) to `to`,
+    /// [`Self::solve`]'s answer, raises `Q` by (the module docs), `s` the
+    /// sums that solve left. Each part is a square or [`excess`], so none is
+    /// the difference of two large numbers: the coefficients' is the
+    /// quadratic they minimize, about its minimum,
+    ///
+    /// ```text
+    /// ½ Σₗ (1/φₗ) [(nₗ + r)(z̄ₗ'δₗ)² + δₗ'Sₗδₗ + r Σⱼ vⱼ δₗⱼ²],    δ = β_old − β_new
+    /// ```
+    ///
+    /// and a variance's is `½ (nₗ + P₀)(x − 1 − ln x)`, `x = σ²_new/σ²_old`.
+    fn gain(&self, s: &Solve, from: (&[f64], &[f64]), to: (&[f64], &[f64])) -> f64 {
+        let (k, m, r) = (self.k, self.m, self.ridge);
+        let first = usize::from(self.cfg.intercept);
+        let of_variance = |n: f64, l: usize| (n + self.p0) * excess(to.1[l] / from.1[l] - 1.0);
+        let (mut twice, mut n_all) = (0.0, 0.0);
+        for l in 0..k {
+            let n = s.level[l][0];
+            let d = |j: usize| from.0[l * m + j] - to.0[l * m + j];
+            let mut q = 0.0;
+            if self.cfg.intercept && n > 0.0 {
+                // The level at the regime's mean, the mean about the user's 0.
+                let level = d(0)
+                    + (first..m)
+                        .map(|j| (self.origin[j] + s.mean[l * m + j]) * d(j))
+                        .sum::<f64>();
+                q += (n + r) * level * level;
+            }
+            for i in first..m {
+                let row: f64 = (first..m).map(|j| s.about(m, l, i, j) * d(j)).sum();
+                q += d(i) * (row + r * s.spread[i] * d(i));
+            }
+            twice += q / self.var_in[l];
+            n_all += n;
+            if self.cfg.switching_variance {
+                twice += of_variance(n, l);
+            }
+        }
+        if !self.cfg.switching_variance {
+            twice += of_variance(n_all, 0);
+        }
+        0.5 * twice
+    }
+
+    /// The gain that rounding alone gives a pass at a fixed point, to the size
+    /// of it, at the answer `coef` and `var` and the sums `s` it was solved
+    /// from. A coefficient is off by `ε` of itself, and a sum of `N` rows
+    /// (`folds`), rounded at each, by about `ε√N`, so
+    ///
+    /// ```text
+    /// ½ε² Σₗ { (nₗ + r)/σₗ² [Σⱼ |βₗⱼ| (|z̄ₗⱼ| + √(Sₗⱼⱼ/nₗ))]²         the line, about the user's 0
+    ///          + Nₗ (Σwỹ²/σₗ²) Σⱼ Σwz̃ⱼ² / (Sₗⱼⱼ + r vⱼ)              the slopes, from sums about the origin
+    ///          + Nₗ (Σwỹ²/σₗ²)² / (nₗ + P₀) }                        the variance
+    /// ```
+    ///
+    /// which is under the likelihood's rounding until a term of the line is
+    /// some `10⁹` of the regime's standard deviations, or the target's spread
+    /// some `10⁴`. Past that no pass's gain need fall within the likelihood's
+    /// rounding, however many there are.
+    fn rounding(&self, s: &Solve, coef: &[f64], var: &[f64]) -> f64 {
+        let (k, m, r) = (self.k, self.m, self.ridge);
+        let first = usize::from(self.cfg.intercept);
+        let mut twice = 0.0;
+        for l in (0..k).filter(|&l| s.level[l][0] > 0.0) {
+            let [n, ybar, syy, _] = s.level[l];
+            let yy = (syy + n * ybar * ybar) / var[l];
+            let mut line = if self.cfg.intercept {
+                coef[l * m].abs()
+            } else {
+                0.0
+            };
+            let mut slopes = 0.0;
+            for j in first..m {
+                let (mean, about) = (s.mean[l * m + j], s.about(m, l, j, j));
+                line += coef[l * m + j].abs()
+                    * ((self.origin[j] + mean).abs() + (about / n).max(0.0).sqrt());
+                let held = about + r * s.spread[j];
+                if held > 0.0 {
+                    slopes += (about + n * mean * mean) / held;
+                }
+            }
+            let sums = yy * slopes + yy * yy / (n + self.p0);
+            twice += (n + r) / var[l] * line * line + self.folds[l] * sums;
+        }
+        0.5 * f64::EPSILON * f64::EPSILON * twice
+    }
+}
+
+/// `u − ln(1 + u)`, 0 at 0 and above it elsewhere.
+fn excess(u: f64) -> f64 {
+    u - u.ln_1p()
+}
+
+/// What the chances' step raises `Q` by, from the matrix `old` to `new`, the
+/// counts with their prior over their row sums `size`: `Σₖ Zₖ Σₗ [Πₖₗ
+/// ln(Πₖₗ/Π⁰ₖₗ) − Πₖₗ + Π⁰ₖₗ]`, whose last two terms sum to 0 over a row and
+/// leave each term at or above 0.
+fn chances_gain(old: &[f64], new: &[f64], size: &[f64]) -> f64 {
+    let k = size.len();
+    let term = |(o, n): (&f64, &f64)| {
+        if *n > 0.0 {
+            n * excess(o / n - 1.0)
+        } else {
+            *o
+        }
+    };
+    (0..k)
+        .map(|i| {
+            let row = i * k..(i + 1) * k;
+            size[i]
+                * old[row.clone()]
+                    .iter()
+                    .zip(&new[row])
+                    .map(term)
+                    .sum::<f64>()
+        })
+        .sum()
+}
+
+/// Whether the start's passes have settled at a pass whose gain is `g`, after
+/// one whose gain was `before` (none at the first pass): it moved nothing past
+/// `rounding`, the gain rounding gives ([`MStep::rounding`]), or the gain
+/// still to come at the rate of the two, `g/(1 − √(g/before))²`, is within
+/// `tol`. A gain that does not shrink shows no rate, so the passes go on.
+fn settled(g: f64, before: Option<f64>, tol: f64, rounding: f64) -> bool {
+    if g <= rounding {
+        return true;
+    }
+    before.is_some_and(|b| g < b && g <= tol * (1.0 - (g / b).sqrt()).powi(2))
+}
+
 /// `ln N(y | μ, σ²)`.
 #[inline]
 fn log_normal(y: f64, mu: f64, var: f64) -> f64 {
@@ -1543,6 +1695,16 @@ impl Hmm {
             .collect()
     }
 
+    /// The chances' step: the counts are `trans`, and what they raise `Q` by.
+    pub(super) fn sw_chances(&mut self, trans: &[f64]) -> f64 {
+        let (k, unit) = (self.cfg.k, self.sw().expect("switching").own_size);
+        let old = self.transition();
+        self.a.copy_from_slice(trans);
+        let count = |i: usize, j: usize| trans[i * k + j] + unit * self.prior(i, j);
+        let size: Vec<f64> = (0..k).map(|i| (0..k).map(|j| count(i, j)).sum()).collect();
+        chances_gain(&old, &self.transition(), &size)
+    }
+
     /// Seed the regimes from the held rows by batch EM (the module docs).
     pub(super) fn sw_seed(&mut self) {
         let k = self.cfg.k;
@@ -1678,8 +1840,8 @@ impl Hmm {
         let learn_t = self.cfg.tvtp.is_none();
         self.a.iter_mut().for_each(|v| *v = 0.0);
         // Batch EM: forward-backward at the parameters, the M-step of what it
-        // expects, until the log-likelihood stops rising.
-        let mut last = f64::NEG_INFINITY;
+        // expects, until the steps end (`settled`).
+        let mut before = None;
         let mut converged = false;
         let mut trans = vec![0.0; k * k];
         for _ in 0..SEED_ITERATIONS {
@@ -1689,9 +1851,11 @@ impl Hmm {
                 self.solve_failures += 1;
                 break;
             };
-            if learn_t {
-                self.a.copy_from_slice(&trans);
-            }
+            let mut gain = if learn_t {
+                self.sw_chances(&trans)
+            } else {
+                0.0
+            };
             let ms = MStep {
                 cfg: &sc,
                 k,
@@ -1710,16 +1874,18 @@ impl Hmm {
                 self.solve_failures += 1;
                 break;
             }
+            // In log-likelihood units, whatever the weights' scale, and held to
+            // the rounding of the likelihood's size.
+            gain = (gain + ms.gain(&s, (&coef, &var), (&c2, &v2))) / unit;
+            let rounding = ms.rounding(&s, &c2, &v2) / unit;
             coef = c2;
             var = v2;
-            // EM raises the likelihood at every step; a rise at the rounding
-            // of its size is the fixed point.
             let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());
-            if ll - last <= tol {
+            if settled(gain, before, tol, rounding) {
                 converged = true;
                 break;
             }
-            last = ll;
+            before = Some(gain);
         }
         if !converged {
             self.solve_failures += 1;
@@ -1928,3 +2094,5 @@ mod tests_folds;
 mod tests_origin;
 #[cfg(test)]
 mod tests_reach;
+#[cfg(test)]
+mod tests_settled;

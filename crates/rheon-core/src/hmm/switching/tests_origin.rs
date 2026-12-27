@@ -511,7 +511,8 @@ fn a_regime_of_vanishing_weight_does_not_pull_a_shared_intercept() {
 ///
 /// the ridge `Pₗ` its rows' residual sum ([`ridge_rows`]): the coefficients
 /// are its maximum at `σ² = v`, the variances its maximum at the
-/// coefficients, and where the steps end no move of either raises it.
+/// coefficients, and where the steps end no move of either raises it. The
+/// step's own gain is the rise.
 #[test]
 fn the_m_step_raises_the_expected_penalised_likelihood() {
     let (k, m, ridge, p0) = (2, 3, 0.8, 1.5);
@@ -583,6 +584,7 @@ fn the_m_step_raises_the_expected_penalised_likelihood() {
             };
             let what = format!("{switching:?} {sv}");
             let (mut coef, mut var) = (centre.to_vec(), vec![1.0; k]);
+            let mut last = f64::NAN;
             for _ in 0..200 {
                 let ms = MStep {
                     folds: &[rows[0].len() as f64; 2],
@@ -598,14 +600,22 @@ fn the_m_step_raises_the_expected_penalised_likelihood() {
                     origin: &NO_ORIGIN,
                 };
                 let (mut c2, mut v2) = (Vec::new(), Vec::new());
-                assert!(ms.solve(&stats, &mut c2, &mut v2, &mut Solve::default()));
+                let mut s = Solve::default();
+                assert!(ms.solve(&stats, &mut c2, &mut v2, &mut s));
+                let gain = ms.gain(&s, (&coef, &var), (&c2, &v2));
                 let (was, half, now) =
                     (q(&coef, &var, &var), q(&c2, &var, &var), q(&c2, &v2, &var));
                 let tol = 1e-10 * was.abs();
                 assert!(half >= was - tol, "{what}: {was} to {half}");
                 assert!(now >= half - tol, "{what}: {half} to {now}");
+                assert!(
+                    (gain - (now - was)).abs() <= tol,
+                    "{what}: {gain} {was} {now}"
+                );
+                last = gain;
                 (coef, var) = (c2, v2);
             }
+            assert!(last.abs() <= 1e-20, "{what}: {last}");
             let top = q(&coef, &var, &var);
             for l in 0..k {
                 for j in 0..=m {
@@ -758,13 +768,12 @@ fn rescaling_a_feature_or_the_target_rescales_the_coefficients() {
                 ] {
                     let what = format!("{intercept} {switching:?} {sv} {ridge}: {a} {b}");
                     let (out, c2, v2) = fit(a, b);
+                    let bound = if b == 1.0 { RESCALED } else { RESCALED_TARGET };
                     let off = apart(&out, &want, 0.0);
-                    assert!(off < RESCALED, "{what}: {off:e}");
+
+                    assert!(off < bound, "{what}: {off:e}");
                     for (g, w) in c2.iter().zip(&coef).chain(v2.iter().zip(&var)) {
-                        assert!(
-                            (g - w).abs() < RESCALED * (1.0 + w.abs()),
-                            "{what}: {g} {w}"
-                        );
+                        assert!((g - w).abs() < bound * (1.0 + w.abs()), "{what}: {g} {w}");
                     }
                 }
             }
@@ -773,10 +782,15 @@ fn rescaling_a_feature_or_the_target_rescales_the_coefficients() {
 }
 
 /// How far a rescaling by a factor that is no power of 2 moves an output or a
-/// rescaled coefficient, of 1 and its size. A feature's is the products' last
-/// bits; a target's also moves the log-likelihood by `n ln b`, and with it
-/// the rounding at which the start's iterations stop. Measured: 1.7e-9.
+/// rescaled coefficient, of 1 and its size: a feature's by the products' last
+/// bits.
 const RESCALED: f64 = 1e-8;
+
+/// A target's also moves the log-likelihood by `n ln b`, and with it the
+/// rounding the start's passes end at, `10³ε` of the likelihood: a gain of
+/// that is `√(2·10³ε·2,000)`, 3e-5 of a coefficient's standard error, about a
+/// tenth here. Measured: 2.7e-6.
+const RESCALED_TARGET: f64 = 5e-6;
 
 /// The ridge is `r` rows for a slope as for the level: over `n` rows each is
 /// `n/(n + r)` of the way from the prior's to the least squares', whatever
