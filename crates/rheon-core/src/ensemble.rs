@@ -746,14 +746,14 @@ impl EnsembleMember for HoeffdingTreeRegressor {
         let mut next = self.clone();
         next.shrink_to_cap(cap);
         let held = cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
-        if next.reserved_bytes() <= held {
+        if next.capped_bytes() <= held {
             *self = next;
             Ok(())
         } else {
             Err(crate::cap_shrink::cap_refusal(
                 "hoeffding_tree",
                 held,
-                next.reserved_bytes(),
+                next.capped_bytes(),
             ))
         }
     }
@@ -765,7 +765,7 @@ impl EnsembleMember for HoeffdingTreeRegressor {
 
     #[inline]
     fn member_reserved_bytes(&self) -> u64 {
-        self.reserved_bytes()
+        self.capped_bytes()
     }
 
     #[inline]

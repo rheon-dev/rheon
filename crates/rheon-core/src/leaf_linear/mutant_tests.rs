@@ -676,9 +676,9 @@ fn the_leaf_bytes() {
         ..LeafLinearCfg::default()
     };
     use LeafLinearKind::{Perceptron, Ridge};
-    assert_eq!(c(Perceptron, true).leaf_bytes(3), 88 + 24 * 3);
-    assert_eq!(c(Perceptron, false).leaf_bytes(3), 72 + 8 * 3);
-    assert_eq!(c(Ridge, true).leaf_bytes(3), 80 + 32 * 3 + 8 * 6);
+    assert_eq!(c(Perceptron, true).leaf_bytes(3), 80 + 24 * 3);
+    assert_eq!(c(Perceptron, false).leaf_bytes(3), 64 + 8 * 3);
+    assert_eq!(c(Ridge, true).leaf_bytes(3), 72 + 32 * 3 + 8 * 6);
     assert_eq!(
         LeafQuantileCfg {
             relative_accuracy: 0.02,
@@ -689,7 +689,20 @@ fn the_leaf_bytes() {
     );
     for (kind, standardize) in [(Perceptron, true), (Ridge, true), (Perceptron, false)] {
         let cfg = c(kind, standardize);
-        assert_eq!(LeafLinear::new(3, &cfg).bytes(&cfg), cfg.leaf_bytes(3));
+        assert_eq!(cfg.most_leaf_bytes(3), cfg.leaf_bytes(3) + 8);
+        // The rows' mean weight is counted where it is not 1.
+        for (w, bytes) in [
+            (0.0, cfg.leaf_bytes(3)),
+            (1.0, cfg.leaf_bytes(3)),
+            (2.0, cfg.most_leaf_bytes(3)),
+            (0.5, cfg.most_leaf_bytes(3)),
+        ] {
+            let mut leaf = LeafLinear::new(3, &cfg);
+            let mode = RegLeafPrediction::Model;
+            leaf.update(&[1.0, 2.0, 3.0], 1.0, w, 0.0, false, mode, &cfg);
+            assert_eq!(leaf.keeps_own_size(), w != 0.0 && w != 1.0);
+            assert_eq!(leaf.bytes(&cfg), bytes, "{kind:?} at {w}");
+        }
     }
 }
 

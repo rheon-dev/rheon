@@ -782,7 +782,7 @@ fn a_forest_counts_its_bytes_by_its_parts() {
     let linear = LeafLinearCfg::default();
     for rule in [RegLeafPrediction::Mean, RegLeafPrediction::Adaptive] {
         let extra = if rule.uses_linear() {
-            linear.leaf_bytes(9)
+            linear.most_leaf_bytes(9)
         } else {
             0
         };

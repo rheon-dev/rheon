@@ -117,16 +117,21 @@ pub const LEAF_QUANTILE_DEFAULT_RELATIVE_ACCURACY: f64 = 0.02;
 const RAW_GRAD_CLIP: f64 = 1e12;
 
 /// Packed base bytes of a [`PerceptronLeaf`] with standardization enabled
-/// (`w_sum`, `bias`, `y_mean`, `y_s`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const PERCEPTRON_STD_HEADER_BYTES: u64 = 88;
+/// (`w_sum`, `bias`, `y_mean`, `y_s`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_STD_HEADER_BYTES: u64 = 80;
 
 /// Packed base bytes of an unstandardized [`PerceptronLeaf`]
-/// (`w_sum`, `bias`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const PERCEPTRON_RAW_HEADER_BYTES: u64 = 72;
+/// (`w_sum`, `bias`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const PERCEPTRON_RAW_HEADER_BYTES: u64 = 64;
 
 /// Packed base bytes of a [`RidgeLeaf`]
-/// (`w_sum`, `y_mean`, `intercept`, `own_size`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
-const RIDGE_HEADER_BYTES: u64 = 80;
+/// (`w_sum`, `y_mean`, `intercept`, `fmse_mean`, `fmse_model`, `resid_stats`, `resid_w2`).
+const RIDGE_HEADER_BYTES: u64 = 72;
+
+/// Packed bytes of a leaf's mean row weight (`own_size`), which a node array
+/// writes for every leaf once one leaf's is not 1, and for none until then
+/// ([`columns`]).
+pub(crate) const OWN_SIZE_BYTES: u64 = 8;
 
 /// Packed base bytes of a [`LeafQuantiles`] sketch header.
 const LEAF_QUANTILE_HEADER_BYTES: u64 = 64;
@@ -289,7 +294,14 @@ impl LeafLinearCfg {
         no.finish()
     }
 
-    /// Packed byte footprint of one [`LeafLinear`] for `n_features` features.
+    /// Packed byte footprint of one [`LeafLinear`] for `n_features` features
+    /// that keeps its rows' mean weight beside its fit: the most a leaf takes.
+    pub fn most_leaf_bytes(&self, n_features: usize) -> u64 {
+        self.leaf_bytes(n_features).saturating_add(OWN_SIZE_BYTES)
+    }
+
+    /// Packed byte footprint of one [`LeafLinear`] for `n_features` features
+    /// whose rows' mean weight is 1, which is not written.
     pub fn leaf_bytes(&self, n_features: usize) -> u64 {
         let k = n_features as u64;
         match self.kind {
@@ -1320,7 +1332,23 @@ impl LeafLinear {
             LeafLinearInner::Perceptron(p) => p.weights.len(),
             LeafLinearInner::Ridge(r) => r.coef.len(),
         };
-        cfg.leaf_bytes(k)
+        let own = if self.keeps_own_size() {
+            OWN_SIZE_BYTES
+        } else {
+            0
+        };
+        cfg.leaf_bytes(k).saturating_add(own)
+    }
+
+    /// Whether the mean weight of the leaf's rows is other than 1, so that a
+    /// saved state holds it.
+    #[inline]
+    pub(crate) fn keeps_own_size(&self) -> bool {
+        let own = match &self.inner {
+            LeafLinearInner::Perceptron(p) => p.own_size,
+            LeafLinearInner::Ridge(r) => r.own_size,
+        };
+        !is_unit_size(&own)
     }
 
     /// Structural integrity check for restored states.

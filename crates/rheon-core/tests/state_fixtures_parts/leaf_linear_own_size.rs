@@ -10,7 +10,11 @@
 //! (whose non-unit-weight history was fitted under `own_size`).
 //!
 //! What is held: the state loads and re-saves bytes that load back the same
-//! (tier (a)); its configuration matches the current fixture to the bit;
+//! (tier (a)); every field but each linear leaf's fit, its rows' mean weight
+//! and what is read from the fit's errors ([`READ_FROM_THE_FIT`]) is the
+//! current fixture's to the bit -- the configuration, every split, every
+//! feature observer, and the leaves' weights, means, spreads and
+//! cross-moments;
 //! `n_eff` matches the frozen continuation to the bit on every row; no
 //! prediction changes between withheld and served; and every continued
 //! prediction and extra output is within [`bound`] of `1 + |frozen|`.
@@ -35,6 +39,71 @@ fn bound(name: &str) -> f64 {
     CASES.iter().find(|&&(n, _)| n == name).unwrap().1
 }
 
+/// What the new rules move in a tree the rows before the save grew: each
+/// linear leaf's fit, its rows' mean weight, and what is read from the fit's
+/// errors.
+const READ_FROM_THE_FIT: &[&str] = &[
+    ".Perceptron.bias",
+    ".Perceptron.weights",
+    ".Perceptron.own_size",
+    ".Ridge.intercept",
+    ".Ridge.coef",
+    ".Ridge.prior_coef",
+    ".Ridge.own_size",
+    ".fmse_model",
+    ".resid_stats",
+    ".leaf_quantiles",
+    ".leaf_conformal",
+];
+
+/// Every field of `ours` is `theirs` to the bit but those of
+/// [`READ_FROM_THE_FIT`], whose paths that differ go to `parted`; a mean
+/// weight that one of the two leaves out, being 1, is a difference too.
+fn rest_is_the_same(
+    ours: &rmpv::Value,
+    theirs: &rmpv::Value,
+    path: &str,
+    parted: &mut Vec<String>,
+    what: &str,
+) {
+    use rmpv::Value as V;
+    if READ_FROM_THE_FIT.iter().any(|f| path.ends_with(f)) {
+        if ours != theirs {
+            parted.push(path.to_owned());
+        }
+        return;
+    }
+    match (ours, theirs) {
+        (V::Map(a), V::Map(b)) => {
+            let names = |m: &[(V, V)]| -> Vec<String> {
+                m.iter()
+                    .map(|(k, _)| k.as_str().unwrap_or_default().to_owned())
+                    .filter(|k| k != "own_size")
+                    .collect()
+            };
+            assert_eq!(names(a), names(b), "{what}: {path}");
+            for (k, v) in a {
+                let at = format!("{path}.{}", k.as_str().unwrap_or_default());
+                match b.iter().find(|(o, _)| o == k) {
+                    Some((_, w)) => rest_is_the_same(v, w, &at, parted, what),
+                    None => parted.push(at),
+                }
+            }
+            if b.len() > a.len() {
+                parted.push(format!("{path}.own_size"));
+            }
+        }
+        (V::Array(a), V::Array(b)) => {
+            assert_eq!(a.len(), b.len(), "{what}: {path}");
+            for (i, (v, w)) in a.iter().zip(b).enumerate() {
+                rest_is_the_same(v, w, &format!("{path}.{i}"), parted, what);
+            }
+        }
+        (V::F64(a), V::F64(b)) => assert_eq!(a.to_bits(), b.to_bits(), "{what}: {path}"),
+        _ => assert_eq!(ours, theirs, "{what}: {path}"),
+    }
+}
+
 pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, current: &Fixture, what: &str) {
     let saved = named(&m.state());
     let again = load(case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -44,11 +113,11 @@ pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, current: &Fi
     );
     let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
     let (ours, theirs) = (decode(&saved), decode(&current.bytes()));
-    assert_eq!(
-        at(&ours, &["model", "HoeffdingTreeRegressor", "cfg"]),
-        at(&theirs, &["model", "HoeffdingTreeRegressor", "cfg"]),
-        "{what}: cfg is the current fixture's"
-    );
+    let mut parted = Vec::new();
+    rest_is_the_same(&ours, &theirs, "", &mut parted, what);
+    // The leaves' fits did part, by the exception: a kept state that now
+    // converts exactly needs none.
+    assert!(!parted.is_empty(), "{what}: now converts exactly");
     let limit = bound(f.name);
     let (mut moved, mut largest) = (0usize, 0.0f64);
     for (i, (row, frozen)) in f.rows().iter().zip(f.outs()).enumerate() {

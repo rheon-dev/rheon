@@ -620,3 +620,80 @@ def test_an_unweighted_kind_refuses_a_weight_of_1024(kind):
     with pytest.raises((TypeError, ValueError)):
         spec = getattr(rp.spec, kind)("m", weight="w", **arguments(kind))
         rp.ModelBank([spec]).fit_predict(df)
+
+
+#: Factors no power of two: a weight times one of them rounds, and so does a
+#: ratio of sums that holds it.
+ODD_FACTORS = (3.0, 0.1, 1e-3, 123.456)
+
+#: The regressors that grow trees or rules, at their defaults and with linear
+#: leaves.
+GROWN: dict[str, tuple[str, dict[str, object]]] = {
+    "hoeffding_tree_regressor": ("hoeffding_tree_regressor", {}),
+    "hoeffding_tree_regressor_ridge": (
+        "hoeffding_tree_regressor",
+        {"leaf_prediction": "model", "leaf_model": "ridge", "grace_period": 50.0},
+    ),
+    "hat_regressor": ("hat_regressor", {}),
+    "hat_regressor_perceptron": (
+        "hat_regressor",
+        {"leaf_prediction": "model", "leaf_model": "perceptron", "grace_period": 50.0},
+    ),
+    "arf_regressor": ("arf_regressor", {}),
+    "arf_regressor_ridge": (
+        "arf_regressor",
+        {"leaf_prediction": "model", "leaf_model": "ridge"},
+    ),
+    "amrules": ("amrules", {}),
+    "amrules_ridge": ("amrules", {"n_min": 50.0, "pred_type": "model", "pred_model": "ridge"}),
+    "online_bagging_regressor": (
+        "online_bagging_regressor",
+        {"base": {"type": "hoeffding_tree_regressor", "leaf_prediction": "model"}},
+    ),
+    "online_bagging_regressor_leveraging": (
+        "online_bagging_regressor",
+        {
+            "method": "leveraging",
+            "base": {
+                "type": "hoeffding_tree_regressor",
+                "leaf_prediction": "model",
+                "grace_period": 50.0,
+            },
+        },
+    ),
+}
+
+
+@functools.cache
+def _grown_frame() -> pl.DataFrame:
+    """Two linear pieces of a feature's sign, under log-normal weights."""
+    n = 1_500
+    rng = np.random.default_rng(11)
+    x0, x1 = rng.normal(size=n), 1.0 + 2.0 * rng.normal(size=n)
+    y = np.where(x0 > 0, 1.0 + 2.0 * x0 - x1, -2.0 + 0.5 * x1) + 0.3 * rng.normal(size=n)
+    return pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": np.exp(rng.normal(size=n))})
+
+
+@pytest.mark.parametrize("case", GROWN)
+def test_weights_in_any_unit_grow_the_same_trees(case: str) -> None:
+    """Every weight times a factor that is no power of two: the same
+    predictions to rounding, so the same splits at the same rows.
+
+    A resampler's row drawn five times is five rows by Kish's count, which is
+    the default ``min_child_weight`` exactly, and at such a factor the count is
+    computed a last bit to either side of it. Read without an allowance for
+    that rounding, the floor let a split through at one factor and not at
+    another, and forests parted by up to half the target's deviation."""
+    kind, extra = GROWN[case]
+    df = _grown_frame()
+    spec = getattr(rp.spec, kind)("m", targets=["y"], features=["x0", "x1"], weight="w", **extra)
+
+    def pred(by: float) -> np.ndarray:
+        out = rp.ModelBank([spec]).fit_predict(df.with_columns(pl.col("w") * by))
+        return out["m"].struct.field("pred_y").to_numpy()
+
+    base = pred(1.0)
+    assert np.isfinite(base).sum() > 1_000
+    assert np.unique(np.round(base[-500:], 6)).size > 4, "nothing was grown"
+    for by in ODD_FACTORS:
+        np.testing.assert_allclose(pred(by), base, rtol=0.0, atol=1e-9, err_msg=f"times {by}")

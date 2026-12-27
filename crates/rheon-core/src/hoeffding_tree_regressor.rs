@@ -264,7 +264,9 @@ impl HoeffdingTreeRegressorCfg {
         self.cap() / (self.n_targets.max(1) as u64)
     }
 
-    /// Extra worst-case bytes reserved per leaf for linear models and/or quantile sketches.
+    /// Extra worst-case bytes reserved per leaf for linear models and/or
+    /// quantile sketches, on rows of weight 1: a linear leaf's mean row weight
+    /// is counted where the tree keeps one (`RegTree::own_size_bytes`).
     pub fn leaf_extra_bytes(&self) -> u64 {
         let lin = if self.leaf_prediction.uses_linear() {
             self.leaf_model.leaf_bytes(self.n_features)
@@ -913,8 +915,13 @@ impl RegTree {
     }
 
     fn reserved_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
+        self.reserved_bytes_at(cfg, self.own_size_bytes())
+    }
+
+    /// [`Self::reserved_bytes`], each leaf's mean row weight at `own` bytes.
+    fn reserved_bytes_at(&self, cfg: &HoeffdingTreeRegressorCfg, own: u64) -> u64 {
         let active = self.leaves.iter().filter(|l| l.active).count() as u64;
-        self.struct_bytes_with(cfg, 0, 0, 0)
+        self.struct_bytes_at(cfg, own, 0, 0, 0)
             .saturating_add(active.saturating_mul(cfg.obs_reserve()))
     }
 
@@ -1556,12 +1563,15 @@ impl RegTree {
                 return false;
             }
         }
+        // Held without the leaves' mean row weights: the first row of a weight
+        // other than 1 adds one to every leaf of a tree already at its cap,
+        // and nothing is refused for it.
         if let Some(alt) = &cfg.alternates
-            && self.alt_bytes(cfg).0 > alt.budget(tree_cap)
+            && self.alt_bytes_at(cfg, 0).0 > alt.budget(tree_cap)
         {
             return false;
         }
-        self.reserved_bytes(cfg) <= tree_cap
+        self.reserved_bytes_at(cfg, 0) <= tree_cap
     }
 }
 
@@ -1649,6 +1659,15 @@ impl HoeffdingTreeRegressor {
     /// Worst-case packed bytes reserved across all targets.
     pub fn reserved_bytes(&self) -> u64 {
         self.trees.iter().map(|t| t.reserved_bytes(&self.cfg)).sum()
+    }
+
+    /// [`Self::reserved_bytes`] as a saved state is held to its cap: without
+    /// the leaves' mean row weights, which the first row of a weight other
+    /// than 1 adds to a tree that may stand at the cap already. What an
+    /// ensemble holds a member to its share by.
+    pub(crate) fn capped_bytes(&self) -> u64 {
+        let held = |t: &RegTree| t.reserved_bytes_at(&self.cfg, 0);
+        self.trees.iter().map(held).sum()
     }
 
     /// The least cap under which every target's tree fits its even share.
@@ -2212,3 +2231,7 @@ mod attempt_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/accessor_tests.rs"]
 mod accessor_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/own_size_bytes_tests.rs"]
+mod own_size_bytes_tests;

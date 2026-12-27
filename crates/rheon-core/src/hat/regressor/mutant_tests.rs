@@ -118,8 +118,8 @@ fn the_byte_accounts_are_their_formulas() {
     let model = LeafLinearCfg::default();
     for (pred, lin) in [
         (RegLeafPrediction::Mean, 0),
-        (RegLeafPrediction::Model, model.leaf_bytes(3)),
-        (RegLeafPrediction::Adaptive, model.leaf_bytes(3)),
+        (RegLeafPrediction::Model, model.most_leaf_bytes(3)),
+        (RegLeafPrediction::Adaptive, model.most_leaf_bytes(3)),
     ] {
         for (l, b) in [(1u64, 0u64), (5, 4), (10, 3)] {
             let want = 56 + b * (56 + det) + l * (75 + det + lin);

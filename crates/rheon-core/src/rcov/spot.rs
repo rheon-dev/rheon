@@ -38,18 +38,28 @@
 //!
 //! # What a reading waits for
 //!
-//! `V/D²` is that relative variance of a variance's reading, from the clock
-//! alone: accumulated in dimensionless units `u = dt / h` (`d = D / h`,
-//! `v = V / h²`, `v ← λ²v + 2u² + (1 + λ)²·u·u_prev`), leaving `V/D²`
-//! algebraically invariant and finite across the full `f64` range of `h`.
-//! A reading is withheld until `v < d²`: before that, a variance's standard
-//! error is as large as the variance, as from a single return. It is the same
+//! With `V ← λ²V + 2dt² + (1 + λ)²·dt·dt_prev`, `V/D²` is that relative
+//! variance of a variance's reading, from the clock alone. A reading is
+//! withheld until it is below 1: before that, a variance's standard error is
+//! as large as the variance, as from a single return. It is the same
 //! condition on the first rows, after a gap many bandwidths long, and under a
 //! bandwidth shorter than the rows are apart, and no count of rows is in it.
 //!
+//! The ratio itself is kept, `R = V/D²`, by the shares of the new `D` that
+//! the old one and the row are:
+//!
+//! ```text
+//! a = dt / D'      b = λD / D'      D' = λD + dt
+//! R ← b²R + 2a² + (1 + λ)²·a·dt_prev / D'
+//! ```
+//!
+//! `V` is a square of the clock, and no unit holds one: in the clock's it
+//! passes under the doubles for steps below 1e-162, in bandwidths over them
+//! for a bandwidth under 1e-154 of a step. `a` and `b` are at most 1 in any.
+//!
 //! # Math library
 //!
-//! Uses `libm::exp` for the kernel decay `λ = e^(−d/h)` because `v < d²`
+//! Uses `libm::exp` for the kernel decay `λ = e^(−d/h)` because `R < 1`
 //! (`NotIdentified`) and the PSD check (`psd_clipped`) are discrete threshold
 //! decisions that must agree across platforms.
 //!
@@ -146,9 +156,9 @@ impl std::fmt::Debug for Work {
 pub(super) struct Spot {
     /// `S`, its upper triangle row by row.
     s: Vec<f64>,
-    /// `D`, `V` and the returns' decayed weight.
+    /// `D`, `V/D²` and the returns' decayed weight.
     d: f64,
-    v: f64,
+    rel: f64,
     w: f64,
     /// The last learned return and the clock it covers: what the next pairs
     /// with. Empty under `plain`, and where the next row pairs with nothing.
@@ -172,7 +182,7 @@ impl Spot {
         Self {
             s: vec![0.0; tri(k)],
             d: 0.0,
-            v: 0.0,
+            rel: 0.0,
             w: 0.0,
             prev: Vec::new(),
             dt_prev: 0.0,
@@ -202,7 +212,7 @@ impl Spot {
         let paired = self.prev.len() == k && cfg.kind == RcovSpotKind::Lag1;
         self.s.len() == tri(k)
             && (self.prev.is_empty() || paired)
-            && [self.d, self.v, self.w, self.dt_prev]
+            && [self.d, self.rel, self.w, self.dt_prev]
                 .iter()
                 .all(|x| x.is_finite() && *x >= 0.0)
             && self.s.iter().all(|x| x.is_finite())
@@ -233,8 +243,8 @@ impl Spot {
     pub(super) fn step(&mut self, cfg: &RcovSpotCfg, x: &[f64], d_clock: f64, learned: bool) {
         let clock = self.next.take();
         let lam = libm::exp(-(d_clock / cfg.bandwidth));
+        // Alike decay leaves `rel` as it is.
         self.d *= lam;
-        self.v *= lam * lam;
         self.w *= lam;
         if !learned {
             self.s.iter_mut().for_each(|s| *s *= lam);
@@ -252,7 +262,8 @@ impl Spot {
             self.s.iter_mut().for_each(|s| *s *= lam);
             return;
         };
-        let u = dt / cfg.bandwidth;
+        let (kept, d) = (self.d, self.d + dt);
+        let mut lagged = 0.0;
         let k = x.len();
         let mut rest = self.s.as_mut_slice();
         if self.prev.is_empty() {
@@ -275,37 +286,37 @@ impl Spot {
                 }
                 rest = tail;
             }
-            self.v += (1.0 + lam) * (1.0 + lam) * u * self.dt_prev;
+            lagged = (1.0 + lam) * (1.0 + lam) * self.dt_prev;
         }
-        self.d += u;
-        self.v += 2.0 * u * u;
+        self.d = d;
+        self.rel = if d > 0.0 {
+            let (a, b) = (dt / d, kept / d);
+            // A step many times shorter than the one before, whose own weight
+            // is gone, can pass the doubles: far over 1 is all that is read.
+            (b * b * self.rel + 2.0 * a * a + a * lagged / d).min(f64::MAX)
+        } else {
+            0.0
+        };
         self.w += 1.0;
         if cfg.kind == RcovSpotKind::Lag1 {
             self.prev.clear();
             self.prev.extend_from_slice(x);
-            self.dt_prev = u;
+            self.dt_prev = dt;
         }
     }
 
     /// The reading into `out`: the upper triangle row by row, then, with
     /// `flag`, whether a negative eigenvalue was clipped (`NaN` where that
     /// is unknown). `NaN` throughout where it is withheld, and why.
-    pub(super) fn read(
-        &self,
-        k: usize,
-        bandwidth: f64,
-        flag: bool,
-        work: &mut Work,
-        out: &mut Vec<f64>,
-    ) -> Reason {
+    pub(super) fn read(&self, k: usize, flag: bool, work: &mut Work, out: &mut Vec<f64>) -> Reason {
         out.clear();
-        // `v < d²` is false for a `d` of 0, and for one whose square is.
-        if self.v >= self.d * self.d {
+        // A `d` of 0 is of no clock, and one under the normal doubles has lost
+        // its last digits to its decay.
+        if self.rel >= 1.0 || !self.d.is_normal() {
             out.resize(tri(k) + usize::from(flag), f64::NAN);
             return Reason::NotIdentified;
         }
-        let denom = self.d * bandwidth;
-        out.extend(self.s.iter().map(|s| s / denom));
+        out.extend(self.s.iter().map(|s| s / self.d));
         if flag {
             let clipped = if positive_definite(out, k, &mut work.0) {
                 Some(false)
@@ -318,15 +329,9 @@ impl Spot {
     }
 
     /// [`Self::read`] in the state's own buffer.
-    pub(super) fn read_kept(
-        &mut self,
-        k: usize,
-        bandwidth: f64,
-        flag: bool,
-        out: &mut Vec<f64>,
-    ) -> Reason {
+    pub(super) fn read_kept(&mut self, k: usize, flag: bool, out: &mut Vec<f64>) -> Reason {
         let mut work = std::mem::take(&mut self.work);
-        let reason = self.read(k, bandwidth, flag, &mut work, out);
+        let reason = self.read(k, flag, &mut work, out);
         self.work = work;
         reason
     }
