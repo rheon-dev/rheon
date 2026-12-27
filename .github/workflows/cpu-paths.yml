@@ -189,7 +189,7 @@ jobs:
             --sde "$SDE_PATH/sde.exe" --sde-args="$SDE_ARGS" --filters "$SDE_TESTS"
 
   oracles:
-    name: oracle tests (OpenBLAS ${{ matrix.openblas }}, NumPy ${{ matrix.numpy }})
+    name: oracle tests (OpenBLAS ${{ matrix.openblas }}, NumPy ${{ matrix.numpy }}${{ matrix.shard && format(', part {0}', matrix.shard) || '' }})
     runs-on: windows-latest
     # As ci.yml's Windows legs: uv sync about 18 minutes, the extension's
     # build about as long. Natively the tests took 4.7 minutes on a runner,
@@ -226,6 +226,10 @@ jobs:
         # report there, AVX-512 absent even on a host that has it, which
         # shows the interpreter itself ran under SDE.
         #
+        # `shard`: the part of the tests a leg runs (tests/conftest.py). Under
+        # SDE they took 2 h 10 min and over 3 h on two machines of the
+        # pool (2026-12-27), the second cut at the job's limit, so in three.
+        #
         # `workers`: pytest's processes. Four natively, the runner's cores;
         # two under SDE, where every process carries Pin's translated code
         # for NumPy, SciPy, Polars, LLVM (numba) and the extension. With
@@ -259,6 +263,21 @@ jobs:
             sde: -hsw
             sees: AVX2=true AVX512F=false
             workers: 2
+            shard: 1/3
+          - openblas: Haswell
+            numpy: X86_V3
+            keep: X86_V3
+            sde: -hsw
+            sees: AVX2=true AVX512F=false
+            workers: 2
+            shard: 2/3
+          - openblas: Haswell
+            numpy: X86_V3
+            keep: X86_V3
+            sde: -hsw
+            sees: AVX2=true AVX512F=false
+            workers: 2
+            shard: 3/3
     env:
       SDE_VERSION: 10.13.1
       SDE_SHA256: 74E626EDE09B0BAA5011FC9E51B58627EA92C3FC0BAE5FD7DB34B490F335F651
@@ -335,7 +354,9 @@ jobs:
         env:
           SDE_KNOB: ${{ matrix.sde }}
           WORKERS: ${{ matrix.workers }}
+          SHARD: ${{ matrix.shard || '1/1' }}
           RHEON_TEST_BINARIES: ${{ runner.temp }}/binaries
         run: |
           uv run python scripts/cpu_paths.py under --sde-args="$SDE_KNOB" -- \
-            .venv/Scripts/python.exe -m pytest -m "oracle and not soak and not oracle_grid" -n "$WORKERS" --dist worksteal
+            .venv/Scripts/python.exe -m pytest -m "oracle and not soak and not oracle_grid" \
+            --shard "$SHARD" -n "$WORKERS" --dist worksteal
