@@ -372,16 +372,21 @@ def hmm(
     squares'. A feature with no spread keeps ``beta0``. The sums are about each
     feature's (or lag's) middle value in the start, its first learned value
     where ``coefs`` are given, and the intercept takes the shift up, so an epoch
-    clock keeps its slope. Their origin is 0 with ``fit_intercept=False`` and
+    clock keeps its slope. Under given ``coefs`` the first learned row should be an
+    ordinary one. If its value of a feature is more than about a million of that
+    feature's spreads from the rest, the feature's slope stays at the given one for
+    the life of the stream. The sums' origin is 0 with ``fit_intercept=False`` and
     for a slope that switches beside a shared intercept; keep those features
     within about ``1e5`` of their own spreads of 0, past which rounding shows in
     the predictions. Where a feature's variance in a regime is under
     ``(16 + 4 N) * 2.2e-16`` of its mean square about the origin, ``N`` the rows
     whose rounding the sums carry, it is not told from a constant's and the
     slope stays at ``beta0``: 1.6 million spreads away under a ``half_life`` of
-    300 rows. ``N`` is the decayed count of rows, and more for a while after a
-    gap or a run of null targets. Where some coefficients are shared and the
-    variances switch, ``RSS_l + pull_l`` is weighted by ``1 / sigma2_l`` at the
+    300 rows, and without decay 34,000 after a million rows, for a regime that
+    learned them all. ``N`` is the decayed count of rows the regime learned.
+    Every row with a null target, or one the model could not read, adds one more
+    until as many learned rows have come. Where some coefficients are shared and
+    the variances switch, ``RSS_l + pull_l`` is weighted by ``1 / sigma2_l`` at the
     variances in force. The variance is the spread about the fit, so it leaves
     ``pull_l`` out. At fixed parameters ``rho`` is the exact smoothed
     expectation of the decayed statistic given every row so far; the online fit
