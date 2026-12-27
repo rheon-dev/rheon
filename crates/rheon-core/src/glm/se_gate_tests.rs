@@ -75,7 +75,7 @@ fn oracle_q_from_lower(l: &[f64], k: usize, fit_intercept: bool, x: &[f64]) -> f
     crate::oracle::quad_form(&a, &x_aug)
 }
 
-fn oracle_edf(m: &Glm, j: usize) -> f64 {
+pub(super) fn oracle_edf(m: &Glm, j: usize) -> f64 {
     let k = m.cfg.k_total();
     let (a, g, _) = oracle_matrix_and_pen(m, j);
     let inv = crate::oracle::inverse(&a);
