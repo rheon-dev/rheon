@@ -507,3 +507,12 @@ function = "<impl OnlineModel for HoeffdingTreeRegressor>::restore"
 mutation = "replace * with /"
 line_has = "(w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)"
 why = """Every schema that reaches here (before 73, the only loadable ones below 74) had `seed_w2` set each slot's `w2` to its weight just above, and `total_w_w2` adds both over the same slots in the same order, so `w2_obs / w_obs` is exactly 1."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/drift.rs"
+function = "LeafRead::closer"
+mutation = "replace < with <="
+line_has = "then_some(d < 0.0)"
+why = """the two part only at `d == 0`, and `then_some` keeps its value only where \
+`|d|` is past half the two slacks, neither of them under 0 (`read_slack` is a \
+product of numbers not under 0, and an empty leaf's is 0)"""

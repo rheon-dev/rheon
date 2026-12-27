@@ -354,3 +354,48 @@ fn a_regimes_pivots_are_held_to_its_own_sums() {
         }
     }
 }
+
+/// A constant feature is held to the floor before a ridge is on it: its slope
+/// is the prior's to the bit under a ridge that would lift the rounding its
+/// sums leave past the floor, and the feature that moves has a slope of its
+/// own.
+#[test]
+fn a_ridge_does_not_make_a_slope_of_a_constants_rounding() {
+    let (m, dl) = (3, SwitchingCfg::stat_len(3));
+    let c = sc(true, 0, vec![true; 3], true);
+    let centre = [0.0, 0.25, 0.5];
+    let mut lifted = 0;
+    for constant in [0.1, 0.3, 0.7, 1.1, 1.3, 2.3, 3.7, 5.9] {
+        let mut stats = vec![0.0; dl];
+        let (mut raw, mut sum, mut n) = (0.0, 0.0, 0.0);
+        for i in 0..40 {
+            let (x, w) = ((i % 7) as f64 - 2.5, 1.0 + 0.1 * (i % 3) as f64);
+            let y = 2.0 * x + (i % 5) as f64 / 3.0;
+            add_stat(&mut stats, &[1.0, constant, x], y, w);
+            raw += w * constant * constant;
+            sum += w * constant;
+            n += w;
+        }
+        let ridge = 1e6;
+        let left: f64 = raw - sum / n * sum;
+        lifted += usize::from(left * (1.0 + ridge / n) > pivot_floor(40.0) * raw);
+        let step = MStep {
+            cfg: &c,
+            k: 1,
+            m,
+            folds: &[40.0],
+            ridge,
+            p0: 1.0,
+            centre: &centre,
+            psi: &[1.0],
+            var_in: &[1.0],
+            y0: 0.0,
+            origin: &[0.0; 3],
+        };
+        let (mut coef, mut var) = (Vec::new(), Vec::new());
+        assert!(step.solve(&stats, &mut coef, &mut var, &mut Solve::default()));
+        assert_eq!(coef[1], centre[1], "{constant}: {coef:?}");
+        assert!(coef[2] > centre[2], "{constant}: {coef:?}");
+    }
+    assert!(lifted > 0, "no constant's sums leave a rounding to lift");
+}

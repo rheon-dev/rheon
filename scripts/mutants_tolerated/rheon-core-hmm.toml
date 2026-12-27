@@ -57,9 +57,11 @@ function = "Hmm::sw_seed"
 mutation = "replace + with *"
 line_has = "let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());"
 kind = "below-error"
-why = """the 1 is a part of 1/|ll| of the stop, so the two stops are all but equal wherever \
-the likelihood is large: none of 14 streams of 72 to 288 rows (a port of the \
-recursion) stops elsewhere, and the seeding test's shapes stay within 7.5e-14"""
+why = """without the 1 the stop is only the tighter, so the passes go on from a fit that \
+the stop as written takes, which leaves at most `tol` of the log-likelihood to come: \
+2.2e-13 where `ll` is near 0, the one place the 1 counts, and so a fit within \
+`sqrt(2 tol)`, 7e-7, of a standard error of the other. Passes at the rounding end \
+both, and `sound` holds a start to 5e-7, far over either `tol`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/hmm/switching.rs"
