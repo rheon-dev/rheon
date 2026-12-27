@@ -678,3 +678,57 @@ fn a_clock_reset_at_an_accepted_row_after_skipped_rows_is_a_fresh_bank() {
         }
     }
 }
+
+/// `min_settled_frac` 0, the default, withholds nothing as settling, even on
+/// the row where the held rows' clock reads a hair below 0.
+///
+/// The clock an `embargo` holds is a running sum, each row's step added when
+/// it is parked and taken back when it is released. A drift reset keeps the
+/// sum and starts the decay time over, so a sum that rounding left short
+/// reads below 0: here the step of 1 is lost beside the step of `2^53` ahead
+/// of it, and once both are released the sum is -1 and the settled fraction
+/// `1 - 2^(1 / half_life)`, just under 0.
+#[test]
+fn a_gate_that_is_off_withholds_nothing_where_the_held_clock_rounds_below_0() {
+    let far = (1u64 << 52) as f64;
+    // A warm-up one clock unit apart, a row `2^53` later whose target jumps,
+    // the row 1 after it, and the row that releases those two.
+    let mut t: Vec<f64> = (0..100).map(|i| -far - f64::from(99 - i)).collect();
+    t.extend([far, far + 1.0, far + 10.0]);
+    let mut r = lcg(11);
+    let x: Vec<f64> = t.iter().map(|_| r()).collect();
+    let mut y: Vec<f64> = x.iter().map(|v| 2.0 * v + 0.1 * r()).collect();
+    y[100] += 100.0;
+    let n = t.len();
+    let df = df!("t" => t, "x0" => x, "y" => y).unwrap();
+    let s: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0"],
+            "clock": "t", "gap_cap": 1e17, "half_life": 4e15, "embargo": 5, "min_weight": 0.0,
+            "max_error_inflation": "inf", "emit_sigma": true, "emit_drift": true,
+            "drift_threshold": 8.0, "drift_action": "reset"}"#,
+    )
+    .unwrap();
+    let out = feed(&mut Bank::new(vec![s]).unwrap(), &df, &[]);
+    let fields = fields(&out);
+    let named = |name: &str| {
+        fields
+            .iter()
+            .find(|f| f.name().as_str() == name)
+            .unwrap_or_else(|| panic!("no field {name}"))
+    };
+    // The evidence the corner is reached: the reset fired on the last row,
+    // which reads a settled fraction below 0.
+    let drift = named("drift_y").bool().unwrap();
+    assert_eq!(drift.get(n - 1), Some(true), "the reset fired");
+    let settled = named("settled_frac").f64().unwrap().get(n - 1).unwrap();
+    assert!(settled < 0.0, "settled {settled}");
+    let reason = named("withheld_reason").cast(&DataType::String).unwrap();
+    assert!(
+        reason
+            .str()
+            .unwrap()
+            .iter()
+            .all(|r| r != Some("below_min_settled_frac")),
+        "{reason:?}"
+    );
+}

@@ -343,3 +343,80 @@ fn sgd_rows_at_a_rate_past_its_bound_are_predicted() {
             .all(|n| !n.contains("stability bound"))
     );
 }
+
+/// `min_settled_frac` predicts from the first row whose settled fraction
+/// reaches it, one equal to it included: at a half-life of 10, a row read 10
+/// clock units after the first is settled to exactly 0.5.
+#[test]
+fn min_settled_frac_predicts_the_row_that_reaches_it() {
+    // The clock the learned rows cover before row 5 is 10, exactly.
+    let t = [0.0, 2.5, 3.0, 6.0, 10.0, 11.0, 12.0];
+    let x = [0.4, -0.1, 0.3, -0.4, 0.2, 0.1, -0.3];
+    let y: Vec<f64> = x.iter().map(|v| 2.0 * v + 1.0).collect();
+    let df = df!("t" => t, "x" => x, "y" => y).unwrap();
+    let s = spec(
+        r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x"],
+            "clock": "t", "gap_cap": 100.0, "half_life": 10.0, "min_weight": 0.0,
+            "max_error_inflation": "inf", "min_settled_frac": 0.5}"#,
+    );
+    let (null, reason) = run(&s, &df, t.len());
+    let gated: Vec<bool> = reason
+        .iter()
+        .map(|r| r == "below_min_settled_frac")
+        .collect();
+    assert_eq!(
+        gated,
+        [true, true, true, true, true, false, false],
+        "{reason:?}"
+    );
+    assert!(!null[5] && !null[6], "{null:?}");
+}
+
+/// A held row keeps the prediction a gate withheld, beside the one it was
+/// shown, for the residual spread to fold when its label comes; a row no
+/// gate withheld keeps one. So once the noise gate is open a held row costs
+/// what it costs with the gate off.
+#[test]
+fn a_held_row_keeps_a_second_prediction_only_while_the_noise_gate_is_shut() {
+    let make = |gate: &str| {
+        spec(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"],
+                "features": ["x0", "x1"], "half_life": 50.0, "embargo": 3,
+                "min_weight": 0.0, "emit_sigma": true,
+                "error_inflation_form": "in_sample"{gate}}}"#
+        ))
+    };
+    let x = frame(200);
+    let y: Vec<f64> = x
+        .column("x0")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .into_no_null_iter()
+        .zip(x.column("x1").unwrap().f64().unwrap().into_no_null_iter())
+        .map(|(a, b)| 1.0 + 2.0 * a - b)
+        .collect();
+    let mut df = x.clone();
+    df.with_column(Series::new("y".into(), y).into()).unwrap();
+    let held = |s: &Spec, rows: usize| {
+        let mut bank = Bank::new(vec![s.clone()]).unwrap();
+        let out = bank.fit_predict(&df.head(Some(rows))).unwrap();
+        let shut = out[0]
+            .struct_()
+            .unwrap()
+            .field_by_name("pred_y")
+            .unwrap()
+            .null_count();
+        (bank.held_rows_by_group(0)[0], shut)
+    };
+    let (gated, off) = (make(""), make(r#", "max_error_inflation": "inf""#));
+    // Two rows: the gate withholds both, and each holds two predictions.
+    let ((rows, bytes), shut) = held(&gated, 2);
+    let ((rows_off, bytes_off), _) = held(&off, 2);
+    assert_eq!((rows, shut), (rows_off, 2));
+    assert_eq!(bytes, bytes_off + 8 * rows as u64, "while shut");
+    // Two hundred: the gate has long been open.
+    let ((rows, bytes), shut) = held(&gated, 200);
+    assert!(shut < 20, "the gate opened: {shut} rows withheld");
+    assert_eq!((rows, bytes), held(&off, 200).0, "once open");
+}

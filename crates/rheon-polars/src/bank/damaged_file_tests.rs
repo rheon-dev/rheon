@@ -761,59 +761,65 @@ fn a_stream_without_a_summary_goes_on_without_one() {
 
 /// Rows held under `embargo` whose score-time predictions the file does not
 /// keep fold nothing into the residual spread when they mature: there is no
-/// honest prediction to fold. The model learns them as it would.
+/// honest prediction to fold. The model learns them as it would. Both ways a
+/// record is laid out: with each slot's deflator (the default noise
+/// statistic), and the predictions alone (the in-sample one), whose records
+/// are read in place.
 #[test]
 fn a_held_row_without_its_score_folds_nothing_when_it_matures() {
-    let s = spec(
-        r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"],
-            "features": ["x"], "half_life": 10.0, "embargo": 2, "emit_sigma": true}"#,
-    );
-    // Eight rows: the held rows' noise is read at Kish's size of the rows
-    // learned before them, which must pass `p + 1 = 3` for a residual to
-    // fold at all (`sigma`'s deflator is infinite until then).
-    let first = df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
-        "y" => [2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1])
-    .unwrap();
-    let rest = df!("x" => [9.0, 10.0, 11.0, 12.0], "y" => [18.0, 19.9, 22.1, 24.2]).unwrap();
-    let mut whole = Bank::new(vec![s]).unwrap();
-    whole.fit_predict(&first).unwrap();
-    let bytes = whole.save_bytes().unwrap();
-    let b = reencoded(&bytes, |f| {
-        let p = &mut f.states[0][0].1.persisted;
-        assert!(!p.pending.is_empty(), "rows are held");
-        p.score_pred
-            .iter_mut()
-            .for_each(crate::stream::HeldPreds::clear);
-    });
-    let mut emptied = Bank::load_bytes(&b, None).unwrap();
-    let a = whole.fit_predict(&rest).unwrap();
-    let e = emptied.fit_predict(&rest).unwrap();
-    let field = |out: &[Column], name: &str| {
-        out[0]
-            .struct_()
-            .unwrap()
-            .field_by_name(name)
-            .unwrap()
-            .f64()
-            .unwrap()
-            .iter()
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        field(&a, "pred_y"),
-        field(&e, "pred_y"),
-        "the model learned the same rows"
-    );
-    let resid_w = |bank: &Bank| {
-        let f: BankFile = rmp_serde::from_slice(&bank.save_bytes().unwrap()).unwrap();
-        f.states[0][0].1.persisted.resid_w[0][0]
-    };
-    assert!(
-        resid_w(&emptied) < resid_w(&whole),
-        "the held rows folded: {} against {}",
-        resid_w(&emptied),
-        resid_w(&whole)
-    );
+    for form in ["bound", "in_sample"] {
+        let s = spec(&format!(
+            r#"{{"name": "m", "model": {{"type": "ewridge"}}, "targets": ["y"],
+                "features": ["x"], "half_life": 10.0, "embargo": 2, "emit_sigma": true,
+                "error_inflation_form": "{form}"}}"#
+        ));
+        // Eight rows: the held rows' noise is read at Kish's size of the rows
+        // learned before them, which must pass `p + 1 = 3` for a residual to
+        // fold at all (`sigma`'s deflator is infinite until then).
+        let first = df!("x" => [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+            "y" => [2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1])
+        .unwrap();
+        let rest = df!("x" => [9.0, 10.0, 11.0, 12.0], "y" => [18.0, 19.9, 22.1, 24.2]).unwrap();
+        let mut whole = Bank::new(vec![s]).unwrap();
+        whole.fit_predict(&first).unwrap();
+        let bytes = whole.save_bytes().unwrap();
+        let b = reencoded(&bytes, |f| {
+            let p = &mut f.states[0][0].1.persisted;
+            assert!(!p.pending.is_empty(), "rows are held");
+            p.score_pred
+                .iter_mut()
+                .for_each(crate::stream::HeldPreds::clear);
+        });
+        let mut emptied = Bank::load_bytes(&b, None).unwrap();
+        let a = whole.fit_predict(&rest).unwrap();
+        let e = emptied.fit_predict(&rest).unwrap();
+        let field = |out: &[Column], name: &str| {
+            out[0]
+                .struct_()
+                .unwrap()
+                .field_by_name(name)
+                .unwrap()
+                .f64()
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            field(&a, "pred_y"),
+            field(&e, "pred_y"),
+            "{form}: the model learned the same rows"
+        );
+        let resid_w = |bank: &Bank| {
+            let f: BankFile = rmp_serde::from_slice(&bank.save_bytes().unwrap()).unwrap();
+            f.states[0][0].1.persisted.resid_w[0][0]
+        };
+        assert!(
+            resid_w(&emptied) < resid_w(&whole),
+            "{form}: the held rows folded: {} against {}",
+            resid_w(&emptied),
+            resid_w(&whole)
+        );
+    }
 }
 
 /// A closed row the rest of the file contradicts: its spec closes no
