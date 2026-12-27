@@ -335,7 +335,7 @@ def test_the_start_is_statsmodels_maximum_likelihood():
     assert (np.abs(got - want) / se).max() < START_SE
 
 
-@pytest.mark.parametrize("shift", [0.0, 1e3, 5e4])
+@pytest.mark.parametrize("shift", [0.0, 1e3, 1e9])
 def test_the_start_is_statsmodels_wherever_a_features_zero_is(shift):
     """At a ridge of 1e-3 rows, the start's fit over a feature moved by
     ``shift`` is statsmodels' fit of the feature where it was, the intercept
@@ -354,7 +354,7 @@ def test_the_start_is_statsmodels_wherever_a_features_zero_is(shift):
 
 @pytest.mark.parametrize("ridge", [1e-3, 5.0])
 @pytest.mark.parametrize("scale", [1e-4, 1.0, 1e4])
-@pytest.mark.parametrize("shift", [0.0, 1e3, 5e4])
+@pytest.mark.parametrize("shift", [0.0, 1e3, 1e9])
 def test_each_regimes_fit_is_scikit_learns_ridge(shift, scale, ridge):
     """Two regimes 1,000 apart, so each row's regime is certain: each
     regime's slopes are scikit-learn's ``Ridge`` (which leaves the level out
@@ -399,7 +399,9 @@ def test_each_regimes_fit_is_scikit_learns_ridge(shift, scale, ridge):
         resid = off - mean - (xk - xk.mean(axis=0)) @ slope
         variance = (resid @ resid + 2.0 * [1.0, 2.0][k]) / (len(yk) + 2.0)
         at_mean = level[k] + xk.mean(axis=0) @ prior[k] + mean
-        tol = 1e-9 + 1e-13 * shift**2
+        # The values' own rounding at the shift, and the line's at 0: the sums
+        # are about the first row, so nothing goes with the shift's square.
+        tol = 1e-9 + 1e-15 * shift
         np.testing.assert_allclose(got[k, 1:3], prior[k] + slope, atol=tol, rtol=0)
         held = got[k, 0] + got[k, 1:3] @ (xk.mean(axis=0) + shift)
         np.testing.assert_allclose(held, at_mean, atol=tol, rtol=0)

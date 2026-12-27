@@ -1,17 +1,42 @@
 //! The rounding a regime's sums carry, after a decay with no rows: a decay
 //! scales the sums and their rounding alike, so the count the floor reads is
 //! of the rows summed, not of the weight left.
+//!
+//! The sums are about the first learned row where the parameters are given,
+//! so a feature constant since then rounds nothing. The features here changed
+//! once: a first row at 0 weighs next to nothing ([`first_at_0`]), and the
+//! sums are the later rows', about 0.
 
 use super::tests::{sc, two_regimes};
 use super::tests_origin::settings;
 use super::*;
 use crate::{Decay, OnlineModel};
 
-/// Two regimes of `d` features, their terms all switching.
-fn model(half_life: f64, d: usize, ridge: f64) -> Hmm {
-    let mut c = settings(sc(true, 0, vec![true; d + 1], true), d, ridge);
+/// Two regimes of `d` features from given parameters: levels `-2 - at` and
+/// `3 + 0.5 at`, slopes 1 and -0.5 less `off` on the first feature, 0 on the
+/// rest.
+fn model_at(half_life: f64, d: usize, ridge: f64, at: f64, off: f64) -> Hmm {
+    let mut s = sc(true, 0, vec![true; d + 1], true);
+    let mut coefs = vec![0.0; 2 * (d + 1)];
+    let (a, b) = (1.0 - off, -0.5 + off);
+    (coefs[0], coefs[1]) = (-2.0 - a * at, a);
+    (coefs[d + 1], coefs[d + 2]) = (3.0 - b * at, b);
+    s.coefs = Some(coefs);
+    s.variances = Some(vec![1.0; 2]);
+    let mut c = settings(s, d, ridge);
     c.decay = Decay::Halflife(half_life);
     Hmm::new(c).unwrap()
+}
+
+fn model(half_life: f64, d: usize, ridge: f64) -> Hmm {
+    model_at(half_life, d, ridge, 0.0, 0.0)
+}
+
+/// A row of features at 0 that weighs next to nothing, whose place the sums'
+/// origin is.
+fn first_at_0(m: &mut Hmm, d: usize) {
+    m.step(&vec![0.0; d], &[Some(0.0)], 1.0, 1e-30);
+    assert_eq!(m.sw().unwrap().origin, vec![0.0; d + 1]);
 }
 
 /// The coefficient of feature `j` (counting from 0) in each regime.
@@ -37,6 +62,8 @@ fn a_constant_feature_keeps_the_priors_slope_over_a_gap() {
                     let what = format!("{half_life} {value} {gap} {nulls}");
                     let mut m = model(half_life, 2, 1e-3);
                     let mut alone = model(half_life, 1, 1e-3);
+                    first_at_0(&mut m, 2);
+                    first_at_0(&mut alone, 1);
                     for (i, r) in rows.iter().enumerate() {
                         let mut step = 1.0;
                         if i == 3_000 {
@@ -74,6 +101,7 @@ fn a_constant_feature_keeps_the_priors_slope_in_a_regime_that_empties() {
     let rows = two_regimes(2_400, 42, 0.97);
     for value in [0.1, 1.0 / 3.0, 1e6 / 3.0] {
         let mut m = model(100.0, 2, 1e-3);
+        first_at_0(&mut m, 2);
         for (i, r) in rows.iter().enumerate() {
             // The first regime alone from 800 to 2,000, 12 half-lives.
             let y = if (800..2_000).contains(&i) {
@@ -95,8 +123,14 @@ fn a_constant_feature_keeps_the_priors_slope_in_a_regime_that_empties() {
 /// own, a row of weight 0 leaves the count to the bit, and it is saved.
 #[test]
 fn the_count_is_of_the_rows_that_round_the_sums() {
+    let mut started = settings(sc(true, 0, vec![true; 2], true), 1, 1e-3);
+    started.decay = Decay::Halflife(50.0);
+    counted(Hmm::new(started).unwrap());
+    counted(model(50.0, 1, 1e-3));
+}
+
+fn counted(mut m: Hmm) {
     let rows = two_regimes(700, 43, 0.97);
-    let mut m = model(50.0, 1, 1e-3);
     let dl = SwitchingCfg::stat_len(2);
     let mut want = [0.0; 2];
     for (i, r) in rows.iter().enumerate() {
@@ -161,7 +195,9 @@ fn a_feature_far_from_0_is_fitted_after_a_gap() {
     let cut = 1.0 / ((16.0 + 4.0 * n) * f64::EPSILON).sqrt();
     for (at, fitted) in [(1e5, true), (0.5 * cut, true), (2.0 * cut, false)] {
         for gap in [0.0, 8.0] {
-            let mut m = model(half_life, 1, 1e-3);
+            // The prior's slopes are 0.3 off the rows'.
+            let mut m = model_at(half_life, 1, 1e-3, at, 0.3);
+            first_at_0(&mut m, 1);
             for (i, r) in rows.iter().enumerate() {
                 let step = if i == 1_000 {
                     1.0 + gap * half_life
@@ -171,23 +207,24 @@ fn a_feature_far_from_0_is_fitted_after_a_gap() {
                 m.step(&[r.0 + at], &[Some(r.1)], step, 1.0);
                 if at == 1e5 && i == 1_040 {
                     let s = slopes(&m, 0);
-                    assert!(s[0] != s[1] && s[0] != 0.0 && s[1] != 0.0, "{gap}: {s:?}");
+                    assert!(s[0] != 0.7 && s[1] != -0.2, "{gap}: {s:?}");
                 }
             }
-            let sw = m.sw().unwrap();
             let s = slopes(&m, 0);
             if fitted {
+                // The regimes may have changed places.
                 let (a, b) = (s[0].max(s[1]), s[0].min(s[1]));
                 assert!(
-                    (a - 1.0).abs() < 0.3 && (b + 0.5).abs() < 0.3,
+                    (a - 1.0).abs() < 0.15 && (b + 0.5).abs() < 0.15,
                     "{at} {gap}: {s:?}"
                 );
             } else {
-                assert_eq!(s, [sw.centre[1], sw.centre[3]], "{at} {gap}");
+                assert_eq!(s, [0.7, -0.2], "{at} {gap}");
             }
         }
     }
 }
+
 /// A run of null targets rounds the sums at every row's decay, and at a short
 /// half-life the roundings add up: with one lag, whose rows are then not read,
 /// and with none, a constant feature's spread stays under the floor for a
@@ -198,12 +235,30 @@ fn a_run_of_null_targets_keeps_a_constants_spread_under_the_floor() {
         for half_life in [1.0, 3.0, 30.0] {
             for value in [0.1, 1.0 / 3.0, 0.7, 1e6 / 3.0, 97.31, 3.3e-5] {
                 let terms = 2 + order;
-                let mut c = settings(sc(true, order, vec![true; terms], true), 1, 1e-9);
+                let mut s = sc(true, order, vec![true; terms], true);
+                s.coefs = Some(
+                    [
+                        vec![-2.0],
+                        vec![0.0; terms - 1],
+                        vec![3.0],
+                        vec![0.0; terms - 1],
+                    ]
+                    .concat(),
+                );
+                s.variances = Some(vec![1.0; 2]);
+                let mut c = settings(s, 1, 1e-9);
                 c.decay = Decay::Halflife(half_life);
                 let mut m = Hmm::new(c).unwrap();
-                for r in &two_regimes(600, 50, 0.9) {
-                    m.step(&[value], &[Some(r.1)], 1.0, 1.0);
+                for (i, r) in two_regimes(600, 50, 0.9).iter().enumerate() {
+                    // The first row read, after its lag, is at 0.
+                    let (x, w) = if i <= order {
+                        (0.0, 1e-30)
+                    } else {
+                        (value, 1.0)
+                    };
+                    m.step(&[x], &[Some(r.1)], 1.0, w);
                 }
+                assert_eq!(m.sw().unwrap().origin[1], 0.0);
                 // The features come before the lags.
                 let (dl, at) = (SwitchingCfg::stat_len(terms), 1);
                 for i in 0..(100.0 * half_life) as usize {

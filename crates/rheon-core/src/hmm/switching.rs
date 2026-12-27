@@ -96,19 +96,36 @@
 //! slopes      = β̄ + (Σₗ ωₗ (Sₗ + rV))⁻¹ Σₗ ωₗ (s_xy,ₗ − Sₗβ̄)      l alone where they switch
 //! ```
 //!
-//! and a shared one stays in the slopes' system. The sums about the means
-//! are formed from the raw ones, so a feature at `c` with spread `d` has its
-//! sums read to about `ε(c/d)²`, and a prediction can move by a few thousand
-//! times that share of the target's spread: a few thousandths at `c = 10⁵ d`.
+//! and a shared one stays in the slopes' system.
+//!
+//! # The sums' origin, and their rounding
+//!
+//! The sums about the means are formed from raw ones, so a regressor at `c`
+//! from the raw sums' origin, with spread `d`, has its sums read to about
+//! `ε(c/d)²`, and a prediction can move by a few thousand times that share of
+//! the target's spread: a few thousandths at `c = 10⁵ d`. So the raw sums are
+//! `Σ w (z − o)(z − o)'` about an origin `o` ([`SwitchingCfg::origin`]): each
+//! feature's and each lag's middle value over the held rows of the start, or
+//! its value on the first learned row from given parameters. The line about
+//! it is the user's with the level `β₀ + Σⱼ oⱼβⱼ`, and `β₀` is reported. That
+//! needs an intercept to take `Σⱼ oⱼβⱼ` up in each regime: `o` is 0 without
+//! one, and for a slope that switches beside a shared one. A regressor
+//! constant since the origin was taken has sums of exactly 0.
+//!
+//! The origin does not move. A middle value is within a few spreads of the
+//! rows after it where the regressor's level stays, and one that drifts is
+//! read as its distance from the origin says: a clock in seconds at a row a
+//! second and a half-life of 300 is `10⁵` spreads away after 1.4 years.
+//!
 //! A regressor whose spread in a regime is within `(16 + 4C)ε` of the raw sum
 //! it was taken from is not told from a constant, whose sums' rounding can
 //! leave that much ([`pivot_floor`]): it keeps the prior's coefficient, and so
 //! does one whose pivot is, a sum of the regressors before it. `C` counts the
 //! rows whose rounding the regime's sums carry ([`folds_after`]): the rows'
 //! decayed count `N` on a steady stream, and more after a gap or a run of
-//! null targets, which take the weight and leave the rounding its share. A varying regressor rounds at
-//! random and keeps some digits up to about three times further from 0, but
-//! its sums do not say which of the two it is.
+//! null targets, which take the weight and leave the rounding its share. A
+//! varying regressor rounds at random and keeps some digits up to about three
+//! times further away, but its sums do not say which of the two it is.
 //!
 //! A regime of no weight has no mean, so no level to pull: under a shared
 //! intercept a term for it would pull the line at `z = 0`. A weight under the
@@ -169,7 +186,7 @@
 //!
 //! `ỹ = y − y₀`, `y₀` the first learned target, under an intercept: a shift
 //! the intercept absorbs, which keeps the residual sum from cancelling at a
-//! target far from 0.
+//! target far from 0. The start's pooled fit pulls its level toward it.
 //!
 //! What this gives up against statsmodels' batch fit: each row's statistic is
 //! weighed by the parameters in force when it came, not by the final ones,
@@ -230,11 +247,23 @@ impl SwitchingCfg {
         m * (m + 1) / 2 + m + 2
     }
 
+    /// The statistics' origin of each regressor, from values of them: the
+    /// value where the intercept takes a shift of it up -- it switches, or the
+    /// slope does not -- and 0 elsewhere, where the model's lines meet at the
+    /// user's 0.
+    fn origin(&self, z: &[f64]) -> Vec<f64> {
+        let free = |j: usize| self.intercept && j > 0 && (self.switching[0] || !self.switching[j]);
+        z.iter()
+            .enumerate()
+            .map(|(j, v)| if free(j) { *v } else { 0.0 })
+            .collect()
+    }
+
     /// The state's bytes at `k` regimes and `m` regressors, `None` past
     /// 64 bits: coefficients, the prior's centre, variances and the prior's
     /// (`2·K·m + 2·K`), the lags, and Cappé's statistics, `K²·D` for the
-    /// emissions with the `K` counts of their rounding, and `K³` for the
-    /// transitions, where they learn.
+    /// emissions with the `K` counts of their rounding and the `m` origins, and
+    /// `K³` for the transitions, where they learn.
     pub fn bytes(k: usize, m: usize, order: usize, learn: bool, learn_t: bool) -> Option<u64> {
         let (k, m) = (k as u64, m as u64);
         let d = (m.checked_mul(m.checked_add(1)?)? / 2)
@@ -249,7 +278,8 @@ impl SwitchingCfg {
         if learn {
             n = n
                 .checked_add(k.checked_mul(k)?.checked_mul(d)?)?
-                .checked_add(k)?;
+                .checked_add(k)?
+                .checked_add(m)?;
         }
         if learn_t {
             n = n.checked_add(k.checked_mul(k)?.checked_mul(k)?)?;
@@ -353,6 +383,8 @@ impl SwitchingCfg {
 #[derive(Default)]
 pub(super) struct SwWork {
     z: Vec<f64>,
+    /// `z` about the statistics' origin.
+    dz: Vec<f64>,
     coef: Vec<f64>,
     var: Vec<f64>,
     mu: Vec<f64>,
@@ -471,6 +503,10 @@ pub struct Switching {
     /// The rows whose rounding each regime's statistic carries
     /// ([`folds_after`]). Empty where nothing learns.
     pub(super) folds: Vec<f64>,
+    /// The origin of each regressor in the statistics
+    /// ([`SwitchingCfg::origin`]), 0 before the first learned row. Empty where
+    /// nothing learns.
+    pub(super) origin: Vec<f64>,
     /// Cappé's transition statistics, `K*K*K`: conditioned on the regime now
     /// (outer), the `K*K` counts. Empty where transitions do not learn.
     pub(super) rho_t: Vec<f64>,
@@ -520,6 +556,7 @@ impl Switching {
                 Vec::new()
             },
             folds: if learn { vec![0.0; k] } else { Vec::new() },
+            origin: if learn { vec![0.0; m] } else { Vec::new() },
             rho_t: if learn_t {
                 vec![0.0; k * k * k]
             } else {
@@ -544,6 +581,8 @@ impl Switching {
             && self.rho_e.len() == if learn { k * k * d } else { 0 }
             && self.folds.len() == if learn { k } else { 0 }
             && self.folds.iter().all(|v| v.is_finite() && *v >= 0.0)
+            && self.origin.len() == if learn { m } else { 0 }
+            && self.origin.iter().all(|v| v.is_finite())
             && self.rho_t.len() == if lt { k * k * k } else { 0 }
             && self.lags.len() <= order
             && self.lags.iter().flatten().all(|v| v.is_finite())
@@ -569,6 +608,20 @@ impl Switching {
         z.extend(self.lags.iter().flatten());
         true
     }
+}
+
+/// A row's regressors about the statistics' origin, into `out`.
+fn about_origin(z: &[f64], origin: &[f64], out: &mut Vec<f64>) {
+    out.clear();
+    out.extend(z.iter().zip(origin).map(|(z, o)| z - o));
+}
+
+/// The middle one of the values: one of them, so a constant's is the constant
+/// to the bit, and one wild row is not it.
+fn middle(values: impl Iterator<Item = f64>) -> f64 {
+    let mut v: Vec<f64> = values.collect();
+    v.sort_by(f64::total_cmp);
+    v[v.len() / 2]
 }
 
 /// `w` times the row's statistic, added to `dst`: `z z'`'s packed lower
@@ -662,6 +715,9 @@ pub(super) struct MStep<'a> {
     /// The variances in force, the weights of a coupled step.
     pub(super) var_in: &'a [f64],
     pub(super) y0: f64,
+    /// What the regressors are about in `stats` ([`SwitchingCfg::origin`]).
+    /// The centre and the coefficients are about the user's 0.
+    pub(super) origin: &'a [f64],
 }
 
 impl MStep<'_> {
@@ -788,9 +844,13 @@ impl MStep<'_> {
             if self.cfg.switching_variance {
                 var[l] = (rss + self.p0 * self.psi[l]) / (n + self.p0);
             }
-            // A level of its own back at 0, as the intercept.
+            // A level of its own back at 0, as the intercept, and a shared one
+            // from the origin.
             if own_level {
                 u[0] = level - (first..m).map(|j| s.mean[l * m + j] * u[j]).sum::<f64>();
+            }
+            if self.cfg.intercept {
+                u[0] -= (first..m).map(|j| self.origin[j] * u[j]).sum::<f64>();
             }
         }
         if !self.cfg.switching_variance {
@@ -854,7 +914,12 @@ impl MStep<'_> {
                 s.sxy[l * m + i] = b[i] - mi * b[0];
             }
             let abar = if self.cfg.intercept {
+                let at_origin: f64 = slopes
+                    .clone()
+                    .map(|j| self.origin[j] * self.centre[l * m + j])
+                    .sum();
                 self.centre[l * m] - self.y0
+                    + at_origin
                     + slopes
                         .map(|j| s.mean[l * m + j] * self.centre[l * m + j])
                         .sum::<f64>()
@@ -969,6 +1034,7 @@ impl Hmm {
             psi: &sw.psi,
             var_in: &sw.var,
             y0: sw.y0.unwrap_or(0.0),
+            origin: &sw.origin,
         };
         ms.solve(&work.stats, &mut work.coef, &mut work.var, &mut work.solve)
     }
@@ -1301,18 +1367,20 @@ impl Hmm {
                 };
             }
         }
-        let y0 = {
-            let intercept = self.cfg.switching().is_some_and(|c| c.intercept);
-            let sw = self.sw_mut().expect("switching");
-            if intercept && sw.y0.is_none() {
-                sw.y0 = y;
-            }
-            sw.y0.unwrap_or(0.0)
-        };
         sw_work.stat.clear();
         sw_work.stat.resize(dl, 0.0);
         if let Some(yv) = y {
-            add_stat(&mut sw_work.stat, &sw_work.z, yv - y0, weight);
+            let sc = self.cfg.switching().expect("switching");
+            // The first learned row is the origin where no start chose one.
+            if sc.intercept && self.sw().expect("switching").y0.is_none() {
+                let origin = sc.origin(&sw_work.z);
+                let sw = self.sw_mut().expect("switching");
+                (sw.y0, sw.origin) = (y, origin);
+            }
+            let sw = self.sw().expect("switching");
+            about_origin(&sw_work.z, &sw.origin, &mut sw_work.dz);
+            let yt = yv - sw.y0.unwrap_or(0.0);
+            add_stat(&mut sw_work.stat, &sw_work.dz, yt, weight);
         }
         let sw = self.sw_mut().expect("switching");
         let kd = k * dl;
@@ -1499,12 +1567,18 @@ impl Hmm {
             })
             .collect();
         let y0 = if sc.intercept { held[0].y } else { 0.0 };
+        let mid: Vec<f64> = (0..m)
+            .map(|j| middle(held.iter().map(|r| r.z[j])))
+            .collect();
+        let origin = sc.origin(&mid);
+        let mut dz = Vec::new();
         // Each sum below is over every held row, however little of it.
         let folds = vec![held.len() as f64; k];
         // The pooled ridge fit, its residuals, and their variance.
         let mut pooled = vec![0.0; dl];
         for r in &held {
-            add_stat(&mut pooled, r.z, r.y - y0, r.w);
+            about_origin(r.z, &origin, &mut dz);
+            add_stat(&mut pooled, &dz, r.y - y0, r.w);
         }
         let mut s = Solve::default();
         let mut pc = Vec::new();
@@ -1527,6 +1601,7 @@ impl Hmm {
             psi: &one_psi,
             var_in: &one_var,
             y0: 0.0,
+            origin: &origin,
         };
         // `pc` is in shifted units here: the centre is 0 and `y₀` is 0.
         let ok = pooled_ms.solve(&pooled, &mut pc, &mut pv, &mut s);
@@ -1577,7 +1652,8 @@ impl Hmm {
             let mid = cum + 0.5 * r.w;
             cum += r.w;
             let l = ((mid / wsum * k as f64) as usize).min(k - 1);
-            add_stat(&mut stats[l * dl..(l + 1) * dl], r.z, r.y - y0, r.w);
+            about_origin(r.z, &origin, &mut dz);
+            add_stat(&mut stats[l * dl..(l + 1) * dl], &dz, r.y - y0, r.w);
         }
         let mut coef = Vec::new();
         let mut var = Vec::new();
@@ -1592,6 +1668,7 @@ impl Hmm {
             psi: &psi,
             var_in: &psi,
             y0,
+            origin: &origin,
         };
         if !start.solve(&stats, &mut coef, &mut var, &mut s) {
             coef.clone_from(&centre);
@@ -1606,7 +1683,8 @@ impl Hmm {
         let mut converged = false;
         let mut trans = vec![0.0; k * k];
         for _ in 0..SEED_ITERATIONS {
-            let Some(ll) = self.sw_forward_backward(&held, &coef, &var, y0, &mut stats, &mut trans)
+            let Some(ll) =
+                self.sw_forward_backward(&held, &coef, &var, (y0, &origin), &mut stats, &mut trans)
             else {
                 self.solve_failures += 1;
                 break;
@@ -1625,6 +1703,7 @@ impl Hmm {
                 psi: &psi,
                 var_in: &var,
                 y0,
+                origin: &origin,
             };
             let (mut c2, mut v2) = (Vec::new(), Vec::new());
             if !ms.solve(&stats, &mut c2, &mut v2, &mut s) {
@@ -1655,10 +1734,9 @@ impl Hmm {
             sw.var.clone_from(&var);
             sw.centre.clone_from(&coef);
             sw.psi.clone_from(&var);
-            sw.y0 = sc.intercept.then_some(y0);
             sw.folds.clone_from(&folds);
         }
-        self.sw_replay(&held, &coef, &var, y0);
+        self.sw_replay(&held, &coef, &var, (y0, &origin));
         self.buffer.clear();
         if let Some(sm) = self.smoother_mut() {
             sm.discard_row();
@@ -1669,7 +1747,13 @@ impl Hmm {
     /// `coef`, `var`, and the `Π` the counts in force give -- leaving the
     /// statistics, the counts and the filter of the rows at them (`y₀` the
     /// statistics' shift).
-    pub(super) fn sw_replay(&mut self, held: &[HeldRow<'_>], coef: &[f64], var: &[f64], y0: f64) {
+    pub(super) fn sw_replay(
+        &mut self,
+        held: &[HeldRow<'_>],
+        coef: &[f64],
+        var: &[f64],
+        (y0, origin): (f64, &[f64]),
+    ) {
         let k = self.cfg.k;
         let m = coef.len() / k;
         {
@@ -1678,6 +1762,7 @@ impl Hmm {
             sw.rho_e.iter_mut().for_each(|v| *v = 0.0);
             sw.rho_t.iter_mut().for_each(|v| *v = 0.0);
             sw.y0 = intercept.then_some(y0);
+            sw.origin.copy_from_slice(origin);
         }
         // `Π` is the fit's throughout: the counts it is read from are put
         // back for each row's read, and the recursion's left at the end.
@@ -1738,7 +1823,7 @@ impl Hmm {
         held: &[HeldRow<'_>],
         coef: &[f64],
         var: &[f64],
-        y0: f64,
+        (y0, origin): (f64, &[f64]),
         stats: &mut [f64],
         trans: &mut [f64],
     ) -> Option<f64> {
@@ -1798,10 +1883,12 @@ impl Hmm {
         let uniform = vec![1.0 / k as f64; k];
         let mut g = alpha[(n - 1) * k..].to_vec();
         let mut next = vec![0.0; k];
+        let mut dz = Vec::new();
         for t in (0..n).rev() {
             let r = &held[t];
+            about_origin(r.z, origin, &mut dz);
             for l in 0..k {
-                add_stat(&mut stats[l * dl..(l + 1) * dl], r.z, r.y - y0, r.w * g[l]);
+                add_stat(&mut stats[l * dl..(l + 1) * dl], &dz, r.y - y0, r.w * g[l]);
             }
             // From the uniform start at the first row, as the online
             // recursion takes it.
@@ -1833,6 +1920,8 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "switching/ae_tests.rs"]
 mod ae_tests;
+#[cfg(test)]
+mod tests_about;
 #[cfg(test)]
 mod tests_folds;
 #[cfg(test)]

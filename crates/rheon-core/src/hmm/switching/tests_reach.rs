@@ -1,6 +1,7 @@
 //! The seeding's forward-backward pass over a row that a regime out of the
 //! chain's reach fits best.
 
+use super::tests::NO_ORIGIN;
 use super::*;
 use crate::hmm::{HmmCfg, HmmCfgExtras};
 use crate::{Decay, HmmCovariance, SeedRule};
@@ -54,7 +55,14 @@ fn pass(m: &Hmm, levels: [f64; 3], ys: &[f64]) -> Option<(f64, Vec<f64>, Vec<f64
     let coef: Vec<f64> = levels.iter().flat_map(|&a| [a, 0.0]).collect();
     let mut stats = vec![0.0; 3 * SwitchingCfg::stat_len(2)];
     let mut trans = vec![0.0; 9];
-    let ll = m.sw_forward_backward(&held, &coef, &[1.0; 3], 0.0, &mut stats, &mut trans)?;
+    let ll = m.sw_forward_backward(
+        &held,
+        &coef,
+        &[1.0; 3],
+        (0.0, &NO_ORIGIN),
+        &mut stats,
+        &mut trans,
+    )?;
     Some((ll, stats, trans))
 }
 

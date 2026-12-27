@@ -369,18 +369,21 @@ def hmm(
     ``fit_intercept=False``. So a feature times 1,000 has slopes 1,000 times
     smaller and the same predictions, and a slope on its own, over ``n`` rows as
     spread as ``v_j``, is ``n / (n + r)`` of the way from ``beta0`` to the least
-    squares'. A feature with no spread keeps ``beta0``. Keep a feature within
-    about ``1e5`` of its own spreads of 0: the sums are raw, and past that their
-    rounding shows in the predictions. Where its variance in a regime is under
-    ``(16 + 4 N) * 2.2e-16`` of its mean square there, ``N`` the rows whose
-    rounding the sums carry, it is not told from a constant's and the slope
-    stays at ``beta0``: 1.6 million spreads from 0 under a ``half_life`` of 300
-    rows. ``N`` is the decayed count of rows, and more for a while after a gap
-    or a run of null targets. An epoch clock in seconds, at rows a second apart,
-    is past it; subtract a constant first. Where some coefficients are shared
-    and the variances switch, ``RSS_l + pull_l`` is weighted by ``1 / sigma2_l``
-    at the variances in force. The variance is the spread about the fit, so it
-    leaves ``pull_l`` out. At fixed parameters ``rho`` is the exact smoothed
+    squares'. A feature with no spread keeps ``beta0``. The sums are about each
+    feature's (or lag's) middle value in the start, its first learned value
+    where ``coefs`` are given, and the intercept takes the shift up, so an epoch
+    clock keeps its slope. Their origin is 0 with ``fit_intercept=False`` and
+    for a slope that switches beside a shared intercept; keep those features
+    within about ``1e5`` of their own spreads of 0, past which rounding shows in
+    the predictions. Where a feature's variance in a regime is under
+    ``(16 + 4 N) * 2.2e-16`` of its mean square about the origin, ``N`` the rows
+    whose rounding the sums carry, it is not told from a constant's and the
+    slope stays at ``beta0``: 1.6 million spreads away under a ``half_life`` of
+    300 rows. ``N`` is the decayed count of rows, and more for a while after a
+    gap or a run of null targets. Where some coefficients are shared and the
+    variances switch, ``RSS_l + pull_l`` is weighted by ``1 / sigma2_l`` at the
+    variances in force. The variance is the spread about the fit, so it leaves
+    ``pull_l`` out. At fixed parameters ``rho`` is the exact smoothed
     expectation of the decayed statistic given every row so far; the online fit
     reads each row's statistic at the parameters in force when it came, so it
     approaches statsmodels' batch maximum likelihood only under slow decay, and

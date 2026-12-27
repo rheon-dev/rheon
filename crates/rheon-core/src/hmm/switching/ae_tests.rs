@@ -1,6 +1,7 @@
 //! The regression state's restore checks, and its working space, which is no
 //! state.
 
+use super::tests::NO_ORIGIN;
 use super::*;
 
 /// A state of two regimes over two terms with a lag, learning both, holding
@@ -15,6 +16,7 @@ fn good() -> Switching {
         psi: vec![2.0; k],
         rho_e: vec![-1.0; k * k * d],
         folds: vec![0.0; k],
+        origin: vec![1.0; m],
         rho_t: vec![0.0; k * k * k],
         lags: vec![Some(1.0)],
         y0: Some(-3.0),
@@ -30,7 +32,7 @@ fn valid(s: &Switching) -> bool {
 #[test]
 fn a_regression_state_no_stream_writes_is_refused() {
     assert!(valid(&good()));
-    let changes: [Change<Switching>; 28] = [
+    let changes: [Change<Switching>; 30] = [
         ("coefficients' length", |s| s.coef.push(0.0)),
         ("centre's length", |s| s.centre.push(0.0)),
         ("variances' length", |s| s.var.push(1.0)),
@@ -50,6 +52,8 @@ fn a_regression_state_no_stream_writes_is_refused() {
         ("a statistic not finite", |s| s.rho_e[3] = f64::NAN),
         ("the folds' length", |s| s.folds.push(1.0)),
         ("folds not finite", |s| s.folds[1] = f64::NAN),
+        ("the origins' length", |s| s.origin.push(1.0)),
+        ("an origin not finite", |s| s.origin[1] = f64::NAN),
         ("folds below 0", |s| s.folds[1] = -1.0),
         ("a count not finite", |s| s.rho_t[3] = f64::INFINITY),
         ("a count below 0", |s| s.rho_t[3] = -1.0),
@@ -75,6 +79,7 @@ fn a_regression_state_no_stream_writes_is_refused() {
     assert!(valid(&s));
     s.rho_e.clear();
     s.folds.clear();
+    s.origin.clear();
     s.rho_t.clear();
     assert!(s.is_valid(2, 2, 1, false, false));
     assert!(!s.is_valid(2, 2, 1, true, false));
@@ -365,6 +370,7 @@ fn joint_ridge_regression(intercept: bool, y0: f64) {
                 psi: &psi,
                 var_in: &var_in,
                 y0,
+                origin: &NO_ORIGIN,
             };
             let (mut coef, mut got_var, mut s) = (Vec::new(), Vec::new(), Solve::default());
             assert!(ms.solve(&stats, &mut coef, &mut got_var, &mut s));
@@ -989,6 +995,7 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
             psi: &psi,
             var_in,
             y0,
+            origin: &NO_ORIGIN,
         };
         let (mut coef, mut var) = (Vec::new(), Vec::new());
         assert!(ms.solve(stats, &mut coef, &mut var, &mut Solve::default()));
@@ -1001,7 +1008,7 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
     let mut last = f64::NEG_INFINITY;
     for _ in 0..SEED_ITERATIONS {
         let ll = model
-            .sw_forward_backward(&held, &coef, &var, y0, &mut stats, &mut trans)
+            .sw_forward_backward(&held, &coef, &var, (y0, &NO_ORIGIN), &mut stats, &mut trans)
             .unwrap();
         if c.tvtp.is_none() {
             model.a.copy_from_slice(&trans);
@@ -1129,9 +1136,14 @@ fn the_replay_gives_the_smoothed_statistics_at_three_regimes() {
     let mut want = vec![0.0; k * dl];
     let mut trans = vec![0.0; k * k];
     model
-        .sw_forward_backward(&held, &coef, &var, 0.0, &mut want, &mut trans)
+        .sw_forward_backward(&held, &coef, &var, (0.0, &NO_ORIGIN), &mut want, &mut trans)
         .unwrap();
-    model.sw_replay(&held, &coef, &var, 0.0);
+    model.sw_replay(
+        &held,
+        &coef,
+        &var,
+        (0.0, &vec![0.0; coef.len() / model.cfg.k]),
+    );
     let mut got = Vec::new();
     Hmm::sw_expected(model.sw().unwrap(), &model.p, k, 1.0, &mut got);
     let scale = want.iter().fold(0.0_f64, |s, v| s.max(v.abs()));
@@ -1220,7 +1232,14 @@ fn the_batch_pass_gives_the_likelihood_and_shares_every_rows_weight() {
     let mut stats = vec![0.0; 2 * dl];
     let mut trans = vec![0.0; 4];
     let ll = model
-        .sw_forward_backward(&held, &coef, &var, 0.0, &mut stats, &mut trans)
+        .sw_forward_backward(
+            &held,
+            &coef,
+            &var,
+            (0.0, &NO_ORIGIN),
+            &mut stats,
+            &mut trans,
+        )
         .unwrap();
     assert!((ll - want).abs() < 1e-10 * want.abs(), "{ll} {want}");
     let total: f64 = held.iter().map(|r| r.w).sum();
@@ -1259,6 +1278,7 @@ fn a_variance_of_0_or_a_coefficient_not_finite_is_refused() {
             psi: &[1.0],
             var_in: &[1.0],
             y0: 0.0,
+            origin: &NO_ORIGIN,
         };
         let (mut coef, mut var) = (Vec::new(), Vec::new());
         ms.solve(&stats, &mut coef, &mut var, &mut Solve::default())
@@ -1325,6 +1345,13 @@ fn a_batch_pass_over_a_row_with_no_density_gives_nothing() {
     let var = [1e-200; 2];
     let mut stats = vec![0.0; 2 * SwitchingCfg::stat_len(2)];
     let mut trans = vec![0.0; 4];
-    let ll = model.sw_forward_backward(&held, &coef, &var, 0.0, &mut stats, &mut trans);
+    let ll = model.sw_forward_backward(
+        &held,
+        &coef,
+        &var,
+        (0.0, &NO_ORIGIN),
+        &mut stats,
+        &mut trans,
+    );
     assert!(ll.is_none());
 }

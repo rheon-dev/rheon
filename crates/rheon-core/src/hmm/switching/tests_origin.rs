@@ -3,7 +3,7 @@
 //! ridge pulls each regime's level at that regime's own mean.
 
 use super::ae_tests::{ridge_rows, spreads};
-use super::tests::{cfg, sc, two_regimes};
+use super::tests::{NO_ORIGIN, cfg, sc, two_regimes};
 use super::*;
 use crate::{Decay, OnlineModel};
 
@@ -194,6 +194,7 @@ fn fit_one(rows: &[(Vec<f64>, f64, f64)], centre: &[f64], ridge: f64) -> Vec<f64
         psi: &[1.0],
         var_in: &[1.0],
         y0,
+        origin: &NO_ORIGIN,
     };
     let (mut coef, mut var) = (Vec::new(), Vec::new());
     assert!(ms.solve(&stats, &mut coef, &mut var, &mut Solve::default()));
@@ -364,6 +365,7 @@ fn fit_two(
         psi,
         var_in: psi,
         y0: 0.0,
+        origin: &NO_ORIGIN,
     };
     let (mut coef, mut var) = (Vec::new(), Vec::new());
     assert!(ms.solve(stats, &mut coef, &mut var, &mut Solve::default()));
@@ -593,6 +595,7 @@ fn the_m_step_raises_the_expected_penalised_likelihood() {
                     psi: &psi,
                     var_in: &var,
                     y0: 0.0,
+                    origin: &NO_ORIGIN,
                 };
                 let (mut c2, mut v2) = (Vec::new(), Vec::new());
                 assert!(ms.solve(&stats, &mut c2, &mut v2, &mut Solve::default()));
