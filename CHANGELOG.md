@@ -4500,6 +4500,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **Cached immutable read factors after `ModelBank.load()` (`glm`, `ordinal`,
+  `multinomial`, `tobit`, `ew_cov`, `quantile`):** populated lazy
+  `OnceLock`-backed Cholesky factors (and penalty vectors for `glm`) and
+  quantile residual levels once on the first read after deserialization and
+  reused them across subsequent `predict()` calls (cleared on mutating steps,
+  window trims, and budget thinning), with reusable thread-local prediction
+  scratch for `ordinal` and `multinomial` and single-pass `reading_at_ref`
+  evaluation for `glm(emit_se_eta=True)`. Bit-identical outputs; on arm64
+  `ModelBank.load() -> predict()` runs 2.0×–3.0× faster for `ordinal`,
+  `ew_cov`, `tobit`, `multinomial`, and `glm` (`5.7×` with `emit_se_eta=True`)
+  and `10.3×` faster for open-refit `quantile`.
+
+- **Skipped unneeded gate solves and dispersion tracking in `glm` when
+  `max_se=inf` and `emit_se_eta=False`:** avoids per-row SE-gate triangular
+  solves and Gamma/Tweedie dispersion tracking when the gate is disabled
+  (1.11×–1.17× faster on arm64, bit-identical).
+
+- **Deferred Cholesky inversion in `dcc`:** moved `chol_inverse` out of
+  correlation reads into score/information evaluation so fixed-`params`,
+  unlearned, and `predict()` rows skip `O(k³)` inversion (1.84×–2.02× faster on
+  arm64 at `k = 8`, bit-identical).
+
+- **Huber step specialization and lazy `lasso` definiteness checks:** separated
+  Huber's `step_row` path from quantile-only branches (`1.02×`) and deferred
+  `lasso`'s `O(k³)` `face::definite` factorization until warm-start selection
+  or an active-face step needs it (`2.53×` on steady-state single-penalty
+  `k = 120` solves, bit-identical).
+
 - **`huber`'s shared row step carries `quantile`'s per-row checks** (PLAN 889,
   1017, 1129, 890): sharing `Robust::step_row_into` adds level-serving,
   still-feature, and late-row-age checks (`~171` instructions a row across the
