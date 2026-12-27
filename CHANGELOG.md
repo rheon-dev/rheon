@@ -4691,12 +4691,10 @@ The entries hold the rest, each with the fields it moves.
   what only `quantile` reads: the level it serves, its band, its squared
   weights and its check for a feature that stood still (PLAN 889, 821, 1129).
   It keeps the age of a row learned late (PLAN 890). Outputs are bit-identical.
-  The budgets hold counts taken before it, of the shared step, by Callgrind on
-  CI's Linux x86-64 at `447827b5f` (run `51931174861`): `huber_k20` `6,017,086` (`+4.55%` vs 2.2.0),
-  `huber_k20_sets` `7,684,063` (`+3.49%`) and `huber_k20_sum` `6,089,262`
-  (`+3.89%`). About 171 instructions a row of that came from the checks the two
-  losses shared, and in `huber_k20_sets` and `huber_k20_sum` `+88k` and `+57k`
-  from PLAN 821.
+  By Callgrind on CI's Linux x86-64 at `4b28695a6` (run `52133653205`),
+  `huber_k20` is `5,821,084` (`+1.14%` vs 2.2.0), `huber_k20_sets` `7,490,006`
+  (`+0.88%`) and `huber_k20_sum` `5,889,263` (`+0.48%`); on the shared step
+  they were `+4.55%`, `+3.49%` and `+3.89%`.
 
 - **`ew_cov`'s 5-feature Ledoit-Wolf shrinkage reconciles to CI Callgrind**
   (`ew_cov_lw_k5`): `3,830,336` at `447827b5f` (run `51931174861`, `+0.63%` vs
@@ -4895,6 +4893,13 @@ The entries hold the rest, each with the fields it moves.
   cloglog. `multinomial`, which read every pair already, costs 0.4% to 4.1%
   more. The classes' levels are read apart only at a row where a class's share
   can cap a pair's weight; read at every row they made it up to 34%.
+
+- **`ew_class` counts its labelled rows after any decay:** Kish's size of the
+  labelled rows adds each class's sum of squared weights at the largest scale
+  among them, where a long decay after the last label took every square under
+  the doubles. It costs about 200 instructions a row at 3 classes: 2.6% of
+  `likelihood="bernoulli"` at 20 features (8,051 instructions a row, Callgrind
+  on CI's Linux x86-64) and under 0.3% of `covariance="full"`.
 
 - **`ew_class`'s predictive densities** (PLAN 908, CLS-02) take a factorization of every class's
   matrix at every row under `"full"`, where the Gaussians refactored the row's

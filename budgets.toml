@@ -84,15 +84,15 @@ budget = 14633960
 
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
-budget = 6017086
+budget = 5821084
 
 [instructions.huber_k20_sets]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, feature sets of 5, 10 and 20 features: AnyModel::step_into, into one kept Step"
-budget = 7684063
+budget = 7490006
 
 [instructions.huber_k20_sum]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, ridge_scale sum: AnyModel::step_into, into one kept Step"
-budget = 6089262
+budget = 5889263
 
 [instructions.huber_k20_refit]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
@@ -307,11 +307,11 @@ budget = 3814873
 
 [instructions.ew_class]
 what = "ew_class, 20 features, 3 classes, full covariance, precision prior 1: AnyModel::step_into, into one kept Step"
-budget = 98187489
+budget = 73554639
 
 [instructions.ew_class_bernoulli]
 what = "ew_class, 20 features, 3 classes, Bernoulli naive Bayes at binarize 0.5: AnyModel::step_into, into one kept Step"
-budget = 7843646
+budget = 8050646
 
 [instructions.multinomial]
 what = "multinomial, 20 features, 3 classes, its start run: AnyModel::step_into, into one kept Step"
@@ -5644,6 +5644,14 @@ to = 8407282
 date = 2026-12-26
 reason = "PLAN 907 (MOM-01, 3e3461f10): under svd fourth moments F_j turn with the kept directions (q^2 dot products of k columns per row, summed in 8 lanes) so the component-gap separation test reads exact rotated fourth moments; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 8,407,282 (+8.92% over budget, +9.25% vs 2.2.0)"
 changelog = "`pca`'s fourth moments turn with its directions under `svd`"
+
+[[raised]]
+key = "instructions.ew_class_bernoulli"
+from = 7843646
+to = 8050646
+date = 2026-12-27
+reason = "Kish's size of the labelled rows adds each class's sum of squared weights at the largest scale among them, so a long decay after the last label no longer takes every square under the doubles and the size to 0 with them: about 200 instructions a row at 3 classes, the whole of this case's rise, where a row is otherwise two passes over 20 counts (CI's Linux x86-64 Callgrind, run 52133653205 at 4b28695a6: 8,050,646, +2.64%; 7,841,646 before it, run 51423636581 at 0ab74ae5b)"
+changelog = "`ew_class` counts its labelled rows after any decay"
 
 [[signoff]]
 key = "instructions.quantile"

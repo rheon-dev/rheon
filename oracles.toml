@@ -14796,6 +14796,270 @@ key = "huber_scale.huber_sgd_cuts.huber_share_0_25_from_rlm_at_2.p95"
 version = "2.2.0"
 reason = "0.0159832 -> 0.0203556 (+27%) since 2.1.0, the sum of the 1 raise below, each a change the user chose (PLAN 751's one condition-gated refit of the first rows for `huber` and `sgd(loss=\"huber\")`; the decisions, the ledger raise among them, recorded 2026-12-16), with its reason and CHANGELOG entry in [[raised]]: 2026-12-16 (0.0159832 -> 0.0203556): PLAN 751: huber and sgd(loss=\"huber\") refit their first rows adaptively by default, so the rows after the kept try (most often 256 to 512 rows, not 500) are the one pass's; on the yardstick the two defaults' errors against the true coefficients differ by at most 0.7% of a standard error on clean streams (100 seeds, 150 to 8,000 rows)"
 
+[[signoff]]
+key = "convergence.glm.break_slope_at_12.p95"
+version = "2.3.0"
+reason = "0.00114201 -> 0.00146389 (+28%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-20 (0.00114201 -> 0.00151075): PLAN 871: glm re-reads the past rows' curvature at each step's fit under the log link, which is exact for a moving level and first order for a moving slope: twelve half-lives after a break in a Poisson slope the uniform re-read of G leaves the slopes' curvature a little off where the frozen one happened to sit nearer (the largest coefficient gap to the decayed statsmodels fit, measured on darwin-arm64 at the rerun; the second-opinion grids of the same change tightened by 2% to 30%, the level break did not move)"
+
+[[signoff]]
+key = "convergence.glm.break_slope_at_12.worst"
+version = "2.3.0"
+reason = "0.00145574 -> 0.00167616 (+15%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-20 (0.00145574 -> 0.00173848): PLAN 871: glm re-reads the past rows' curvature at each step's fit under the log link, which is exact for a moving level and first order for a moving slope: twelve half-lives after a break in a Poisson slope the uniform re-read of G leaves the slopes' curvature a little off where the frozen one happened to sit nearer (the largest coefficient gap to the decayed statsmodels fit, measured on darwin-arm64 at the rerun; the second-opinion grids of the same change tightened by 2% to 30%, the level break did not move)"
+
+[[signoff]]
+key = "convergence.quantile.break_level_at_6.p95"
+version = "2.3.0"
+reason = "0.0178937 -> 0.0261479 (+46%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0178937 -> 0.0183089): PLAN 821's centred MAD scale or its weighting, not separated: rerun at the old bandwidth floor (quantile_eps=0.2) the worst values stay as large, so it is not the bandwidth (the p95's cause is not established); +0.0004 to +0.0006, 0.01 to 0.02 of the stream's own median distance from the truth 6 rows after a break (0.029 in level, 0.034 in slope), beside the 123 numbers of the same run that tightened. Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77); 2026-12-24 (0.0183089 -> 0.0261479): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03805 to 0.03892, 1.023 times (95% interval 0.954 to 1.102) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.break_level_at_6.worst"
+version = "2.3.0"
+reason = "0.019095 -> 0.0307168 (+61%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.019095 -> 0.0195905): PLAN 821's centred MAD scale or its weighting, not separated: rerun at the old bandwidth floor (quantile_eps=0.2) the worst values stay as large, so it is not the bandwidth (the p95's cause is not established); +0.0004 to +0.0006, 0.01 to 0.02 of the stream's own median distance from the truth 6 rows after a break (0.029 in level, 0.034 in slope), beside the 123 numbers of the same run that tightened. Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77); 2026-12-24 (0.0195905 -> 0.0307168): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03805 to 0.03892, 1.023 times (95% interval 0.954 to 1.102) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.break_regime_at_8.p95"
+version = "2.3.0"
+reason = "0.0187286 -> 0.0261156 (+39%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0187286 -> 0.0220224): PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64); 2026-12-24 (0.0220224 -> 0.0261156): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03745 to 0.03782, 1.010 times (95% interval 0.951 to 1.069) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.break_regime_at_8.worst"
+version = "2.3.0"
+reason = "0.0213967 -> 0.027529 (+29%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0213967 -> 0.0226983): PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64); 2026-12-24 (0.0226983 -> 0.027529): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03745 to 0.03782, 1.010 times (95% interval 0.951 to 1.069) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.break_slope_at_6.p95"
+version = "2.3.0"
+reason = "0.0182576 -> 0.0219703 (+20%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0182576 -> 0.0193142): PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64); 2026-12-24 (0.0193142 -> 0.0219703): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0404 to 0.0402, 0.995 times (95% interval 0.952 to 1.040) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.break_slope_at_6.worst"
+version = "2.3.0"
+reason = "0.0220081 -> 0.0275819 (+25%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0220081 -> 0.0225968): PLAN 821's centred MAD scale or its weighting, not separated: rerun at the old bandwidth floor (quantile_eps=0.2) the worst values stay as large, so it is not the bandwidth (the p95's cause is not established); +0.0004 to +0.0006, 0.01 to 0.02 of the stream's own median distance from the truth 6 rows after a break (0.029 in level, 0.034 in slope), beside the 123 numbers of the same run that tightened. Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77); 2026-12-24 (0.0225968 -> 0.0275819): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0404 to 0.0402, 0.995 times (95% interval 0.952 to 1.040) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.break_variance_at_12.p95"
+version = "2.3.0"
+reason = "0.0536428 -> 0.0677437 (+26%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0513251 -> 0.0677437): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1655 to 0.1625, 0.982 times (95% interval 0.944 to 1.022) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.break_variance_at_12.worst"
+version = "2.3.0"
+reason = "0.0618823 -> 0.0841957 (+36%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0618823 -> 0.0841957): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1655 to 0.1625, 0.982 times (95% interval 0.944 to 1.022) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.cauchy_500_at_8000.p95"
+version = "2.3.0"
+reason = "0.00914337 -> 0.0104488 (+14%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00658401 -> 0.0104488): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02191 to 0.02185, 0.997 times (95% interval 0.962 to 1.032) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.consistency_at_2000.p95"
+version = "2.3.0"
+reason = "0.00708658 -> 0.00852834 (+20%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.00708658 -> 0.00758819): PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64); 2026-12-24 (0.00758819 -> 0.00852834): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01968 to 0.02015, 1.024 times (95% interval 0.997 to 1.052) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.consistency_at_2000.worst"
+version = "2.3.0"
+reason = "0.0111929 -> 0.0153618 (+37%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.010339 -> 0.0153618): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01968 to 0.02015, 1.024 times (95% interval 0.997 to 1.052) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.consistency_at_500.p95"
+version = "2.3.0"
+reason = "0.0167603 -> 0.0240859 (+44%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0167603 -> 0.0240859): PLAN 889: a loss, small: the level puts the intercept at the rows' own quantile, as `QuantReg` does, where the smoothed fit's was a little nearer the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04356 to 0.04499, 1.033 times (95% interval 1.011 to 1.057), 0.995 times `QuantReg`'s own (0.952 to 1.038) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.consistency_at_500.worst"
+version = "2.3.0"
+reason = "0.0224135 -> 0.0314124 (+40%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0224135 -> 0.0314124): PLAN 889: a loss, small: the level puts the intercept at the rows' own quantile, as `QuantReg` does, where the smoothed fit's was a little nearer the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04356 to 0.04499, 1.033 times (95% interval 1.011 to 1.057), 0.995 times `QuantReg`'s own (0.952 to 1.038) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.consistency_at_8000.worst"
+version = "2.3.0"
+reason = "0.00483907 -> 0.00734195 (+52%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00390196 -> 0.00734195): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009927 to 0.009889, 0.996 times (95% interval 0.961 to 1.031) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.outliers_500_at_8000.p95"
+version = "2.3.0"
+reason = "0.00912207 -> 0.010725 (+18%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00657414 -> 0.010725): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0219 to 0.02184, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.outliers_500_at_8000.worst"
+version = "2.3.0"
+reason = "0.0108 -> 0.0119847 (+11%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00768029 -> 0.0119847): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0219 to 0.02184, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.outliers_inf_at_8000.p95"
+version = "2.3.0"
+reason = "0.0062112 -> 0.00795181 (+28%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00570312 -> 0.0103551): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01124 to 0.01103, 0.981 times (95% interval 0.937 to 1.027) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.outliers_inf_at_8000.worst"
+version = "2.3.0"
+reason = "0.00843536 -> 0.0126227 (+50%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00667341 -> 0.013859): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01124 to 0.01103, 0.981 times (95% interval 0.937 to 1.027) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.shift_500_at_8000.p95"
+version = "2.3.0"
+reason = "0.00912395 -> 0.0107458 (+18%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0067489 -> 0.0107458): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02184 to 0.02176, 0.997 times (95% interval 0.963 to 1.029) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.start_200_at_3200.p95"
+version = "2.3.0"
+reason = "0.0179478 -> 0.0206091 (+15%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0166708 -> 0.0206091): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04429 to 0.0437, 0.987 times (95% interval 0.953 to 1.022) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.start_200_at_3200.worst"
+version = "2.3.0"
+reason = "0.0225487 -> 0.0363838 (+61%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0214257 -> 0.0363838): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04429 to 0.0437, 0.987 times (95% interval 0.953 to 1.022) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.t2_500_at_8000.p95"
+version = "2.3.0"
+reason = "0.00941013 -> 0.0106672 (+13%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00695097 -> 0.0106672): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02185 to 0.0218, 0.998 times (95% interval 0.963 to 1.031) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.quantile.wild_500_at_8000.p95"
+version = "2.3.0"
+reason = "0.00948922 -> 0.0107922 (+14%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00672735 -> 0.0107922): PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02189 to 0.02172, 0.992 times (95% interval 0.957 to 1.027) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_eps.eps_0_1_n_20000_from_the_smoothed_fit.p95"
+version = "2.3.0"
+reason = "0.00868704 -> 0.0132523 (+53%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.00868704 -> 0.00932683): PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64); 2026-12-24 (0.00932683 -> 0.0132523): PLAN 889: the floor of 0.1 no longer binds at 5,000 and 20,000 rows, where the band is 0.183 and 0.115 scales wide, so the batch-smoothed fit the stream is held to is another one, and the distance is now of the fit's own coefficients, the intercept's without its level; every seed is nearer this band's fit than that at 0.5 from 20,000 rows on, and the intercept served is within 0.62 of a standard error of `QuantReg`'s (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_eps.eps_0_1_n_20000_from_the_smoothed_fit.worst"
+version = "2.3.0"
+reason = "0.0118015 -> 0.0154579 (+31%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.0118015 -> 0.0154579): PLAN 889: the floor of 0.1 no longer binds at 5,000 and 20,000 rows, where the band is 0.183 and 0.115 scales wide, so the batch-smoothed fit the stream is held to is another one, and the distance is now of the fit's own coefficients, the intercept's without its level; every seed is nearer this band's fit than that at 0.5 from 20,000 rows on, and the intercept served is within 0.62 of a standard error of `QuantReg`'s (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_eps.eps_0_1_n_5000_from_the_smoothed_fit.p95"
+version = "2.3.0"
+reason = "0.0229652 -> 0.0307084 (+34%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-22 (0.0229652 -> 0.0326486): PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_eps.eps_0_1_n_5000_from_the_smoothed_fit.worst"
+version = "2.3.0"
+reason = "0.0266451 -> 0.0412473 (+55%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0266451 -> 0.0375563): PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64); 2026-12-24 (0.0375563 -> 0.0412473): PLAN 889: the floor of 0.1 no longer binds at 5,000 and 20,000 rows, where the band is 0.183 and 0.115 scales wide, so the batch-smoothed fit the stream is held to is another one, and the distance is now of the fit's own coefficients, the intercept's without its level; every seed is nearer this band's fit than that at 0.5 from 20,000 rows on, and the intercept served is within 0.62 of a standard error of `QuantReg`'s (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_eps.eps_0_1_n_80000_from_the_smoothed_fit.p95"
+version = "2.3.0"
+reason = "0.00270255 -> 0.00370217 (+37%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-22 (0.00270255 -> 0.00407013): PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_eps.eps_0_1_n_80000_from_the_smoothed_fit.worst"
+version = "2.3.0"
+reason = "0.00326381 -> 0.00390083 (+20%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-22 (0.00326381 -> 0.00520384): PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed.p95"
+version = "2.3.0"
+reason = "0.000792353 -> 0.00262566 (+231%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.000792353 -> 0.00218725): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.00218725 -> 0.00262566): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed.worst"
+version = "2.3.0"
+reason = "0.000950647 -> 0.00280892 (+195%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-22 (0.000950647 -> 0.00302432): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed_in_se.p95"
+version = "2.3.0"
+reason = "0.0372671 -> 0.121902 (+227%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0372671 -> 0.101046): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.101046 -> 0.121902): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed_in_se.worst"
+version = "2.3.0"
+reason = "0.0448157 -> 0.12967 (+189%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-22 (0.0448157 -> 0.14211): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed.p95"
+version = "2.3.0"
+reason = "0.00160432 -> 0.00731005 (+356%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.00160432 -> 0.00575858): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.00575858 -> 0.00731005): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed.worst"
+version = "2.3.0"
+reason = "0.00393317 -> 0.00830673 (+111%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.00393317 -> 0.00640672): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.00640672 -> 0.00830673): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed_in_se.p95"
+version = "2.3.0"
+reason = "0.0358329 -> 0.168142 (+369%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0358329 -> 0.130448): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.130448 -> 0.168142): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed_in_se.worst"
+version = "2.3.0"
+reason = "0.0961647 -> 0.18821 (+96%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0961647 -> 0.15007): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.15007 -> 0.18821): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed.p95"
+version = "2.3.0"
+reason = "0.000214196 -> 0.00124206 (+480%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.000214196 -> 0.00112415): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.00112415 -> 0.00124206): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed.worst"
+version = "2.3.0"
+reason = "0.000315694 -> 0.00243724 (+672%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.000315694 -> 0.0015439): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.0015439 -> 0.00243724): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed_in_se.p95"
+version = "2.3.0"
+reason = "0.0197638 -> 0.114605 (+480%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0197638 -> 0.10443): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.10443 -> 0.114605): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed_in_se.worst"
+version = "2.3.0"
+reason = "0.0291668 -> 0.231791 (+695%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0291668 -> 0.146265): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.146265 -> 0.231791): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed.p95"
+version = "2.3.0"
+reason = "0.0036 -> 0.00628616 (+75%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.0036 -> 0.00498612): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.00498612 -> 0.00628616): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed.worst"
+version = "2.3.0"
+reason = "0.00544047 -> 0.00693988 (+28%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.00544047 -> 0.00602459): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.00602459 -> 0.00693988): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.p95"
+version = "2.3.0"
+reason = "0.109483 -> 0.196969 (+80%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.109483 -> 0.14959): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.14959 -> 0.196969): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.worst"
+version = "2.3.0"
+reason = "0.179133 -> 0.224857 (+26%) since 2.2.0, from the 2 raises in [[raised]], each with its reason: 2026-12-22 (0.179133 -> 0.19108): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64); 2026-12-24 (0.19108 -> 0.224857): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.p95"
+version = "2.3.0"
+reason = "0.0105418 -> 0.013235 (+26%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00853013 -> 0.013235): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.worst"
+version = "2.3.0"
+reason = "0.0121077 -> 0.0148829 (+23%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-22 (0.0121077 -> 0.0165015): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se.p95"
+version = "2.3.0"
+reason = "0.158364 -> 0.217116 (+37%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.147069 -> 0.217116): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se.worst"
+version = "2.3.0"
+reason = "0.201721 -> 0.232502 (+15%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-22 (0.201721 -> 0.285343): PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed.worst"
+version = "2.3.0"
+reason = "0.00305384 -> 0.00360132 (+18%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.00282754 -> 0.00360132): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed_in_se.worst"
+version = "2.3.0"
+reason = "0.190958 -> 0.235738 (+23%) since 2.2.0, from the raise in [[raised]], each with its reason: 2026-12-24 (0.190958 -> 0.235738): PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
 
 [[raised]]
 key = "convergence.glm.break_slope_at_12.worst"

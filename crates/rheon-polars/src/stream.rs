@@ -4348,22 +4348,9 @@ fn run_instance(
             // `n_eff`: the step's report, so a window of clock units is read at
             // the row's stamp (review 584, M22-3 (c)).
             let own_weights = !step.target_n_eff.is_empty();
-            if keep && !kept {
-                let below = (0..n_preds.div_ceil(nc)).any(|tj| {
-                    if kish_min_weight {
-                        kish_below(kish_of(&step.target_kish, tj), min_weight, tj)
-                    } else {
-                        let gate_val = match step.target_n_eff.get(tj) {
-                            Some(&w) => w,
-                            None => step.n_eff,
-                        };
-                        step_n_eff_below(gate_val, min_weight, tj)
-                    }
-                });
-                if below {
-                    keep_ungated(keep, &mut kept, &mut sc.ungated, &step.pred[..n_preds]);
-                }
-            }
+            // What this gate withholds was read below its floor before the
+            // step (`read_below_floor`): the weight a step reports is the
+            // one before the row.
             let (primary_pred, trailing_pred) = step.pred.split_at_mut(n_preds);
             for (tj, group) in primary_pred.chunks_mut(nc).enumerate() {
                 let weight = match step.target_n_eff.get(tj) {
