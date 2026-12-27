@@ -48,12 +48,6 @@ EXCEPTIONS = {
     "the Dirichlet prior's fixed alpha: a heavier stream trusts deep nodes and its counts sooner",
     "amf_regressor": "a node's log-weight sums step * w * loss / s^2: a heavier stream trusts "
     "deep nodes sooner",
-    "arf_regressor": (
-        "weight-scale invariant to the bit under power-of-two scaling (held in "
-        "test_unit_sweep.py); at SCALE=100 a single-row Poisson draw of k=5 copies has "
-        "Kish size (5*c*w)^2 / (5*(c*w)^2) = 5 +/- 1 ULP right on min_child_weight=5.0, "
-        "flipping one discrete split even with leaf_prediction='mean'"
-    ),
 }
 
 #: ``sgd``, ``ftrl``, ``pa``, ``hoeffding_tree_regressor``, ``hat_regressor``,

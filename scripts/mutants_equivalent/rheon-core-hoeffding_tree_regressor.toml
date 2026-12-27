@@ -92,8 +92,8 @@ why = """the two part only at `d == 0`, where `s / 0.0` is infinite or NaN, whic
 file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
 function = "variance_reduction_kish"
 mutation = "replace > with >="
-line_has = "if kish_n(l.n, lw2) >= min_child_weight && kish_n(r.n, rw2) >= min_child_weight && p.n > 0.0 {"
-columns = [92]
+line_has = "if holds_rows(l.n, lw2, min_child_weight) && holds_rows(r.n, rw2, min_child_weight) && p.n > 0.0"
+columns = [96]
 why = """the two part only at a total weight of 0, where each side's share `n_side / 0` is infinite or NaN, so the merit is not finite and read as 0.0"""
 
 [[equivalent]]

@@ -155,8 +155,9 @@ def dynamic_factor(
     statistics of the filtered moments (``E[α αᵀ] = a aᵀ + P``). A row of
     weight ``w`` whose clock step decays by ``d`` multiplies every sum by
     ``d``, then adds to the factors' sums and to those of each series it
-    observes. A series' sums are taken about its own weighted means ``ȳ_i``
-    and ``f̄_i``:
+    observes. The filter's own step above does not read ``w``: a row of any
+    weight above ``0`` moves the factors as a full row does. A series' sums
+    are taken about its own weighted means ``ȳ_i`` and ``f̄_i``:
 
     .. code-block:: text
 

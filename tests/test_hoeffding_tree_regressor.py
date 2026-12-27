@@ -931,8 +931,8 @@ class TestLeafModelsAndIntervals:
 
     def test_the_cap_counts_the_leaf_models(self) -> None:
         # One root leaf: 40 + 51 B of tree, 4 * (11 + 48 * 16) B of adaptive observers,
-        # and the ridge leaf's 80 + 32 k + 4 k (k + 1) B at k = 4.
-        need = 40 + 51 + 4 * (11 + 48 * 16) + (80 + 32 * 4 + 4 * 4 * 5)
+        # and the ridge leaf's 72 + 32 k + 4 k (k + 1) B at k = 4.
+        need = 40 + 51 + 4 * (11 + 48 * 16) + (72 + 32 * 4 + 4 * 4 * 5)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ReadinessWarning)
             self._spec(leaf_prediction="model", leaf_model="ridge", max_state_bytes=need)

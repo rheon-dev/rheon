@@ -3428,3 +3428,128 @@ def test_a_state_2_2_0_saved_and_refused_loads_and_goes_on(stream, tmp_path):
             a = theirs.to_numpy()
             b = out["m"].struct.field(name).to_numpy()[-then.height :]
             np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-12, err_msg=f"{cut} {name}")
+
+
+#: Fits the rows before ``cut``, saves the bank, and writes what the wheel that
+#: runs it gives for the rows after it.
+_CONTINUED_SCRIPT = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+spec, data, out, cut = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
+df, bank = pl.read_parquet(data), rp.ModelBank([spec])
+bank.fit_predict(df.head(cut))
+bank.save(f"{out}/cut.state")
+bank.fit_predict(df.slice(cut)).write_parquet(f"{out}/rest.parquet")
+"""
+
+
+def _continued(
+    spec: dict, df: pl.DataFrame, cut: int, tmp_path: Path
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """What this build gives for the rows after ``cut`` from the file 2.2.0
+    saved there, and what 2.2.0 gave."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    data = tmp_path / "rows.parquet"
+    df.write_parquet(data)
+    subprocess.run(
+        [
+            str(compare.released_python("2.2.0")),
+            "-I",
+            "-c",
+            _CONTINUED_SCRIPT,
+            json.dumps(spec),
+            str(data),
+            str(tmp_path),
+            str(cut),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    bank = rp.ModelBank.load(tmp_path / "cut.state", specs=[spec])
+    out = bank.fit_predict(df.slice(cut))["m"].struct.unnest()
+    return out, pl.read_parquet(tmp_path / "rest.parquet")["m"].struct.unnest()
+
+
+@pytest.mark.parametrize(
+    ("leaf_model", "cap"),
+    [("ridge", 20_500), ("ridge", 23_500), ("perceptron", 21_000), ("perceptron", 21_500)],
+)
+def test_a_full_tree_of_linear_leaves_goes_on_as_2_2_0_did(leaf_model, cap, tmp_path):
+    """A tree with linear leaves, on rows of weight 1, at a ``max_state_bytes``
+    it fills. Its leaves keep no mean row weight, so none is counted against
+    the cap: the same leaves split and the same go to sleep, at the same rows.
+    Counted, eight bytes a leaf, three of the four parted on 70 to 1,600 of the
+    rows after the load, and the perceptron at 21,000 was refused as damaged."""
+    n = 40_000
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=(n, 3))
+    y = np.sign(x[:, 0]) * x[:, 1] * 2 + np.where(x[:, 2] > 0.5, 3, 0) + x[:, 0]
+    y += 0.2 * rng.normal(size=n)
+    df = pl.DataFrame({"a": x[:, 0], "b": x[:, 1], "c": x[:, 2], "y": y})
+    spec = rp.spec.hoeffding_tree_regressor(
+        "m",
+        targets=["y"],
+        features=["a", "b", "c"],
+        leaf_prediction="model",
+        leaf_model=leaf_model,
+        grace_period=100.0,
+        max_state_bytes=cap,
+    )
+    got, want = _continued(spec, df, n // 2, tmp_path)
+    assert got["pred_y"].equals(want["pred_y"], null_equal=True)
+
+
+def _uneven_isotonic() -> tuple[dict, pl.DataFrame]:
+    n = 3_000
+    rng = np.random.default_rng(42)
+    x = np.round(rng.uniform(0, 1, n), 2)
+    y = (rng.uniform(0, 1, n) < x).astype(float)
+    t = np.cumsum(rng.choice([0.3, 1.0, 1.7, 2.2, 5.1], n))
+    spec = rp.spec.isotonic(
+        "m",
+        targets=["y"],
+        features=["x"],
+        clock="t",
+        gap_cap=1e9,
+        half_life=37.3,
+        out_of_bounds="clip",
+        min_weight=0,
+    )
+    return spec, pl.DataFrame({"t": t, "x": x, "y": y})
+
+
+def _rounded_gamma() -> tuple[dict, pl.DataFrame]:
+    rng = np.random.default_rng(42)
+    y = np.round(rng.gamma(400.0, 2.0, 3_000))
+    spec = rp.spec.dist_fit("m", targets=["y"], family="gamma", resolution=1.0, half_life=200.0)
+    return spec, pl.DataFrame({"y": y})
+
+
+@pytest.mark.parametrize(
+    ("stream", "bound"), [(_uneven_isotonic, 2.0**-51), (_rounded_gamma, 2.5e-7)]
+)
+def test_a_2_2_0_state_goes_on_within_its_kernels_rounding(stream, bound, tmp_path):
+    """Two kernels compute the same numbers in another order: ``isotonic``'s
+    decay between uneven stamps, by the same power on every system, and the
+    score of a rounded row under a ``dist_fit`` gamma of shape 20 and up,
+    whose search then stops elsewhere within its own tolerance. A file of
+    2.2.0 whose rows reach them goes on within ``bound`` of 2.2.0, relative
+    where the number is past 1, and serves the same rows. The bounds are
+    measured, and rounded up."""
+    spec, df = stream()
+    got, want = _continued(spec, df, 1_500, tmp_path)
+    moved = 0
+    for name in want.columns:
+        if not want[name].dtype.is_float():
+            assert got[name].equals(want[name], null_equal=True), name
+            continue
+        a, b = got[name].to_numpy(), want[name].to_numpy()
+        assert np.array_equal(np.isnan(a), np.isnan(b)), name
+        gap = np.nanmax(np.abs(a - b) / np.maximum(1.0, np.abs(b)), initial=0.0)
+        assert gap <= bound, (name, gap)
+        moved += int(np.sum(np.isfinite(b) & (a != b)))
+    assert moved > 0, "the rows do not reach the kernel"
