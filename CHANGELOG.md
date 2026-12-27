@@ -1976,9 +1976,10 @@ functions or window operators, outside the `Moves:` grammar.
   with `fit_intercept=False` it is about 0. A slope is pulled in
   proportion to its feature's variance within the regimes, so `precision_prior`
   counts rows for the slopes as for the level, whatever the features'
-  units. A feature whose spread cannot be told from its sums' rounding (a
-  constant; an epoch clock, 4 million spreads from 0) keeps the prior's
-  slope: subtract a constant from a clock. Without `coefs` and `variances` it fits its
+  units. A feature whose spread is not told from a constant's by its sums (an
+  epoch clock, 4 million spreads from 0, is not) keeps the prior's slope, over
+  a gap in the clock or in the targets too: subtract a constant from a clock.
+  Without `coefs` and `variances` it fits its
   first `warm_rows` learned rows by batch EM to convergence first, each row
   weighed over the paths of the chain, also where its likeliest regime is
   one the chain can hardly be in; with
@@ -1994,8 +1995,10 @@ functions or window operators, outside the `Moves:` grammar.
   regimes overlap most). Hamilton's mean-form autoregression
   (`MarkovAutoregression`, `K^(p+1)` joint states) is not offered: its
   statistics outgrow the state cap at four lags. Cost: 180 ns a row
-  at given parameters (the Gaussian `hmm` on two features, 350 ns); state `8·(2Km + 2K + p + 1 + K²D +
-  K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2`, 752 bytes at two
+  at given parameters (the Gaussian `hmm` on two features, 350 ns) and 740 ns
+  a learned row (two regimes, two features; at a machine load of 8 to 10);
+  state
+  `8·(2Km + 2K + p + 2 + K²D + K + K³)` bytes beside the chain's, `D = m(m + 1)/2 + m + 2`, 768 bytes at two
   regimes and four terms. Saved states without a target are
   unchanged.
 

@@ -371,19 +371,20 @@ def hmm(
     spread as ``v_j``, is ``n / (n + r)`` of the way from ``beta0`` to the least
     squares'. A feature with no spread keeps ``beta0``. Keep a feature within
     about ``1e5`` of its own spreads of 0: the sums are raw, and past that their
-    rounding shows in the predictions. Where its variance is under
-    ``(16 + 4 N) * 2.2e-16`` of the feature's mean square, ``N`` the decayed
-    count of rows, it cannot be told from rounding and the slope stays at
-    ``beta0``: 1.6 million spreads from 0 under a ``half_life`` of 300 rows. An
-    epoch clock in seconds, at rows a second apart, is past it; subtract a
-    constant first. Where some coefficients are shared and the variances switch,
-    ``RSS_l + pull_l`` is weighted by ``1 / sigma2_l`` at the variances in
-    force. The variance is the spread about the fit, so it leaves ``pull_l``
-    out. At fixed parameters ``rho`` is the exact smoothed expectation of the
-    decayed statistic given every row so far; the online fit reads each row's
-    statistic at the parameters in force when it came, so it approaches
-    statsmodels' batch maximum likelihood only under slow decay, and like any EM
-    it finds a local optimum, its regimes in either order.
+    rounding shows in the predictions. Where its variance in a regime is under
+    ``(16 + 4 N) * 2.2e-16`` of its mean square there, ``N`` the rows whose
+    rounding the sums carry, it is not told from a constant's and the slope
+    stays at ``beta0``: 1.6 million spreads from 0 under a ``half_life`` of 300
+    rows. ``N`` is the decayed count of rows, and more for a while after a gap
+    or a run of null targets. An epoch clock in seconds, at rows a second apart,
+    is past it; subtract a constant first. Where some coefficients are shared
+    and the variances switch, ``RSS_l + pull_l`` is weighted by ``1 / sigma2_l``
+    at the variances in force. The variance is the spread about the fit, so it
+    leaves ``pull_l`` out. At fixed parameters ``rho`` is the exact smoothed
+    expectation of the decayed statistic given every row so far; the online fit
+    reads each row's statistic at the parameters in force when it came, so it
+    approaches statsmodels' batch maximum likelihood only under slow decay, and
+    like any EM it finds a local optimum, its regimes in either order.
 
     .. rubric:: Examples
 

@@ -274,7 +274,7 @@ fn the_m_step_solves_the_normal_equations() {
     let (psi, var_in) = (vec![1.0, 2.0], vec![0.7, 1.9]);
     let ridge = 0.3;
     let ms = MStep {
-        unit: 1.0,
+        folds: &[40.0; 2],
         cfg: &c,
         k,
         m,
@@ -505,10 +505,11 @@ fn the_settings_are_refused_where_they_do_not_fit() {
 
 #[test]
 fn the_state_is_bounded_by_its_shape() {
-    // `K = 3`, ten regressors: Cappé's statistics are `K²·D` and `K³`.
+    // `K = 3`, ten regressors: Cappé's statistics are `K²·D`, with
+    // the `K` counts of their rounding, and `K³`.
     let bytes = SwitchingCfg::bytes(3, 10, 0, true, true).unwrap();
     let d = SwitchingCfg::stat_len(10) as u64;
-    assert_eq!(bytes, 8 * (2 * 3 * 10 + 2 * 3 + 2 + 9 * d + 27));
+    assert_eq!(bytes, 8 * (2 * 3 * 10 + 2 * 3 + 2 + 9 * d + 3 + 27));
     // Past the cap, refused at the call.
     let c = cfg(16, 40, sc(true, 0, vec![true; 41], true), true);
     let e = Hmm::new(c).unwrap_err();

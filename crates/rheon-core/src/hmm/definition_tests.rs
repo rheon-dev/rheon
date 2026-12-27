@@ -78,8 +78,8 @@ fn only_full_covariances_with_no_given_shape_take_the_pooled_target() {
 
 /// The published byte counts: a chain holds `k²` transition cells of 24 bytes
 /// and, a state, `d (d + 1) / 2 + 2 d` doubles. A regression's statistics are
-/// `K²` blocks of `m (m + 1) / 2 + m + 2` doubles where the emissions learn
-/// and `K³` where the transitions do. A smoother holds `2 lag + 2` doubles a
+/// `K²` blocks of `m (m + 1) / 2 + m + 2` doubles, and `K` counts of their
+/// rounding, where the emissions learn, and `K³` where the transitions do. A smoother holds `2 lag + 2` doubles a
 /// state, two stamps a lagged row and, under `tvtp`, a matrix a lagged row.
 #[test]
 fn the_published_byte_counts() {
@@ -93,11 +93,11 @@ fn the_published_byte_counts() {
     );
     assert_eq!(
         Hmm::regression_bytes(3, 2, 1, true, false),
-        own + 8 * (fixed + 9 * 7)
+        own + 8 * (fixed + 9 * 7 + 3)
     );
     assert_eq!(
         Hmm::regression_bytes(3, 2, 1, true, true),
-        own + 8 * (fixed + 9 * 7 + 27)
+        own + 8 * (fixed + 9 * 7 + 3 + 27)
     );
     assert_eq!(Hmm::smoother_bytes(3, 5, false), 8 * 3 * 12 + 16 * 5);
     assert_eq!(

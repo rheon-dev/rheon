@@ -38,7 +38,7 @@ fn apart(got: &[Vec<f64>], want: &[Vec<f64>], shift: f64) -> f64 {
 }
 
 /// The settings a stream is run under, `coefs` at no shift where given.
-fn settings(sc: SwitchingCfg, d: usize, ridge: f64) -> crate::hmm::HmmCfg {
+pub(super) fn settings(sc: SwitchingCfg, d: usize, ridge: f64) -> crate::hmm::HmmCfg {
     let mut c = cfg(2, d, sc, true);
     c.decay = Decay::Halflife(300.0);
     c.warm_rows = 200;
@@ -184,7 +184,7 @@ fn fit_one(rows: &[(Vec<f64>, f64, f64)], centre: &[f64], ridge: f64) -> Vec<f64
         add_stat(&mut stats, z, y - y0, *w);
     }
     let ms = MStep {
-        unit: 1.0,
+        folds: &[rows.len() as f64],
         cfg: &c,
         k: 1,
         m,
@@ -350,8 +350,11 @@ fn fit_two(
     stats: &[f64],
 ) -> (Vec<f64>, Vec<f64>) {
     let c = sc(true, 0, switching.to_vec(), sv);
+    // Rows of weight 1.
+    let dl = SwitchingCfg::stat_len(switching.len());
+    let folds = [stats[dl - 1], stats[2 * dl - 1]];
     let ms = MStep {
-        unit: 1.0,
+        folds: &folds,
         cfg: &c,
         k: 2,
         m: switching.len(),
@@ -580,7 +583,7 @@ fn the_m_step_raises_the_expected_penalised_likelihood() {
             let (mut coef, mut var) = (centre.to_vec(), vec![1.0; k]);
             for _ in 0..200 {
                 let ms = MStep {
-                    unit: 1.0,
+                    folds: &[rows[0].len() as f64; 2],
                     cfg: &c,
                     k,
                     m,

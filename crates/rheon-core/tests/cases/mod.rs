@@ -579,7 +579,10 @@ fn restore<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, String> 
 pub enum Targets {
     /// `n` linear targets of the features, with noise.
     Linear(usize),
-    /// The same, null on every row before the second number: a model that
+    /// The same with a normal noise draw of scale 1 to each: a target its line
+    /// leaves something of, for a fit that weighs by its residuals.
+    Noisy(usize),
+    /// `Linear`'s, null on every row before the second number: a model that
     /// has seen its features and none of its targets.
     LinearFrom(usize, usize),
     /// The same, the first target on every row and the others null on
@@ -894,6 +897,13 @@ impl Case {
                     }
                     Targets::Linear(t) | Targets::Tied(t) => (0..t)
                         .map(|j| (!null).then_some(signal * (1.0 + j as f64) + noise - j as f64))
+                        .collect(),
+                    Targets::Noisy(t) => (0..t)
+                        .map(|j| {
+                            let line = signal * (1.0 + j as f64) - j as f64;
+                            let v = line + gauss(&mut s);
+                            (!null).then_some(v)
+                        })
                         .collect(),
                     Targets::HeavyTailed(t) => (0..t)
                         .map(|j| {

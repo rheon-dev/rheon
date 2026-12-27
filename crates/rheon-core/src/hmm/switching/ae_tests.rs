@@ -14,6 +14,7 @@ fn good() -> Switching {
         centre: vec![-0.5; k * m],
         psi: vec![2.0; k],
         rho_e: vec![-1.0; k * k * d],
+        folds: vec![0.0; k],
         rho_t: vec![0.0; k * k * k],
         lags: vec![Some(1.0)],
         y0: Some(-3.0),
@@ -29,7 +30,7 @@ fn valid(s: &Switching) -> bool {
 #[test]
 fn a_regression_state_no_stream_writes_is_refused() {
     assert!(valid(&good()));
-    let changes: [Change<Switching>; 25] = [
+    let changes: [Change<Switching>; 28] = [
         ("coefficients' length", |s| s.coef.push(0.0)),
         ("centre's length", |s| s.centre.push(0.0)),
         ("variances' length", |s| s.var.push(1.0)),
@@ -47,6 +48,9 @@ fn a_regression_state_no_stream_writes_is_refused() {
         ("a prior below 0", |s| s.psi[1] = -1.0),
         ("a prior not finite", |s| s.psi[1] = f64::NAN),
         ("a statistic not finite", |s| s.rho_e[3] = f64::NAN),
+        ("the folds' length", |s| s.folds.push(1.0)),
+        ("folds not finite", |s| s.folds[1] = f64::NAN),
+        ("folds below 0", |s| s.folds[1] = -1.0),
         ("a count not finite", |s| s.rho_t[3] = f64::INFINITY),
         ("a count below 0", |s| s.rho_t[3] = -1.0),
         ("a shift not finite", |s| s.y0 = Some(f64::INFINITY)),
@@ -70,6 +74,7 @@ fn a_regression_state_no_stream_writes_is_refused() {
     s.y0 = None;
     assert!(valid(&s));
     s.rho_e.clear();
+    s.folds.clear();
     s.rho_t.clear();
     assert!(s.is_valid(2, 2, 1, false, false));
     assert!(!s.is_valid(2, 2, 1, true, false));
@@ -350,7 +355,7 @@ fn joint_ridge_regression(intercept: bool, y0: f64) {
                 .map(|v| lam * v)
                 .collect();
             let ms = MStep {
-                unit: 1.0,
+                folds: &[9.0; 3],
                 cfg: &cfg,
                 k,
                 m,
@@ -971,9 +976,10 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
             w: r.3,
         })
         .collect();
+    let folds = vec![rows.len() as f64; k];
     let step = |stats: &[f64], var_in: &[f64]| {
         let ms = MStep {
-            unit: 1.0,
+            folds: &folds,
             cfg: sc,
             k,
             m,
@@ -1243,7 +1249,7 @@ fn a_variance_of_0_or_a_coefficient_not_finite_is_refused() {
     }
     let solves = |p0: f64, centre: [f64; 2]| {
         let ms = MStep {
-            unit: 1.0,
+            folds: &[1.0],
             cfg: &c,
             k: 1,
             m: 2,

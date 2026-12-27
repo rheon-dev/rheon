@@ -100,10 +100,15 @@
 //! are formed from the raw ones, so a feature at `c` with spread `d` has its
 //! sums read to about `ε(c/d)²`, and a prediction can move by a few thousand
 //! times that share of the target's spread: a few thousandths at `c = 10⁵ d`.
-//! A regressor whose spread is within `(16 + 4N)ε` of the raw sum it was
-//! taken from, `N` the rows' decayed count, has nothing left but the rows'
-//! rounding: it keeps the prior's coefficient ([`pivot_floor`]), and so does
-//! one whose pivot is, a sum of the regressors before it.
+//! A regressor whose spread in a regime is within `(16 + 4C)ε` of the raw sum
+//! it was taken from is not told from a constant, whose sums' rounding can
+//! leave that much ([`pivot_floor`]): it keeps the prior's coefficient, and so
+//! does one whose pivot is, a sum of the regressors before it. `C` counts the
+//! rows whose rounding the regime's sums carry ([`folds_after`]): the rows'
+//! decayed count `N` on a steady stream, and more after a gap or a run of
+//! null targets, which take the weight and leave the rounding its share. A varying regressor rounds at
+//! random and keeps some digits up to about three times further from 0, but
+//! its sums do not say which of the two it is.
 //!
 //! A regime of no weight has no mean, so no level to pull: under a shared
 //! intercept a term for it would pull the line at `z = 0`. A weight under the
@@ -228,7 +233,8 @@ impl SwitchingCfg {
     /// The state's bytes at `k` regimes and `m` regressors, `None` past
     /// 64 bits: coefficients, the prior's centre, variances and the prior's
     /// (`2·K·m + 2·K`), the lags, and Cappé's statistics, `K²·D` for the
-    /// emissions and `K³` for the transitions where they learn.
+    /// emissions with the `K` counts of their rounding, and `K³` for the
+    /// transitions, where they learn.
     pub fn bytes(k: usize, m: usize, order: usize, learn: bool, learn_t: bool) -> Option<u64> {
         let (k, m) = (k as u64, m as u64);
         let d = (m.checked_mul(m.checked_add(1)?)? / 2)
@@ -241,7 +247,9 @@ impl SwitchingCfg {
             .checked_add(order as u64)?
             .checked_add(2)?;
         if learn {
-            n = n.checked_add(k.checked_mul(k)?.checked_mul(d)?)?;
+            n = n
+                .checked_add(k.checked_mul(k)?.checked_mul(d)?)?
+                .checked_add(k)?;
         }
         if learn_t {
             n = n.checked_add(k.checked_mul(k)?.checked_mul(k)?)?;
@@ -399,18 +407,34 @@ struct Solve {
     level: Vec<[f64; 4]>,
 }
 
-/// The share of a raw sum that a pivot formed from it must exceed, at sums of
-/// `rows` rows (`Σ λᵃ`): the most their rounding can leave of a regressor with
-/// no spread. A row rounds each sum twice, at its decay and at its addition,
-/// by `ε/2` of it at most, and `Σwz² − (Σwz)²/Σw` reads four sums' worth of
-/// that; equal rows round alike, so it does add up (a constant feature leaves
-/// up to `1.2ε` a row). The 16 is the last row's own way there: its products,
-/// the mixing over the regimes and the means. NumPy's rank tolerance grows
-/// with the rows for the same reason. A pivot below it is of no digit that
-/// can be told from rounding, and its coefficient would be the quotient of
-/// two roundings.
-fn pivot_floor(rows: f64) -> f64 {
-    (16.0 + 4.0 * rows) * f64::EPSILON
+/// The share of a raw sum that a pivot formed from it must exceed, at sums
+/// that carry the rounding of `folds` rows ([`folds_after`]): the most that
+/// can leave of a regressor with no spread. A row rounds each sum twice, at
+/// its decay and at its addition, by `ε/2` of it at most, and `Σwz² −
+/// (Σwz)²/Σw` reads four sums' worth of that; equal rows round alike, so it
+/// does add up (a constant feature leaves up to about `1.3ε` a row). The 16 is
+/// the last row's own way there: its products, the mixing over the regimes and
+/// the means. NumPy's rank tolerance grows with the rows for the same reason.
+/// A pivot below it is not told from a constant's, whose coefficient would be
+/// the quotient of two roundings.
+fn pivot_floor(folds: f64) -> f64 {
+    (16.0 + 4.0 * folds) * f64::EPSILON
+}
+
+/// The rows whose rounding a regime's sums carry, once a learned row adds
+/// `added` to the `held` weight, aged to the row. The old sums' rounding comes
+/// through at their share of the new ones, and the row adds its own; a row
+/// that teaches nothing adds its own too, since it decays the sums. The count
+/// is kept, not read from the weight, because a decay scales the sums and
+/// their rounding alike: after a gap the weight is a row's and the rounding
+/// still that of all the rows before.
+fn folds_after(folds: f64, held: f64, added: f64) -> f64 {
+    let all = held + added;
+    if all > 0.0 {
+        folds * (held / all) + 1.0
+    } else {
+        0.0
+    }
 }
 
 impl Solve {
@@ -444,6 +468,9 @@ pub struct Switching {
     /// Cappé's emission statistics, `K*K*D`: conditioned on the regime now
     /// (outer), each regime's statistic (inner). Empty where nothing learns.
     pub(super) rho_e: Vec<f64>,
+    /// The rows whose rounding each regime's statistic carries
+    /// ([`folds_after`]). Empty where nothing learns.
+    pub(super) folds: Vec<f64>,
     /// Cappé's transition statistics, `K*K*K`: conditioned on the regime now
     /// (outer), the `K*K` counts. Empty where transitions do not learn.
     pub(super) rho_t: Vec<f64>,
@@ -492,6 +519,7 @@ impl Switching {
             } else {
                 Vec::new()
             },
+            folds: if learn { vec![0.0; k] } else { Vec::new() },
             rho_t: if learn_t {
                 vec![0.0; k * k * k]
             } else {
@@ -514,6 +542,8 @@ impl Switching {
             && self.var.len() == k
             && self.psi.len() == k
             && self.rho_e.len() == if learn { k * k * d } else { 0 }
+            && self.folds.len() == if learn { k } else { 0 }
+            && self.folds.iter().all(|v| v.is_finite() && *v >= 0.0)
             && self.rho_t.len() == if lt { k * k * k } else { 0 }
             && self.lags.len() <= order
             && self.lags.iter().flatten().all(|v| v.is_finite())
@@ -621,8 +651,8 @@ pub(super) struct MStep<'a> {
     pub(super) cfg: &'a SwitchingCfg,
     pub(super) k: usize,
     pub(super) m: usize,
-    /// One row's weight ([`crate::own_size`]).
-    pub(super) unit: f64,
+    /// The rows whose rounding each regime's sums carry ([`folds_after`]).
+    pub(super) folds: &'a [f64],
     pub(super) ridge: f64,
     pub(super) p0: f64,
     /// The prior's coefficients: one number a term that does not switch, as
@@ -647,9 +677,7 @@ impl MStep<'_> {
         let first = usize::from(self.cfg.intercept);
         let own_level = self.cfg.intercept && sw[0];
         let joint_level = self.cfg.intercept && !sw[0];
-        let weight: f64 = (0..k).map(|l| stats[l * dl + tri + m + 1]).sum();
-        let tol = pivot_floor(weight / self.unit);
-        self.centred(stats, tol, s);
+        self.centred(stats, s);
         // The terms the system holds: a level of its own is solved apart.
         let from = usize::from(own_level);
         let w = sw[from..].iter().filter(|v| **v).count();
@@ -691,6 +719,7 @@ impl MStep<'_> {
             for l in regimes.clone() {
                 let om = if coupled { 1.0 / self.var_in[l] } else { 1.0 };
                 let g = &stats[l * dl..l * dl + tri];
+                let tol = pivot_floor(self.folds[l]);
                 let [n, ybar, _, abar] = s.level[l];
                 for i in from..m {
                     let pi = s.at[l * m + i];
@@ -775,10 +804,10 @@ impl MStep<'_> {
     }
 
     /// Each regime's sums about its own means, from the raw ones; about 0
-    /// without an intercept. A feature's spread is held to `tol` of its raw
-    /// sum here, before a ridge is on it: a ridge of the rounding's own size
+    /// without an intercept. A feature's spread is held to [`pivot_floor`] of
+    /// its raw sum here, before a ridge is on it: a ridge of the rounding's own size
     /// would lift the pivot past the floor and leave the slope half of it.
-    fn centred(&self, stats: &[f64], tol: f64, s: &mut Solve) {
+    fn centred(&self, stats: &[f64], s: &mut Solve) {
         let (k, m) = (self.k, self.m);
         let dl = SwitchingCfg::stat_len(m);
         let tri = m * (m + 1) / 2;
@@ -807,6 +836,7 @@ impl MStep<'_> {
                 }
             }
             let ybar = if self.cfg.intercept { b[0] / n } else { 0.0 };
+            let tol = pivot_floor(self.folds[l]);
             // The intercept's own row about its mean is 0.
             let slopes = usize::from(self.cfg.intercept)..m;
             for i in slopes.clone() {
@@ -932,7 +962,7 @@ impl Hmm {
             cfg: sc,
             k,
             m,
-            unit,
+            folds: &sw.folds,
             ridge: self.cfg.precision_prior * unit,
             p0: self.sw_p0() * unit,
             centre: &sw.centre,
@@ -1188,6 +1218,11 @@ impl Hmm {
             }
             return;
         }
+        if learn && !(y.is_some() && matches!(read, SwRead::Read(_))) {
+            // The row's decay rounded the sums, and it adds no weight.
+            let sw = self.sw_mut().expect("switching");
+            sw.folds.iter_mut().for_each(|c| *c += 1.0);
+        }
         let SwRead::Read(_) = read else {
             if read == SwRead::Failed {
                 self.solve_failures += 1;
@@ -1208,6 +1243,10 @@ impl Hmm {
                 let held: f64 = sw_work.stats.chunks_exact(dl).map(|s| s[dl - 1]).sum();
                 let sw = self.sw_mut().expect("switching");
                 sw.own_size = crate::own_size::after(sw.own_size, held, weight);
+                for (l, c) in sw.folds.iter_mut().enumerate() {
+                    let n = sw_work.stats[(l + 1) * dl - 1];
+                    *c = folds_after(*c, n, weight * work.post[l]);
+                }
             }
             self.sw_update(y, weight, work, &mut sw_work);
         }
@@ -1460,6 +1499,8 @@ impl Hmm {
             })
             .collect();
         let y0 = if sc.intercept { held[0].y } else { 0.0 };
+        // Each sum below is over every held row, however little of it.
+        let folds = vec![held.len() as f64; k];
         // The pooled ridge fit, its residuals, and their variance.
         let mut pooled = vec![0.0; dl];
         for r in &held {
@@ -1479,7 +1520,7 @@ impl Hmm {
             cfg: &one,
             k: 1,
             m,
-            unit,
+            folds: &folds[..1],
             ridge,
             p0: 0.0,
             centre: &zeros,
@@ -1544,7 +1585,7 @@ impl Hmm {
             cfg: &sc,
             k,
             m,
-            unit,
+            folds: &folds,
             ridge,
             p0,
             centre: &centre,
@@ -1577,7 +1618,7 @@ impl Hmm {
                 cfg: &sc,
                 k,
                 m,
-                unit,
+                folds: &folds,
                 ridge,
                 p0,
                 centre: &centre,
@@ -1615,6 +1656,7 @@ impl Hmm {
             sw.centre.clone_from(&coef);
             sw.psi.clone_from(&var);
             sw.y0 = sc.intercept.then_some(y0);
+            sw.folds.clone_from(&folds);
         }
         self.sw_replay(&held, &coef, &var, y0);
         self.buffer.clear();
@@ -1791,6 +1833,8 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "switching/ae_tests.rs"]
 mod ae_tests;
+#[cfg(test)]
+mod tests_folds;
 #[cfg(test)]
 mod tests_origin;
 #[cfg(test)]
