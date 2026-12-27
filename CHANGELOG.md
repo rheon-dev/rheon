@@ -4605,7 +4605,8 @@ The entries hold the rest, each with the fields it moves.
   reused them across subsequent `predict()` calls (cleared on mutating steps,
   window trims, and budget thinning), with reusable thread-local prediction
   scratch for `ordinal` and `multinomial` and single-pass `reading_at_ref`
-  evaluation for `glm(emit_se_eta=True)`. Bit-identical outputs; on arm64
+  evaluation for `glm(emit_se_eta=True)`. Bit-identical outputs; on arm64,
+  against the unreleased commit `939d39444` and not 2.2.0,
   `ModelBank.load() -> predict()` runs 2.0×–3.0× faster for `ordinal`,
   `ew_cov`, `tobit`, `multinomial`, and `glm` (`5.7×` with `emit_se_eta=True`)
   and `10.3×` faster for open-refit `quantile`.
@@ -4613,22 +4614,28 @@ The entries hold the rest, each with the fields it moves.
 - **Deferred Cholesky inversion in `dcc`:** moved `chol_inverse` out of
   correlation reads into score/information evaluation so fixed-`params`,
   unlearned, and `predict()` rows skip `O(k³)` inversion (1.84×–2.02× faster on
-  arm64 at `k = 8`, bit-identical).
+  arm64 at `k = 8` than the unreleased commit `939d39444`, not 2.2.0;
+  bit-identical).
 
-- **Huber step specialization and lazy `lasso` definiteness checks:** separated
-  Huber's `step_row` path from quantile-only branches (`1.02×`) and deferred
-  `lasso`'s `O(k³)` `face::definite` factorization until warm-start selection
-  or an active-face step needs it (`2.53×` on steady-state single-penalty
-  `k = 120` solves, bit-identical).
+- **`lasso` checks that a penalty has one solution only where it needs to
+  know:** `face::definite`, an `O(k³)` factorization, now waits for a
+  warm-start selection or an active-face step to ask for it. On arm64, against
+  the unreleased commit `939d39444` and not 2.2.0, one case ran `2.53×` as
+  fast: 120 features, one penalty, `tol=1e-3`, settled, a solve on every row.
+  The `lasso` benchmark case did not gain: it measured `1.00×` and `0.96×`.
+  Outputs are bit-identical.
 
-- **`huber`'s shared row step carries `quantile`'s per-row checks** (PLAN 889,
-  1017, 1129, 890): sharing `Robust::step_row_into` adds level-serving,
-  still-feature, and late-row-age checks (`~171` instructions a row across the
-  three 20-feature cases, with `huber_k20_sets` and `huber_k20_sum` also
-  carrying `+88k` and `+57k` from PLAN 821 since their Dec 13 budgets). CI
-  Linux x86-64 Callgrind at `447827b5f` (run `51931174861`) measures
-  `huber_k20` `6,017,086` (`+4.55%` vs 2.2.0), `huber_k20_sets` `7,684,063`
-  (`+3.49%` vs 2.2.0), and `huber_k20_sum` `6,089,262` (`+3.89%` vs 2.2.0).
+- **`huber` has a row step of its own, without `quantile`'s branches:** 2.2.0
+  ran both losses through `Robust::step_row_into`. `huber`'s step leaves out
+  what only `quantile` reads: the level it serves, its band, its squared
+  weights and its check for a feature that stood still (PLAN 889, 821, 1129).
+  It keeps the age of a row learned late (PLAN 890). Outputs are bit-identical.
+  The budgets hold counts taken before it, of the shared step, by Callgrind on
+  CI's Linux x86-64 at `447827b5f` (run `51931174861`): `huber_k20` `6,017,086` (`+4.55%` vs 2.2.0),
+  `huber_k20_sets` `7,684,063` (`+3.49%`) and `huber_k20_sum` `6,089,262`
+  (`+3.89%`). About 171 instructions a row of that came from the checks the two
+  losses shared, and in `huber_k20_sets` and `huber_k20_sum` `+88k` and `+57k`
+  from PLAN 821.
 
 - **`ew_cov`'s 5-feature Ledoit-Wolf shrinkage reconciles to CI Callgrind**
   (`ew_cov_lw_k5`): `3,830,336` at `447827b5f` (run `51931174861`, `+0.63%` vs

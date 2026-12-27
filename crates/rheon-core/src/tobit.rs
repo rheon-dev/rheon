@@ -482,14 +482,14 @@ impl TobitCfg {
         }
         if self.left.is_some() && self.left_column {
             no.refuse(
-                "tobit: left and left_column both give the left limit. Give a number in left, \
-                 or a column in left_column.",
+                "tobit: left and left_column are both given, and each sets the lower limit. Drop \
+                 one: left (one number for every row) or left_column (a column of limits).",
             );
         }
         if self.right.is_some() && self.right_column {
             no.refuse(
-                "tobit: right and right_column both give the right limit. Give a number in \
-                 right, or a column in right_column.",
+                "tobit: right and right_column are both given, and each sets the upper limit. \
+                 Drop one: right (one number for every row) or right_column (a column of limits).",
             );
         }
         let has_left = self.left.is_some() || self.left_column;
