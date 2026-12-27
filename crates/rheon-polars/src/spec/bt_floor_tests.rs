@@ -146,10 +146,13 @@ fn a_configuration_holds_what_the_spec_says() {
 fn a_classifier_gate_word_is_one_of_two() {
     use rheon_core::ClassSeGate;
     let gate = |w: Option<&str>| super::multinomial::class_se_gate("multinomial", w);
-    assert_eq!(gate(None), Ok(ClassSeGate::LogOdds));
-    assert_eq!(gate(Some("log_odds")), Ok(ClassSeGate::LogOdds));
+    assert_eq!(gate(None), Ok(ClassSeGate::Link));
+    assert_eq!(gate(Some("link")), Ok(ClassSeGate::Link));
     assert_eq!(gate(Some("probability")), Ok(ClassSeGate::Probability));
-    assert!(gate(Some("odds")).unwrap_err().contains("se_gate"));
+    for unknown in ["odds", "log_odds"] {
+        let e = gate(Some(unknown)).unwrap_err();
+        assert!(e.contains("se_gate") && e.contains("\"link\""), "{e}");
+    }
 }
 
 /// `power` is the `inv_scaling` schedule's: taken with it, or with no

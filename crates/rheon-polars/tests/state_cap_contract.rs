@@ -81,7 +81,7 @@ const KINDS: &[&str] = &[
     r#"{"type": "half_space_trees"}"#,
     r#"{"type": "random_cut_forest"}"#,
     r#"{"type": "sarima", "order": [1, 0, 0]}"#,
-    r#"{"type": "dynamic_factor", "factors": 1}"#,
+    r#"{"type": "dynamic_factor", "n_factors": 1}"#,
     r#"{"type": "tobit", "left": 0.0}"#,
 ];
 

@@ -434,7 +434,7 @@ fn multi_target_holt_and_kalman_residuals_and_per_target_gates() {
     }
 }
 
-/// Multi-target `dynamic_factor` (`factors = 1, smooth_lag = 2`):
+/// Multi-target `dynamic_factor` (`n_factors = 1, smooth_lag = 2`):
 /// - Residuals match `y0 - pred_y0` and `y1 - pred_y1` (no cross-target shift).
 /// - Trailing factor/smoothed_factor slots gate on `step.n_eff < min_floor`
 ///   (joint panel weight), NOT single-target weight: withheld at `n_eff < 2.0`,
@@ -454,7 +454,7 @@ fn dynamic_factor_residuals_and_joint_panel_min_weight_gating() {
 
     // 2 series, 1 factor, factor_order 1 -> 2 loadings + 2 intercepts + 2 obs vars + 1 AR = 7 params.
     let spec: Spec = serde_json::from_str(
-        r#"{"name": "dfm", "model": {"type": "dynamic_factor", "factors": 1,
+        r#"{"name": "dfm", "model": {"type": "dynamic_factor", "n_factors": 1,
             "smooth_lag": 2, "params": [0.8, -0.5, 0.1, 0.2, 0.3, 0.4, 0.6]},
             "targets": ["y0", "y1"], "features": [], "clock": "t", "gap_cap": 10.0,
             "min_weight": [2.0, 2.0], "emit_sigma": true}"#,

@@ -935,7 +935,7 @@ def specs() -> list[dict]:
         rp.spec.dynamic_factor(
             "dynamic_factor",
             targets=["s0", "s1", "s2", "s3"],
-            factors=1,
+            n_factors=1,
             smooth_lag=2,
             clock="t",
             gap_cap=6.0,

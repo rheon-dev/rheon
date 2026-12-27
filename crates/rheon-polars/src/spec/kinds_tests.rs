@@ -40,6 +40,33 @@ fn an_unknown_key_is_refused_at_either_level() {
     );
 }
 
+/// `dynamic_factor` counts its factors in `n_factors`: `factors` is an
+/// unknown key like any other, from JSON and from TOML, with no word of a
+/// rename.
+#[test]
+fn a_dynamic_factors_factors_is_an_unknown_key() {
+    let json = serde_json::from_str::<super::Spec>(
+        r#"{"name": "m", "model": {"type": "dynamic_factor", "factors": 1},
+                "targets": ["a", "b"], "features": []}"#,
+    )
+    .unwrap_err()
+    .to_string();
+    let toml = toml::from_str::<super::Spec>(
+        "name = \"m\"\ntargets = [\"a\", \"b\"]\n[model]\n\
+         type = \"dynamic_factor\"\nfactors = 1\n",
+    )
+    .unwrap_err()
+    .to_string();
+    for msg in [json, toml].map(|m| super::name_renamed(&m)) {
+        assert!(
+            msg.contains("unknown field `factors`")
+                && msg.contains("`n_factors`")
+                && !msg.contains("renamed"),
+            "{msg}"
+        );
+    }
+}
+
 /// Task 544: a window given to a `tdigest` is refused naming the
 /// `ddsketch` spec, from JSON and from TOML; the same unknown key on another model
 /// is told nothing of it.

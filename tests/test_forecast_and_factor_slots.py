@@ -176,7 +176,7 @@ def test_multi_target_holt_and_kalman_residuals_diagnostics_and_per_target_min_w
 
 
 def test_multi_target_dynamic_factor_residuals_and_panel_min_weight_gating() -> None:
-    """Multi-target ``dynamic_factor`` (``factors=1, smooth_lag=2``):
+    """Multi-target ``dynamic_factor`` (``n_factors=1, smooth_lag=2``):
     - Exact ``resid_y0`` and ``resid_y1`` (no cross-target shift into factor
       slots).
     - ``factor0``, ``smoothed_factor0``, and ``smoothed_for`` gate on joint
@@ -191,7 +191,7 @@ def test_multi_target_dynamic_factor_residuals_and_panel_min_weight_gating() -> 
     spec = rp.spec.dynamic_factor(
         "dfm",
         targets=["y0", "y1"],
-        factors=1,
+        n_factors=1,
         smooth_lag=2,
         params=[0.8, -0.5, 0.1, 0.2, 0.3, 0.4, 0.6],
         clock="t",

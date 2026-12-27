@@ -251,7 +251,7 @@ boost = rp.spec.online_boosting(rp.spec.hoeffding_tree_classifier("boost", featu
 Extract common factors with `dynamic_factor`, fit Markov-switching regressions with `hmm(target=...)`, let `sarima` or `garch` forget older dynamics via `half_life`, and track per-row noise-robust `rcov` with `spot_bandwidth`. See [Forecasting, kernels, and trees](models/forecasting-and-trees.md), [Sequential tests and regimes](models/regimes.md), [Volatility, distributions, and sketches](models/volatility-and-distributions.md), and [Covariance, moments, and dependence](models/covariance-and-moments.md):
 
 ```python
-dfm = rp.spec.dynamic_factor("dfm", targets=["y0", "y1", "y2", "y3"], factors=1, factor_order=1, smooth_lag=5, half_life=500.0)
+dfm = rp.spec.dynamic_factor("dfm", targets=["y0", "y1", "y2", "y3"], n_factors=1, factor_order=1, smooth_lag=5, half_life=500.0)
 ms = rp.spec.hmm("ms", features=["x0"], target="y", n_components=2, order=1, precision_prior=0.1, half_life=500.0)
 sar = rp.spec.sarima("sar", targets=["y"], order=(1, 0, 1), half_life=500.0)
 vol = rp.spec.garch("vol", targets=["y"], vol="gjr", half_life=500.0)

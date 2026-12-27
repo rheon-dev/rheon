@@ -7,13 +7,13 @@ use serde::{Deserialize, Serialize};
 use super::{ModelKind, Spec};
 
 /// Settings for a dynamic factor model (`rheon_core::DynamicFactor`): the
-/// targets are its series, observed through `factors` common factors that
+/// targets are its series, observed through `n_factors` common factors that
 /// follow a VAR(`factor_order`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicFactorSpec {
     /// The common factors, at least 1 and fewer than the targets.
-    pub factors: usize,
+    pub n_factors: usize,
     /// The factors' VAR order (default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub factor_order: Option<usize>,
@@ -46,7 +46,7 @@ pub fn dynamic_factor_cfg(spec: &Spec, decay: Decay) -> Result<DynamicFactorCfg,
             spec.model.kind_name()
         ));
     };
-    let (n, r, p) = (spec.m(), d.factors, d.factor_order.unwrap_or(1));
+    let (n, r, p) = (spec.m(), d.n_factors, d.factor_order.unwrap_or(1));
     let params = match &d.params {
         None => None,
         Some(flat) => Some(
@@ -74,7 +74,7 @@ pub fn dynamic_factor_cfg(spec: &Spec, decay: Decay) -> Result<DynamicFactorCfg,
     };
     let cfg = DynamicFactorCfg {
         n_targets: n,
-        factors: r,
+        n_factors: r,
         factor_order: p,
         fit_intercept: spec.fit_intercept,
         params,

@@ -188,7 +188,7 @@ def kind(name: str, h: float | str, **common) -> dict:
         # No half-life: the recursion is per observation.
         "garch": dict(targets=["y"], warm_rows=50),
         "dcc": dict(targets=["y", "x1"], margin_warm_rows=50, warm_rows=50),
-        "dynamic_factor": dict(targets=["s0", "s1", "s2"], factors=1),
+        "dynamic_factor": dict(targets=["s0", "s1", "s2"], n_factors=1),
     }[name]
     # No half-life: `garch` and `sarima` take one, but a half-life short
     # enough for this frame never identifies their starts.
