@@ -81,30 +81,59 @@ fn the_working_space_is_shown_by_its_name_alone() {
     assert_eq!(format!("{:?}", SwWork::default()), "SwWork");
 }
 
-/// The factor `L` of a positive definite matrix gives it back as `L Lᵀ`; a
-/// pivot of 0, below 0 or past the doubles gives none.
+/// The factor `L` of a positive definite matrix gives it back as `L Lᵀ`; an
+/// unknown whose pivot is not above its floor is out, answered 0 with the
+/// others solved without it; a pivot past the doubles gives no factor.
 #[test]
-fn a_factor_needs_every_pivot_above_0() {
+fn a_factor_leaves_out_a_pivot_at_its_floor() {
     let n = 3;
     let a = [4.0, 2.0, 1.0, 2.0, 5.0, 3.0, 1.0, 3.0, 6.0];
     let mut l = a;
-    assert!(cholesky(&mut l, n));
+    assert!(cholesky(&mut l, n, &[0.0; 3]));
     for i in 0..n {
         for j in 0..=i {
             let v: f64 = (0..=j).map(|k| l[i * n + k] * l[j * n + k]).sum();
             assert!((v - a[i * n + j]).abs() < 1e-12, "{i} {j}: {v}");
         }
     }
-    for bad in [
-        [1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-        [1.0, 2.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        [f64::INFINITY, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        // The last pivot of 0, with nothing after it to show it.
-        [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
+    // The second pivot is 5 - 2²/4 = 4: in just above its floor, out at it.
+    let b = [3.0, -1.0, 2.0];
+    let solved = |floor: f64| {
+        let (mut l, mut x) = (a, b);
+        assert!(cholesky(&mut l, n, &[0.0, floor, 0.0]));
+        cholesky_solve(&l, n, &mut x);
+        x
+    };
+    let near = |got: &[f64], want: &[f64]| {
+        got.iter()
+            .zip(want)
+            .all(|(g, w)| (g - w).abs() < 1e-14 * (1.0 + w.abs()))
+    };
+    let all = crate::oracle::solve(&a, &b);
+    assert!(near(&solved(4.0_f64.next_down()), &all));
+    let two = crate::oracle::solve(&[4.0, 1.0, 1.0, 6.0], &[3.0, 2.0]);
+    assert!(near(&solved(4.0), &[two[0], 0.0, two[1]]));
+    // Singular, or with a pivot below 0: the second unknown is out.
+    for (a, x) in [
+        (
+            [1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            [3.0, 0.0, 2.0],
+        ),
+        (
+            [1.0, 2.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            [3.0, 0.0, 2.0],
+        ),
     ] {
-        let mut l = bad;
-        assert!(!cholesky(&mut l, n), "{bad:?}");
+        let (mut l, mut got) = (a, b);
+        assert!(cholesky(&mut l, n, &[0.0; 3]));
+        cholesky_solve(&l, n, &mut got);
+        assert_eq!(got, x, "{a:?}");
+    }
+    for bad in [f64::INFINITY, f64::NAN] {
+        let mut l = [bad, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        assert!(!cholesky(&mut l, n, &[0.0; 3]), "{bad}");
+        let mut l = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, bad];
+        assert!(!cholesky(&mut l, n, &[0.0; 3]), "{bad}");
     }
 }
 
@@ -130,14 +159,49 @@ fn stat(rows: &[(Vec<f64>, f64, f64)], y0: f64) -> Vec<f64> {
     out
 }
 
-/// The M-step is the weighted least squares of every regime at once, ridged
-/// toward the prior's centre: each term that does not switch is one column
-/// for all regimes, and a regime's rows weigh `1 / σ²` where the variances
-/// switch and some term is shared. Each variance is `(rss + p₀ ψ) / (n + p₀)`,
-/// one pooled where it does not switch.
+/// The ridge as rows `(z, ỹ, weight)` of a least squares: `ridge` rows on the
+/// prior's line at the rows' weighted mean, and `ridge` rows of each slope
+/// alone; without an intercept, of each term alone.
+pub(super) fn ridge_rows(
+    rows: &[(Vec<f64>, f64, f64)],
+    centre: &[f64],
+    ridge: f64,
+    y0: f64,
+    intercept: bool,
+) -> Vec<(Vec<f64>, f64, f64)> {
+    let m = centre.len();
+    let mut out = Vec::new();
+    if intercept {
+        let n: f64 = rows.iter().map(|r| r.2).sum();
+        let mean: Vec<f64> = (0..m)
+            .map(|j| rows.iter().map(|(z, _, w)| w * z[j]).sum::<f64>() / n)
+            .collect();
+        let line: f64 = mean.iter().zip(centre).map(|(z, b)| z * b).sum();
+        out.push((mean, line - y0, ridge));
+    }
+    for j in usize::from(intercept)..m {
+        let mut z = vec![0.0; m];
+        z[j] = 1.0;
+        out.push((z, centre[j], ridge));
+    }
+    out
+}
+
+/// The M-step is the weighted least squares of every regime at once, its
+/// ridge written as rows ([`ridge_rows`]) at each regime's own mean: each
+/// term that does not switch is one column for all regimes, and a regime's
+/// rows weigh `1 / σ²` where the variances switch and some term is shared.
+/// Each variance is `(rss + p₀ ψ) / (n + p₀)`, the ridge's rows in the
+/// residual sum but not in `n`, one pooled where it does not switch.
 #[test]
 fn the_m_step_is_the_joint_ridge_regression() {
-    let (k, m, lam, ridge, p0, y0) = (3, 3, 0.7, 0.4, 2.0, 1.5);
+    joint_ridge_regression(true, 1.5);
+    // Without an intercept the ridge is about 0, and there is no shift.
+    joint_ridge_regression(false, 0.0);
+}
+
+fn joint_ridge_regression(intercept: bool, y0: f64) {
+    let (k, m, lam, ridge, p0) = (3, 3, 0.7, 0.4, 2.0);
     let rows: Vec<Vec<(Vec<f64>, f64, f64)>> = (0..k)
         .map(|l| {
             (0..9)
@@ -146,18 +210,50 @@ fn the_m_step_is_the_joint_ridge_regression() {
                     let lag = ((i * 5 + 2 * l) % 11) as f64 / 4.0 - 1.0;
                     let y = 1.0 + l as f64 + (0.5 + l as f64) * x - 0.3 * lag
                         + ((i * i) % 5) as f64 / 10.0;
-                    (vec![1.0, x, lag], y, 1.0 + (i % 3) as f64 / 2.0)
+                    let first = if intercept {
+                        1.0
+                    } else {
+                        ((i * i + l) % 5) as f64 / 2.0 - 0.5
+                    };
+                    (vec![first, x + 2.0, lag], y, 1.0 + (i % 3) as f64 / 2.0)
                 })
                 .collect()
         })
         .collect();
-    let centre: Vec<f64> = (0..k * m).map(|i| (i % 4) as f64 / 5.0 - 0.3).collect();
     let psi = [0.5, 1.5, 0.8];
     let var_in = [0.5, 2.0, 1.25];
-    for switching in [[true; 3], [true, false, true], [false, true, false]] {
+    for switching in [
+        [true; 3],
+        [true, false, true],
+        [false, true, false],
+        [true, false, false],
+        [false; 3],
+    ] {
+        // A shared term has one prior, as it has one coefficient.
+        let centre: Vec<f64> = (0..k * m)
+            .map(|i| if switching[i % m] { i } else { i % m })
+            .map(|i| (i % 4) as f64 / 5.0 - 0.3)
+            .collect();
+        // Each regime's rows as the least squares reads them, the ridge's after.
+        let fit_rows: Vec<Vec<(Vec<f64>, f64, f64)>> = (0..k)
+            .map(|l| {
+                let mut out: Vec<_> = rows[l]
+                    .iter()
+                    .map(|(z, y, w)| (z.clone(), y - y0, lam * w))
+                    .collect();
+                out.extend(ridge_rows(
+                    &rows[l],
+                    &centre[l * m..(l + 1) * m],
+                    ridge,
+                    y0,
+                    intercept,
+                ));
+                out
+            })
+            .collect();
         for switching_variance in [true, false] {
             let cfg = SwitchingCfg {
-                intercept: true,
+                intercept,
                 order: 1,
                 switching: switching.to_vec(),
                 switching_variance,
@@ -189,19 +285,13 @@ fn the_m_step_is_the_joint_ridge_regression() {
             let (mut a, mut h) = (vec![0.0; n * n], vec![0.0; n]);
             for l in 0..k {
                 let om = if coupled { 1.0 / var_in[l] } else { 1.0 };
-                let shift = |j: usize| if j == 0 { y0 } else { 0.0 };
-                for i in 0..m {
-                    let p = columns[l][i];
-                    h[p] += om * ridge * (centre[l * m + i] - shift(i));
-                    a[p * n + p] += om * ridge;
-                    for j in 0..m {
-                        let q = columns[l][j];
-                        for (z, _, w) in &rows[l] {
-                            a[p * n + q] += om * lam * w * z[i] * z[j];
+                for (z, y, w) in &fit_rows[l] {
+                    for i in 0..m {
+                        let p = columns[l][i];
+                        for j in 0..m {
+                            a[p * n + columns[l][j]] += om * w * z[i] * z[j];
                         }
-                    }
-                    for (z, y, w) in &rows[l] {
-                        h[p] += om * lam * w * z[i] * (y - y0);
+                        h[p] += om * w * z[i] * y;
                     }
                 }
             }
@@ -211,11 +301,11 @@ fn the_m_step_is_the_joint_ridge_regression() {
                 .collect();
             let rss: Vec<f64> = (0..k)
                 .map(|l| {
-                    rows[l]
+                    fit_rows[l]
                         .iter()
                         .map(|(z, y, w)| {
                             let fit: f64 = (0..m).map(|j| z[j] * beta[l * m + j]).sum();
-                            lam * w * (y - y0 - fit).powi(2)
+                            w * (y - fit).powi(2)
                         })
                         .sum()
                 })
@@ -248,7 +338,7 @@ fn the_m_step_is_the_joint_ridge_regression() {
             };
             let (mut coef, mut got_var, mut s) = (Vec::new(), Vec::new(), Solve::default());
             assert!(ms.solve(&stats, lam, &mut coef, &mut got_var, &mut s));
-            let what = format!("{switching:?} {switching_variance}");
+            let what = format!("{intercept} {switching:?} {switching_variance}");
             for l in 0..k {
                 for j in 0..m {
                     let want = beta[l * m + j] + if j == 0 { y0 } else { 0.0 };
@@ -507,35 +597,29 @@ fn a_row_no_regime_gives_a_density_is_counted() {
 }
 
 /// A fit after a row that will not solve is counted, and the parameters in
-/// force stay.
+/// force stay: here a feature's squares sum past the doubles.
 #[test]
 fn a_fit_that_will_not_solve_is_counted() {
     let mut c = regression(2, true);
     c.warm_rows = 4;
-    // Tiny ridge (below rounding of the rank-1 heavy step even after `own_size`
-    // scales it with the heavy row's weight).
-    c.precision_prior = 1e-20;
     let mut m = Hmm::new(c).unwrap();
     for i in 0..8 {
         let x = (i % 3) as f64 - 1.0;
         m.step(&[x], &[Some((i % 4) as f64 - 1.5)], 1.0, 1.0);
     }
     let (coef, failures) = (m.sw().unwrap().coef.clone(), m.solve_failures);
-    // One row whose weight leaves the rest at its rounding: the normal
-    // equations are of rank 1, and whether a factor of them is found turns
-    // on the rounding, so several regressor values are tried.
-    let mut counted = 0;
-    for x in [3.0, 5.0, 7.0, 11.0, 13.0, 17.0, 19.0, 23.0] {
-        let mut m = m.clone();
-        let step = m.step(&[x], &[Some(1.0)], 1.0, 1e100);
-        assert!(step.pred[0].is_finite());
-        if m.solve_failures != failures {
-            assert_eq!(m.solve_failures, failures + 1, "x {x}");
-            assert_eq!(m.sw().unwrap().coef, coef, "x {x}");
-            counted += 1;
-        }
+    // Each regime's sum of the feature's squares short of the largest double
+    // by less than the next row adds.
+    let dl = SwitchingCfg::stat_len(2);
+    let sw = m.sw_mut().unwrap();
+    sw.centre = vec![0.0; 4];
+    for block in sw.rho_e.chunks_exact_mut(dl) {
+        block[2] = f64::MAX * (1.0 - 1e-9);
     }
-    assert!(counted > 0);
+    let step = m.step(&[1e100], &[Some(1.0)], 1.0, 1e100);
+    assert!(step.pred[0].is_finite());
+    assert_eq!(m.solve_failures, failures + 1);
+    assert_eq!(m.sw().unwrap().coef, coef);
 }
 
 /// A zero-weight row keeps the smoothed reading only where the row showed one:
@@ -795,14 +879,18 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
     let z: Vec<[f64; 2]> = rows.iter().map(|r| [1.0, r.0]).collect();
     let y0 = rows[0].1;
     let w: Vec<f64> = rows.iter().map(|r| r.3).collect();
-    let mut a = vec![ridge, 0.0, 0.0, ridge];
-    let mut h = vec![0.0; 2];
-    for (z, r) in z.iter().zip(rows) {
+    let (mut a, mut h) = (vec![0.0; 4], vec![0.0; 2]);
+    let as_rows: Vec<_> = rows
+        .iter()
+        .map(|r| (vec![1.0, r.0], r.1 - y0, r.3))
+        .collect();
+    let prior = ridge_rows(&as_rows, &[0.0; 2], ridge, 0.0, true);
+    for (z, y, w) in as_rows.iter().chain(&prior) {
         for i in 0..2 {
             for j in 0..2 {
-                a[i * 2 + j] += r.3 * z[i] * z[j];
+                a[i * 2 + j] += w * z[i] * z[j];
             }
-            h[i] += r.3 * z[i] * (r.1 - y0);
+            h[i] += w * z[i] * y;
         }
     }
     let beta = crate::oracle::solve(&a, &h);
@@ -1017,22 +1105,42 @@ fn the_replay_gives_the_smoothed_statistics_at_three_regimes() {
     }
 }
 
-/// Rows of one regressor value at weights that leave the ridge at their
-/// rounding: neither the fit of the bins nor the first M-step solves, so the
-/// seeding does not converge, and each is counted.
+/// Held rows of a feature whose square is past the doubles: neither the fit of
+/// the bins nor the first M-step solves, so the seeding does not converge,
+/// and each is counted.
 #[test]
 fn a_seeding_that_cannot_solve_counts_each_failure() {
     let mut c = regression(2, true);
     c.warm_rows = 4;
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..4 {
+        for (row, _) in &mut m.buffer {
+            row[1] = 1e160;
+        }
+        m.step(&[1.0], &[Some((i % 2) as f64)], 1.0, 2.0);
+    }
+    assert!(m.seeded);
+    assert_eq!(m.solve_failures, 3);
+}
+
+/// Rows of one regressor value say nothing of the slope: the seeding solves,
+/// the slope stays at the prior's 0, and the fit's level is the target's.
+#[test]
+fn a_seeding_over_one_regressor_value_fits_the_level() {
+    let mut c = regression(2, true);
+    c.warm_rows = 4;
     c.precision_prior = 1e-20;
     let mut m = Hmm::new(c).unwrap();
-    // Weight 2 puts 4 weight units in each bin (`sqrt(4) = 2` exact), so
-    // `36 - (12/2)^2 = 0` deterministically on both the bin fit and EM M-step.
     for i in 0..4 {
         m.step(&[3.0], &[Some((i % 2) as f64)], 1.0, 2.0);
     }
     assert!(m.seeded);
-    assert_eq!(m.solve_failures, 3);
+    assert_eq!(m.solve_failures, 0);
+    let sw = m.sw().unwrap();
+    for c in sw.coef.chunks(2) {
+        assert_eq!(c[1], 0.0);
+        assert!((0.0..=1.0).contains(&c[0]), "{c:?}");
+    }
 }
 
 /// The batch pass gives the log-likelihood Hamilton's filter gives, and shares

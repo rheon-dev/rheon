@@ -427,12 +427,16 @@ The parameters are fitted by online EM (Cappé, 2011). The row's complete-data s
 \begin{aligned}
 r(i \mid k) &= p_i \Pi_{ik} / p_{1,k} && \text{(the regime before, given } k\text{)} \\
 \rho(k) &\leftarrow \sum_i r(i \mid k) \bigl(\lambda \rho(i) + s(i, k, y)\bigr), \qquad S = \sum_k p_k \rho(k) \\
-\beta_l &= (G_l + r I)^{-1} (b_l + r \bar\beta_l), \qquad
-\sigma_l^2 = \frac{c_l - 2\beta_l^\top b_l + \beta_l^\top G_l \beta_l + P_0 \psi_l}{n_l + P_0}
+R_l(\beta) &= c_l - 2\beta^\top b_l + \beta^\top G_l \beta, \qquad
+P_l(\beta) = r \Bigl[ \bigl(\bar z_l^\top (\beta - \bar\beta_l)\bigr)^2 + \sum_{j \in \text{slopes}} (\beta_j - \bar\beta_{lj})^2 \Bigr] \\
+\beta_l &= \arg\min_\beta \; R_l(\beta) + P_l(\beta), \qquad
+\sigma_l^2 = \frac{R_l(\beta_l) + P_l(\beta_l) + P_0 \psi_l}{n_l + P_0}
 \end{aligned}
 ```
 
-with `r = precision_prior`, a ridge toward the prior's coefficients `β̄`, and `P₀ = prior_rows` (default 1) rows at a prior variance `ψ`: the given `coefs` and `variances`, or the start's fit. Shared coefficients beside switching variances are solved with each regime's residuals weighted by `1/σ_l²` at the variances in force. Without `coefs` and `variances`, the model holds `warm_rows` (or `warm_span`) learned rows, starts the regimes from a pooled fit by binning the rows on their residuals, and runs batch EM (the forward-backward pass) over them to convergence before its first output.
+with `r = precision_prior`, a ridge toward the prior's coefficients `β̄`, and `P₀ = prior_rows` (default 1) rows at a prior variance `ψ`: the given `coefs` and `variances`, or the start's fit. Shared coefficients beside switching variances are solved with each regime's `R_l + P_l` weighted by `1/σ_l²` at the variances in force.
+
+`z̄_l` is the mean of the terms in regime `l`, 1 for the intercept, so the ridge pulls the regime's level at its own mean, as `r` rows there on the prior's line would. Moving a feature's zero (or the target's, under `order`) therefore changes the intercepts and nothing else. A ridge on the intercept itself would pull the level at `x = 0`, which for a feature near 1,000 with a spread of 1 also pulls the slope with about `r·1,000²` rows. With `fit_intercept=False` the line passes through 0 by definition, and `P_l = r|β − β̄_l|²`. An intercept shared by regimes whose slopes differ makes their lines cross at `x = 0`, so that model does depend on the feature's zero. The slopes' part of the ridge is in the features' units: a feature multiplied by 1,000 has slopes 1,000 times smaller, and `r` pulls them a millionth as hard. Keep `r` small against `n_l` times each feature's variance. A slope whose feature's spread is under about `6e-8` of its size is lost to rounding, and stays at the prior's. Without `coefs` and `variances`, the model holds `warm_rows` (or `warm_span`) learned rows, starts the regimes from a pooled fit by binning the rows on their residuals, and runs batch EM (the forward-backward pass) over them to convergence before its first output.
 
 At given parameters `ρ` is the exact smoothed expectation of the decayed statistic, and the filter matches statsmodels' `MarkovRegression.filter` to `1e-14` in the probabilities and the log-likelihood, `2.3e-12` under `exog_tvtp`. What the online fit gives up against batch maximum likelihood: each row's statistic is read at the parameters in force when the row came, and is never revisited. Without decay, on 20 simulated streams of 5,000 rows (300 to the start), the online estimates were within 0.16 of statsmodels' standard errors at the median. They were within 2.2 at worst, where the regimes overlapped most. The start's batch fit over 2,000 rows was within 0.10. Like any EM it finds a local optimum, and the regimes may come out in either order. Hamilton's mean-form autoregression (`MarkovAutoregression`), whose chain runs over `K^(p+1)` joint states and whose M-step has no closed form, is not offered.
 

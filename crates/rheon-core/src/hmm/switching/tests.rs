@@ -20,7 +20,7 @@ fn normal(state: &mut u64) -> f64 {
     (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
-fn cfg(k: usize, d: usize, sc: SwitchingCfg, learn: bool) -> HmmCfg {
+pub(super) fn cfg(k: usize, d: usize, sc: SwitchingCfg, learn: bool) -> HmmCfg {
     HmmCfg {
         n_features: d,
         k,
@@ -47,7 +47,7 @@ fn cfg(k: usize, d: usize, sc: SwitchingCfg, learn: bool) -> HmmCfg {
 }
 
 /// Two regimes, `y = a_s + b_s x + e`, staying with chance `stay`.
-fn two_regimes(n: usize, seed: u64, stay: f64) -> Vec<(f64, f64, usize)> {
+pub(super) fn two_regimes(n: usize, seed: u64, stay: f64) -> Vec<(f64, f64, usize)> {
     let mut st = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
     let (a, b, sd) = ([-2.0, 3.0], [1.0, -0.5], [0.5, 1.0]);
     let mut s = 0;
@@ -63,7 +63,7 @@ fn two_regimes(n: usize, seed: u64, stay: f64) -> Vec<(f64, f64, usize)> {
         .collect()
 }
 
-fn sc(intercept: bool, order: usize, switching: Vec<bool>, sv: bool) -> SwitchingCfg {
+pub(super) fn sc(intercept: bool, order: usize, switching: Vec<bool>, sv: bool) -> SwitchingCfg {
     SwitchingCfg {
         intercept,
         order,
@@ -255,8 +255,9 @@ fn cappes_statistics_are_the_smoothed_expectation_of_every_path() {
 #[test]
 fn the_m_step_solves_the_normal_equations() {
     // A shared coefficient and switching variances: the coupled system
-    // `Σₗ ωₗ Aₗ'(Gₗ + rI)Aₗ θ = Σₗ ωₗ Aₗ'(bₗ + r β̄ₗ)`, laid out in full and
-    // solved by faer's LU.
+    // `Σₗ ωₗ Aₗ'(Gₗ + Qₗ)Aₗ θ = Σₗ ωₗ Aₗ'(bₗ + Qₗ β̄ₗ)`, `Qₗ` the ridge at the
+    // regime's mean, `r (z̄ₗ z̄ₗ' + diag(0, 1, 1))`, laid out in full and solved
+    // by faer's LU.
     let (k, m) = (2, 3);
     let c = sc(true, 0, vec![true, false, true], true);
     let dl = SwitchingCfg::stat_len(m);
@@ -292,6 +293,12 @@ fn the_m_step_solves_the_normal_equations() {
         _ => 2 + 2 * l,
     };
     let nt = 5;
+    // `Qₗ`'s entry, `z̄ₗ` read from the Gram's intercept row.
+    let pulled = |g: &[f64], i: usize, j: usize| {
+        let mean = |j: usize| packed(g, 0, j) / packed(g, 0, 0);
+        let slope = if i == j && i > 0 { 1.0 } else { 0.0 };
+        ridge * (mean(i) * mean(j) + slope)
+    };
     let mut a = vec![0.0; nt * nt];
     let mut h = vec![0.0; nt];
     for l in 0..k {
@@ -299,11 +306,13 @@ fn the_m_step_solves_the_normal_equations() {
         let b = &stats[l * dl + 6..];
         let om = 1.0 / var_in[l];
         for i in 0..m {
+            let mut pull = 0.0;
             for j in 0..m {
-                a[idx(l, i) * nt + idx(l, j)] +=
-                    om * (packed(g, i, j) + if i == j { ridge } else { 0.0 });
+                let q = pulled(g, i, j);
+                a[idx(l, i) * nt + idx(l, j)] += om * (packed(g, i, j) + q);
+                pull += q * centre[l * m + j];
             }
-            h[idx(l, i)] += om * (b[i] + ridge * centre[l * m + i]);
+            h[idx(l, i)] += om * (b[i] + pull);
         }
     }
     let theta = crate::oracle::solve(&a, &h);
@@ -312,7 +321,8 @@ fn the_m_step_solves_the_normal_equations() {
             let (g, w) = (coef[l * m + j], theta[idx(l, j)]);
             assert!((g - w).abs() < 1e-12 * (1.0 + w.abs()), "{l} {j}: {g} {w}");
         }
-        // The variance: the residual sum at the solution, with the prior.
+        // The variance: the residual sum and the ridge's at the solution, with
+        // the prior.
         let base = l * dl;
         let beta = &coef[l * m..(l + 1) * m];
         let mut rss = stats[base + 6 + m];
@@ -320,6 +330,8 @@ fn the_m_step_solves_the_normal_equations() {
             rss -= 2.0 * beta[i] * stats[base + 6 + i];
             for j in 0..m {
                 rss += beta[i] * packed(&stats[base..], i, j) * beta[j];
+                let (di, dj) = (beta[i] - centre[l * m + i], beta[j] - centre[l * m + j]);
+                rss += di * pulled(&stats[base..], i, j) * dj;
             }
         }
         let want = (rss + 2.0 * psi[l]) / (stats[base + 6 + m + 1] + 2.0);

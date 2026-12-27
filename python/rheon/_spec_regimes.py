@@ -111,7 +111,10 @@ def hmm(
         finite and above ``0``). Acts as the decaying ridge under ``"tied"`` or
         ``learn=False``, and as the fallback scale when every pooled feature
         variance is ``0`` under stabilized forgetting. Keep small relative to
-        feature variance so fixed covariances are not distorted.
+        feature variance so fixed covariances are not distorted. With a
+        ``target``, instead the ridge on each regime's coefficients, in rows:
+        it pulls the slopes, and the level at the regime's mean, toward the
+        prior's (the Notes give its form).
     ``covariance_type``
         Covariance parameterization: ``"full"`` (default, captures cross-feature
         correlations per regime), ``"tied"`` (shared full covariance),
@@ -345,15 +348,25 @@ def hmm(
         r(i | k)  = p_i * Pi_ik / p1_k                 (the regime before, given k)
         rho(k)   <- sum_i r(i | k) * lambda * rho(i) + s(i, k, y)
         S         = sum_k p_k * rho(k)                 (G_l, b_l, c_l, n_l per regime)
-        beta      = argmin sum_l [beta_l' (G_l + r I) beta_l - 2 beta_l' (b_l + r beta0_l)]
-        sigma2_l  = (c_l - 2 beta_l' b_l + beta_l' G_l beta_l + P0 * psi_l) / (n_l + P0)
+        RSS_l     = c_l - 2 beta_l' b_l + beta_l' G_l beta_l
+        pull_l    = r [(zbar_l' (beta_l - beta0_l))^2 + sum_slopes (beta_lj - beta0_lj)^2]
+        beta      = argmin sum_l [RSS_l + pull_l]
+        sigma2_l  = (RSS_l + pull_l + P0 * psi_l) / (n_l + P0)
         Pi_kl     = (S_kl + tau_kl) / sum_j (S_kj + tau_kj)
 
     with ``r = precision_prior`` a ridge toward the prior's coefficients
     ``beta0`` and ``P0 = prior_rows`` rows of a prior variance ``psi`` (the
-    given parameters, or the start's fit). Where some coefficients are shared
-    and the variances switch, the residuals are weighted by ``1 / sigma2_l`` at
-    the variances in force. At fixed parameters ``rho`` is the exact smoothed
+    given parameters, or the start's fit), both in rows of the stream's mean
+    weight. ``zbar_l`` is the mean of the terms in regime ``l``, 1 for the
+    intercept, so the ridge pulls the regime's level at its own mean and moving
+    a feature's zero changes only the intercepts. With ``fit_intercept=False``
+    the line passes through 0, and ``pull_l = r |beta_l - beta0_l|^2``. The
+    slopes' part is in the features' units: a feature times 1,000 has slopes
+    1,000 times smaller, and is pulled a millionth as hard. A slope whose
+    feature's spread is lost to rounding, under about ``6e-8`` of its size,
+    keeps ``beta0``. Where some coefficients are shared
+    and the variances switch, ``RSS_l + pull_l`` is weighted by
+    ``1 / sigma2_l`` at the variances in force. At fixed parameters ``rho`` is the exact smoothed
     expectation of the decayed statistic given every row so far; the online
     fit reads each row's statistic at the parameters in force when it came, so
     it approaches statsmodels' batch maximum likelihood only under slow decay,

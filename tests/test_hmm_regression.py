@@ -11,6 +11,9 @@ The oracle is statsmodels' ``MarkovRegression``:
   statsmodels' maximum likelihood to the optimizers' tolerance, and the
   online EM after a short start is held within a few standard errors.
 
+scikit-learn's ``Ridge`` is the oracle of ``precision_prior``'s pull, on
+regimes so far apart that each row's is certain.
+
 Plus the library's own invariants: one chunk or many, a save and load in the
 start and after it, and rows of weight 0.
 """
@@ -22,6 +25,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 import pytest
+from sklearn.linear_model import Ridge
 from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
 from rheon import polars as rp
@@ -51,6 +55,9 @@ FILTER_TOL = 1e-11
 #: measurement at the seeds the tests use (0.0049 and 0.050).
 START_SE = 0.05
 ONLINE_SE = 0.5
+#: The start's fit at a ridge of 1e-3 rows and ``prior_rows`` at 1e-8, wherever
+#: the feature's zero is, against statsmodels' in its standard errors.
+SHIFTED_SE = 0.05
 
 
 def symmetric_pi(k: int, stay: float) -> np.ndarray:
@@ -325,6 +332,72 @@ def test_the_start_is_statsmodels_maximum_likelihood():
     got = regimes(bank.coef("h")["coef"].to_list())
     want, se = statsmodels_fit(sim, 2000)
     assert (np.abs(got - want) / se).max() < START_SE
+
+
+@pytest.mark.parametrize("shift", [0.0, 1e3, 5e4])
+def test_the_start_is_statsmodels_wherever_a_features_zero_is(shift):
+    """At a ridge of 1e-3 rows, the start's fit over a feature moved by
+    ``shift`` is statsmodels' fit of the feature where it was, the intercept
+    read at the shift: the ridge takes nothing from a slope for the
+    feature's distance from 0."""
+    sim = simulate(11, 2, 2000, 1, 0, stay=0.95)
+    want, se = statsmodels_fit(sim, 2000)
+    moved = {**sim, "x": sim["x"] + shift}
+    bank = rp.ModelBank([fit_spec(2000, precision_prior=1e-3)])
+    bank.fit_predict(frame(moved))
+    c = np.array(bank.coef("h")["coef"].to_list()).reshape(2, 3)
+    c[:, 0] += shift * c[:, 1]
+    got = c[np.argsort(c[:, 0])]
+    assert (np.abs(got - want) / se).max() < SHIFTED_SE
+
+
+@pytest.mark.parametrize("ridge", [1e-3, 5.0])
+@pytest.mark.parametrize("shift", [0.0, 1e3, 5e4])
+def test_each_regimes_fit_is_scikit_learns_ridge(shift, ridge):
+    """Two regimes 1,000 apart, so each row's regime is certain: each
+    regime's slopes are scikit-learn's ``Ridge`` (which leaves the level out
+    of its penalty) of its own rows less the prior's line, its level at the
+    features' mean is the rows' mean and ``ridge`` rows of the prior's, and
+    its variance holds the ridge's own sum."""
+    rng = np.random.default_rng(5)
+    n = 400
+    s = (np.arange(n) // 20) % 2
+    x = rng.normal(size=(n, 2)) + np.outer(s, [3.0, -1.0])
+    slopes = np.array([[2.0, -0.5], [-1.0, 0.8]])
+    y = 1000.0 * s + (slopes[s] * x).sum(axis=1) + 0.3 * rng.normal(size=n)
+    # The prior's line, given about the features' old zero.
+    level, prior = np.array([0.5, 999.0]), np.array([[1.5, 0.0], [-0.5, 0.0]])
+    given = np.c_[level - shift * prior.sum(axis=1), prior]
+    spec = rp.spec.hmm(
+        "h",
+        target="y",
+        features=["x0", "x1"],
+        n_components=2,
+        precision_prior=ridge,
+        prior_rows=2.0,
+        half_life=float("inf"),
+        switching_variance=True,
+        coefs=given.ravel().tolist(),
+        variances=[1.0, 2.0],
+    )
+    bank = rp.ModelBank([spec])
+    bank.fit_predict(pl.DataFrame({"y": y, "x0": x[:, 0] + shift, "x1": x[:, 1] + shift}))
+    got = np.array(bank.coef("h")["coef"].to_list()).reshape(2, 4)
+    for k in range(2):
+        xk, yk = x[s == k], y[s == k]
+        off = yk - level[k] - xk @ prior[k]
+        fit = Ridge(alpha=ridge, tol=1e-14).fit(xk, off)
+        mean = off.mean() * len(yk) / (len(yk) + ridge)
+        resid = off - mean - (xk - xk.mean(axis=0)) @ fit.coef_
+        pull = ridge * (mean**2 + (fit.coef_**2).sum())
+        variance = (resid @ resid + pull + 2.0 * [1.0, 2.0][k]) / (len(yk) + 2.0)
+        at_mean = level[k] + xk.mean(axis=0) @ prior[k] + mean
+        tol = 1e-9 + 1e-13 * shift**2
+        np.testing.assert_allclose(got[k, 1:3], prior[k] + fit.coef_, atol=tol, rtol=0)
+        held = got[k, 0] + got[k, 1:3] @ (xk.mean(axis=0) + shift)
+        np.testing.assert_allclose(held, at_mean, atol=tol, rtol=0)
+        # The second regime's sums are of targets 1,000 from the first row's.
+        np.testing.assert_allclose(got[k, 3], variance, atol=10 * tol, rtol=0)
 
 
 def test_the_online_fit_is_held_to_statsmodels():

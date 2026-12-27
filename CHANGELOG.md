@@ -1968,7 +1968,10 @@ functions or window operators, outside the `Moves:` grammar.
   are fitted by online EM (Cappé, 2011): each regime's decayed regression
   statistics, kept as their expectation given the regime now, then a ridge
   (`precision_prior`) and a prior variance worth `prior_rows` rows
-  (default 1) in the M-step. Without `coefs` and `variances` it fits its
+  (default 1) in the M-step. The ridge pulls the slopes toward the prior's,
+  and each regime's level at that regime's own mean of the features, so
+  moving a feature's zero, or the target's under `order`, changes the
+  intercepts and nothing else; with `fit_intercept=False` it is about 0. Without `coefs` and `variances` it fits its
   first `warm_rows` learned rows by batch EM to convergence first, each row
   weighed over the paths of the chain, also where its likeliest regime is
   one the chain can hardly be in; with
