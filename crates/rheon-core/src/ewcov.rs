@@ -147,6 +147,8 @@ thread_local! {
     static PRECISION_INVERSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The factorizations for a distance and density together.
     static LOGLIK_FACTORS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The factorizations populating [`EwCovModel::mahal_factor`] on `&self` reads.
+    static MAHAL_CACHE_FACTORS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// [`rank_one_rows`] row by row over the packed lower triangle. Out of line,
@@ -3274,6 +3276,11 @@ pub struct EwCovModel {
     /// sum of squares it reads.
     #[serde(skip)]
     min_weight_kish: bool,
+    /// Lazy cached Cholesky factor of `C + prior·scale·I` for `&self` reads
+    /// (`predict`, `mahal`, `loglik`). Cleared on `&mut self` updates and
+    /// window trims.
+    #[serde(skip)]
+    mahal_factor: crate::OnceCache<Option<crate::solve::SpdFactor>>,
 }
 
 /// [`EwCovModel`]'s working space for shrinkage: the shrunk copy of the
@@ -3323,6 +3330,7 @@ impl Serialize for EwCovModel {
             settle_held: _,
             min_weight_kish: _,
             decay_cache: _,
+            mahal_factor: _,
         } = self;
         Out {
             cfg,
@@ -3525,6 +3533,7 @@ impl EwCovModel {
             settle_held: false,
             min_weight_kish: false,
             decay_cache: crate::shrink::ExpCache::default(),
+            mahal_factor: crate::OnceCache::new(),
         })
     }
 
@@ -3622,7 +3631,7 @@ impl EwCovModel {
         let view = self.view();
         let mut work = None;
         let (view, _) = self.shrunk(&view, &mut work);
-        Self::mahal_of(view, x, self.second_moment_scale(view))
+        self.mahal_cached(view, x, self.second_moment_scale(view))
     }
 
     /// The shrinkage intensity of the moments `cov` a row reads (the live
@@ -3710,7 +3719,8 @@ impl EwCovModel {
         // The shrunk matrix's, as the emitted `loglik` and `mahal` read it.
         let mut work = None;
         let (view, _) = self.shrunk(&view, &mut work);
-        Self::mahal_and_loglik_of(view, x, self.second_moment_scale(view)).1
+        self.mahal_and_loglik_cached(view, x, self.second_moment_scale(view))
+            .1
     }
 
     /// What the second moments read from `cov` are multiplied by
@@ -3794,6 +3804,64 @@ impl EwCovModel {
         let q = d2.max(0.0);
         let log_det = log_det_base + kf * scale.ln();
         -0.5 * (kf * std::f64::consts::TAU.ln() + log_det + q)
+    }
+
+    /// Cached Cholesky factor of `C + prior·scale·I` for immutable `&self`
+    /// reads (`predict`, `mahal`, `loglik`), populated at most once per state.
+    fn cached_mahal_factor(&self, cov: &EwCov) -> Option<&crate::solve::SpdFactor> {
+        if !cov.has_precision_prior() {
+            return None;
+        }
+        self.mahal_factor
+            .get_or_init(|| {
+                #[cfg(test)]
+                MAHAL_CACHE_FACTORS.with(|n| n.set(n.get() + 1));
+                let k = cov.k();
+                let ridge = cov.precision_prior * cov.precision_scale;
+                let mut work = MAHAL_WORK.take().unwrap_or_default();
+                let f = work
+                    .factor
+                    .factor_ridged(cov.comoments().packed(), ridge, k);
+                MAHAL_WORK.set(Some(work));
+                f
+            })
+            .as_ref()
+    }
+
+    fn mahal_from_factor(
+        f: &crate::solve::SpdFactor,
+        cov: &EwCov,
+        x: &[f64],
+        scale: f64,
+    ) -> (f64, f64) {
+        let mut work = MAHAL_WORK.take().unwrap_or_default();
+        let MahalWork { delta, quad, .. } = &mut *work;
+        delta.clear();
+        delta.extend(x.iter().enumerate().map(|(i, &xi)| cov.deviation(i, xi)));
+        let d2 = f.solve_dot(delta, quad) / scale;
+        MAHAL_WORK.set(Some(work));
+        let mahal = if d2.is_finite() {
+            d2.max(0.0).sqrt()
+        } else {
+            f64::NAN
+        };
+        (d2, mahal)
+    }
+
+    fn mahal_cached(&self, cov: &EwCov, x: &[f64], scale: f64) -> f64 {
+        let Some(f) = self.cached_mahal_factor(cov) else {
+            return f64::NAN;
+        };
+        Self::mahal_from_factor(f, cov, x, scale).1
+    }
+
+    fn mahal_and_loglik_cached(&self, cov: &EwCov, x: &[f64], scale: f64) -> (f64, f64) {
+        let Some(f) = self.cached_mahal_factor(cov) else {
+            return (f64::NAN, f64::NAN);
+        };
+        let (d2, mahal) = Self::mahal_from_factor(f, cov, x, scale);
+        let ll = Self::loglik_from_quad(cov.k(), scale, f.log_det(), d2);
+        (mahal, ll)
     }
 
     /// Both Mahalanobis distance and Gaussian log-density of `x` from one
@@ -4123,7 +4191,7 @@ impl EwCovModel {
     #[cfg(test)]
     fn read(&self, cov: &EwCov, x: &[f64]) -> Vec<f64> {
         let mut out = Vec::new();
-        self.read_into(cov, cov, x, &mut out, &mut Vec::new(), 0.0);
+        self.read_into(cov, cov, x, &mut out, &mut Vec::new(), 0.0, false);
         out
     }
 
@@ -4137,6 +4205,7 @@ impl EwCovModel {
         cov: &EwCov,
         x: &[f64],
         scale: f64,
+        use_cache: bool,
     ) -> PreparedPrecision {
         let (want_partial, want_loglik) = if (self.stats_mask.0 & STATS_INIT) != 0 {
             (
@@ -4158,7 +4227,11 @@ impl EwCovModel {
             (None, None)
         };
         let mahal_loglik = if !want_partial && want_loglik {
-            Some(Self::mahal_and_loglik_of(cov, x, scale))
+            Some(if use_cache {
+                self.mahal_and_loglik_cached(cov, x, scale)
+            } else {
+                Self::mahal_and_loglik_of(cov, x, scale)
+            })
         } else {
             None
         };
@@ -4173,6 +4246,7 @@ impl EwCovModel {
     /// shrunk lagged matrix beside it, so both read it, where every
     /// estimate of the covariance (`var`, `std`, `cov`, `corr`,
     /// `partial_corr`, `mahal`, `loglik`, the components) reads the shrunk.
+    #[allow(clippy::too_many_arguments)]
     fn read_into(
         &self,
         cov: &EwCov,
@@ -4181,9 +4255,10 @@ impl EwCovModel {
         out: &mut Vec<f64>,
         std: &mut Vec<f64>,
         s: f64,
+        use_cache: bool,
     ) {
         if self.stats_mask.needs_precision() {
-            self.read_with_precision_into(cov, raw, x, out, std, s);
+            self.read_with_precision_into(cov, raw, x, out, std, s, use_cache);
             return;
         }
         let k = self.cfg.n_features;
@@ -4260,7 +4335,11 @@ impl EwCovModel {
                     }
                 }
                 EwCovStat::Mahal => {
-                    slots(&mut rest, 1)[0] = Self::mahal_of(cov, x, scale);
+                    slots(&mut rest, 1)[0] = if use_cache {
+                        self.mahal_cached(cov, x, scale)
+                    } else {
+                        Self::mahal_of(cov, x, scale)
+                    };
                 }
                 EwCovStat::LagCorr => {
                     if std.len() != k {
@@ -4394,6 +4473,7 @@ impl EwCovModel {
 
     #[cold]
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn read_with_precision_into(
         &self,
         cov: &EwCov,
@@ -4402,6 +4482,7 @@ impl EwCovModel {
         out: &mut Vec<f64>,
         std: &mut Vec<f64>,
         s: f64,
+        use_cache: bool,
     ) {
         let k = self.cfg.n_features;
         let n = self.cfg.n_outputs();
@@ -4411,7 +4492,7 @@ impl EwCovModel {
         let mut rest = out.as_mut_slice();
         let scale = self.second_moment_scale(cov);
         let (precision, log_det_base, mahal_loglik) =
-            self.prepare_precision_and_loglik(cov, x, scale);
+            self.prepare_precision_and_loglik(cov, x, scale, use_cache);
         for stat in &self.cfg.stats {
             match stat {
                 EwCovStat::Mean => {
@@ -4589,6 +4670,7 @@ impl EwCovModel {
         std: &mut Vec<f64>,
         kept: &mut crate::window::Kept<crate::window::KeptView>,
         shrunk: &mut crate::window::Kept<ShrunkWork>,
+        use_cache: bool,
     ) {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             *out = refused;
@@ -4623,14 +4705,14 @@ impl EwCovModel {
                     } else {
                         view.shrunk_into(&mut work.cov, s, sh.target_kind());
                         let cov = work.cov.as_ref().unwrap_or(view);
-                        self.read_into(cov, view, x, &mut out.pred, std, s);
+                        self.read_into(cov, view, x, &mut out.pred, std, s, use_cache);
                     }
                 } else {
                     let (cov, s) = self.shrunk_with(view, shrunk.get());
-                    self.read_into(cov, view, x, &mut out.pred, std, s);
+                    self.read_into(cov, view, x, &mut out.pred, std, s, use_cache);
                 }
             } else {
-                self.read_into(view, view, x, &mut out.pred, std, 0.0);
+                self.read_into(view, view, x, &mut out.pred, std, 0.0, use_cache);
             }
         } else {
             out.pred.clear();
@@ -4721,6 +4803,7 @@ impl crate::OnlineModel for EwCovModel {
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
         if let Some(win) = self.win.as_mut() {
             win.snaps.set_budget(budget);
+            self.mahal_factor.clear();
         }
     }
 
@@ -4794,10 +4877,20 @@ impl crate::OnlineModel for EwCovModel {
         let mut kept = self.view.take();
         let mut shrunk = self.shrunk.take();
         let reported = out.target_kish.first().copied();
-        self.predict_into(x, d_clock, reported, out, &mut std, &mut kept, &mut shrunk);
+        self.predict_into(
+            x,
+            d_clock,
+            reported,
+            out,
+            &mut std,
+            &mut kept,
+            &mut shrunk,
+            false,
+        );
         self.shrunk.put(shrunk);
         self.std.0 = std;
         self.view.put(kept);
+        self.mahal_factor.clear();
         let decay = self.cfg.decay;
         let lam = self.decay_cache.get_or(d_clock, |d| decay.factor(d));
         if let Some(q) = self.mahal_q.as_mut() {
@@ -4946,6 +5039,7 @@ impl crate::OnlineModel for EwCovModel {
             &mut Vec::new(),
             &mut crate::window::Kept::default(),
             &mut crate::window::Kept::default(),
+            true,
         );
         out
     }

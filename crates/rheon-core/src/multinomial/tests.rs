@@ -1089,10 +1089,14 @@ fn predict_and_predict_with_floor_reuse_cached_factor() {
             assert_eq!(bits(&pf.pred), bits(&step_out.pred), "{decay:?}");
             assert_eq!(pf.withheld, step_out.withheld, "{decay:?}");
 
-            // Restored state from msgpack (`read_ok == false`) forms the factor once and gives identical bits.
+            // Restored state from msgpack (`read_ok == false`) forms the factor
+            // once into `predict_ld`, reuses it across subsequent `predict()` calls,
+            // gives identical bits, and invalidates cleanly on `step()`.
             let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
-            let restored = Multinomial::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            let mut restored =
+                Multinomial::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
             assert!(!restored.work.read_ok);
+            assert!(!restored.work.predict_ld.is_populated());
             gate::FACTOR_FORMED_CALLS.with(|c| c.set(0));
             let pr = restored.predict(probe, 1.0);
             assert_eq!(
@@ -1100,8 +1104,38 @@ fn predict_and_predict_with_floor_reuse_cached_factor() {
                 1,
                 "{decay:?}: restored predict should form factor once"
             );
+            assert!(restored.work.predict_ld.is_populated());
             assert_eq!(bits(&pr.pred), bits(&p.pred), "{decay:?}");
             assert_eq!(pr.withheld, p.withheld, "{decay:?}");
+            for _ in 0..3 {
+                let pr2 = restored.predict(probe, 1.0);
+                assert_eq!(
+                    gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                    1,
+                    "{decay:?}: subsequent restored predict must reuse cached factor"
+                );
+                assert_eq!(bits(&pr2.pred), bits(&p.pred), "{decay:?}");
+                assert_eq!(pr2.withheld, p.withheld, "{decay:?}");
+            }
+
+            let mut m_stepped = m.clone();
+            m_stepped.step(&data[501].0, &[Some(data[501].1 as f64)], 1.0, 1.0);
+            restored.step(&data[501].0, &[Some(data[501].1 as f64)], 1.0, 1.0);
+            assert!(
+                !restored.work.predict_ld.is_populated(),
+                "{decay:?}: step must clear predict_ld"
+            );
+            restored.work.read_ok = false;
+            let n_after = gate::FACTOR_FORMED_CALLS.with(|c| c.get());
+            let pr_after = restored.predict(probe, 1.0);
+            let want_after = m_stepped.predict(probe, 1.0);
+            assert_eq!(
+                gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                n_after + 1,
+                "{decay:?}: recomputes after step"
+            );
+            assert_eq!(bits(&pr_after.pred), bits(&want_after.pred), "{decay:?}");
+            assert_eq!(pr_after.withheld, want_after.withheld, "{decay:?}");
         }
     }
 }

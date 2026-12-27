@@ -328,7 +328,14 @@ fn the_held_quantile_is_the_definitions() {
 /// row's.
 fn either_side(r: &[f64], v: &[f64], per_row: f64) -> (f64, f64) {
     let most = v.iter().copied().fold(0.0, f64::max);
-    either_side_of_0(r, v, v.iter().sum::<f64>() * per_row, most)
+    either_side_of_0(
+        r,
+        v,
+        v.iter().sum::<f64>() * per_row,
+        most,
+        &mut Vec::new(),
+        &mut [Side::default(), Side::default()],
+    )
 }
 
 /// The weight on either side of 0, read a row's weight wide where that is no

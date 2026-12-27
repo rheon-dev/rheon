@@ -390,3 +390,123 @@ fn the_split_sweep_ends_and_moves_only_the_features_in_use() {
     assert_eq!(b[6], 0.0);
     assert!(b.iter().enumerate().all(|(i, &v)| i == 6 || v == 0.5));
 }
+
+/// Lazy `face::definite`: well-conditioned single-penalty solves and first
+/// multi-penalty solves skip the O(k^3) definiteness Cholesky entirely when CD
+/// settles on its own, while an ill-conditioned solve invokes `face::definite`
+/// lazily (once per solve, not per sweep) when `face::due` triggers.
+#[test]
+fn lazy_definite_skips_cholesky_when_cd_converges_and_triggers_when_face_due() {
+    let calls = || face::DEFINITE_CALLS.with(std::cell::Cell::get);
+
+    // 1. Well-conditioned single-penalty (`np == 1`, no window, default tol): zero `face::definite` calls.
+    let mut c1 = cfg(6, 1, vec![0.15]);
+    c1.tol = 1e-4;
+    c1.solve_every = 1e12;
+    c1.max_rows_between_solves = 25;
+    let mut m1 = Lasso::new(c1).unwrap();
+    let mut s = 17u64;
+    let n0 = calls();
+    for t in 0..80 {
+        let mut x = vec![0.0; 6];
+        x[t % 6] = if (t / 6) % 2 == 0 { 1.0 } else { -1.0 };
+        let y = 1.5 * x[0] - 0.8 * x[2] + 0.05 * lcg(&mut s);
+        m1.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    assert_eq!(
+        calls(),
+        n0,
+        "well-conditioned single-penalty solve should not call face::definite"
+    );
+    assert!(
+        m1.coefficients().unwrap()[0][0]
+            .iter()
+            .all(|v| v.is_finite())
+    );
+
+    // 2. First solve of multi-penalty (`np == 3`, `beta == None`, no window): zero calls.
+    let mut c2 = cfg(6, 1, vec![0.3, 0.2, 0.15]);
+    c2.tol = 1e-4;
+    c2.solve_every = 1e12;
+    c2.max_rows_between_solves = 48;
+    let mut m2 = Lasso::new(c2).unwrap();
+    let n1 = calls();
+    for t in 0..48 {
+        let mut x = vec![0.0; 6];
+        x[t % 6] = if (t / 6) % 2 == 0 { 1.0 } else { -1.0 };
+        let y = 1.5 * x[0] - 0.8 * x[2] + 0.05 * lcg(&mut s);
+        m2.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    assert_eq!(
+        calls(),
+        n1,
+        "first multi-penalty solve without window should not call face::definite"
+    );
+
+    // 3. Ill-conditioned nearly-collinear single-penalty solve triggers `face::due`
+    //    and lazily invokes `face::definite` exactly once for that solve, then runs `face::step`.
+    let mut c3 = cfg(4, 1, vec![1e-4]);
+    c3.l1_ratio = 0.5;
+    c3.solve_every = 1e12;
+    c3.max_rows_between_solves = 60;
+    let mut m3 = Lasso::new(c3).unwrap();
+    let n2 = calls();
+    crate::scratch::with_borrow_mut(&switches::FACE_STEPS, |v| *v = Some(Vec::new()));
+    for t in 0..60 {
+        let base = lcg(&mut s);
+        let x = [
+            base,
+            base + 1e-4 * lcg(&mut s),
+            base - 1e-4 * lcg(&mut s),
+            base + 2e-4 * lcg(&mut s),
+        ];
+        let y = 2.0 * base + 0.5 * (x[1] - x[0]) * 1e4 + 0.01 * lcg(&mut s);
+        m3.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    let steps = crate::scratch::with_borrow_mut(&switches::FACE_STEPS, |v| v.take().unwrap());
+    assert_eq!(
+        calls(),
+        n2 + 1,
+        "ill-conditioned single-penalty solve should call face::definite lazily once"
+    );
+    assert!(
+        !steps.is_empty(),
+        "lazy face::definite should still run active-face steps once due"
+    );
+    assert!(
+        m3.coefficients().unwrap()[0][0]
+            .iter()
+            .all(|v| v.is_finite())
+    );
+
+    // 4. Definite windowed first solve checks definiteness lazily and skips walking.
+    let mut c4 = cfg(4, 1, vec![0.05]);
+    c4.l1_ratio = 0.5;
+    c4.window = Some(40.0);
+    c4.solve_every = 1e12;
+    c4.max_rows_between_solves = 30;
+    let mut m4 = Lasso::new(c4).unwrap();
+    let n3 = calls();
+    crate::scratch::with_borrow_mut(&switches::WALKED, |v| *v = Some(Vec::new()));
+    for t in 0..30 {
+        let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
+        let y = 1.5 * x[0] - 0.8 * x[2] + 0.05 * lcg(&mut s);
+        m4.stamp_next(crate::Stamp::from((t + 1) as f64));
+        m4.step(&x, &[Some(y)], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    let walked = crate::scratch::with_borrow_mut(&switches::WALKED, |v| v.take().unwrap());
+    assert_eq!(
+        calls(),
+        n3 + 1,
+        "windowed first solve with l1_ratio > 0 should check definiteness once"
+    );
+    assert!(
+        walked.is_empty(),
+        "definite windowed first solve must not walk: {walked:?}"
+    );
+    assert!(
+        m4.coefficients().unwrap()[0][0]
+            .iter()
+            .all(|v| v.is_finite())
+    );
+}

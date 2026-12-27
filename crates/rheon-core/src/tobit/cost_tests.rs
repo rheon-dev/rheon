@@ -11,8 +11,9 @@ fn factors() -> usize {
 
 /// Past the start, the recursion's solve factors `G̃` once a learned row, and
 /// the gate reads the rows after it from that factor, `O(k²)`: no read factors
-/// it again, `O(k³)`. Where no factor is held (a row aged the sums and solved
-/// nothing), each read takes one.
+/// it again, `O(k³)`. Where no factor is held (after `restore()` or a row that
+/// aged the sums and solved nothing), the first read factors once into the
+/// lazy cache and subsequent reads reuse it.
 #[test]
 fn the_gate_reads_the_factor_the_solve_left() {
     let mut m = Tobit::new(cfg(3, Some(0.0), None)).unwrap();
@@ -38,9 +39,11 @@ fn the_gate_reads_the_factor_the_solve_left() {
     m.work.fac_ok[0] = false;
     let n = factors();
     assert!(m.error_inflation_gate_into(&x, 1.0, &mut out, 2.0));
-    assert_eq!(factors(), n + 1, "no factor held");
+    assert_eq!(factors(), n + 1, "first read populates lazy cache");
     assert!(m.error_inflation_into(&mut out));
-    assert_eq!(factors(), n + 2, "no factor held");
+    assert_eq!(factors(), n + 1, "second read reuses cached factor");
+    assert!(m.row_error_inflation_into(&x, 1.0, &mut out));
+    assert_eq!(factors(), n + 1, "third read reuses cached factor");
 }
 
 /// A target's start is tried at every learned row up to the first check and
@@ -86,4 +89,59 @@ fn a_start_is_tried_at_every_row_to_the_first_check_then_at_each_doubling() {
     m.psi[0].clear();
     m.start[0].rows = vec![0.0; (np - 1) * width];
     assert_eq!(due(&mut m, 0), Vec::<u32>::new(), "under n_params held");
+}
+
+/// Restored multi-target `Tobit` populates `predict_fac` once per target on
+/// the first immutable gate read, reuses it across subsequent reads, matches
+/// in-memory outputs to the bit, and clears it cleanly on `step`.
+#[test]
+fn load_gates_cache_factor_and_clear_on_step() {
+    let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+    let mut c = cfg(3, Some(0.0), None);
+    c.n_targets = 2;
+    c.decay = Decay::Halflife(50.0);
+    let mut m = Tobit::new(c).unwrap();
+    let rows = stream(3, 1500, 23, Some(0.0), None);
+    for (x, y) in &rows[..1400] {
+        m.step(x, &[Some(*y), Some(*y * 0.7 + 0.3)], 1.0, 1.0);
+    }
+    assert!(m.start[0].done && m.start[1].done);
+    let probe = &rows[1401].0;
+    let (mut w_ei, mut w_row, mut w_gate) = (Vec::new(), Vec::new(), Vec::new());
+    assert!(m.error_inflation_into(&mut w_ei));
+    assert!(m.row_error_inflation_into(probe, 1.0, &mut w_row));
+    assert!(m.error_inflation_gate_into(probe, 1.0, &mut w_gate, 2.0));
+
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let mut restored = Tobit::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+    assert!(restored.work.fac_ok.iter().all(|&ok| !ok));
+    assert!(!restored.work.predict_fac.is_populated());
+
+    let n0 = factors();
+    let (mut g_ei, mut g_row, mut g_gate) = (Vec::new(), Vec::new(), Vec::new());
+    assert!(restored.error_inflation_into(&mut g_ei));
+    assert_eq!(factors(), n0 + 2, "populates once per target");
+    assert!(restored.work.predict_fac.is_populated());
+    assert_eq!(bits(&g_ei), bits(&w_ei));
+
+    for _ in 0..3 {
+        assert!(restored.error_inflation_into(&mut g_ei));
+        assert!(restored.row_error_inflation_into(probe, 1.0, &mut g_row));
+        assert!(restored.error_inflation_gate_into(probe, 1.0, &mut g_gate, 2.0));
+        assert_eq!(factors(), n0 + 2, "subsequent reads reuse cached factors");
+        assert_eq!(bits(&g_ei), bits(&w_ei));
+        assert_eq!(bits(&g_row), bits(&w_row));
+        assert_eq!(bits(&g_gate), bits(&w_gate));
+    }
+
+    let (xn, yn) = &rows[1405];
+    m.step(xn, &[Some(*yn), Some(*yn * 0.7 + 0.3)], 1.0, 1.0);
+    restored.step(xn, &[Some(*yn), Some(*yn * 0.7 + 0.3)], 1.0, 1.0);
+    assert!(!restored.work.predict_fac.is_populated());
+    restored.work.fac_ok.fill(false);
+    let n1 = factors();
+    assert!(restored.error_inflation_gate_into(probe, 1.0, &mut g_gate, 2.0));
+    assert!(m.error_inflation_gate_into(probe, 1.0, &mut w_gate, 2.0));
+    assert_eq!(factors(), n1 + 2, "recomputes after step");
+    assert_eq!(bits(&g_gate), bits(&w_gate));
 }

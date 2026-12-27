@@ -755,6 +755,10 @@ struct Work {
     /// Reusable faer Cholesky scratch for orders above 80.
     chol_work: crate::solve::CholWork,
     read_ok: bool,
+    /// Lazy cached dense Cholesky factor of `H = G + P` for `&self` `predict()`
+    /// calls when `read_ok` is false (e.g. after `restore()`). Cleared on
+    /// `&mut self` mutations.
+    predict_ld: crate::OnceCache<Option<faer::Mat<f64>>>,
     /// The gate's batched solves, lazily sized to `f × (C − 1)`:
     /// `rhs` holds `L⁻¹ V`, `gb` holds `H⁻¹ V`, `gpb` holds `P H⁻¹ V`.
     rhs: faer::Mat<f64>,
@@ -797,6 +801,7 @@ impl Default for Work {
             diag: Vec::new(),
             chol_work: crate::solve::CholWork::default(),
             read_ok: false,
+            predict_ld: crate::OnceCache::new(),
             rhs: faer::Mat::new(),
             gb: faer::Mat::new(),
             gpb: faer::Mat::new(),
@@ -811,6 +816,13 @@ impl Default for Work {
             hook: Hook::default(),
         }
     }
+}
+
+thread_local! {
+    /// Reusable scratch for `&self` [`Multinomial::predict`] calls, avoiding
+    /// per-row `Work::default()` heap allocations.
+    static PREDICT_WORK: std::cell::Cell<Option<Box<Work>>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Test-only switches that force rare paths.
@@ -1126,18 +1138,20 @@ impl Multinomial {
     /// `pred` from the fit as it stands, or NaN where it is withheld:
     /// `false` where the gate withheld it ([`Multinomial::gate_passes`]).
     fn read(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, w: &mut Work) -> bool {
-        self.read_with_factor(x, floor, pred, None, w)
+        self.read_with_factor(x, floor, pred, None, false, w)
     }
 
     /// [`Self::read`] borrowing a cached dense factor `cached` immutably when
-    /// available (so [`OnlineModel::predict`] never reallocates or re-factors
-    /// `H` while `self.work.read_ok` holds).
+    /// available, or populating `self.work.predict_ld` when `use_predict_cache`
+    /// holds (so [`OnlineModel::predict`] factors `H` at most once after
+    /// `restore()` and never re-factors while `self.work.read_ok` holds).
     fn read_with_factor(
         &self,
         x: &[f64],
         floor: f64,
         pred: &mut Vec<f64>,
         cached: Option<faer::MatRef<'_, f64>>,
+        use_predict_cache: bool,
         w: &mut Work,
     ) -> bool {
         let nc = self.cfg.n_classes;
@@ -1149,7 +1163,7 @@ impl Multinomial {
         let (xf, o) = split(&self.cfg, x);
         augment(self.cfg.fit_intercept, xf, &mut w.xt);
         fit::softmax(&self.params, self.cfg.kt(), &w.xt, o, &mut w.z, &mut w.p);
-        if !self.gate_passes(xf, cached, w) {
+        if !self.gate_passes(xf, cached, use_predict_cache, w) {
             return false;
         }
         let mut best = 0;
@@ -1755,6 +1769,7 @@ impl OnlineModel for Multinomial {
         let mut work = std::mem::take(&mut self.work);
         let gated = !self.read(x, self.cfg.min_weight, &mut out.pred, &mut work);
         self.work = work;
+        self.work.predict_ld.clear();
         if gated {
             out.withhold(Reason::NotIdentified);
         }
@@ -1877,8 +1892,10 @@ impl OnlineModel for Multinomial {
         let mut pred = Vec::new();
         let mut out = Step::default();
         let cached = self.work.read_ok.then(|| self.work.ld.as_ref());
-        let mut scratch = Work::default();
-        if !self.read_with_factor(x, self.cfg.min_weight, &mut pred, cached, &mut scratch) {
+        let gated = crate::scratch::lend(&PREDICT_WORK, |scratch| {
+            !self.read_with_factor(x, self.cfg.min_weight, &mut pred, cached, true, scratch)
+        });
+        if gated {
             out.withhold(Reason::NotIdentified);
         }
         out.pred = pred;

@@ -56,6 +56,11 @@ thread_local! {
     static BUFS: std::cell::Cell<Option<Box<Bufs>>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static DEFINITE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The widest support whose buffers a thread keeps: past it they are made
 /// for the step and dropped after ([`crate::solve::KEPT_ORDER`] likewise).
 const KEEP: usize = crate::solve::KEPT_ORDER;
@@ -86,6 +91,8 @@ fn floor() -> f64 {
 /// minimum may be flat, and where a descent stops on it is where it started
 /// from.
 pub(super) fn definite(c: &[f64], k: usize, l2: f64) -> bool {
+    #[cfg(test)]
+    DEFINITE_CALLS.with(|n| n.set(n.get() + 1));
     crate::scratch::lend(&BUFS, |bufs| {
         let Bufs {
             a, rhs, z, solves, ..

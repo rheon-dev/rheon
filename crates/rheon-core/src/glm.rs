@@ -1519,6 +1519,16 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+/// Cached Cholesky factor `(L, pen, was_held)` for one target on `&self` reads.
+type CachedFactor = Option<(Vec<f64>, Vec<f64>, bool)>;
+
+/// Borrowed Cholesky factor returned by [`Glm::cached_factor_ref`].
+struct FactorRef<'a> {
+    l: &'a [f64],
+    pen: Option<&'a [f64]>,
+    held: bool,
+}
+
 /// The scratch a row writes: not state.
 #[derive(Debug, Clone, Default)]
 struct Work {
@@ -1554,6 +1564,11 @@ struct Work {
     l_cache: Vec<Vec<f64>>,
     l_held: Vec<bool>,
     l_valid: Vec<bool>,
+    /// Lazy per-target Cholesky factor cache for `&self` reads (`predict`,
+    /// `error_inflation_into`, `row_error_inflation_into`) when `l_valid[j]` is
+    /// false (for example right after `restore()`). Cleared on `&mut self`
+    /// mutations.
+    read_factors: crate::OnceCache<Vec<crate::OnceCache<CachedFactor>>>,
     /// The rows whose step the target guard scaled since the model was
     /// made or restored ([`Glm::guarded_rows`]).
     guarded: u64,
@@ -1790,7 +1805,6 @@ struct GlmBufs {
     x: Vec<f64>,
     u: Vec<f64>,
     pen: Vec<f64>,
-    l: Vec<f64>,
     a: Vec<f64>,
 }
 
@@ -2179,8 +2193,8 @@ impl Glm {
             } else {
                 Vec::new()
             },
-            dispersion: if cfg.keeps_means()
-                && cfg.link.defined_at_zero()
+            dispersion: if cfg.uses_gate()
+                && (cfg.max_se.is_finite() || cfg.emit_se_eta)
                 && matches!(cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie)
             {
                 vec![0.0; DISPERSION_SUMS * m]
@@ -2192,8 +2206,8 @@ impl Glm {
             } else {
                 Vec::new()
             },
-            tweedie_pos: if cfg.keeps_means()
-                && cfg.link.defined_at_zero()
+            tweedie_pos: if cfg.uses_gate()
+                && (cfg.max_se.is_finite() || cfg.emit_se_eta)
                 && cfg.family == GlmFamily::Tweedie
                 && cfg.var_power < 2.0
             {
@@ -2606,14 +2620,54 @@ impl Glm {
         }
     }
 
-    /// Whether predictions are checked against [`LINEAR_PRED_VAR_CUT`]:
-    /// `standardize = true` beside an intercept under a link defined at 0
-    /// (`log` or `logit`), where an early tiny feature spread produces a small
-    /// slope penalty `R s_i` and can extrapolate wildly at a query row far
-    /// outside the spread seen so far.
+    /// Whether predictions are checked against [`GlmCfg::max_se`] or need
+    /// `se_eta` computed: `standardize = true` beside an intercept under a link
+    /// defined at 0, when `max_se` is finite or `emit_se_eta` is enabled.
     #[inline]
     fn uses_se_gate(&self) -> bool {
-        self.cfg.uses_gate()
+        self.cfg.uses_gate() && (self.cfg.max_se.is_finite() || self.cfg.emit_se_eta)
+    }
+
+    /// Borrow target `j`'s cached Cholesky factor of `gram[j] + pen` for `&self`
+    /// reads, reusing `work.l_cache[j]` when warm and populating
+    /// `work.read_factors[j]` at most once after `restore()` or non-teaching
+    /// steps.
+    fn cached_factor_ref(&self, j: usize) -> Option<FactorRef<'_>> {
+        if self.work.l_valid.get(j).copied().unwrap_or(false) {
+            return Some(FactorRef {
+                l: self.work.l_cache[j].as_slice(),
+                pen: None,
+                held: self.work.l_held[j],
+            });
+        }
+        let k = self.cfg.k_total();
+        let nf = self.cfg.n_features;
+        let slots = self.work.read_factors.get_or_init(|| {
+            (0..self.cfg.n_targets)
+                .map(|_| crate::OnceCache::new())
+                .collect()
+        });
+        slots[j]
+            .get_or_init(|| {
+                let ridge = self.ridge_now(j);
+                let mut pen = Vec::new();
+                penalties_into(
+                    &self.cfg,
+                    ridge,
+                    &self.x_square[j * nf..(j + 1) * nf],
+                    &mut pen,
+                );
+                let held = if self.cfg.fit_intercept { ridge } else { 0.0 };
+                let mut l = Vec::new();
+                factor_held(&self.gram[j], &mut pen, held, k, &mut l)
+                    .map(|was_held| (l, pen, was_held))
+            })
+            .as_ref()
+            .map(|(l, pen, held)| FactorRef {
+                l: l.as_slice(),
+                pen: Some(pen.as_slice()),
+                held: *held,
+            })
     }
 
     /// [`Self::row_quad_and_rho_mut_raw`] with `s²` read at the weights over
@@ -2720,30 +2774,22 @@ impl Glm {
             let rho = self.decay_share_held(j, h);
             return read_of(&h.factor, q, rho, &b.u, &h.pen, skip, &mut b.a);
         }
-        let ridge = self.ridge_now(j);
-        penalties_into(
-            &self.cfg,
-            ridge,
-            &self.x_square[j * nf..(j + 1) * nf],
-            &mut b.pen,
-        );
-        if self.work.l_valid.get(j).copied().unwrap_or(false) {
-            let l = &self.work.l_cache[j];
-            let q = quad_from_factor(l, &b.x, &mut b.u)?;
-            return read_of(l, q, self.decay_share_now(j), &b.u, &b.pen, skip, &mut b.a);
-        }
-        let held = if self.cfg.fit_intercept { ridge } else { 0.0 };
-        factor_held(&self.gram[j], &mut b.pen, held, k, &mut b.l)?;
-        let q = quad_from_factor(&b.l, &b.x, &mut b.u)?;
-        read_of(
-            &b.l,
-            q,
-            self.decay_share_now(j),
-            &b.u,
-            &b.pen,
-            skip,
-            &mut b.a,
-        )
+        let fac = self.cached_factor_ref(j)?;
+        let q = quad_from_factor(fac.l, &b.x, &mut b.u)?;
+        let pen = match fac.pen {
+            Some(p) => p,
+            None => {
+                let ridge = self.ridge_now(j);
+                penalties_into(
+                    &self.cfg,
+                    ridge,
+                    &self.x_square[j * nf..(j + 1) * nf],
+                    &mut b.pen,
+                );
+                b.pen.as_slice()
+            }
+        };
+        read_of(fac.l, q, self.decay_share_now(j), &b.u, pen, skip, &mut b.a)
     }
 
     /// Whether target `j`'s dispersion is estimated for its gate: the
@@ -2758,9 +2804,7 @@ impl Glm {
     /// zero-fraction dispersion bound (GLF-03).
     #[inline]
     fn tracks_tweedie_zeros(&self) -> bool {
-        self.tracks_dispersion()
-            && self.cfg.family == GlmFamily::Tweedie
-            && self.cfg.var_power < 2.0
+        self.cfg.uses_gate() && self.cfg.family == GlmFamily::Tweedie && self.cfg.var_power < 2.0
     }
 
     /// Target `j`'s dispersion estimate and its count, `(φ̃, ν)`: `φ̃` the
@@ -2963,11 +3007,14 @@ impl Glm {
         if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x, o) {
             return (false, None);
         }
-        if !self.uses_se_gate() {
+        if !self.cfg.uses_gate() {
             return (true, None);
         }
         if self.w_target[j] <= 0.0 {
             return (false, None);
+        }
+        if !self.uses_se_gate() {
+            return (true, None);
         }
         match self.row_quad_and_rho_mut(j) {
             Some((_, s2)) => {
@@ -2978,23 +3025,73 @@ impl Glm {
         }
     }
 
-    /// Immutable version of [`Self::identified_at_mut`] for [`Self::predict`]
-    /// and cap-rejected reads: bit-identical to [`Self::identified_at_mut`].
-    fn identified_at_ref(&self, j: usize, x: &[f64], o: f64) -> bool {
+    /// Immutable version of [`Self::identified_at_mut`] returning both whether
+    /// target `j` is served and its gate reading (computed at most once per
+    /// target per row so `predict` never evaluates `reading_at_ref` twice under
+    /// `emit_se_eta = true`).
+    fn identified_and_reading_ref(&self, j: usize, x: &[f64], o: f64) -> (bool, Option<f64>) {
         if self.waits(j) {
-            return false;
+            return (false, None);
         }
         if (self.is_cut(j) || self.fallback_withheld(j)) && self.has_mean(j, x, o) {
-            return false;
+            return (false, None);
         }
-        if !self.uses_se_gate() {
-            return true;
+        if !self.cfg.uses_gate() {
+            return (true, None);
         }
         if self.w_target[j] <= 0.0 {
-            return false;
+            return (false, None);
         }
-        self.reading_at_ref(j, x, o)
-            .is_some_and(|r| self.passes(j, x, o, r))
+        if !self.uses_se_gate() {
+            return (true, None);
+        }
+        match self.reading_at_ref(j, x, o) {
+            Some(r) => (self.passes(j, x, o, r), Some(r)),
+            None => (false, None),
+        }
+    }
+
+    #[cfg(test)]
+    fn identified_at_ref(&self, j: usize, x: &[f64], o: f64) -> bool {
+        self.identified_and_reading_ref(j, x, o).0
+    }
+
+    /// Populate per-target predictions into `pred` and return the withholding
+    /// reason and optional `se_eta` extra using one gate reading per target.
+    fn predict_targets_ref(
+        &self,
+        x: &[f64],
+        o: f64,
+        pred: &mut Vec<f64>,
+    ) -> (crate::Reason, Option<crate::Extra>) {
+        let m = self.cfg.n_targets;
+        pred.clear();
+        pred.resize(m, f64::NAN);
+        let emit_se = self.cfg.emit_se_eta;
+        let mut se_eta = if emit_se {
+            vec![f64::NAN; m]
+        } else {
+            Vec::new()
+        };
+        let mut withheld = crate::Reason::None;
+        for (j, slot) in pred.iter_mut().enumerate() {
+            if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
+                let (served, reading) = self.identified_and_reading_ref(j, x, o);
+                if !served {
+                    withheld = crate::Reason::NotIdentified;
+                } else {
+                    let p = self.mean_of(j, x, o);
+                    *slot = p;
+                    if emit_se
+                        && p.is_finite()
+                        && let Some(r) = reading
+                    {
+                        se_eta[j] = r.sqrt();
+                    }
+                }
+            }
+        }
+        (withheld, emit_se.then_some(crate::Extra::Glm { se_eta }))
     }
 
     /// The gate's reading at `x` for target `j` ([`Self::reading_of`]), from
@@ -3022,6 +3119,7 @@ impl Glm {
     /// Each target's `se_eta` at `x` beside its prediction `pred`: the square
     /// root of the gate's reading where the prediction is served under the
     /// gate, NaN elsewhere ([`crate::Extra::Glm`]).
+    #[cfg(test)]
     fn se_eta_ref(&self, x: &[f64], o: f64, pred: &[f64]) -> Option<crate::Extra> {
         self.cfg.emit_se_eta.then(|| crate::Extra::Glm {
             se_eta: pred
@@ -3120,7 +3218,7 @@ impl Glm {
             fill_aug(x, self.cfg.fit_intercept, &mut b.x);
             for (j, slot) in out.iter_mut().enumerate() {
                 if self.waits(j) || self.w_target[j] <= 0.0 {
-                    if for_gate && (self.waits(j) || self.uses_se_gate()) {
+                    if for_gate && (self.waits(j) || self.cfg.uses_gate()) {
                         *slot = f64::NAN;
                     }
                     continue;
@@ -4538,24 +4636,23 @@ impl OnlineModel for Glm {
                 {
                     (h.factor.as_slice(), h.pen[0], h.pen.as_slice())
                 } else {
-                    penalties_into(
-                        &self.cfg,
-                        ridge,
-                        &self.x_square[j * nf..(j + 1) * nf],
-                        &mut b.pen,
-                    );
-                    if self.work.l_valid.get(j).copied().unwrap_or(false) {
-                        let p0 = if self.work.l_held[j] { held } else { b.pen[0] };
-                        (self.work.l_cache[j].as_slice(), p0, b.pen.as_slice())
-                    } else {
-                        let Some(was_held) =
-                            factor_held(&self.gram[j], &mut b.pen, held, k, &mut b.l)
-                        else {
-                            continue;
-                        };
-                        let p0 = if was_held { held } else { b.pen[0] };
-                        (b.l.as_slice(), p0, b.pen.as_slice())
-                    }
+                    let Some(fac) = self.cached_factor_ref(j) else {
+                        continue;
+                    };
+                    let pen = match fac.pen {
+                        Some(p) => p,
+                        None => {
+                            penalties_into(
+                                &self.cfg,
+                                ridge,
+                                &self.x_square[j * nf..(j + 1) * nf],
+                                &mut b.pen,
+                            );
+                            b.pen.as_slice()
+                        }
+                    };
+                    let p0 = if fac.held { held } else { pen[0] };
+                    (fac.l, p0, pen)
                 };
                 let mut shrink = 0.0;
                 let mut ok = true;
@@ -4673,24 +4770,15 @@ impl OnlineModel for Glm {
             if let Some(sc) = self.schedule.as_mut() {
                 sc.since.discard_next();
             }
-            let mut not_id = false;
-            for (j, p) in out.pred.iter_mut().enumerate() {
-                if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
-                    if !self.identified_at_ref(j, x, o) {
-                        *p = f64::NAN;
-                        not_id = true;
-                    } else {
-                        *p = self.mean_of(j, x, o);
-                    }
-                }
-            }
-            if not_id {
-                out.withhold(crate::Reason::NotIdentified);
+            let (withheld, extra) = self.predict_targets_ref(x, o, &mut out.pred);
+            if withheld != crate::Reason::None {
+                out.withhold(withheld);
             }
             out.n_eff = n_eff;
-            out.extra = self.se_eta_ref(x, o, &out.pred);
+            out.extra = extra;
             return;
         }
+        self.work.read_factors.clear();
         self.ensure_work();
         let off = usize::from(self.cfg.fit_intercept);
         self.work.x[off..].copy_from_slice(x);
@@ -5126,22 +5214,8 @@ impl OnlineModel for Glm {
         if !o.is_finite() {
             return self.unread_prediction(d_clock);
         }
-        let mut withheld = crate::Reason::None;
-        let pred = (0..self.cfg.n_targets)
-            .map(|j| {
-                if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
-                    if !self.identified_at_ref(j, x, o) {
-                        withheld = crate::Reason::NotIdentified;
-                        f64::NAN
-                    } else {
-                        self.mean_of(j, x, o)
-                    }
-                } else {
-                    f64::NAN
-                }
-            })
-            .collect::<Vec<f64>>();
-        let extra = self.se_eta_ref(x, o, &pred);
+        let mut pred = Vec::new();
+        let (withheld, extra) = self.predict_targets_ref(x, o, &mut pred);
         Step {
             withheld,
             target_n_eff: Vec::new(),
@@ -5180,11 +5254,14 @@ impl OnlineModel for Glm {
                 m.bound_z = dispersion_z(m.cfg.dispersion_confidence);
                 m.risk_cut = Self::risk_cut(&m.cfg);
                 let tracked = m.tracks_dispersion();
+                let legacy_dispersion = m.cfg.uses_gate()
+                    && matches!(m.cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie);
                 if tracked && m.dispersion.is_empty() {
                     m.dispersion = vec![0.0; DISPERSION_SUMS * n];
                 }
                 let width = m.cfg.buffer_width();
-                let shaped = m.dispersion.len() == if tracked { DISPERSION_SUMS * n } else { 0 }
+                let shaped = (m.dispersion.is_empty()
+                    || (legacy_dispersion && m.dispersion.len() == DISPERSION_SUMS * n))
                     && (m.obs_events.is_empty()
                         || (m.cfg.counts_events() && m.obs_events.len() == n))
                     && (m.tweedie_pos.is_empty()
@@ -5282,6 +5359,10 @@ impl OnlineModel for Glm {
                         "glm",
                         "its saved weights hold a value no stream writes",
                     ));
+                }
+                if !tracked {
+                    m.dispersion.clear();
+                    m.tweedie_pos.clear();
                 }
                 if m.cfg.refit_clock.is_some() && m.refit.iter().any(|r| !r.rows.is_empty()) {
                     let bytes = m.refit_held_bytes(0);

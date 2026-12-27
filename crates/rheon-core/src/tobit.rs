@@ -753,19 +753,21 @@ struct Work {
     extra: Vec<f64>,
     fac: Vec<Vec<f64>>,
     fac_ok: Vec<bool>,
+    /// Lazy per-target Cholesky factor cache for `&self` gate reads when
+    /// `fac_ok[j]` is false (e.g. after `restore()`). Cleared on `&mut self`
+    /// mutations.
+    predict_fac: crate::OnceCache<Vec<crate::OnceCache<Option<Vec<f64>>>>>,
     fit: fit::Work,
 }
 
 thread_local! {
-    /// Scratch for the gate's `&self` read: a factor where the step left
-    /// none, and the row's `a`.
+    /// Scratch for the gate's `&self` read: the row's `a`.
     static GATE_BUFS: std::cell::Cell<Option<Box<GateBufs>>> =
         const { std::cell::Cell::new(None) };
 }
 
 #[derive(Default)]
 struct GateBufs {
-    l: Vec<f64>,
     a: Vec<f64>,
 }
 
@@ -1269,6 +1271,28 @@ impl Tobit {
         }
     }
 
+    /// Borrow target `j`'s Cholesky factor of `gram[j]` for `&self` gate
+    /// reads, reusing `work.fac[j]` when warm and populating
+    /// `work.predict_fac[j]` at most once after `restore()` or non-solving
+    /// decay steps.
+    pub(super) fn factor_ref(&self, j: usize) -> Option<&[f64]> {
+        if self.work.fac_ok.get(j).copied().unwrap_or(false) {
+            return Some(&self.work.fac[j]);
+        }
+        let np = self.cfg.design().np();
+        let slots = self.work.predict_fac.get_or_init(|| {
+            (0..self.cfg.n_targets)
+                .map(|_| crate::OnceCache::new())
+                .collect()
+        });
+        slots[j]
+            .get_or_init(|| {
+                let mut l = Vec::new();
+                fit::factor(&self.gram[j], np, &mut l).then_some(l)
+            })
+            .as_deref()
+    }
+
     /// The gate's bound for target `j`: `q / (n_eff,gate − q − 1)`, infinite
     /// at `n_eff,gate ≤ q + 1` (the module docs, *The gate*).
     fn gate_bound(&self, j: usize) -> f64 {
@@ -1485,6 +1509,7 @@ impl OnlineModel for Tobit {
         {
             out.withheld = Reason::OutsideLinkRange;
         }
+        self.work.predict_fac.clear();
         let (f, o, lo, hi) = self.cfg.split(x);
         let row_ordered = ordered(lo, hi);
         for j in 0..m {

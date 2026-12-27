@@ -150,6 +150,8 @@ mod marglag;
 mod model;
 mod multinomial;
 mod normalized_conformal;
+mod once_cache;
+pub(crate) use once_cache::OnceCache;
 /// Test oracles' dense linear algebra, on faer's LU and eigensolver: never
 /// `solve.rs` (docs/PLAN.md task 169).
 #[cfg(test)]

@@ -296,3 +296,91 @@ fn a_centre_holds_a_mean_for_each_feature() {
     let (m, _) = learned(0, 3);
     assert_eq!(m.level[0].centre().held_bytes(), 2 * 8);
 }
+
+/// Restored quantile models cache `Robust::level(j)` across immutable `predict`
+/// and `coefficients` reads in both the open-refit (`held_level`) and closed
+/// (`LevelStore::level`) phases, match in-memory reads to the bit, and clear
+/// cleanly on `step` and `refit_give_up`.
+#[test]
+fn quantile_load_predict_caches_level_and_clears_on_step_and_give_up() {
+    let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+    let computes = || super::LEVEL_COMPUTES.with(std::cell::Cell::get);
+    let probe = [0.6, -0.4];
+
+    for (label, refit_rows, n_train, expect_reads_rows) in [
+        ("held_rows", 100_000, 120, true),
+        ("level_store", 0, 260, false),
+    ] {
+        let (m, _) = learned(refit_rows, n_train);
+        assert_eq!(m.level_reads_rows(0), expect_reads_rows, "{label}");
+        let in_mem = m.predict(&probe, 1.0);
+        assert!(in_mem.pred[0].is_finite(), "{label}");
+        let in_mem_coef = m.coefficients().unwrap()[0].clone();
+
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        let mut restored = Robust::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert!(!restored.level_cache.is_populated(), "{label}");
+
+        let n0 = computes();
+        let first = restored.predict(&probe, 1.0);
+        assert_eq!(
+            computes(),
+            n0 + 1,
+            "{label}: first predict computes level once"
+        );
+        assert!(restored.level_cache.is_populated(), "{label}");
+        assert_eq!(bits(&first.pred), bits(&in_mem.pred), "{label}");
+
+        for _ in 0..4 {
+            let again = restored.predict(&probe, 1.0);
+            assert_eq!(
+                computes(),
+                n0 + 1,
+                "{label}: subsequent predict reuses cache"
+            );
+            assert_eq!(bits(&again.pred), bits(&in_mem.pred), "{label}");
+        }
+        let coef = restored.coefficients().unwrap()[0].clone();
+        assert_eq!(
+            computes(),
+            n0 + 1,
+            "{label}: coefficients reuses cached level"
+        );
+        assert_eq!(bits(&coef), bits(&in_mem_coef), "{label}");
+
+        // `step` invalidates `level_cache`.
+        let mut m_stepped = m.clone();
+        m_stepped.step(&[1.1, -0.8], &[Some(3.5)], 1.0, 1.0);
+        restored.step(&[1.1, -0.8], &[Some(3.5)], 1.0, 1.0);
+        assert!(
+            !restored.level_cache.is_populated(),
+            "{label}: cleared on step"
+        );
+        let n1 = computes();
+        let after = restored.predict(&probe, 1.0);
+        assert_eq!(computes(), n1 + 1, "{label}: recomputes after step");
+        let want_after = m_stepped.predict(&probe, 1.0);
+        assert_eq!(bits(&after.pred), bits(&want_after.pred), "{label}");
+
+        // `refit_give_up` invalidates `level_cache` when switching from held rows to store.
+        if expect_reads_rows {
+            let mut m_given = m_stepped.clone();
+            assert!(restored.level_cache.is_populated(), "{label}");
+            m_given.refit_give_up();
+            restored.refit_give_up();
+            assert!(
+                !restored.level_cache.is_populated(),
+                "{label}: cleared on refit_give_up"
+            );
+            let n2 = computes();
+            let given = restored.predict(&probe, 1.0);
+            assert_eq!(
+                computes(),
+                n2 + 1,
+                "{label}: recomputes after refit_give_up"
+            );
+            let want_given = m_given.predict(&probe, 1.0);
+            assert_eq!(bits(&given.pred), bits(&want_given.pred), "{label}");
+        }
+    }
+}

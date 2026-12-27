@@ -36,6 +36,7 @@ impl Multinomial {
         &self,
         xf: &[f64],
         cached: Option<faer::MatRef<'_, f64>>,
+        use_predict_cache: bool,
         w: &mut Work,
     ) -> bool {
         let cut = self.cfg.max_se;
@@ -61,6 +62,20 @@ impl Multinomial {
         let u = sq / d;
         let l = match cached {
             Some(l) => l,
+            None if use_predict_cache => {
+                let Some(mat) = self
+                    .work
+                    .predict_ld
+                    .get_or_init(|| {
+                        let mut tmp = Work::default();
+                        self.form_factor(&mut tmp).then_some(tmp.ld)
+                    })
+                    .as_ref()
+                else {
+                    return false;
+                };
+                mat.as_ref()
+            }
             None => {
                 if !w.read_ok && !self.form_factor(w) {
                     return false;

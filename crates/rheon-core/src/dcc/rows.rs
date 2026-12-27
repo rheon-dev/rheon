@@ -30,6 +30,11 @@ use std::cell::RefCell;
 
 use super::mat::{chol_inverse, chol_log_det, chol_solve, cholesky};
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static CHOL_INVERSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The row's scratch, kept for the thread: every buffer sized by `k` and
 /// `p`, so a row allocates nothing once they have grown.
 #[derive(Default)]
@@ -50,14 +55,13 @@ thread_local! {
     pub(super) static WORK: RefCell<Work> = RefCell::new(Work::default());
 }
 
-/// `R` from `Q` into `w.r`, its factor into `w.l` and its inverse into
-/// `w.rinv`; returns `ln |R|`, or `None` where `Q`'s diagonal is not
-/// positive or `R` is not positive definite.
+/// `R` from `Q` into `w.r` and its Cholesky factor into `w.l`; returns
+/// `ln |R|`, or `None` where `Q`'s diagonal is not positive or `R` is not
+/// positive definite.
 pub(super) fn read(q: &[f64], k: usize, w: &mut Work) -> Option<f64> {
     let kk = k * k;
     w.r.resize(kk, 0.0);
     w.l.resize(kk, 0.0);
-    w.rinv.resize(kk, 0.0);
     w.col.resize(k, 0.0);
     w.u.resize(k, 0.0);
     for i in 0..k {
@@ -79,7 +83,6 @@ pub(super) fn read(q: &[f64], k: usize, w: &mut Work) -> Option<f64> {
     if !cholesky(&w.r, k, &mut w.l) {
         return None;
     }
-    chol_inverse(&w.l, k, &mut w.rinv, &mut w.col);
     Some(chol_log_det(&w.l, k))
 }
 
@@ -95,6 +98,11 @@ pub(super) fn quad(z: &[f64], k: usize, w: &mut Work) -> f64 {
 /// `Q` and its sensitivities `dq` (`p` matrices of `k × k`).
 pub(super) fn score_info(q: &[f64], dq: &[f64], k: usize, p: usize, w: &mut Work) {
     let kk = k * k;
+    w.rinv.resize(kk, 0.0);
+    w.col.resize(k, 0.0);
+    #[cfg(test)]
+    CHOL_INVERSES.with(|c| c.set(c.get() + 1));
+    chol_inverse(&w.l, k, &mut w.rinv, &mut w.col);
     w.dr.resize(p * kk, 0.0);
     w.x.resize(p * kk, 0.0);
     w.g.resize(p, 0.0);
@@ -335,5 +343,62 @@ mod tests {
         advance(&[a, b, 0.0], &qbar, &nbar, &z, k, &mut q2, &mut d2);
         assert_eq!(q1, q2);
         assert_eq!(d1[..], d2[..8]);
+    }
+
+    /// `rows::read` factors `R` without inverting it; only `score_info` inverts
+    /// `L` into `w.rinv`, so fixed-parameter `Dcc` steps and `predict` calls do
+    /// zero matrix inversions while keeping bit-identical predictions.
+    #[test]
+    fn read_and_fixed_params_dcc_never_invert_l() {
+        use crate::{
+            Decay, OnlineModel,
+            dcc::{Dcc, DccCfg},
+        };
+
+        let q = [2.0, 0.6, -0.3, 0.6, 1.5, 0.2, -0.3, 0.2, 0.8];
+        let mut w = Work::default();
+        let before = CHOL_INVERSES.with(std::cell::Cell::get);
+        let ld = read(&q, 3, &mut w).unwrap();
+        assert!(ld.is_finite());
+        assert_eq!(CHOL_INVERSES.with(std::cell::Cell::get), before);
+        assert!(w.rinv.is_empty(), "read must not populate rinv");
+
+        let cfg = DccCfg {
+            n_targets: 3,
+            asymmetric: false,
+            margins: None,
+            params: Some(vec![0.05, 0.90]),
+            decay: Decay::Halflife(f64::INFINITY),
+            warm_rows: 10,
+            warm_span: None,
+            min_weight: 0.0,
+            max_state_bytes: None,
+            adaptive_start: false,
+        };
+        let mut m = Dcc::new(cfg).unwrap();
+        let mut state = 42u64;
+        let mut next_z = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((state >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let before_fixed = CHOL_INVERSES.with(std::cell::Cell::get);
+        for t in 0..40 {
+            let y = [Some(next_z()), Some(next_z()), Some(next_z())];
+            let p = m.predict_with(&[], &y, if t == 0 { 0.0 } else { 1.0 });
+            let s = m.step(&[], &y, if t == 0 { 0.0 } else { 1.0 }, 1.0);
+            assert_eq!(
+                p.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                s.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "row {t}"
+            );
+        }
+        assert!(m.stage.started);
+        let p_only = m.predict(&[], 1.0);
+        assert!(p_only.pred[..3].iter().all(|v| v.is_finite()));
+        assert_eq!(
+            CHOL_INVERSES.with(std::cell::Cell::get),
+            before_fixed,
+            "fixed-params dcc and predict must not invoke chol_inverse"
+        );
     }
 }

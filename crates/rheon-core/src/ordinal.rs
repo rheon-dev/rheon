@@ -768,8 +768,24 @@ struct Work {
     /// same.
     read_l: Vec<f64>,
     read_ok: bool,
+    /// Lazy cached Cholesky factor of `H = G + P` for `&self` `predict()` calls
+    /// when `read_ok` is false (e.g. after `restore()`). Cleared on `&mut self`
+    /// mutations.
+    predict_l: crate::OnceCache<Option<Vec<f64>>>,
     #[cfg(test)]
     hook: Hook,
+}
+
+thread_local! {
+    /// Reusable scratch for `&self` [`Ordinal::predict`] calls, avoiding
+    /// per-row `Work::default()` heap allocations.
+    static PREDICT_WORK: std::cell::Cell<Option<Box<Work>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static GATE_FACTORS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Pre-sized scratch buffers for the one-pass second-order bias shift in gap
@@ -1123,6 +1139,20 @@ impl Ordinal {
     /// `pred` from the fit as it stands, or NaN where it is withheld:
     /// `false` where the gate withheld it ([`Ordinal::gate_passes`]).
     fn read(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, w: &mut Work) -> bool {
+        self.read_with_factor(x, floor, pred, None, false, w)
+    }
+
+    /// [`Self::read`] optionally borrowing a cached factor `cached` or
+    /// populating `self.work.predict_l` under `&self` `predict()`.
+    fn read_with_factor(
+        &self,
+        x: &[f64],
+        floor: f64,
+        pred: &mut Vec<f64>,
+        cached: Option<&[f64]>,
+        use_predict_cache: bool,
+        w: &mut Work,
+    ) -> bool {
         let nc = self.cfg.n_classes;
         pred.clear();
         pred.resize(1 + nc, f64::NAN);
@@ -1137,7 +1167,7 @@ impl Ordinal {
             .zip(&self.params[q..])
             .fold(o, |s, (a, b)| s + a * b);
         w.cats.eval(self.cfg.link, &w.theta, eta);
-        if !self.gate_passes(xf, w) {
+        if !self.gate_passes(xf, cached, use_predict_cache, w) {
             return false;
         }
         let mut best = 0;
@@ -1168,7 +1198,13 @@ impl Ordinal {
     /// from a feature of no spread over the learned rows is withheld: that
     /// slope has no scale (its ridge `R m s_i` is 0 in the limit, so such a
     /// row reads `∞`).
-    fn gate_passes(&self, xf: &[f64], w: &mut Work) -> bool {
+    fn gate_passes(
+        &self,
+        xf: &[f64],
+        cached: Option<&[f64]>,
+        use_predict_cache: bool,
+        w: &mut Work,
+    ) -> bool {
         let cut = self.cfg.max_se;
         if cut == f64::INFINITY {
             return true;
@@ -1213,34 +1249,54 @@ impl Ordinal {
             ridge: &w.ridge,
             age: self.ridge_age,
         };
-        if !w.read_ok {
-            w.h.clone_from(&self.gram);
-            prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
-            if !fit::factor(&w.h, m, &mut w.read_l) {
-                return false;
+        let read_l: &[f64] = match cached {
+            Some(l) => l,
+            None if use_predict_cache => {
+                let Some(l) = self
+                    .work
+                    .predict_l
+                    .get_or_init(|| {
+                        #[cfg(test)]
+                        GATE_FACTORS.with(|c| c.set(c.get() + 1));
+                        w.h.clone_from(&self.gram);
+                        prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
+                        let mut l = Vec::new();
+                        fit::factor(&w.h, m, &mut l).then_some(l)
+                    })
+                    .as_deref()
+                else {
+                    return false;
+                };
+                l
             }
-            w.read_ok = true;
-        }
+            None => {
+                if !w.read_ok {
+                    #[cfg(test)]
+                    GATE_FACTORS.with(|c| c.set(c.get() + 1));
+                    w.h.clone_from(&self.gram);
+                    prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
+                    if !fit::factor(&w.h, m, &mut w.read_l) {
+                        return false;
+                    }
+                    w.read_ok = true;
+                }
+                &w.read_l
+            }
+        };
         // `U = L⁻¹[a_0 … a_{q−1}]`. In gap coordinates `γ`, `Tᵀ a_j =
         // (1_{0..=j}, 0, −x)`: the unit columns are solved apart, then
         // summed onto `L⁻¹(0, −x)`, which every cut shares.
         w.d.clear();
         w.d.resize(q, 0.0);
         w.d.extend(xf.iter().map(|v| -v));
-        fit::forward(&w.read_l, &mut w.d);
+        fit::forward(read_l, &mut w.d);
         let so = &mut w.so;
         so.u_mat.clear();
         so.u_mat.resize(q * m, 0.0);
         for j in 0..q {
             so.u_mat[j * m + j] = 1.0;
         }
-        fit::half_solve_cols(
-            &w.read_l,
-            &mut so.u_mat,
-            m,
-            fit::Half::Forward,
-            &mut so.lanes,
-        );
+        fit::half_solve_cols(read_l, &mut so.u_mat, m, fit::Half::Forward, &mut so.lanes);
         for col in so.u_mat.chunks_exact_mut(m) {
             for (v, sum) in col.iter_mut().zip(&mut w.d) {
                 *sum += *v;
@@ -1278,7 +1334,7 @@ impl Ordinal {
             }
             if rho < 1.0 {
                 for lev in so.lev_mat.chunks_exact_mut(m) {
-                    fit::backward(&w.read_l[..q * (q + 1) / 2], &mut lev[..q]);
+                    fit::backward(&read_l[..q * (q + 1) / 2], &mut lev[..q]);
                 }
                 prior.bilinear(
                     link,
@@ -1296,13 +1352,7 @@ impl Ordinal {
             }
         }
         if rho < 1.0 {
-            fit::half_solve_cols(
-                &w.read_l,
-                &mut so.u_mat,
-                m,
-                fit::Half::Backward,
-                &mut so.lanes,
-            );
+            fit::half_solve_cols(read_l, &mut so.u_mat, m, fit::Half::Backward, &mut so.lanes);
             prior.bilinear(
                 link,
                 &w.theta,
@@ -2518,6 +2568,7 @@ impl OnlineModel for Ordinal {
         let mut work = std::mem::take(&mut self.work);
         let gated = !self.read(x, self.cfg.min_weight, &mut out.pred, &mut work);
         self.work = work;
+        self.work.predict_l.clear();
         if gated {
             out.withhold(Reason::NotIdentified);
         }
@@ -2647,7 +2698,10 @@ impl OnlineModel for Ordinal {
             return refused;
         }
         let mut pred = Vec::new();
-        let gated = !self.read(x, self.cfg.min_weight, &mut pred, &mut Work::default());
+        let cached = self.work.read_ok.then_some(self.work.read_l.as_slice());
+        let gated = crate::scratch::lend(&PREDICT_WORK, |scratch| {
+            !self.read_with_factor(x, self.cfg.min_weight, &mut pred, cached, true, scratch)
+        });
         let mut out = Step {
             pred,
             n_eff: self.w_sum,
