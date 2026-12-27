@@ -264,9 +264,10 @@ def hmm(
 
     Before seeding completes, all fields except ``weight_sum``,
     ``settled_frac``, ``withheld_reason``, and ``coef`` are null. Rows whose
-    densities cannot be evaluated (and seeding runs hitting their iteration cap)
-    increment :meth:`rheon.polars.ModelBank.solve_failures` without moving the
-    filter.
+    densities cannot be evaluated increment
+    :meth:`rheon.polars.ModelBank.solve_failures` without moving the filter. So
+    do seeding runs that hit their iteration cap, or with ``targets`` those that
+    end more than a thousandth of a standard error short of their maximum.
 
     .. rubric:: Raises
 

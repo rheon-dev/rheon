@@ -2013,11 +2013,14 @@ The entries hold the rest, each with the fields it moves.
   Without `coefs` and `variances` it fits its
   first `warm_rows` learned rows by batch EM to convergence first, each row
   weighed over the paths of the chain, also where its likeliest regime is
-  one the chain can hardly be in. The passes end where the gain left in the
-  expected log-likelihood is within its rounding: the rows' own likelihood
-  falls on some passes under a decay or a prior, and ending there left one
-  start in twenty with a shared coefficient tenths of a standard deviation
-  off. With
+  one the chain can hardly be in. The passes end where the likelihood still
+  to come, read from the gains and the rate they shrink at, is within its
+  rounding. The rows' own likelihood falls on some passes under a decay or a
+  prior, and ending there could leave a shared coefficient more than a
+  standard error off. A start far from 0 ends at the arithmetic's rounding.
+  One that ends more than a thousandth of a standard error short, there or
+  after 1,000 passes, counts in `solve_failures`. Regimes nearly equal, or a
+  shared coefficient that differs between them, can take all 1,000. With
   them and `learn=False` it filters at them. A new field `pred_<t>`, the
   regime means weighted by `predicted_state<j>`, is read before the row;
   `coef` holds each regime's coefficients, then its variance. Against

@@ -204,11 +204,12 @@
 //! convergence: a pooled ridge regression, its rows cut into `K` bins of
 //! equal weight by their residual (by its size, where only the variance
 //! switches), each bin's fit the regime's start, then forward-backward
-//! E-steps and the M-step above until a pass's gain, and the gain still to
-//! come at its rate, are at the rounding of the likelihood. A fit at its
-//! iteration cap is a solve failure. The online statistics then start from
-//! one pass of the recursion over the held rows at the fit, so the first
-//! online row continues the batch fit.
+//! E-steps and the M-step above until the likelihood still to come is at the
+//! likelihood's rounding, or a pass's gain at the arithmetic's. A start that
+//! ends with more than [`SOUND`] to come, at the iteration cap or in the
+//! arithmetic's rounding, is a solve failure, and is served. The online
+//! statistics then start from one pass of the recursion over the held rows at
+//! the fit, so the first online row continues the batch fit.
 //!
 //! No likelihood says when the passes have settled. The held rows' own falls
 //! on some passes: the M-step weighs a row by its age, where the likelihood
@@ -225,17 +226,31 @@
 //! the fit's own measure, and is 0 at a fixed point alone ([`MStep::gain`],
 //! [`chances_gain`]). A small step is not a small distance where the passes
 //! close slowly. Near the fixed point each step is `ρ` times the one before,
-//! `ρ² = g/g_before`, so the steps still to come sum to `1/(1 − ρ)` of this
-//! one and their gain to `g/(1 − ρ)²`: the passes end where that is within the
-//! likelihood's rounding ([`settled`]).
+//! `ρ² = g/g_before`, and `1 − ρ` is the share of the pass's information `I_c`
+//! (`H` and the like) that the rows hold once the regimes are not known,
+//! `I_obs`. At a distance `e` along that direction
+//!
+//! ```text
+//! g = ½ (1 − ρ)² e'I_c e,        the likelihood still to come = ½ e'I_obs e = g/(1 − ρ),
+//! ```
+//!
+//! which is half the squared distance in standard errors. The passes end where
+//! that is within the likelihood's rounding ([`settled`]).
 
 use serde::{Deserialize, Serialize};
 
 use super::{Hmm, RowWork};
 
-/// The batch EM's iteration cap at the seeding: a fit that has not settled
-/// by then is a solve failure, and the model goes on from it.
+/// The batch EM's iteration cap at the seeding. The model goes on from a fit
+/// that has not settled by then, and counts a solve failure where more than
+/// [`SOUND`] was still to come.
 pub(super) const SEED_ITERATIONS: usize = 1000;
+
+/// The likelihood still to come, per row of mean weight, within which a start
+/// is at its maximum for every use. A fit `z` standard errors from its maximum
+/// has given up `½z²` of log-likelihood, so this is `½(10⁻³)²`: a thousandth
+/// of a standard error, far under what the rows themselves leave open.
+const SOUND: f64 = 5e-7;
 
 /// The settings that make an [`Hmm`] a Markov-switching regression.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1020,6 +1035,9 @@ impl MStep<'_> {
     /// some `10⁹` of the regime's standard deviations, or the target's spread
     /// some `10⁴`. Past that no pass's gain need fall within the likelihood's
     /// rounding, however many there are.
+    ///
+    /// Not counted: what a slope's own centred sum loses where the sums are
+    /// about 0 and the feature is not ([`SwitchingCfg::origin`]).
     fn rounding(&self, s: &Solve, coef: &[f64], var: &[f64]) -> f64 {
         let (k, m, r) = (self.k, self.m, self.ridge);
         let first = usize::from(self.cfg.intercept);
@@ -1082,14 +1100,30 @@ fn chances_gain(old: &[f64], new: &[f64], size: &[f64]) -> f64 {
 
 /// Whether the start's passes have settled at a pass whose gain is `g`, after
 /// one whose gain was `before` (none at the first pass): it moved nothing past
-/// `rounding`, the gain rounding gives ([`MStep::rounding`]), or the gain
-/// still to come at the rate of the two, `g/(1 − √(g/before))²`, is within
-/// `tol`. A gain that does not shrink shows no rate, so the passes go on.
+/// `rounding`, the gain rounding gives ([`MStep::rounding`]), or the likelihood
+/// still to come is within `tol` ([`to_come_within`]).
 fn settled(g: f64, before: Option<f64>, tol: f64, rounding: f64) -> bool {
+    g <= rounding || to_come_within(g, before, tol)
+}
+
+/// Whether the likelihood still to come after a pass whose gain is `g`, at the
+/// rate `ρ = √(g/before)` of it and the pass before, `g/(1 − ρ)`, is within
+/// `limit`. A gain that does not shrink shows no rate, so it is not.
+fn to_come_within(g: f64, before: Option<f64>, limit: f64) -> bool {
+    before.is_some_and(|b| g < b && g <= limit * (1.0 - (g / b).sqrt()))
+}
+
+/// Whether a start that ends at a pass of gain `g` is at its maximum for every
+/// use, within [`SOUND`] of it. Where the pass gained nothing past `rounding`,
+/// that is what the arithmetic resolves: the rounding's own gain, or a fall,
+/// which in exact arithmetic no pass has. Elsewhere it is the likelihood still
+/// to come, whose rounding `tol` may be the larger over a great many rows.
+fn sound(g: f64, before: Option<f64>, tol: f64, rounding: f64) -> bool {
     if g <= rounding {
-        return true;
+        rounding.max(-g) <= SOUND
+    } else {
+        to_come_within(g, before, SOUND.max(tol))
     }
-    before.is_some_and(|b| g < b && g <= tol * (1.0 - (g / b).sqrt()).powi(2))
 }
 
 /// `ln N(y | μ, σ²)`.
@@ -1842,7 +1876,7 @@ impl Hmm {
         // Batch EM: forward-backward at the parameters, the M-step of what it
         // expects, until the steps end (`settled`).
         let mut before = None;
-        let mut converged = false;
+        let mut at_maximum = false;
         let mut trans = vec![0.0; k * k];
         for _ in 0..SEED_ITERATIONS {
             let Some(ll) =
@@ -1881,13 +1915,14 @@ impl Hmm {
             coef = c2;
             var = v2;
             let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());
+            // Read off the last pass there is, at the cap too.
+            at_maximum = sound(gain, before, tol, rounding);
             if settled(gain, before, tol, rounding) {
-                converged = true;
                 break;
             }
             before = Some(gain);
         }
-        if !converged {
+        if !at_maximum {
             self.solve_failures += 1;
         }
         // The online statistics from one pass of the recursion at the fit,

@@ -910,6 +910,9 @@ pub(super) enum Stop {
     Settled,
     /// Where the rows' own log-likelihood stops rising.
     Likelihood,
+    /// Where a pass's gain is within the likelihood's rounding, whatever its
+    /// rate.
+    Gain,
     /// Where a pass moves no parameter by `1e-13` of 1 and its size.
     FixedPoint,
 }
@@ -1049,6 +1052,7 @@ pub(super) fn seeded_by_hand(
         if match stop {
             Stop::Settled => settled(gain, before, tol, rounding / unit),
             Stop::Likelihood => ll - last <= tol,
+            Stop::Gain => gain <= tol,
             Stop::FixedPoint => moved <= 1e-13,
         } {
             break;

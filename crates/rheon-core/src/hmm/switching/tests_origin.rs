@@ -787,10 +787,10 @@ fn rescaling_a_feature_or_the_target_rescales_the_coefficients() {
 const RESCALED: f64 = 1e-8;
 
 /// A target's also moves the log-likelihood by `n ln b`, and with it the
-/// rounding the start's passes end at, `10³ε` of the likelihood: a gain of
-/// that is `√(2·10³ε·2,000)`, 3e-5 of a coefficient's standard error, about a
-/// tenth here. Measured: 2.7e-6.
-const RESCALED_TARGET: f64 = 5e-6;
+/// rounding the start's passes end at, `10³ε` of the likelihood: a fit with
+/// that still to come is `√(2·10³ε·2,000)`, 3e-5, of a standard error out, and
+/// one is about a tenth here. Measured: 8.7e-6.
+const RESCALED_TARGET: f64 = 2e-5;
 
 /// The ridge is `r` rows for a slope as for the level: over `n` rows each is
 /// `n/(n + r)` of the way from the prior's to the least squares', whatever
