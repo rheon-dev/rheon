@@ -302,3 +302,12 @@ why = """beside `a == 1`, `a / b` is 0 for no `b`: at `b = 0` it is infinite, \
 so a row of no weight runs a rotation by a zero vector instead of being \
 skipped, which leaves `L` as it was (a zero may change its sign); at `b > 0` \
 both forms are not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "to_come_within"
+mutation = "replace < with <="
+line_has = "before.is_some_and(|b| g < b && g <= limit * (1.0 - (g / b).sqrt()))"
+why = """the two part only at `g == b`, where the root is 1 and the gain is held to \
+exactly 0: both callers (`settled`, `sound`) come here only with a gain over the \
+rounding's own, a sum of sizes, so over 0"""
