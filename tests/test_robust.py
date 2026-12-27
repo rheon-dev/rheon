@@ -1203,7 +1203,7 @@ def test_quantile_nudge_guard_validation_parity_chunk_and_state(tmp_path):
         quantile=0.5,
         half_life=300.0,
         standardize=True,
-        ridge=0.2,
+        ridge=1e-4,
         quantile_eps=0.20,
         quantile_refit_rows=0,
         max_rows_between_solves=25,

@@ -421,6 +421,19 @@ CASES: list[Case] = [
     ),
     Case("quantile4", "quantile", full2(quantile=0.5, quantile_refit_rows=50, refit_budget=0.001)),
     Case(
+        "quantile_guard",
+        "quantile",
+        full2(
+            quantile=0.5,
+            quantile_refit_rows=0,
+            max_rows_between_solves=4,
+            nudge_leverage_cap=6.0,
+            nudge_budget_scale=0.35,
+            max_solve_step_scale=0.50,
+            band_collapse_floor=0.15,
+        ),
+    ),
+    Case(
         "rls",
         "rls",
         full(

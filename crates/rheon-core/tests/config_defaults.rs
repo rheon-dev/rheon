@@ -25,10 +25,11 @@ use rheon_core::{
     KnnAggregation, KnnCfg, KnnClassifier, KnnClassifierCfg, KnnMetric, KnnRegressor,
     KnnRegressorCfg, KnnWeights, Kswin, KswinCfg, LeafIntervalKind, LeafLinearCfg, LeafLinearKind,
     LeafPrediction, LeafQuantileCfg, LearningRate, Multinomial, MultinomialCfg, NbPrior,
-    OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
-    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg, Ordinal,
-    OrdinalCfg, OrdinalLink, RbfCfg, RbfKernel, RegLeafPrediction, SarimaEstimate, SgtClassifier,
-    SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, SplitCriterion, Tobit, TobitCfg, WindowClosed,
+    NudgeGuardCfg, OnClockReset, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
+    OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
+    OnlineBoostingClassifierCfg, Ordinal, OrdinalCfg, OrdinalLink, RbfCfg, RbfKernel,
+    RegLeafPrediction, SarimaEstimate, SgtClassifier, SgtClassifierCfg, SgtRegressor,
+    SgtRegressorCfg, SplitCriterion, Tobit, TobitCfg, WindowClosed,
 };
 
 /// Every `pub struct *Cfg` in `crates/rheon-core/src/`, sorted: a new config
@@ -89,6 +90,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "MarginalCfg",
     "MicroCfg",
     "MultinomialCfg",
+    "NudgeGuardCfg",
     "OnlineBaggingClassifierCfg",
     "OnlineBaggingRegressorCfg",
     "OnlineBoostingClassifierCfg",
@@ -142,6 +144,7 @@ const DEFAULT_CORE_CFGS: &[&str] = &[
     "LeafLinearCfg",
     "LeafQuantileCfg",
     "MultinomialCfg",
+    "NudgeGuardCfg",
     "OnlineBaggingClassifierCfg",
     "OnlineBaggingRegressorCfg",
     "OnlineBoostingClassifierCfg",
@@ -284,6 +287,16 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(evidence.lambda_2, 0.0);
     evidence.validate().unwrap();
     roundtrip_named(&evidence, "EvidenceCfg::default()");
+
+    // NudgeGuardCfg
+    let guard = NudgeGuardCfg::default();
+    assert_eq!(guard.nudge_leverage_cap, None);
+    assert_eq!(guard.nudge_budget_scale, None);
+    assert_eq!(guard.max_solve_step_scale, None);
+    assert_eq!(guard.band_collapse_floor, None);
+    assert!(!guard.is_active());
+    guard.validate("quantile").unwrap();
+    roundtrip_named(&guard, "NudgeGuardCfg::default()");
 
     // AdwinCfg
     let adwin = AdwinCfg::default();

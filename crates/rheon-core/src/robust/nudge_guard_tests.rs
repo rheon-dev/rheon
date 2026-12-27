@@ -10,7 +10,7 @@ fn q_cfg(k: usize, m: usize, tau: f64, half_life: f64, every: u32) -> RobustCfg 
         fit_intercept: true,
         decay: Decay::Halflife(half_life),
         loss: RobustLoss::Quantile { tau },
-        ridge: 0.1,
+        ridge: 1e-3,
         standardize: true,
         min_weight: 0.0,
         solve_every: f64::INFINITY,
@@ -195,8 +195,10 @@ fn high_leverage_feature_and_target_outliers_are_bounded() {
     // 2% unflagged 30x leverage + +8*sigma target poisoning during a burst under
     // deferred solves: Mallows outside-band leverage cap + trust-region solve clamp
     // keep post-burst slope/prediction error tightly bounded.
-    let mut base = Robust::new(q_cfg(4, 1, 0.5, 400.0, 40)).unwrap();
-    let mut guarded = Robust::new(q_cfg(4, 1, 0.5, 400.0, 40)).unwrap();
+    let mut cfg = q_cfg(4, 1, 0.5, 400.0, 40);
+    cfg.ridge = 1e-4;
+    let mut base = Robust::new(cfg.clone()).unwrap();
+    let mut guarded = Robust::new(cfg).unwrap();
     guarded.set_nudge_guard(full_guard()).unwrap();
 
     let mut rng = Rng(42);
