@@ -2226,6 +2226,10 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         quantile_refit_span,
         max_state_bytes: _,
         refit_budget: _,
+        nudge_leverage_cap,
+        nudge_budget_scale,
+        max_solve_step_scale,
+        band_collapse_floor,
     } = &spec.model
     else {
         return Err(not_a(spec, "quantile_model", "quantile"));
@@ -2279,6 +2283,15 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         norm: rheon_core::HuberNorm::Huber,
     };
     let mut m = Robust::new(cfg)?;
+    let guard = rheon_core::NudgeGuardCfg {
+        nudge_leverage_cap: *nudge_leverage_cap,
+        nudge_budget_scale: *nudge_budget_scale,
+        max_solve_step_scale: *max_solve_step_scale,
+        band_collapse_floor: *band_collapse_floor,
+    };
+    if guard.is_active() {
+        m.set_nudge_guard(guard)?;
+    }
     if ridge_relative {
         m.set_ridge_relative(true)?;
     }

@@ -316,6 +316,10 @@ def quantile(
     quantile_refit_rows: int | None = None,
     quantile_refit_span: float | Duration | None = None,
     refit_budget: float | None = None,
+    nudge_leverage_cap: float | None = None,
+    nudge_budget_scale: float | None = None,
+    max_solve_step_scale: float | None = None,
+    band_collapse_floor: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Conditional quantile regression on running sums by smoothed check-loss Newton steps.
@@ -393,6 +397,35 @@ def quantile(
         ``quantile_refit_span`` (default ``262_144``, 256 KB; bounded by the
         bank's ``max_total_bytes``). Emits a readiness warning past half the cap
         and raises an error past the cap.
+    ``nudge_leverage_cap``
+        Optional finite positive Mahalanobis leverage multiplier (for example
+        ``6.0``) that applies Mallows down-weighting
+        ``min(1, sqrt(h_cap / h_quad))`` with
+        ``h_cap = nudge_leverage_cap * max(df_eff, 1)`` strictly to
+        outside-band score nudges, where ``df_eff`` is the band system's
+        effective degrees of freedom (``sum(support_coef)``). Never applied to
+        in-band curvature rows so the Hessian is not starved. Default ``None``
+        (off).
+    ``nudge_budget_scale``
+        Optional finite positive bound (for example ``0.35``) in units of the
+        residual scale ``s`` on the cumulative inter-solve outside-band nudge
+        vector in the band-Gram ``A^-1`` metric. Projects cumulative un-solved
+        nudges onto the trust ball so sustained bursts between deferred solves
+        cannot stack past ``nudge_budget_scale * s``. Default ``None`` (off).
+    ``max_solve_step_scale``
+        Optional finite positive trust-region bound (for example ``0.5``) in
+        units of the residual scale ``s`` on the RMS fitted-value move
+        ``sqrt(delta' A delta + dy_mean^2)`` at each online solve after the
+        first fit. When clamped, ``cross`` and ``ybar`` are re-anchored to the
+        damped solution so clipped impulses do not carry across solves. Default
+        ``None`` (off).
+    ``band_collapse_floor``
+        Optional threshold strictly in ``(0, 1)`` (for example ``0.15``) on
+        the expected-hits-normalized in-band share (mean ``1.0`` at every
+        quantile level and shrinking bandwidth). When an extreme shift drops
+        the running ratio below ``band_collapse_floor``, outside-band rows
+        temporarily enter with Huber (``delta = 1.345``) least-squares
+        curvature until in-band rows return. Default ``None`` (off).
 
     .. rubric:: Output
 
@@ -430,7 +463,9 @@ def quantile(
     ``quantile_refit_rows`` below three rows per coefficient (other than ``0``)
     or above ``2**20``, invalid or conflicting ``quantile_refit_span``,
     non-positive ``refit_budget``, invalid ``ridge``/``ridge_factor``, negative
-    ``solve_every``, or ``max_rows_between_solves < 1``.
+    ``solve_every``, ``max_rows_between_solves < 1``, non-positive or
+    non-finite ``nudge_leverage_cap`` / ``nudge_budget_scale`` /
+    ``max_solve_step_scale``, or ``band_collapse_floor`` outside ``(0, 1)``.
 
     .. rubric:: Update equation
 
@@ -594,6 +629,10 @@ def quantile(
         "quantile_refit_rows": quantile_refit_rows,
         "quantile_refit_span": quantile_refit_span,
         "refit_budget": refit_budget,
+        "nudge_leverage_cap": nudge_leverage_cap,
+        "nudge_budget_scale": nudge_budget_scale,
+        "max_solve_step_scale": max_solve_step_scale,
+        "band_collapse_floor": band_collapse_floor,
     }
     # Written only when given: the Rust spec skips them when absent.
     skipped = _SKIPPED_WHEN_ABSENT["quantile"]

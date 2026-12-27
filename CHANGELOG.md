@@ -1007,6 +1007,21 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`quantile` adds opt-in condition-checked leverage, inter-solve nudge budget,
+  solve trust-region, and band-collapse guards** (`nudge_leverage_cap`,
+  `nudge_budget_scale`, `max_solve_step_scale`, `band_collapse_floor`). Each
+  defaults to `None` (off), leaving all existing outputs, saved state bytes,
+  and per-row paths unchanged to the bit. When enabled, `nudge_leverage_cap`
+  applies Mallows down-weighting `min(1, sqrt(h_cap / h_quad))` with
+  `h_cap = c_h * max(df_eff, 1)` strictly to outside-band nudges (never
+  starving in-band curvature); `nudge_budget_scale` projects cumulative
+  inter-solve outside-band nudges onto the band-Gram `A^-1` ball of radius
+  `c_b * s`; `max_solve_step_scale` clamps each online solve's RMS fitted move
+  in the band-Gram metric to `c_s * s` and re-anchors `cross` and `ybar`; and
+  `band_collapse_floor` tracks an expected-hits-normalized in-band ratio
+  (zero fixed row counts, pure-arithmetic decay) that temporarily restores
+  Huber(1.345) least-squares curvature during band collapse. Bounded
+  `O(m * k)` state only when enabled.
 - **`rp.ops.ewm_profile(stat="quantile")` takes a `center`** (PLAN 906,
   SKT-02), as `ewm_quantile` does: a number, or `"first"` for each bin's own
   first value. A bin's quantile is within 0.78% of its distance from the

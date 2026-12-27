@@ -2405,9 +2405,20 @@ impl Spec {
                 standardize,
                 solve_every,
                 refit_budget,
+                nudge_leverage_cap,
+                nudge_budget_scale,
+                max_solve_step_scale,
+                band_collapse_floor,
                 ..
             } => {
                 no.take(check_refit_budget(&self.name, *refit_budget));
+                let guard = rheon_core::NudgeGuardCfg {
+                    nudge_leverage_cap: *nudge_leverage_cap,
+                    nudge_budget_scale: *nudge_budget_scale,
+                    max_solve_step_scale: *max_solve_step_scale,
+                    band_collapse_floor: *band_collapse_floor,
+                };
+                no.take(guard.validate(&format!("spec {:?}", self.name)));
                 if !(0.0 < *quantile && *quantile < 1.0) {
                     no.refuse(format!(
                         "spec {:?}: quantile must be above 0 and below 1, but it is {}. Set \

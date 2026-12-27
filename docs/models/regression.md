@@ -739,6 +739,13 @@ The level is one number for every row, so it gives the asked share of targets on
 
 `pred` is null with `not_identified` until Kish's size reaches about `2k` rows; under a half-life below about `0.71 k` rows it stays null, and a [`ReadinessWarning`](../explanation/warm-up-and-readiness.md) says so. Under very unequal weights one heavy row takes Kish's size down, so single rows turn null in the middle of a stream. `coef`'s intercept includes the level, so the last `coef` applied to a row is its prediction, and it moves with each new residual, between two solves too. With `fit_intercept=False` there is no intercept to hold it: `pred` includes it and `coef` does not. What the fit learns never includes it.
 
+**Optional outlier-leverage and trust-region guards.** When a stream can carry unflagged high-leverage feature spikes or sustained bursts of corrupted targets between deferred solves (`solve_every` / `max_rows_between_solves`), four opt-in condition-checked settings harden the outside-band Newton updates without fixed row counts (all default to `None`, leaving default behavior unchanged):
+
+- `nudge_leverage_cap`: finite positive multiplier `c_h` (for example `6.0`) applying Mallows down-weighting `min(1, sqrt(h_cap / h_quad))` with `h_cap = c_h * max(df_eff, 1)` strictly to outside-band nudges, where `df_eff = sum(support_coef)` is the band system's effective degrees of freedom. In-band rows keep full weight so Hessian curvature is never starved.
+- `nudge_budget_scale`: finite positive bound `c_b` (for example `0.35`) in units of residual scale `s` projecting the cumulative un-solved outside-band nudge vector onto the band-Gram `A^-1` ball between solves.
+- `max_solve_step_scale`: finite positive bound `c_s` (for example `0.5`) in units of residual scale `s` clamping the RMS fitted-value move `sqrt(delta' A delta + dy_mean^2)` at each online solve after the first fit and re-anchoring `cross` and `ybar` to the damped solution.
+- `band_collapse_floor`: threshold in `(0, 1)` (for example `0.15`) on an expected-hits-normalized in-band ratio (mean `1.0` at every quantile level and bandwidth). If an extreme shift drops the running ratio below the floor, outside-band rows temporarily enter with Huber (`delta = 1.345`) least-squares curvature until in-band rows return.
+
 #### Example
 
 **`quantile=0.9` recovers the conditional 90% quantile line.** With unit-variance normal noise around `1 + 2x`, the true 0.9 quantile is `1 + 1.28 + 2x`:

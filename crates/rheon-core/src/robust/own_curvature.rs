@@ -101,6 +101,7 @@ impl Robust {
         for i in usize::from(self.cfg.fit_intercept)..self.cfg.k_total() {
             if self.still(j, i) {
                 self.cross[j][i] = 0.0;
+                self.guard_clear_still_feature(j, i);
             }
         }
     }

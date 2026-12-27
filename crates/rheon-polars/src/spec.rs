@@ -632,6 +632,23 @@ pub enum ModelKind {
         /// Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refit_budget: Option<Num>,
+        /// Mallows Mahalanobis leverage cap multiplier on outside-band nudges.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nudge_leverage_cap: Option<f64>,
+        /// Cumulative inter-solve nudge budget in units of residual scale `s`.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nudge_budget_scale: Option<f64>,
+        /// Maximum RMS fitted move per online solve in units of residual scale `s`.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_solve_step_scale: Option<f64>,
+        /// Lower threshold in `(0, 1)` on expected-hits-normalized in-band share
+        /// for temporary Huber-LS band-collapse curvature recovery.
+        /// Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        band_collapse_floor: Option<f64>,
     },
     /// Online logistic regression via FTRL-proximal (docs/PLAN.md §4.6).
     /// `pred` is a probability; `resid = y - p`.

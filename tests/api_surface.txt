@@ -1054,6 +1054,10 @@
     quantile_refit_rows = None
     quantile_refit_span = None
     refit_budget = None
+    nudge_leverage_cap = None
+    nudge_budget_scale = None
+    max_solve_step_scale = None
+    band_collapse_floor = None
     common
   random_cut_forest:
     name
@@ -5821,7 +5825,7 @@
     pa: average, c, coef_max, coef_min, coef_sum, eps, mode, standardize
     pca: learning_rate, max_state_bytes, method, n_components
     power_variation: closed, max_state_bytes, terms, window_rows, window_size
-    quantile: max_rows_between_solves, max_state_bytes, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, ridge_factor, solve_every, standardize
+    quantile: band_collapse_floor, max_rows_between_solves, max_solve_step_scale, max_state_bytes, nudge_budget_scale, nudge_leverage_cap, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, ridge_factor, solve_every, standardize
     random_cut_forest: max_state_bytes, n_trees, seed, shingle_size, tree_size
     rcov: bandwidth, block_rows, iv_floor, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, spot_bandwidth, spot_kind, theta
     realized: closed, lm_alpha, lm_window_rows, max_state_bytes, window_rows, window_size

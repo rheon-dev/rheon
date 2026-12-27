@@ -244,12 +244,15 @@ use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFac
 mod bread_penalty;
 mod huber_step;
 mod norms;
+mod nudge_guard;
 mod older_squares;
 mod own_curvature;
 mod quantile_band;
 mod quantile_centre;
 mod quantile_level;
 pub use norms::HuberNorm;
+use nudge_guard::NudgeGuard;
+pub use nudge_guard::NudgeGuardCfg;
 pub(crate) use quantile_band::{Drawn, QuantileBand};
 use quantile_level::{HeldResiduals, LevelStore, held_level};
 
@@ -685,16 +688,11 @@ impl BandSystems {
     }
 }
 
-/// A nudge's working space, kept between rows so that reading a row's
-/// leverage allocates nothing ([`Robust::nudge_movement`]; task 170): the
-/// row's scaled deviations, and the column their quadratic form is solved
-/// in. Not state, and equal whatever it holds.
 #[derive(Debug, Clone, Default)]
 struct NudgeScratch {
     u: Vec<f64>,
     work: QuadWork,
 }
-
 impl PartialEq for NudgeScratch {
     fn eq(&self, _: &Self) -> bool {
         true
@@ -1202,6 +1200,8 @@ pub struct Robust {
     /// ([`quantile_level`]). Empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     level: Vec<LevelStore>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nudge_guard: Option<Box<NudgeGuard>>,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1311,6 +1311,7 @@ impl Serialize for Robust {
             vsq,
             wband,
             level,
+            nudge_guard,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1323,7 +1324,8 @@ impl Serialize for Robust {
             level_cache: _,
         } = self;
         // Positional msgpack: skip trailing optional fields strictly from the back.
-        let has_level = !level.is_empty();
+        let has_nudge_guard = nudge_guard.is_some();
+        let has_level = has_nudge_guard || !level.is_empty();
         let has_wband = has_level || !wband.is_empty();
         let has_vsq = has_wband || !vsq.is_empty();
         let has_iqr = has_vsq || !iqr.is_empty();
@@ -1339,7 +1341,8 @@ impl Serialize for Robust {
             + usize::from(has_iqr)
             + usize::from(has_vsq)
             + usize::from(has_wband)
-            + usize::from(has_level);
+            + usize::from(has_level)
+            + usize::from(has_nudge_guard);
         let eff_spread_scale = self.effective_spread_scale();
         let mut st = serializer.serialize_struct("Robust", len)?;
         st.serialize_field("cfg", cfg)?;
@@ -1393,6 +1396,9 @@ impl Serialize for Robust {
         if has_level {
             st.serialize_field("level", level)?;
         }
+        if has_nudge_guard {
+            st.serialize_field("nudge_guard", nudge_guard)?;
+        }
         st.end()
     }
 }
@@ -1434,6 +1440,7 @@ impl PartialEq for Robust {
             && self.vsq == other.vsq
             && self.wband == other.wband
             && self.level == other.level
+            && self.nudge_guard == other.nudge_guard
     }
 }
 
@@ -1482,6 +1489,7 @@ impl std::fmt::Debug for Robust {
             vsq,
             wband,
             level,
+            nudge_guard,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1530,6 +1538,7 @@ impl std::fmt::Debug for Robust {
             .field("vsq", vsq)
             .field("wband", wband)
             .field("level", level)
+            .field("nudge_guard", nudge_guard)
             .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
@@ -1840,6 +1849,7 @@ impl Robust {
             } else {
                 Vec::new()
             },
+            nudge_guard: None,
             nudge: NudgeScratch::default(),
             scratch: SolveScratch::default(),
             refit: RefitBuf::per_target_signed(
@@ -3445,7 +3455,7 @@ impl Robust {
             let mut sc = std::mem::take(&mut self.scratch);
             let mut out = std::mem::take(&mut sc.beta);
             out.clone_from(&prev.0);
-            self.solve_target(&mut sc, j, Some(prev.as_slice()), &mut out);
+            self.solve_target(&mut sc, j, Some(prev.as_slice()), &mut out, false);
             self.beta = Some(Fit(out));
             sc.beta = prev.0;
             self.scratch = sc;
@@ -3496,6 +3506,7 @@ impl Robust {
         if let Some(wb) = self.wband.get_mut(j) {
             *wb = 0.0;
         }
+        self.guard_on_forget(j);
         // The nudges' sums, `Σ nudge_i` and `Σ nudge_i · z_i` decayed to the
         // row, `None` until the first.
         let mut nudged: Option<(f64, Vec<f64>)> = None;
@@ -3569,6 +3580,9 @@ impl Robust {
                 if let Some(wb) = self.wband.get_mut(j) {
                     *wb *= lam;
                 }
+                if lam == 0.0 {
+                    self.guard_on_forget(j);
+                }
                 continue;
             }
             fill(z, rows.x(i));
@@ -3639,7 +3653,13 @@ impl Robust {
         }
         let prev = self.beta.take();
         for j in 0..self.cfg.n_targets {
-            self.solve_target(&mut sc, j, prev.as_deref().map(Vec::as_slice), &mut beta);
+            self.solve_target(
+                &mut sc,
+                j,
+                prev.as_deref().map(Vec::as_slice),
+                &mut beta,
+                true,
+            );
         }
         self.beta = Some(Fit(beta));
         sc.beta = prev.map(|p| p.0).unwrap_or_default();
@@ -3661,6 +3681,7 @@ impl Robust {
         j: usize,
         prev: Option<&[Vec<f64>]>,
         beta: &mut [Vec<f64>],
+        clamp_step: bool,
     ) {
         self.flush_spread_scale_target(j);
         let k = self.cfg.k_total();
@@ -3689,8 +3710,25 @@ impl Robust {
                 self.solve_through_origin(sc, j, c, &mut beta[slot])
             };
             match solved {
-                Some(Some((f, lam))) => self.keep_shares(sc, slot, f, lam, k, c),
+                Some(Some((f, lam))) => {
+                    if self.nudge_guard.is_some() {
+                        let pb = fit_before.then(|| prev.unwrap()[slot].as_slice());
+                        self.guard_finish_solve(
+                            sc,
+                            j,
+                            clamp_step,
+                            pb,
+                            &mut beta[slot],
+                            Some((&f, lam)),
+                        );
+                    }
+                    self.keep_shares(sc, slot, f, lam, k, c);
+                }
                 Some(None) => {
+                    if self.nudge_guard.is_some() {
+                        let pb = fit_before.then(|| prev.unwrap()[slot].as_slice());
+                        self.guard_finish_solve(sc, j, clamp_step, pb, &mut beta[slot], None);
+                    }
                     // No column kept: nothing to invert, every slope 0.
                     if let Some(p) = self.support.pending[slot].take() {
                         sc.give(p.factor);
@@ -5016,6 +5054,9 @@ impl OnlineModel for Robust {
                 if let Some(wb) = self.wband.get_mut(j) {
                     *wb *= lam;
                 }
+                if lam == 0.0 {
+                    self.guard_on_forget(j);
+                }
                 continue;
             };
             // A history aged below the smallest normal double of the row's
@@ -5067,6 +5108,9 @@ impl OnlineModel for Robust {
                     *n += 1;
                 }
             }
+            if present == 0.0 && counts {
+                self.guard_on_forget(j);
+            }
             let scale = self.residual_scale(j);
             let reads_rows = self.reads_level(j) && self.level_reads_rows(j);
             let aged = lam_t * self.wj[j];
@@ -5105,12 +5149,28 @@ impl OnlineModel for Robust {
                             if !due {
                                 firsts.push(j);
                             }
+                        } else if self.nudge_guard.is_some()
+                            && let Some((w_rec, w_band_rec)) = self
+                                .guard_check_band_collapse(j, yj, pj, scale, weight, band, movement)
+                        {
+                            update = RowUpdate::Fit {
+                                w: w_rec,
+                                target: yj,
+                            };
+                            in_band = w_band_rec;
                         }
                     }
-                    RowUpdate::Fit { w, .. }
-                        if self.may_have_stood_still(j) && self.gives_first_spread(j, aged, w) =>
-                    {
-                        self.clear_still_features(j);
+                    RowUpdate::Fit { w, .. } => {
+                        if self.may_have_stood_still(j) && self.gives_first_spread(j, aged, w) {
+                            self.clear_still_features(j);
+                        }
+                        if self.nudge_guard.is_some()
+                            && band.is_some()
+                            && pj.is_finite()
+                            && scale.is_some()
+                        {
+                            self.guard_note_in_band(j, weight, band);
+                        }
                     }
                     _ => {}
                 }
@@ -5160,6 +5220,9 @@ impl OnlineModel for Robust {
                     let wj_new = aged + w;
                     let a = aged / wj_new;
                     let bb = w / wj_new;
+                    if self.nudge_guard.is_some() {
+                        self.guard_scale_nudges(j, a);
+                    }
                     let dy = crate::comp::dev(target, self.ybar[j], self.ybar_lo[j]);
                     let ab_dy = a * bb * dy;
                     let cov = &self.cov[j];
@@ -5243,16 +5306,13 @@ impl OnlineModel for Robust {
                         // 2026-09-26, G2). The leverage was the Gram's
                         // diagonal reading, which correlated features take
                         // far below the solve's (review 2026-10-05, TC1b).
-                        let raw = nudge / aged;
+                        let nudge_eff = if self.nudge_guard.is_some() {
+                            self.guard_cap_nudge_leverage(j, nudge, movement)
+                        } else {
+                            nudge
+                        };
+                        let raw = nudge_eff / aged;
                         let resid = yj - pj;
-                        // The rows since the last solve on this row's side of
-                        // the fit each asked for this row's step, weight for
-                        // weight. Where so many copies of it would pass the
-                        // row's target, what they have moved is read off the
-                        // sums (`Self::left_of_residual`): bounded one by
-                        // one, they passed it together, and the fit grew
-                        // from solve to solve after a feature's lasting
-                        // shift (task 1017).
                         let copies = self.weight_since_solve / weight;
                         let left = if copies > 1.0 && copies * raw.abs() * movement > resid.abs() {
                             self.left_of_residual(j, yj, resid)
@@ -5260,21 +5320,23 @@ impl OnlineModel for Robust {
                             resid.abs()
                         };
                         let most = left / movement;
-                        let cov = &self.cov[j];
                         let step = if raw.abs() > most {
                             most.copysign(raw)
                         } else {
                             raw
                         };
-                        for (i, (ci, &zi)) in
-                            self.cross[j].iter_mut().zip(self.zbuf.iter()).enumerate()
-                        {
-                            *ci += step * cov.deviation(i, zi);
-                        }
-                        // A step of nothing is not taken (`crate::comp::add`
-                        // says why): a nudge from a row of weight 0.
-                        if step != 0.0 {
-                            crate::comp::add(&mut self.ybar[j], &mut self.ybar_lo[j], step);
+                        if self.nudge_guard.as_ref().is_some_and(|g| g.has_budget()) {
+                            self.guard_apply_budgeted_nudge(j, step, scale);
+                        } else {
+                            let cov = &self.cov[j];
+                            for (i, (ci, &zi)) in
+                                self.cross[j].iter_mut().zip(self.zbuf.iter()).enumerate()
+                            {
+                                *ci += step * cov.deviation(i, zi);
+                            }
+                            if step != 0.0 {
+                                crate::comp::add(&mut self.ybar[j], &mut self.ybar_lo[j], step);
+                            }
                         }
                     }
                 }
@@ -5669,6 +5731,7 @@ impl OnlineModel for Robust {
                         "{kind}: it is damaged, since part of its saved fit does not match its targets. Load an undamaged copy of the state file, or rebuild it from its input."
                     )));
                 }
+                m.validate_nudge_guard()?;
                 // No window here: a state written before the runs' flag keeps
                 // none from here (review 2026-09-26, C4).
                 m.cov.iter_mut().for_each(crate::EwCov::set_runs_off);
@@ -5831,3 +5894,7 @@ mod summed_steps_tests;
 #[cfg(test)]
 #[path = "robust/still_feature_tests.rs"]
 mod still_feature_tests;
+
+#[cfg(test)]
+#[path = "robust/nudge_guard_tests.rs"]
+mod nudge_guard_tests;

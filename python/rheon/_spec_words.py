@@ -453,6 +453,10 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "quantile_refit_span",
             "max_state_bytes",
             "refit_budget",
+            "nudge_leverage_cap",
+            "nudge_budget_scale",
+            "max_solve_step_scale",
+            "band_collapse_floor",
         }
     ),
     "ew_cov": frozenset({"gram_threads", "shrinkage", "shrinkage_target"}),

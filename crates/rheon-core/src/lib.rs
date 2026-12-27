@@ -478,8 +478,8 @@ pub use realized::{
 pub use refusals::{Refusals, STOPPED, STOPPED_MANY};
 pub use rls::{Rls, RlsCfg};
 pub use robust::{
-    HuberNorm, HuberScale, MAD_BAND_OCTAVES, NORMAL_Q3, QUANTILE_EPS_FLOOR, Robust, RobustCfg,
-    RobustLoss,
+    HuberNorm, HuberScale, MAD_BAND_OCTAVES, NORMAL_Q3, NudgeGuardCfg, QUANTILE_EPS_FLOOR, Robust,
+    RobustCfg, RobustLoss,
 };
 pub use root::{
     Bounded, DEFAULT_ABS_TOL, MIN_REL_TOL, RootReport, RootTolerance, Withheld as RootWithheld,

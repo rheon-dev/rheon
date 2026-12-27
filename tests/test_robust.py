@@ -1192,3 +1192,95 @@ def test_rdg06_default_min_weight_reads_kish_size_under_scaled_weights(loss):
         warnings.simplefilter("ignore", rp.ReadinessWarning)
         out_exp = rp.ModelBank([make_spec(min_weight=3.0)]).fit_predict(df_tiny).unnest("m")
     assert np.all(np.isnan(_pred_of(out_exp)))
+
+
+def test_quantile_nudge_guard_validation_parity_chunk_and_state(tmp_path):
+    """Opt-in quantile nudge/trust-region guards: validation, default-off bit parity,
+    chunk invariance, save/load round-trip, and leverage/burst robustness."""
+    base_kw = dict(
+        targets=["y"],
+        features=["x0", "x1", "x2"],
+        quantile=0.5,
+        half_life=300.0,
+        standardize=True,
+        ridge=0.2,
+        quantile_eps=0.20,
+        quantile_refit_rows=0,
+        max_rows_between_solves=25,
+    )
+    guard_kw = dict(
+        nudge_leverage_cap=6.0,
+        nudge_budget_scale=0.35,
+        max_solve_step_scale=0.50,
+        band_collapse_floor=0.15,
+    )
+
+    for bad_kw in (
+        {"nudge_leverage_cap": 0.0},
+        {"nudge_leverage_cap": -2.0},
+        {"nudge_leverage_cap": float("inf")},
+        {"nudge_budget_scale": 0.0},
+        {"nudge_budget_scale": float("inf")},
+        {"max_solve_step_scale": -0.1},
+        {"max_solve_step_scale": float("inf")},
+        {"band_collapse_floor": 0.0},
+        {"band_collapse_floor": 1.0},
+        {"band_collapse_floor": 1.5},
+    ):
+        with pytest.raises(ValueError):
+            rp.spec.quantile("bad", **base_kw, **bad_kw)
+
+    rng = np.random.default_rng(2026)
+    n = 1_600
+    x0 = rng.standard_normal(n)
+    x1 = rng.standard_normal(n)
+    x2 = rng.standard_normal(n)
+    truth = 1.0 + 2.0 * x0 - 1.2 * x1 + 0.6 * x2
+    y = truth + 0.5 * rng.standard_normal(n)
+    # Inject a 1% unflagged high-leverage feature+target burst in the middle
+    poison = (np.arange(n) >= 600) & (np.arange(n) < 1_000) & (np.arange(n) % 50 == 0)
+    x0_p = np.where(poison, x0 + 30.0, x0)
+    x1_p = np.where(poison, x1 - 25.0, x1)
+    y_p = np.where(poison, truth + 12.0, y)
+    df = pl.DataFrame({"x0": x0_p, "x1": x1_p, "x2": x2, "y": y_p})
+
+    # Default-off spec matches omitted guard bit-for-bit
+    s_plain = rp.spec.quantile("q", **base_kw)
+    s_none = rp.spec.quantile(
+        "q",
+        **base_kw,
+        nudge_leverage_cap=None,
+        nudge_budget_scale=None,
+        max_solve_step_scale=None,
+        band_collapse_floor=None,
+    )
+    assert s_plain == s_none
+
+    # Guarded single-chunk vs multi-chunk invariance
+    s_guard = rp.spec.quantile("q", **base_kw, **guard_kw)
+    out_one = rp.ModelBank([s_guard]).fit_predict(df).unnest("q")
+    b_ch = rp.ModelBank([s_guard])
+    parts = [b_ch.fit_predict(df.slice(i, 73)).unnest("q") for i in range(0, n, 73)]
+    out_ch = pl.concat(parts)
+    p_one = _pred_of(out_one)
+    p_ch = _pred_of(out_ch)
+    np.testing.assert_array_equal(np.isnan(p_one), np.isnan(p_ch))
+    ok = ~np.isnan(p_one)
+    np.testing.assert_array_equal(p_one[ok], p_ch[ok])
+
+    # Save / load mid-stream continues bit-identically
+    mid = 850
+    b_save = rp.ModelBank([s_guard])
+    p_first = _pred_of(b_save.fit_predict(df.slice(0, mid)).unnest("q"))
+    state_path = tmp_path / "q_guard.state"
+    b_save.save(state_path)
+    b_load = rp.ModelBank.load(state_path)
+    p_second = _pred_of(b_load.fit_predict(df.slice(mid)).unnest("q"))
+    p_resumed = np.concatenate([p_first, p_second])
+    np.testing.assert_array_equal(np.isnan(p_one), np.isnan(p_resumed))
+    np.testing.assert_array_equal(p_one[ok], p_resumed[ok])
+
+    # Guarded MAE stays tightly bounded during and after leverage poisoning
+    eval_mask = (~poison) & (np.arange(n) >= 650) & ok
+    mae_guard = float(np.mean(np.abs(p_one[eval_mask] - truth[eval_mask])))
+    assert np.isfinite(mae_guard) and mae_guard < 0.35
