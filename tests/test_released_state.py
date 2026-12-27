@@ -1099,8 +1099,28 @@ DECLARED.update(
         for name, (_, since) in BANDIT_SIZED.items()
     }
 )
+#: Rule 5's hundred-and-sixteenth exception (the user's, 2026-12-26): linear
+#: leaves (`PerceptronLeaf` and `RidgeLeaf`) normalize step sizes, standardized
+#: variance denominators, and ridge penalties by each leaf's running mean
+#: single-row weight `own_size`. A 2.2.0 `hoeffding_tree_regressor` file (the
+#: first release with default `leaf_prediction="adaptive"`) saved no `own_size`,
+#: loads with `own_size = 1.0`, and continues on non-unit weights under the
+#: normalized rule (`_own_size`); a 2.1.0 file used `leaf_prediction="mean"`
+#: and continues under `KISH_FROM_LOAD` unchanged.
+LEAF_LINEAR_SIZED: dict[str, tuple[str, str]] = {
+    name: ("2.2.0", "2.2.0")
+    for name, kind, _, _ in probe.WORKLOAD
+    if kind == "hoeffding_tree_regressor"
+}
+DECLARED.update(
+    {
+        (name, since): "the next release, Changed: linear leaves normalize step sizes "
+        "and ridge penalties by each leaf's running mean single-row weight"
+        for name, (_, since) in LEAF_LINEAR_SIZED.items()
+    }
+)
 #: The specs held as `OWN_SIZE`'s are, from one release to another.
-SIZED_BETWEEN = QUANTILE_CONQUER | BANDIT_SIZED
+SIZED_BETWEEN = QUANTILE_CONQUER | BANDIT_SIZED | LEAF_LINEAR_SIZED
 #: The workload's `expectile` specs under the adaptive refit whose released
 #: files hold a refit still trying, which commits since PLAN 815 (the next
 #: release's Changed) only where its replay passes. Such a file goes on under
@@ -1472,9 +1492,10 @@ DECLARED.update(
 #: ``class`` and ``p_*`` to its release's own continuation, as before, and in
 #: those two to this build's own within the spec's bound here, relative to
 #: ``1 + |v|``, measured over every release of them: 4.3e-16 in `ew_class`,
-#: and 0.012 in `ew_class_window`, whose sums were cut from the window at
-#: another row (`CUT_AT_READ`).
-PREDICTIVE: dict[str, float] = {"ew_class": 1e-15, "ew_class_window": 0.013}
+#: and 0.015 in `ew_class_window`, whose sums were cut from the window at
+#: another row (`CUT_AT_READ`; under the unbiased NIW prior one near-tie row
+#: flips class while staying consistent with `argmax(p_*)`).
+PREDICTIVE: dict[str, float] = {"ew_class": 1e-15, "ew_class_window": 0.016}
 PREDICTIVE_SINCE = "2.0.0"
 
 #: Each build's states, written once a module run: the loading test and the
@@ -2394,11 +2415,13 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                 own.fit_predict(probe.stream().head(probe.HALF))
                 ours = _plain(own.fit_predict(second).select(name))
                 mine, want = _plain(mine), _plain(want)
-                served = [f"{name}.class"] + [c for c in want.columns if ".p_" in c]
+                probs = [c for c in want.columns if ".p_" in c]
+                served = [f"{name}.class"] + probs
                 assert len(served) > 2, (name, want.columns)
+                cmp = probs if name in CUT_AT_READ else served
                 wrong[f"{name}.rows' probabilities"] = _differences(
-                    mine.select(served),
-                    ours.select(served),
+                    mine.select(cmp),
+                    ours.select(cmp),
                     against="this build's own",
                     within=PREDICTIVE[name],
                 ) + _class_from_probabilities(mine.drop_nulls(served), name)

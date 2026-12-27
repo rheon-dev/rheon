@@ -17,6 +17,7 @@ fn good() -> Switching {
         rho_t: vec![0.0; k * k * k],
         lags: vec![Some(1.0)],
         y0: Some(-3.0),
+        own_size: 1.0,
         work: SwWork::default(),
     }
 }
@@ -28,7 +29,7 @@ fn valid(s: &Switching) -> bool {
 #[test]
 fn a_regression_state_no_stream_writes_is_refused() {
     assert!(valid(&good()));
-    let changes: [Change<Switching>; 22] = [
+    let changes: [Change<Switching>; 25] = [
         ("coefficients' length", |s| s.coef.push(0.0)),
         ("centre's length", |s| s.centre.push(0.0)),
         ("variances' length", |s| s.var.push(1.0)),
@@ -51,6 +52,9 @@ fn a_regression_state_no_stream_writes_is_refused() {
         ("a shift not finite", |s| s.y0 = Some(f64::INFINITY)),
         ("a shift of NaN", |s| s.y0 = Some(f64::NAN)),
         ("an infinite lag", |s| s.lags = vec![Some(f64::INFINITY)]),
+        ("an own_size of 0", |s| s.own_size = 0.0),
+        ("an own_size below 0", |s| s.own_size = -1.0),
+        ("an own_size not finite", |s| s.own_size = f64::INFINITY),
     ];
     for (what, change) in changes {
         let mut s = good();
@@ -508,6 +512,9 @@ fn a_row_no_regime_gives_a_density_is_counted() {
 fn a_fit_that_will_not_solve_is_counted() {
     let mut c = regression(2, true);
     c.warm_rows = 4;
+    // Tiny ridge (below rounding of the rank-1 heavy step even after `own_size`
+    // scales it with the heavy row's weight).
+    c.precision_prior = 1e-20;
     let mut m = Hmm::new(c).unwrap();
     for i in 0..8 {
         let x = (i % 3) as f64 - 1.0;
@@ -781,8 +788,9 @@ fn a_regression_warm_up_is_held_to_its_cap() {
 /// batch EM until the log-likelihood stops rising.
 fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec<f64>, Vec<f64>) {
     let sc = c.switching().unwrap();
-    let (k, m, ridge) = (c.k, 2, c.precision_prior);
-    let p0 = c.prior_rows.unwrap_or(1.0);
+    let unit = rows.iter().map(|r| r.3).sum::<f64>() / rows.len() as f64;
+    let (k, m, ridge) = (c.k, 2, c.precision_prior * unit);
+    let p0 = c.prior_rows.unwrap_or(1.0) * unit;
     let dl = SwitchingCfg::stat_len(m);
     let z: Vec<[f64; 2]> = rows.iter().map(|r| [1.0, r.0]).collect();
     let y0 = rows[0].1;
@@ -865,6 +873,7 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
     };
     let (mut coef, mut var) = step(&stats, &psi);
     let mut model = Hmm::new(c.clone()).unwrap();
+    model.sw_mut().unwrap().own_size = unit;
     let mut trans = vec![0.0; k * k];
     let mut last = f64::NEG_INFINITY;
     for _ in 0..SEED_ITERATIONS {
@@ -1015,9 +1024,12 @@ fn the_replay_gives_the_smoothed_statistics_at_three_regimes() {
 fn a_seeding_that_cannot_solve_counts_each_failure() {
     let mut c = regression(2, true);
     c.warm_rows = 4;
+    c.precision_prior = 1e-20;
     let mut m = Hmm::new(c).unwrap();
+    // Weight 2 puts 4 weight units in each bin (`sqrt(4) = 2` exact), so
+    // `36 - (12/2)^2 = 0` deterministically on both the bin fit and EM M-step.
     for i in 0..4 {
-        m.step(&[3.0], &[Some((i % 2) as f64)], 1.0, 1e100);
+        m.step(&[3.0], &[Some((i % 2) as f64)], 1.0, 2.0);
     }
     assert!(m.seeded);
     assert_eq!(m.solve_failures, 3);

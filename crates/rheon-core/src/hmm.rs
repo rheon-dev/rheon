@@ -1365,11 +1365,12 @@ impl Hmm {
     /// [`Self::transition_aged`], written over `out`, each row formed in `row`.
     fn transition_aged_into(&self, lam: f64, out: &mut Vec<f64>, row: &mut Vec<f64>) {
         let k = self.cfg.k;
+        let unit = self.sw().map_or(1.0, |sw| sw.own_size);
         out.clear();
         out.resize(k * k, 0.0);
         for r in 0..k {
             row.clear();
-            row.extend((0..k).map(|c| lam * self.a[r * k + c] + self.prior(r, c)));
+            row.extend((0..k).map(|c| lam * self.a[r * k + c] + unit * self.prior(r, c)));
             let z: f64 = row.iter().sum();
             for (c, v) in row.iter().enumerate() {
                 out[r * k + c] = if z > 0.0 {

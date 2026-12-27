@@ -3940,6 +3940,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &conformal_own_step::within(schema, f.name),
                     // Rule 5's hundred-and-seventh exception (PLAN 908).
                     &holt_by_clock::within(schema, f.name),
+                    // Rule 5's hundred-and-sixteenth exception (leaf_linear own_size).
+                    &leaf_step::within(schema, f.name),
                 ]
                 .concat();
                 // Rule 5's fifty-ninth exception.

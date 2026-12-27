@@ -9,44 +9,69 @@
 //! while they are few and the Gaussian once they are many, with nothing that
 //! switches between.
 //!
-//! The prior it is averaged under is on the class's precision matrix, a
-//! Wishart of `h = k + 2` degrees of freedom, and flat on its mean. `k + 2`
-//! is the fewest whole degrees at which the prior alone predicts a finite
-//! variance (`ν = 3`, which a class of one row reads). Its centre is the
-//! pooled matrix `P` at the class's own size: `P` is the shape the classes
-//! share, itself read under `h` rows of prior at its own diagonal, so that
-//! the stream's early rows are read as features with no covariance shown yet,
-//! in whatever units they come; and `τ_c` is the class's mean variance
-//! against the pool's, with 3 rows of prior at 1 on its log
-//! ([`centre_scale`]), so that a class much tighter than the others is not
-//! swamped by them. The conjugate posterior
-//! and its predictive are those of Murphy (2007), *Conjugate Bayesian
-//! analysis of the Gaussian distribution*, sections 8 and 9.
+//! The prior it is averaged under for `"full"` is on each class's covariance
+//! matrix, an inverse-Wishart of `ν₀ = 2k + 2` degrees of freedom and scale
+//! matrix `Ψ₀ = h τ_c P` with `h = ν₀ − k − 1 = k + 1`, and flat on its mean.
+//! That places the prior covariance mean at `E[Σ] = Ψ₀ / (ν₀ − k − 1) = τ_c P`
+//! identically for all `k ≥ 1`, without `O(k)` variance inflation on young
+//! classes, and gives a single-row class (`n = 1`, zero scatter) exact
+//! posterior predictive covariance `2 τ_c P` (`ν = k + 3`). `P` is the
+//! debiased pooled covariance (`N / max(N − means, 1)` correcting biased MLE
+//! scatter so `E[P] = Σ`), itself read under `h` rows of prior at its own
+//! diagonal, so that the stream's early rows are read as features with no
+//! covariance shown yet, in whatever units they come; and `τ_c` is the
+//! class's mean variance against the pool's, with 3 rows of prior at 1 on its
+//! log ([`centre_scale`]), so that a class much tighter than the others is
+//! not swamped by them. Under `"tied"`, all classes share one pooled matrix
+//! under the weakest finite-mean prior `ν₀ = k + 2` (`h = k + 2`,
+//! `ν = N − means + 3`), keeping heavy early-row tails against the diagonal
+//! shrinkage target. Under `"diag"`, each feature is scored independently
+//! as `k = 1` (`ν₀ = 4`, `h = 2`, `ν = n + 3`), so `"full"` and `"diag"`
+//! agree identically at `k = 1`. The conjugate posterior and its predictive
+//! are those of Murphy (2007), *Conjugate Bayesian analysis of the Gaussian
+//! distribution*, sections 8 and 9.
 //!
 //! A declared class no row has carried has no density: it is given its share
 //! exactly, as if its rows were drawn as the seen classes' are.
 
 use super::*;
 
-/// The Wishart prior's degrees of freedom less the features it is over.
-const PRIOR_DF_OVER_K: f64 = 2.0;
+/// The rows of prior behind the log of a class's size `τ_c` ([`centre_scale`]).
+const SCALE_PRIOR_ROWS: f64 = 3.0;
 
-/// The degrees of freedom of the prior's predictive alone, `h − k + 1`, which
-/// is also the rows of prior behind the log of a class's size `τ_c`.
-const PRIOR_NU: f64 = PRIOR_DF_OVER_K + 1.0;
+/// The effective prior rows `h = ν₀ − d − 1 = d + 1` of an inverse-Wishart
+/// prior `W⁻¹(h τ_c P, 2d + 2)` in dimension `d`: `E[Σ] = τ_c P` identically
+/// for all `d ≥ 1`.
+fn prior_rows(d: usize) -> f64 {
+    d as f64 + 1.0
+}
+
+/// The prior rows of the shared (`"tied"`) matrix's shrinkage toward its own
+/// diagonal, under the weakest finite-mean inverse-Wishart prior `ν₀ = d + 2`.
+fn tied_prior_rows(d: usize) -> f64 {
+    d as f64 + 2.0
+}
 
 /// The predictive's degrees of freedom at `n` rows about `means` estimated
-/// means, `n − means + h − k + 1`: free of `k`, and at least the prior's.
-fn dof(n: f64, means: f64) -> f64 {
-    (n - means + PRIOR_NU).max(PRIOR_NU)
+/// means in dimension `d` under `W⁻¹(·, 2d + 2)`: `n − means + d + 3`,
+/// at least the prior predictive's `d + 3`.
+fn dof(n: f64, means: f64, d: usize) -> f64 {
+    let prior_nu = d as f64 + 3.0;
+    (n - means + prior_nu).max(prior_nu)
+}
+
+/// The shared (`"tied"`) predictive's degrees of freedom at `n` rows about
+/// `means` estimated means under `W⁻¹(·, d + 2)`: `n − means + 3`, at least 3.
+fn tied_dof(n: f64, means: f64) -> f64 {
+    (n - means + 3.0).max(3.0)
 }
 
 /// The prior's centre as a multiple of the pooled matrix, `τ`: the class's
 /// size `t`, its mean variance over the pool's, read under a prior on its log.
 /// `τ = e^u` at the mode `u` of the log size's likelihood from the class's own
 /// scatter of `n` rows, `−((n − 1) u + n t e^−u) / 2`, and a normal prior at 0
-/// that holds [`PRIOR_NU`] rows' information (a row's on a log variance is
-/// 1/2), `−(3/4) u²`:
+/// that holds [`SCALE_PRIOR_ROWS`] rows' information (a row's on a log variance
+/// is 1/2), `−(3/4) u²`:
 ///
 /// ```text
 /// n t e^−u − (n − 1) − 3 u = 0
@@ -65,10 +90,10 @@ fn dof(n: f64, means: f64) -> f64 {
 /// `v = 0` and `τ = e^(−(n − 1)/3)`, and next to it `τ` is that to the
 /// rounding.
 pub(super) fn centre_scale(n: f64, t: f64) -> f64 {
-    let shift = (n - 1.0) / PRIOR_NU;
+    let shift = (n - 1.0) / SCALE_PRIOR_ROWS;
     // A class that has decayed to next to nothing of the total can have a `t`
     // past every double.
-    let scatter = (n / PRIOR_NU * t).min(f64::MAX);
+    let scatter = (n / SCALE_PRIOR_ROWS * t).min(f64::MAX);
     let level = scatter.ln() + shift;
     // Where `e^level` is under half the rounding of 1 (`2^-53 = e^-36.7`) the
     // solve can add nothing to it: `v = e^level (1 − e^level + ...)`, which is
@@ -182,12 +207,7 @@ impl EwClass {
         };
         of.clear();
         of.extend((classes.iter()).map(|c| size(c.n_eff(), c.n_kish())));
-        of.extend(diag.iter().map(|c| {
-            let w = c.n_eff();
-            // A sum of squares below the doubles counts as one row.
-            let kish = |q| crate::sqsum::count(w, q, 0).unwrap_or(1.0);
-            size(w, c.q_sum().map(kish))
-        }));
+        of.extend(diag.iter().map(|c| size(c.n_eff(), c.n_kish())));
         // `1/N = Σ π_c² / n_c`: the squares over the squared total.
         let inverse: f64 = (weights.iter().zip(of.iter()))
             .filter(|(w, _)| **w > 0.0)
@@ -277,6 +297,15 @@ impl EwClass {
         };
         // The scale's part from the mean's own error.
         let widened = |n: f64| 1.0 + 1.0 / n;
+        // The means estimated, in rows of all the classes'.
+        let means: f64 = (seen.iter())
+            .map(|&c| weights[c] / total * (n_all / sizes[c]))
+            .sum();
+        // Each class's running scatter `M_c` divides by `W_c` (biased MLE,
+        // `E[Σ π_c M_c] = (N − means) / N · Σ`). Scaling the pooled scatter
+        // used as a prior target `P` by `N / max(N − means, 1)` keeps `E[P] = Σ`
+        // so young classes are not under-dispersed on the stream's first rows.
+        let debias = n_all / (n_all - means).max(1.0);
 
         if self.cfg.covariance == Covariance::Diagonal {
             let ridge = |c: usize| self.cfg.precision_prior * diag[c].precision_scale();
@@ -285,12 +314,12 @@ impl EwClass {
             for &c in seen.iter() {
                 let (pi, r) = (weights[c] / total, ridge(c));
                 for (i, p) in pooled.iter_mut().enumerate() {
-                    *p += pi * (diag[c].var(i) + r);
+                    *p += pi * (diag[c].var(i) * debias + r);
                 }
             }
             for &c in seen.iter() {
                 let (n, r) = (sizes[c], ridge(c));
-                let (h, nu) = (PRIOR_NU * centre(c), dof(n, 1.0));
+                let (h, nu) = (prior_rows(1) * centre(c), dof(n, 1.0, 1));
                 let (own, prior) = (n / (n + h), h / (n + h));
                 let var = |i: usize| own * (diag[c].var(i) + r) + prior * pooled[i];
                 let s = (n + h) / nu * widened(n);
@@ -303,8 +332,14 @@ impl EwClass {
             return true;
         }
 
-        // The pooled matrix `Σ π_c (C_c + r_c I)`, its lower triangle.
-        let h = k as f64 + PRIOR_DF_OVER_K;
+        // The pooled matrix `Σ π_c (scale * C_c + r_c I)`, its lower triangle.
+        let tied = self.cfg.covariance == Covariance::Shared;
+        let h = if tied {
+            tied_prior_rows(k)
+        } else {
+            prior_rows(k)
+        };
+        let pool_scale = if tied { 1.0 } else { debias };
         pooled.clear();
         pooled.resize(k * k, 0.0);
         for &c in seen.iter() {
@@ -315,13 +350,12 @@ impl EwClass {
                 let at = crate::ewcov::row_at(i);
                 let run = i * k..i * k + i;
                 for (p, v) in pooled[run].iter_mut().zip(&cl[at..at + i]) {
-                    *p += pi * v;
+                    *p += pi * (v * pool_scale);
                 }
                 // One term a class, so two classes add alike in either order.
-                pooled[i * k + i] += pi * (cl[at + i] + ridge);
+                pooled[i * k + i] += pi * (cl[at + i] * pool_scale + ridge);
             }
         }
-        let tied = self.cfg.covariance == Covariance::Shared;
         if tied && self.cfg.shrinkage.is_some() {
             self.shrink_pooled(pooled, seen, weights, total, classes, shrunk);
         }
@@ -337,11 +371,7 @@ impl EwClass {
             let Some(f) = factor.factor(pooled, k) else {
                 return false;
             };
-            // The means estimated, in rows of all the classes'.
-            let means = (seen.iter())
-                .map(|&c| weights[c] / total * (n_all / sizes[c]))
-                .sum();
-            let nu = dof(n_all, means);
+            let nu = tied_dof(n_all, means);
             let (constant, log_det) = (t_constant(nu, k), f.log_det());
             // Every class's form from one solve.
             f.quad_forms_into(delta, k, nc, quad, m);
@@ -357,7 +387,7 @@ impl EwClass {
             // The class's rows and the prior's, `(n_c M_c + h τ_c P)` over
             // `n_c + h τ_c`.
             let n = sizes[c];
-            let (h, nu) = (h * centre(c), dof(n, 1.0));
+            let (h, nu) = (h * centre(c), dof(n, 1.0, k));
             let (own, prior) = (n / (n + h), h / (n + h));
             m.clear();
             m.resize(k * k, 0.0);

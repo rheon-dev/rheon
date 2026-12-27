@@ -454,7 +454,6 @@ _COUNT_LOSS = (
     "a node's log-weight sums weight times loss, so heavier rows trust deep nodes sooner, "
     "and a classifier's class counts meet a prior of fixed mass"
 )
-_PERCEPTRON = "the default leaf's perceptron takes a step that grows with the row's raw weight"
 _PSEUDO = "the transition counts, sums of the rows' weights, meet a Dirichlet prior of fixed mass"
 _RETURNS = "by design: it models returns about zero, and a level is a move on every row"
 _COUNTS = "by design: the default family is the Poisson, whose target is a count"
@@ -472,10 +471,6 @@ UNIT_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("amf_regressor", "mixed_units"): _MONDRIAN,
     ("amf_regressor", "weights_up"): _COUNT_LOSS,
     ("amf_regressor", "weights_down"): _COUNT_LOSS,
-    ("amrules", "weights_up"): _PERCEPTRON,
-    ("amrules", "weights_down"): _PERCEPTRON,
-    ("arf_regressor", "weights_up"): _PERCEPTRON,
-    ("arf_regressor", "weights_down"): _PERCEPTRON,
     ("bandit", "target_level"): "by design: before the first reward every arm scores 0, at any "
     "level; the first row alone moves",
     ("dcc", "target_level"): _RETURNS,
@@ -494,8 +489,6 @@ UNIT_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("glm", "target_up"): _COUNTS,
     ("glm", "target_down"): _COUNTS,
     ("glm", "target_level"): _COUNTS,
-    ("hat_regressor", "weights_up"): _PERCEPTRON,
-    ("hat_regressor", "weights_down"): _PERCEPTRON,
     ("hawkes", "target_level"): "by design: a positive target is an event, so a level makes "
     "every row one",
     ("hmm", "mixed_units"): "the states are seeded by k-means on the raw features, so the "
@@ -505,14 +498,10 @@ UNIT_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("hmm", "weights_down"): _PSEUDO,
     ("hmm_spread", "weights_up"): _PSEUDO,
     ("hmm_spread", "weights_down"): _PSEUDO,
-    ("hoeffding_tree_regressor", "weights_up"): _PERCEPTRON,
-    ("hoeffding_tree_regressor", "weights_down"): _PERCEPTRON,
     ("lasso", "target_up"): _PENALTY,
     ("lasso", "target_down"): _PENALTY,
     ("micro", "features_down"): "until a feature has a variance its distances are divided by 1, "
     "a number in its units: the second row of a stream in small units joins the first's summary",
-    ("online_bagging_regressor", "weights_up"): _PERCEPTRON,
-    ("online_bagging_regressor", "weights_down"): _PERCEPTRON,
     ("pa", "target_up"): _PA_CAP,
     ("pa", "target_down"): _PA_CAP,
     ("pa", "target_level"): _PA_CAP + ", so the intercept climbs to a level one capped step a row",

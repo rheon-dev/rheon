@@ -26,15 +26,16 @@ type Row = ([f64; 3], f64, f64);
 /// The mean and spread of `of` over `rows`, from the rows themselves.
 fn spread(rows: &[Row], of: impl Fn(&Row) -> f64) -> (f64, f64) {
     let w: f64 = rows.iter().map(|r| r.2).sum();
+    let u = w / rows.len() as f64;
     let m = rows.iter().map(|r| r.2 * of(r)).sum::<f64>() / w;
     let s = rows.iter().map(|r| r.2 * (of(r) - m).powi(2)).sum::<f64>();
-    (m, (s / (w - 1.0)).sqrt())
+    (m, (s / (w - u)).sqrt())
 }
 
 /// The leaf's step as it was before the bound: in the units before the row,
 /// whatever the row does to them.
 fn unbounded(p: &PerceptronLeaf, rows: &[Row], (x, y, w): &Row, lr: f64) -> (f64, Vec<f64>) {
-    let sd = |s: f64| (s / (p.w_sum - 1.0)).sqrt();
+    let sd = |s: f64| (s / (p.w_sum - p.own_size)).sqrt();
     let y_sd = sd(p.y_s);
     assert!(rows.len() > 1 && y_sd > 0.0);
     let z: Vec<f64> = (0..3)
@@ -45,7 +46,8 @@ fn unbounded(p: &PerceptronLeaf, rows: &[Row], (x, y, w): &Row, lr: f64) -> (f64
         z_hat += b * z;
         norm2 += z * z;
     }
-    let ew = 2.0 * lr * w;
+    let next_u = crate::own_size::after(p.own_size, p.w_sum, *w);
+    let ew = 2.0 * lr * (w / next_u);
     let step = ew / (1.0 + ew * norm2) * ((y - p.y_mean) / y_sd - z_hat);
     let weights = p.weights.iter().zip(&z).map(|(b, z)| b + step * z);
     (p.bias + step, weights.collect())
@@ -97,8 +99,9 @@ fn a_step_never_passes_the_rows_own_target() {
                 p.update(&row.0, row.1, row.2, &cfg);
                 rows.push(row);
                 let (_, s_new) = spread(&rows, |r| r.1);
+                let u_new = rows.iter().map(|r| r.2).sum::<f64>() / rows.len() as f64;
                 let moved = s_new * (at(&p) - before) / resid;
-                let ew = 2.0 * lr * row.2;
+                let ew = 2.0 * lr * (row.2 / u_new);
                 let reach = s_new / s * ew * n2 / (1.0 + ew * n2);
                 // The difference of two scores is as good as the scores.
                 let tol = 1e-9 * (1.0 + s_new * (before.abs() + 1.0) / resid.abs());

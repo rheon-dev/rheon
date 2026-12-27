@@ -53,7 +53,7 @@ fn near(a: f64, b: f64) -> bool {
 /// default floor of 5 rows goes on being met.
 #[test]
 fn a_gap_with_no_label_moves_neither_the_size_nor_the_probabilities() {
-    for covariance in [Covariance::Full, Covariance::Shared] {
+    for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
         for window in [None, Some(3_000.0)] {
             for scale in [1.0, 1e-90, 1e90] {
                 let m = taught(covariance, window, 5.0, scale);

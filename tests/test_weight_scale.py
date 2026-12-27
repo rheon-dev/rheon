@@ -44,38 +44,24 @@ EXCEPTIONS = {
     # that many times (the builder's docs say so).
     "realized": "a weight counts its return that many times: the measures are sums",
     "power_variation": "a weight counts its terms that many times: the terms are sums",
-    "hoeffding_tree_regressor": (
-        "default leaf_prediction='adaptive' uses the perceptron leaf whose proximal step "
-        "scales with weight; mean-leaf trees, grace_period, the Hoeffding bound, the t test, "
-        "min_child_weight, and variances read Kish's W^2 / sum w^2 and do not move with scale"
-    ),
     "amf_classifier": "a node's log-weight sums step * w * loss, and its class counts meet "
     "the Dirichlet prior's fixed alpha: a heavier stream trusts deep nodes and its counts sooner",
     "amf_regressor": "a node's log-weight sums step * w * loss / s^2: a heavier stream trusts "
     "deep nodes sooner",
-    "hat_regressor": (
-        "default leaf_prediction='adaptive' uses the perceptron leaf whose proximal step "
-        "scales with weight, as hoeffding_tree_regressor's does"
-    ),
-    "amrules": (
-        "default pred_type='adaptive' uses the perceptron consequent whose step scales "
-        "with weight, as hoeffding_tree_regressor's leaves do"
-    ),
     "arf_regressor": (
-        "default leaf_prediction='adaptive' uses the perceptron leaf whose step scales "
-        "with weight, as hoeffding_tree_regressor's does"
-    ),
-    "online_bagging_regressor": (
-        "a tree base without leaf_prediction grows adaptive leaves, whose perceptron step "
-        "scales with the row's weight, as hoeffding_tree_regressor's does"
+        "weight-scale invariant to the bit under power-of-two scaling (held in "
+        "test_unit_sweep.py); at SCALE=100 a single-row Poisson draw of k=5 copies has "
+        "Kish size (5*c*w)^2 / (5*(c*w)^2) = 5 +/- 1 ULP right on min_child_weight=5.0, "
+        "flipping one discrete split even with leaf_prediction='mean'"
     ),
 }
 
-#: ``sgd``, ``ftrl`` and ``pa`` are not among them since task 788: each reads
-#: a row's weight over the rows' decayed mean weight ``u = sum(lam^a w) /
-#: sum(lam^a)``, so a constant factor cancels in the step; nor are ``rls``
-#: and ``krls``, whose prior and ridge are ``delta`` rows of that mean, nor
-#: ``bandit``, whose arms' sums are read over it.
+#: ``sgd``, ``ftrl``, ``pa``, ``hoeffding_tree_regressor``, ``hat_regressor``,
+#: ``amrules``, ``arf_regressor``, and ``online_bagging_regressor`` are not
+#: weight-scale dependent: each reads a row's weight over the stream's or leaf's
+#: mean single-row weight ``m``, so a constant factor cancels in the step and
+#: ridge penalty; nor are ``rls`` and ``krls``, whose prior and ridge are
+#: ``delta`` rows of that mean, nor ``bandit``, whose arms' sums are read over it.
 
 #: ``kalman`` is not among them: a weight is a precision at the stream's own
 #: weight scale, the EW mean weight of its clock instants, which the drift

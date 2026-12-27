@@ -1227,8 +1227,10 @@ impl OnlineModel for StreamPca {
         self.read_into(x, &mut out.pred);
         out.n_eff = self.moments.n_eff();
         out.extra = None;
-        // A weight below the smallest normal double is a weight of 0: the
-        // row advances the clock and learns nothing (hard rule 9).
+        // Subnormal weights (`0 < w < f64::MIN_POSITIVE ≈ 2.2e-308`, far below
+        // `WEIGHT_FLOOR = 1e-100`) lose precision, overflow `1.0 / w` to `+inf`,
+        // and underflow `w * w` to `0.0` in `q_sum`. Treat them as weight 0:
+        // the row advances the clock and learns nothing (hard rule 9).
         let weight = if weight < f64::MIN_POSITIVE {
             0.0
         } else {

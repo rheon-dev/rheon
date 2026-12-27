@@ -4188,14 +4188,16 @@ by at most the case's largest move, rounded up:
 
 | case | largest move of a probability |
 |---|---|
-| `ew_class` | 0.66 |
-| `ew_class_diag` | 0.73 |
-| `ew_class_full_oas` | 0.38 |
-| `ew_class_full_oas_diag` | 0.34 |
+| `ew_class` | 0.50 (was 0.66 before the unbiased NIW prior fix, 2026-12-26) |
+| `ew_class_diag` | 0.79 (was 0.73; measured 0.7823 after the unbiased NIW prior fix) |
+| `ew_class_full_oas` | 0.30 (was 0.38) |
+| `ew_class_full_oas_diag` | 0.33 (was 0.34) |
 | `ew_class_tied_lw` | 0.25 |
 | `ew_class_tied_lw_diag` | 0.43 |
-| `ew_class_window_flat` | 0.44 |
+| `ew_class_window_flat` | 0.63 (was 0.44; measured 0.6238 after the unbiased NIW prior fix) |
 | `ew_class_window_flat_diag` | 0.16 |
+
+The 2026-12-26 refinement (approved by the user before `SCHEMA_VERSION = 76` locked) replaced the `O(p)`-inflated `"full"` NIW prior (`ν₀ = p + 2`, `Ψ₀ = (p + 2) τ_c P`, whose prior covariance mean was `(p + 2) τ_c P`) with `ν₀ = 2p + 2`, `Ψ₀ = (p + 1) τ_c P` (`ν = κ_c + p + 2`, giving `E[Σ] = τ_c P` identically for all `p ≥ 1`), matched `"diag"` to `p = 1` (`ν₀ = 4`, `h = 2`, `ν = κ_c + 3`) so `"full"` and `"diag"` agree identically at `p = 1`, debiased the pooled prior scatter `P` by `N / max(N − means, 1)` (leaving `ridge` unscaled) so `E[P] = Σ` on early rows, and left `"tied"` at `ν₀ = p + 2` (`h = p + 2`, `ν = N − means + 3`) where all classes share one matrix. No state layout changed; `ew_class_predictive.rs` holds the updated bounds above.
 
 `ew_class_window` and `ew_class_fixed_window` are under the fifty-seventh already, and `ew_class_priors_reg` and
 `ew_class_var_smoothing` go on to the bit. No kept file of `rheon-polars` moves. The current set is regenerated for
@@ -4812,3 +4814,11 @@ Without a number, **granted by the user, 2026-12-25** (PLAN 1129, the first row 
 So the restart is needed: with the rule and without it, a saved state is thrown harder than before.
 
 `crates/rheon-core/src/robust/still_feature_tests.rs` holds the rule to its definition, and the restart on each side of its condition.
+
+A hundred-and-sixteenth, **granted by the user, 2026-12-26** (completing PLAN 788 weight-scale invariance on `leaf_linear.rs`; tier (c), a change of definition): `RidgeLeaf` and `PerceptronLeaf` (used by `hoeffding_tree_regressor`, `hat_regressor`, `arf_regressor`, and `amrules`) now track each leaf's running mean row weight (`own_size`, `crate::own_size::after`, serialized with `#[serde(default = "default_unit_size", skip_serializing_if = "is_unit_size")]` and column-wise `#[serde(default, skip_serializing_if = "crate::own_size::unit")]` in `leaf_linear/columns.rs`). `RidgeLeaf::solve_fit` scales the ridge penalty by `own_size` (`cfg.ridge / (w_sum / own_size)` instead of `cfg.ridge / w_sum`), `PerceptronLeaf::std_of` divides by `w_sum - own_size` (guarded by `w_sum > own_size`), and `PerceptronLeaf::update` (both standardized and unstandardized) divides each step weight by `own_size` (`w / next_unit`). Scaling all row weights by any positive constant `c` (`1e-6`, `1e6`, `2^-20`, `2^20`) now leaves every leaf fit, prediction, and split inheritance invariant, while unit-weight streams (`w = 1`) omit `own_size` and stay bit-identical.
+
+*Which states*: `v75` `hoeffding_tree_regressor` states with linear leaves (`leaf_prediction = "model"` or `"adaptive"`) trained on non-unit weights; schema-75 states hold no `own_size` and load with `own_size = 1.0` for their history, continuing under the normalized rules from the next row onward (tier (c)). Unit-weight states and mean-leaf trees continue to the bit.
+
+*What is held*: tier (a) holds strictly — every kept state loads and re-saves bytes that load back the same; every tree configuration, split, feature observer, `w_sum`, `x_mean`, `x_s`, `y_mean`, `y_s`, `c_xx`, `c_xy`, and `n_eff` matches to the bit; no prediction flips between withheld and served; and every continued output stays within its tight measured bound of `1 + |frozen|`. Measured on macOS arm64 (2026-12-26): `v75/hoeffding_tree_regressor_linear` moved by at most `1.50e-5` (bound `2e-5`), `v75/hoeffding_tree_regressor_local_conformal` by `5.19e-4` (bound `6e-4`), `v75/hoeffding_tree_regressor_perceptron` by `5.39e-4` (bound `6e-4`), and `v75/bank_hoeffding_tree_leaves` within `1e-2` across its three linear-leaf specs (`adaptive`, `model`, `ridge`).
+
+The rules are `crates/rheon-core/tests/state_fixtures_parts/leaf_linear_own_size.rs` and `crates/rheon-polars/tests/state_fixtures_extra/leaf_step.rs`; `crates/rheon-core/src/leaf_linear.rs` and `crates/rheon-core/tests/leaf_linear_oracle.rs` hold weight-scale invariance across `RidgeLeaf`, `PerceptronLeaf`, `HoeffdingTreeRegressor`, `AmRules`, and `ArfRegressor`.

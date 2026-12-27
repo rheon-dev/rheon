@@ -154,4 +154,17 @@ fn two_models_of_a_family_read_their_own_entries() {
         c.push(m.as_ref());
     }
     assert_eq!(c.read().unwrap(), models);
+    // Serde roundtrip preserves non-unit `own_size`, while a column mismatch
+    // on `own_size` is refused and an omitted (empty) column defaults to 1.0.
+    let bytes = rmp_serde::to_vec_named(&c).unwrap();
+    let back: LinearCols = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(back.read().unwrap(), models);
+
+    let mut bad_p = c;
+    bad_p.perceptron.own_size.pop();
+    assert!(bad_p.read().is_err());
+
+    let mut bad_r = back;
+    bad_r.ridge.own_size.pop();
+    assert!(bad_r.read().is_err());
 }

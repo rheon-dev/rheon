@@ -17,12 +17,14 @@
 //! full        M_c = C_c + r_c I
 //! shared      M   = Σ_c π_c (C_c + r_c I)    (one factorization scores every class)
 //! diagonal    M_c = diag(v_ci + r_c),  v_ci = C_c[i, i]
-//! prior       h = k + 2,  P = (N M + h diag M) / (N + h)
+//! prior       δ = N / max(N − Σ_c π_c N/n̂_c, 1),   M_P = Σ_c π_c (δ C_c + r_c I)
+//!             full/diag: h = k + 1 (ν₀ = 2k + 2),  P = (N M_P + h diag M_P) / (N + h)
+//!             shared:    h_t = k + 2 (ν₀ = k + 2), P_t = (N M + h_t diag M) / (N + h_t)
 //!             τ_c = e^u at  n̂_c t_c e^−u − (n̂_c − 1) − 3u = 0,
 //!             t_c = mean_i v_ci / Σ_c' π_c' v_c'i
-//! density     full      ν = n̂_c + 2,        S_c = (n̂_c M_c + h τ_c P)/ν · (1 + 1/n̂_c)
-//!             shared    ν = N − Σ_c π_c N/n̂_c + 3,  S_c = (N + h) P/ν · (1 + 1/n̂_c)
-//!             diagonal  `full` at k = 1 (h = 3), a feature at a time
+//! density     full      ν = n̂_c + k + 2,             S_c = (n̂_c M_c + h τ_c P)/ν · (1 + 1/n̂_c)
+//!             shared    ν = max(N − Σ_c π_c N/n̂_c, 0) + 3,  S_c = (N + h_t) P_t/ν · (1 + 1/n̂_c)
+//!             diagonal  `full` at k = 1 (h = 2, ν = n̂_c + 3), a feature at a time
 //! score       ℓ_c = ln π̃_c + ln t_ν(x; μ_c, S_c)         n_c > 0
 //!             p_c = π̃_c exactly                          n_c = 0
 //! outputs     p_c = softmax(ℓ)_c,   class = argmax_c p_c    (first maximum wins)
@@ -1087,16 +1089,15 @@ impl EwClass {
     }
 
     /// [`Self::label_kish`] of every row learned, with none out of a window:
-    /// each class's squares in parts ([`EwCov::q_parts`]), taken to the
-    /// largest scale among them, so a decay that takes every square below the
-    /// doubles moves no size. 0 where the weight is past the normal doubles,
-    /// as [`crate::sqsum::count`] has it. [`EwCovDiag`] keeps no scale, so
-    /// under `diagonal` the squares fade to 0 some 537 half-lives after the
-    /// last label, and the size with them.
+    /// each class's squares in parts ([`EwCov::q_parts`] /
+    /// [`EwCovDiag::q_parts`]), taken to the largest scale among them, so a
+    /// decay that takes every square below the doubles moves no size. 0 where
+    /// the weight is past the normal doubles, as [`crate::sqsum::count`] has
+    /// it.
     fn whole_kish(&self) -> f64 {
         let parts = || {
             let full = (self.classes.iter()).map(|c| (c.n_eff(), c.q_parts()));
-            let diag = (self.diag_classes.iter()).map(|c| (c.n_eff(), c.q_sum().map(|q| (q, 0))));
+            let diag = (self.diag_classes.iter()).map(|c| (c.n_eff(), c.q_parts()));
             // A class with no sum of squares kept: its weight as rows.
             full.chain(diag).map(|(w, q)| (w, q.unwrap_or((w, 0))))
         };

@@ -423,9 +423,12 @@ impl KnnWindow {
             return;
         }
         if weight < f64::MIN_POSITIVE {
-            // Counts in no clock (hard rule 9): read from the window as it
-            // would stand at the row, and nothing kept. Handed to the model
-            // directly, under a decay it decays the weights.
+            // Subnormal weights (`0 < w < f64::MIN_POSITIVE ≈ 2.2e-308`, far
+            // below `WEIGHT_FLOOR = 1e-100`) lose precision, overflow `1.0 / w`
+            // to `+inf`, and would leave ghost entries rejected by `scale()` /
+            // `search()`. Treat them as weight 0: counts in no clock (hard rule
+            // 9), read from the window as it stands, nothing kept, and advance
+            // any decay.
             ahead(self, out);
             self.advance(cfg, d_clock);
             return;

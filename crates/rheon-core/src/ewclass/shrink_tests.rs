@@ -121,10 +121,16 @@ fn definition(
         }
         m
     };
-    // The predictive density's prior, `k + 2` rows of the pooled matrix taken
-    // toward its diagonal: under `full` the classes' own, not shrunk.
-    let h = k as f64 + 2.0;
+    // The predictive density's prior: `k + 1` effective rows (`ν₀ = 2k + 2`)
+    // of the debiased pooled matrix under `full`, and `k + 2` (`ν₀ = k + 2`)
+    // under `tied`, taken toward its diagonal.
     let tied = matches!(covariance, Covariance::Shared);
+    let h = if tied { k as f64 + 2.0 } else { k as f64 + 1.0 };
+    let debias = if tied {
+        1.0
+    } else {
+        total / (total - nc as f64).max(1.0)
+    };
     let base: Vec<f64> = (0..k * k)
         .map(|ij| {
             let diagonal = ij / k == ij % k;
@@ -133,7 +139,10 @@ fn definition(
             } else {
                 0.0
             };
-            let raw = (0..nc).map(|c| counts[c] / total * raw[c][ij]).sum::<f64>() + ridge;
+            let raw = (0..nc)
+                .map(|c| counts[c] / total * (raw[c][ij] * debias))
+                .sum::<f64>()
+                + ridge;
             let v = if tied { pooled[ij] } else { raw };
             if diagonal { v } else { v * total / (total + h) }
         })
@@ -151,9 +160,9 @@ fn definition(
                 .sum();
             let tau = super::predictive_tests::size_by_halving(n, size);
             let nu = if tied {
-                total - nc as f64 + 3.0
+                (total - nc as f64 + 3.0).max(3.0)
             } else {
-                n + 2.0
+                (n + k as f64 + 2.0).max(k as f64 + 3.0)
             };
             let s = (1.0 + 1.0 / n) / nu;
             let a: Vec<f64> = (0..k * k)

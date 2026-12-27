@@ -17,13 +17,13 @@
 use super::*;
 
 const CASES: &[(&str, f64)] = &[
-    ("ew_class", 0.66),
-    ("ew_class_diag", 0.74),
-    ("ew_class_full_oas", 0.39),
-    ("ew_class_full_oas_diag", 0.35),
+    ("ew_class", 0.50),
+    ("ew_class_diag", 0.79),
+    ("ew_class_full_oas", 0.30),
+    ("ew_class_full_oas_diag", 0.33),
     ("ew_class_tied_lw", 0.25),
     ("ew_class_tied_lw_diag", 0.43),
-    ("ew_class_window_flat", 0.45),
+    ("ew_class_window_flat", 0.63),
     ("ew_class_window_flat_diag", 0.16),
 ];
 

@@ -339,7 +339,18 @@ fn the_gates_own_settings_need_the_gate() {
         gated(c);
         c.emit_se_eta = true;
     });
-    refused(|c| c.emit_se_eta = true, "emit_se_eta emits");
+    refused(
+        |c| c.emit_se_eta = true,
+        "log, logit, probit or cloglog link",
+    );
+    for link in [GlmLink::Probit, GlmLink::CLogLog] {
+        ok(|c| {
+            gated(c);
+            c.family = GlmFamily::Binomial;
+            c.link = link;
+            c.emit_se_eta = true;
+        });
+    }
     let probability = |c: &mut GlmCfg| {
         c.family = GlmFamily::Binomial;
         c.link = GlmLink::Logit;

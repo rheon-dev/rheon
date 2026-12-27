@@ -2,18 +2,19 @@
 file = "crates/rheon-core/src/leaf_linear.rs"
 function = "PerceptronLeaf::std_of"
 mutation = "replace && with ||"
-line_has = "if w_sum > 1.0 && s > 0.0 {"
+line_has = "if w_sum > own_size && s > 0.0 {"
 why = """the check on `v` inside refuses every case the guard does: with \
-`w_sum <= 1` the quotient of `s >= 0` (a restored leaf is refused below 0) by \
-`w_sum - 1 <= 0` is negative, an infinity or NaN, and with `s = 0` it is 0"""
+`w_sum <= own_size` the quotient of `s >= 0` (a restored leaf is refused below \
+0) by `w_sum - own_size <= 0` is negative, an infinity or NaN, and with `s = 0` \
+it is 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
 function = "PerceptronLeaf::std_of"
 mutation = "replace > with >="
-line_has = "if w_sum > 1.0 && s > 0.0 {"
-why = """both comparisons: at `w_sum = 1` the quotient is an infinity or NaN, \
-which the check on `v` refuses, and at `s = 0` it is 0 or NaN, refused too"""
+line_has = "if w_sum > own_size && s > 0.0 {"
+why = """both comparisons: at `w_sum = own_size` the quotient is an infinity or \
+NaN, which the check on `v` refuses, and at `s = 0` it is 0 or NaN, refused too"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
@@ -32,7 +33,7 @@ why = """at `x_sd = 0` the standardized value is an infinity or NaN, which the \
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace > with >="
 line_has = "let y_hat = if self.w_sum > 0.0 {"
 why = """a leaf with no weight has a bias and weights of 0, so the other \
@@ -40,7 +41,7 @@ branch's sum is the 0 this one gives"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace > with >="
 line_has = "} else if y_hat > y {"
 why = """the branch runs only where `2 (y_hat - y) w` is not finite, which \
@@ -48,7 +49,7 @@ why = """the branch runs only where `2 (y_hat - y) w` is not finite, which \
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace > with >="
 line_has = """take the exact implicit squared-loss step and update moments.
         if self.w_sum > 0.0 {"""
@@ -56,7 +57,7 @@ why = """with no weight `std_of` gives 0 and the step is skipped either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace > with >="
 line_has = "if y_sd > 0.0 {"
 why = """at `y_sd = 0` the standardized target is an infinity or NaN, which \
@@ -64,7 +65,7 @@ the `is_finite` check below skips, as the guard does"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace && with ||"
 line_has = "} else if norm2.is_finite() && norm2 > 0.0 {"
 why = """`norm2` starts at 1 and sums saturated squares (`sat_add`), so it is \
@@ -72,14 +73,14 @@ finite and above 0 wherever the line runs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace > with >="
 line_has = "} else if norm2.is_finite() && norm2 > 0.0 {"
 why = """as above: `norm2 >= 1` where the line runs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace > with >="
 line_has = "let ratio = if n_new > 0.0 { w / n_new } else { 0.0 };"
 why = """`n_new` is at least `w`, which is at least the least normal double \
@@ -94,7 +95,7 @@ why = """a leaf of no weight has slopes of 0, so `any` is false either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "RidgeLeaf::update"
+function = "RidgeLeaf::update_copies"
 mutation = "replace < with =="
 line_has = "if self.c_xx[row + i] < 0.0 {"
 why = """the diagonal is `keep·C + a·dxᵢ²` with `keep`, `a` at least 0, or \
@@ -103,21 +104,21 @@ an exact 0 it would set to 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "RidgeLeaf::update"
+function = "RidgeLeaf::update_copies"
 mutation = "replace < with <="
 line_has = "if self.c_xx[row + i] < 0.0 {"
 why = """as above: at 0 it sets 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "RidgeLeaf::update"
+function = "RidgeLeaf::update_copies"
 mutation = "replace + with -"
 line_has = "self.c_xx[row + i] = 0.0;"
 why = """the line runs only for a diagonal below 0, which never is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "RidgeLeaf::update"
+function = "RidgeLeaf::update_copies"
 mutation = "replace + with *"
 line_has = "self.c_xx[row + i] = 0.0;"
 why = """as above: the line never runs"""
@@ -221,7 +222,7 @@ row against no radius either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/leaf_linear.rs"
-function = "PerceptronLeaf::update"
+function = "PerceptronLeaf::update_copies"
 mutation = "replace > with >="
 line_has = "let alpha = if reach > y_sd {"
 why = """at `reach = y_sd` the cut is `alpha * (y_sd / y_sd)`, and `y_sd` is \

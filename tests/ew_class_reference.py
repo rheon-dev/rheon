@@ -53,8 +53,12 @@ def posteriors(
     eye = np.eye(k)
     ridge = sum(pi[c] * ridges[c] for c in seen) * eye
     raw = sum(pi[c] * np.asarray(covs[c]) for c in seen)
-    whole = (raw if pooled is None else pooled) + ridge
-    prior_rows = 3 if shape == "diag" else k + 2
+    means_est = sum(pi[d] * total / rows[d] for d in seen)
+    tied = shape == "tied"
+    debias = 1.0 if tied else total / max(total - means_est, 1.0)
+    whole = (raw * debias if pooled is None else pooled) + ridge
+    dim = 1 if shape == "diag" else k
+    prior_rows = (k + 2) if tied else (dim + 1)
     keep = 0.0 if shape == "diag" else total / (total + prior_rows)
     prior = keep * whole + (1 - keep) * np.diag(np.diag(whole))
     vary = np.diag(raw) > 0
@@ -62,12 +66,12 @@ def posteriors(
     log_p = np.full(len(w), -np.inf)
     for c in seen:
         n, widen = rows[c], 1 + 1 / rows[c]
-        if shape == "tied":
-            df = total - sum(pi[d] * total / rows[d] for d in seen) + 3
+        if tied:
+            df = max(total - means_est + 3, 3)
             matrix = (total + prior_rows) * prior * widen / df
         else:
             # The prior's centre at the class's own mean variance.
-            df = n + 2
+            df = max(n + dim + 2, dim + 3)
             tau = 1.0
             if vary.any():
                 tau = size_of(n, (np.diag(covs[c])[vary] / np.diag(raw)[vary]).mean())

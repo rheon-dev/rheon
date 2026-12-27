@@ -493,7 +493,7 @@ fn the_state_is_bounded_by_its_shape() {
     // `K = 3`, ten regressors: Cappé's statistics are `K²·D` and `K³`.
     let bytes = SwitchingCfg::bytes(3, 10, 0, true, true).unwrap();
     let d = SwitchingCfg::stat_len(10) as u64;
-    assert_eq!(bytes, 8 * (2 * 3 * 10 + 2 * 3 + 1 + 9 * d + 27));
+    assert_eq!(bytes, 8 * (2 * 3 * 10 + 2 * 3 + 2 + 9 * d + 27));
     // Past the cap, refused at the call.
     let c = cfg(16, 40, sc(true, 0, vec![true; 41], true), true);
     let e = Hmm::new(c).unwrap_err();
@@ -645,4 +645,179 @@ fn the_starts_pass_gives_up_only_where_a_row_has_no_density() {
     for ys in [&[0.5][..], &[0.5, 0.5]] {
         assert_eq!(pass(ys, [0.0, f64::NAN]), None, "{ys:?}");
     }
+}
+
+/// Scaling every row's weight by any positive constant `c` leaves the
+/// switching HMM's seeded fit, online updates, transition matrix, predictions,
+/// and save/load continuation invariant (`precision_prior`, `prior_rows`, and
+/// `transition_prior` all scale with `own_size`).
+#[test]
+fn weight_scale_invariance_holds_across_seeding_online_learning_and_restore() {
+    let make_rows = |n: usize| -> Vec<(Vec<f64>, Option<f64>, f64, f64)> {
+        let mut s = 42u64;
+        let mut next = || {
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let mut reg = 0usize;
+        let mut prev_y = 0.0;
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            if i % 15 == 7 {
+                reg = 1 - reg;
+            }
+            let x = next();
+            let eps = 0.25 * next();
+            let y = if i == 32 {
+                None
+            } else {
+                let v = if reg == 0 {
+                    1.0 + 2.0 * x + 0.3 * prev_y + eps
+                } else {
+                    -1.5 - 1.2 * x - 0.2 * prev_y + 2.0 * eps
+                };
+                prev_y = v;
+                Some(v)
+            };
+            // Varying row weights so `own_size` exercises its running mean.
+            let w = 0.6 + 0.4 * f64::from((i as u32) % 4);
+            let d = if i == 40 { 3.0 } else { 1.0 };
+            out.push((vec![x], y, d, w));
+        }
+        out
+    };
+
+    let rows = make_rows(60);
+
+    // 1. Warmup + batch EM seeding + online learning (with decay, lag, and
+    // non-trivial precision_prior, prior_rows, transition_prior).
+    let build_warmup = || {
+        let mut c = cfg(2, 1, sc(true, 1, vec![true, true, true], true), true);
+        c.decay = crate::Decay::Halflife(20.0);
+        c.warm_rows = 24;
+        c.min_weight = 0.0;
+        c.precision_prior = 0.5;
+        c.prior_rows = Some(2.0);
+        c.transition_prior = 3.0;
+        Hmm::new(c).unwrap()
+    };
+
+    // 2. Given initial parameters + online learning (pre-seeded path).
+    let build_given = || {
+        let mut sw = sc(true, 1, vec![true, true, true], true);
+        sw.coefs = Some(vec![0.8, 1.8, 0.2, -1.2, -1.0, -0.1]);
+        sw.variances = Some(vec![0.1, 0.4]);
+        let mut c = cfg(2, 1, sw, true);
+        c.decay = crate::Decay::Halflife(20.0);
+        c.min_weight = 0.0;
+        c.precision_prior = 0.5;
+        c.prior_rows = Some(2.0);
+        c.transition_prior = 3.0;
+        Hmm::new(c).unwrap()
+    };
+
+    for (label, builder) in [
+        ("warmup", build_warmup as fn() -> Hmm),
+        ("given", build_given as fn() -> Hmm),
+    ] {
+        let run = |scale: f64, split: Option<usize>| {
+            let mut m = builder();
+            let mut preds = Vec::with_capacity(rows.len());
+            for (i, (x, y, d, w)) in rows.iter().enumerate() {
+                if split == Some(i) {
+                    let bytes = m.state();
+                    m = Hmm::restore(&bytes).unwrap();
+                }
+                let step = m.step(x, &[*y], *d, w * scale);
+                preds.push(step.pred);
+            }
+            (m, preds)
+        };
+
+        let (base_m, base_preds) = run(1.0, None);
+        // Verify `own_size` matches the exact decayed mean weight over rows
+        // with a finite target and populated lag (`order = 1`).
+        let decay = crate::Decay::Halflife(20.0);
+        let (mut num, mut den) = (0.0, 0.0);
+        let mut prev_ok = false;
+        for (_, y, d, w) in &rows {
+            let lam = decay.factor(*d);
+            num *= lam;
+            den *= lam;
+            if prev_ok && y.is_some() {
+                num += *w;
+                den += 1.0;
+            }
+            prev_ok = y.is_some();
+        }
+        let want_own = num / den;
+        let got_own = base_m.sw().unwrap().own_size;
+        assert!(
+            (got_own - want_own).abs() < 1e-12,
+            "{label}: own_size={got_own} vs exact decayed mean {want_own}"
+        );
+        for scale in [1e-6, 1e6, 2f64.powi(-20), 2f64.powi(20)] {
+            let (m, preds) = run(scale, Some(35));
+            let tol = if scale.log2().fract() == 0.0 {
+                1e-12
+            } else {
+                1e-10
+            };
+            assert!(
+                rel(&m.sw().unwrap().coef, &base_m.sw().unwrap().coef) < tol,
+                "{label} scale={scale:e}: coef mismatch"
+            );
+            assert!(
+                rel(&m.sw().unwrap().var, &base_m.sw().unwrap().var) < tol,
+                "{label} scale={scale:e}: var mismatch"
+            );
+            assert!(
+                rel(&m.transition(), &base_m.transition()) < tol,
+                "{label} scale={scale:e}: transition mismatch"
+            );
+            for (i, (got, want)) in preds.iter().zip(&base_preds).enumerate() {
+                assert_eq!(got.len(), want.len());
+                for (j, (g, w)) in got.iter().zip(want).enumerate() {
+                    if w.is_nan() {
+                        assert!(
+                            g.is_nan(),
+                            "{label} scale={scale:e} row {i}[{j}]: {g} vs NaN"
+                        );
+                    } else {
+                        assert!(
+                            (g - w).abs() <= tol * (1.0 + w.abs()),
+                            "{label} scale={scale:e} row {i}[{j}]: got {g}, want {w}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // Unit-weight stream omits `own_size` from serialized state; non-unit stream
+    // writes it and restores cleanly (and legacy bytes without `own_size` default to 1.0).
+    let mut unit_m = build_given();
+    let mut scaled_m = build_given();
+    for (x, y, d, _) in rows.iter().take(10) {
+        unit_m.step(x, &[*y], *d, 1.0);
+        scaled_m.step(x, &[*y], *d, 1e-6);
+    }
+    let unit_state = unit_m.state();
+    let scaled_state = scaled_m.state();
+    let unit_bytes = rmp_serde::to_vec_named(&unit_state).unwrap();
+    let scaled_bytes = rmp_serde::to_vec_named(&scaled_state).unwrap();
+    assert!(
+        !unit_bytes.windows(8).any(|w| w == b"own_size"),
+        "unit-weight state should omit own_size"
+    );
+    assert!(
+        scaled_bytes.windows(8).any(|w| w == b"own_size"),
+        "scaled-weight state must serialize own_size"
+    );
+    let restored_unit = Hmm::restore(&rmp_serde::from_slice(&unit_bytes).unwrap()).unwrap();
+    assert_eq!(restored_unit.sw().unwrap().own_size, 1.0);
+    let restored_scaled = Hmm::restore(&rmp_serde::from_slice(&scaled_bytes).unwrap()).unwrap();
+    assert!((restored_scaled.sw().unwrap().own_size - 1e-6).abs() < 1e-18);
 }

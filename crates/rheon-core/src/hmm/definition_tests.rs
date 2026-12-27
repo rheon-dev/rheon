@@ -86,7 +86,7 @@ fn the_published_byte_counts() {
     assert_eq!(Hmm::checked_chain_bytes(3, 4), Some(24 * 9 + 8 * 3 * 18));
     assert_eq!(Hmm::checked_chain_bytes(2, 3), Some(24 * 4 + 8 * 2 * 12));
     let own = 24 * 9 + 8 * 3;
-    let fixed = 2 * 3 * 2 + 2 * 3 + 1 + 1;
+    let fixed = 2 * 3 * 2 + 2 * 3 + 1 + 2;
     assert_eq!(
         Hmm::regression_bytes(3, 2, 1, false, false),
         own + 8 * fixed

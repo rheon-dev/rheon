@@ -147,7 +147,7 @@ impl SwitchingCfg {
             .checked_mul(2)?
             .checked_add(k.checked_mul(2)?)?
             .checked_add(order as u64)?
-            .checked_add(1)?;
+            .checked_add(2)?;
         if learn {
             n = n.checked_add(k.checked_mul(k)?.checked_mul(d)?)?;
         }
@@ -290,6 +290,14 @@ struct Solve {
     rss: Vec<f64>,
 }
 
+fn default_unit_size() -> f64 {
+    1.0
+}
+
+fn is_unit_size(v: &f64) -> bool {
+    *v == 1.0
+}
+
 /// The regression's state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Switching {
@@ -313,6 +321,11 @@ pub struct Switching {
     /// `y₀`, the shift of the statistics' target under an intercept: the
     /// first learned target. `None` before it, and without an intercept.
     pub(super) y0: Option<f64>,
+    /// The stream's decayed mean row weight ([`crate::own_size`]), scaling
+    /// `precision_prior`, `prior_rows`, and `transition_prior` so scaling all
+    /// weights by a positive constant leaves every fit and prediction invariant.
+    #[serde(default = "default_unit_size", skip_serializing_if = "is_unit_size")]
+    pub(super) own_size: f64,
     #[serde(skip)]
     pub(super) work: SwWork,
 }
@@ -354,6 +367,7 @@ impl Switching {
             },
             lags: Vec::new(),
             y0: None,
+            own_size: 1.0,
             work: SwWork::default(),
         }
     }
@@ -377,6 +391,7 @@ impl Switching {
             && self.rho_e.iter().chain(&self.rho_t).all(|v| v.is_finite())
             && self.rho_t.iter().all(|v| *v >= 0.0)
             && self.y0.is_none_or(f64::is_finite)
+            && pos(&self.own_size)
     }
 
     /// The row's regressors into `z`: `false` where a lag is not in hand.
@@ -695,12 +710,13 @@ impl Hmm {
         }
         let (k, m) = (self.cfg.k, sc.n_regressors(self.cfg.n_features));
         Self::sw_expected(sw, &self.p, k, lam, &mut work.stats);
+        let unit = sw.own_size;
         let ms = MStep {
             cfg: sc,
             k,
             m,
-            ridge: self.cfg.precision_prior,
-            p0: self.sw_p0(),
+            ridge: self.cfg.precision_prior * unit,
+            p0: self.sw_p0() * unit,
             centre: &sw.centre,
             psi: &sw.psi,
             var_in: &sw.var,
@@ -928,6 +944,9 @@ impl Hmm {
                 sm.discard_row();
             }
             if let (true, Some(yv)) = (has_z, y) {
+                let held: f64 = self.buffer.iter().map(|(_, w)| *w).sum();
+                let sw = self.sw_mut().expect("switching");
+                sw.own_size = crate::own_size::after(sw.own_size, held, weight);
                 let mut row = sw_work.z.clone();
                 row.push(yv);
                 if self.cfg.tvtp.is_some() {
@@ -972,6 +991,12 @@ impl Hmm {
             return;
         };
         if learn {
+            if y.is_some() {
+                let dl = SwitchingCfg::stat_len(self.n_regressors().expect("switching"));
+                let held: f64 = sw_work.stats.chunks_exact(dl).map(|s| s[dl - 1]).sum();
+                let sw = self.sw_mut().expect("switching");
+                sw.own_size = crate::own_size::after(sw.own_size, held, weight);
+            }
             self.sw_update(y, weight, work, &mut sw_work);
         }
         let emitted_ok = self.smoothed_read(&out.pred);
@@ -1205,8 +1230,9 @@ impl Hmm {
         let sc = self.cfg.switching().expect("switching").clone();
         let m = sc.n_regressors(self.cfg.n_features);
         let dl = SwitchingCfg::stat_len(m);
-        let ridge = self.cfg.precision_prior;
-        let p0 = self.sw_p0();
+        let unit = self.sw().expect("switching").own_size;
+        let ridge = self.cfg.precision_prior * unit;
+        let p0 = self.sw_p0() * unit;
         let rows_owned: Vec<(Vec<f64>, f64, Option<f64>, f64)> = self
             .sw_held(m)
             .iter()

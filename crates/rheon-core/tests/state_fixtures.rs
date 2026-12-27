@@ -1693,6 +1693,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 own_size_788::check(&case, &mut m, f, current, &what);
                 continue;
             }
+            if leaf_linear_own_size::kept(schema, f.name) {
+                leaf_linear_own_size::check(&case, &mut m, f, current, &what);
+                continue;
+            }
             if glm_own_size::kept(schema, f.name) {
                 glm_own_size::check(&case, &mut m, f, schema, &what);
                 continue;
@@ -2751,6 +2755,8 @@ mod hst_reference_weight;
 mod kish;
 #[path = "state_fixtures_parts/lasso_optimum.rs"]
 mod lasso_optimum;
+#[path = "state_fixtures_parts/leaf_linear_own_size.rs"]
+mod leaf_linear_own_size;
 #[path = "state_fixtures_parts/multinomial.rs"]
 mod multinomial;
 #[path = "state_fixtures_parts/naive_bayes.rs"]
