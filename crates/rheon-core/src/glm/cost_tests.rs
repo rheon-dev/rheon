@@ -237,4 +237,32 @@ fn max_se_inf_without_emit_se_eta_skips_gate_solves_and_dispersion() {
         }
         assert!(Glm::restore(&bad).is_err(), "{family:?}: corrupt legacy");
     }
+
+    // Families without estimated dispersion (e.g. Poisson) and un-gated Gamma
+    // states must still reject non-empty saved dispersion buffers.
+    for mut bad_cfg in [
+        GlmCfg {
+            standardize: Some(true),
+            max_se: f64::INFINITY,
+            ..cfg_of(GlmFamily::Poisson, 2, 0)
+        },
+        GlmCfg {
+            standardize: Some(false),
+            max_se: f64::INFINITY,
+            ..cfg_of(GlmFamily::Gamma, 2, 0)
+        },
+    ] {
+        bad_cfg.emit_se_eta = false;
+        let m = Glm::new(bad_cfg.clone()).unwrap();
+        let mut st = m.state();
+        if let crate::ModelState::Glm(ref mut g) = st.model {
+            g.dispersion = vec![0.0; DISPERSION_SUMS];
+        }
+        assert!(
+            Glm::restore(&st).is_err(),
+            "{:?} standardize={:?}: unexpected dispersion must be refused",
+            bad_cfg.family,
+            bad_cfg.standardize
+        );
+    }
 }

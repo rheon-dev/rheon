@@ -4803,6 +4803,7 @@ impl crate::OnlineModel for EwCovModel {
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
         if let Some(win) = self.win.as_mut() {
             win.snaps.set_budget(budget);
+            self.mahal_factor.clear();
         }
     }
 

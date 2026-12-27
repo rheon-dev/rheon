@@ -79,7 +79,7 @@ fn rows_on_the_level_served_keep_the_rows_and_rows_over_it_let_them_go() {
 fn the_residuals_of_the_rows_held_are_kept() {
     let (mut m, fed) = learned(100_000, 120);
     m.scratch.residuals.clear();
-    m.hold_residuals(&[], true);
+    m.hold_residuals();
     let b = m.beta.as_ref().expect("a fit")[0].clone();
     let rows = m.refit[0].rows(2);
     let held = m.scratch.residuals[0].of(&rows, &b).expect("kept");

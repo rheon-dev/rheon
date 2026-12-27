@@ -1411,16 +1411,10 @@ impl Lasso {
                     // with no window, where every row is still in the fit, it
                     // starts from its own, and under one from 0, by way of
                     // the penalties 0 is near the solution at ([`walk`]).
-                    let own = if li == 0 && self.cfg.window.is_none() {
-                        true
-                    } else if self.beta.is_none() && (li > 0 || self.cfg.l1_ratio == 0.0) {
-                        false
-                    } else {
-                        let n_def = *one_solution
-                            .get_or_insert_with(|| one_solution_count(&c, k, &self.cfg));
-                        li < n_def
-                    };
-                    if let Some(prev) = self.beta.as_ref().filter(|_| own) {
+                    let own = li == 0 && self.cfg.window.is_none();
+                    if let Some(prev) = self.beta.as_ref()
+                        && (own || definite_at(&mut one_solution, li, &c, k, &self.cfg))
+                    {
                         for i in 0..k {
                             // In the new scale, where that is a number: a
                             // coefficient fitted at a spread of `1e-130` and
@@ -1438,37 +1432,37 @@ impl Lasso {
                     }
                     // With no l1 part, none where every slope vanishes.
                     if li == 0 && !own && self.cfg.l1_ratio > 0.0 {
-                        let mut way = std::mem::take(&mut support.walk);
-                        let vanishes = d[jj].iter().fold(0.0f64, |m, &v| {
-                            m.max(if self.cfg.positive { v } else { v.abs() })
-                        });
-                        walk::points(l1, vanishes, limit, &mut way);
-                        for &l1 in way.iter().rev() {
-                            let l2 = l2_of(l1 / self.cfg.l1_ratio);
-                            #[cfg(test)]
-                            switches::walked(l1, l2);
-                            descend_inner(
-                                &c,
-                                k,
-                                &d[jj],
-                                &s,
-                                (l1, l2),
-                                self.cfg.positive,
-                                &mut b,
-                                self.cfg.max_iter,
-                                limit,
-                                Definiteness::Known(false),
-                                support,
-                            );
+                        let walk_needed = !definite_at(&mut one_solution, li, &c, k, &self.cfg);
+                        if walk_needed {
+                            let mut way = std::mem::take(&mut support.walk);
+                            let vanishes = d[jj].iter().fold(0.0f64, |m, &v| {
+                                m.max(if self.cfg.positive { v } else { v.abs() })
+                            });
+                            walk::points(l1, vanishes, limit, &mut way);
+                            for &l1 in way.iter().rev() {
+                                let l2 = l2_of(l1 / self.cfg.l1_ratio);
+                                #[cfg(test)]
+                                switches::walked(l1, l2);
+                                descend_inner(
+                                    &c,
+                                    k,
+                                    &d[jj],
+                                    &s,
+                                    (l1, l2),
+                                    self.cfg.positive,
+                                    &mut b,
+                                    self.cfg.max_iter,
+                                    limit,
+                                    Definiteness::Known(false),
+                                    support,
+                                );
+                            }
+                            support.walk = way;
                         }
-                        support.walk = way;
                     }
                     let known = one_solution;
-                    let mut check_definite = || {
-                        let n_def = *one_solution
-                            .get_or_insert_with(|| one_solution_count(&c, k, &self.cfg));
-                        li < n_def
-                    };
+                    let mut check_definite =
+                        || definite_at(&mut one_solution, li, &c, k, &self.cfg);
                     let definiteness = match known {
                         Some(n_def) => Definiteness::Known(li < n_def),
                         None => Definiteness::Lazy(&mut check_definite),
@@ -1569,6 +1563,18 @@ impl Lasso {
 /// rather than per path point cost `lasso` 16% more instructions a row at
 /// four features on arm64. `c` is its own transpose to the bit, as
 /// `standardized` makes it.
+/// Whether path index `li` has a unique solution, computing and caching
+/// [`one_solution_count`] lazily on first demand.
+fn definite_at(
+    one_solution: &mut Option<usize>,
+    li: usize,
+    c: &[f64],
+    k: usize,
+    cfg: &LassoCfg,
+) -> bool {
+    li < *one_solution.get_or_insert_with(|| one_solution_count(c, k, cfg))
+}
+
 /// How many of the path's first penalties have a unique solution (`C + l2 I`
 /// definite). The path decreases, and `l2` with it, so those that do come
 /// first: the least `l2` is tried, then each distinct larger `l2`.

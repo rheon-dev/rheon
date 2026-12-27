@@ -744,3 +744,51 @@ fn load_predict_mahal_loglik_caches_factor_and_clears_on_update_and_trim() {
         }
     }
 }
+
+/// Thinning a window's snapshot ring via `set_window_budget` can drop the
+/// oldest boundary snapshot (`ring[0]`), moving the active window's covariance:
+/// `mahal_factor` must clear so subsequent `predict()` matches a fresh clone
+/// to the bit rather than reusing the pre-thinning factor.
+#[test]
+fn set_window_budget_thin_clears_mahal_factor() {
+    let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+    let data = rows(5, 30);
+    let probe = &data[25].0;
+    let mut c = cfg(vec![EwCovStat::Mahal, EwCovStat::Loglik], None);
+    c.n_features = 5;
+    c.decay = Decay::Halflife(30.0);
+    c.window = Some(20.0);
+    c.window_every = Some(1.0);
+    let mut m = EwCovModel::new(c).unwrap();
+    // Feed 24 rows so the snapshot ring holds an even number of snapshots
+    // (making `keep_alternate` drop `ring[0]` and move the active boundary).
+    for (i, (x, w)) in data[..24].iter().enumerate() {
+        m.stamp_next(crate::Stamp::from((i + 1) as f64));
+        m.step(x, &[], if i == 0 { 0.0 } else { 1.0 }, *w);
+    }
+    let before = m.predict(probe, 1.0);
+    assert!(m.mahal_factor.is_populated());
+
+    let mut fresh = m.clone();
+    assert!(!fresh.mahal_factor.is_populated());
+    let thin = Some(crate::WindowBudget::Thin(1e-6));
+    m.set_window_budget(thin);
+    fresh.set_window_budget(thin);
+    assert!(
+        !m.mahal_factor.is_populated(),
+        "set_window_budget must clear mahal_factor"
+    );
+
+    let after = m.predict(probe, 1.0);
+    let want = fresh.predict(probe, 1.0);
+    assert_ne!(
+        bits(&after.pred),
+        bits(&before.pred),
+        "thinning should move the active window boundary"
+    );
+    assert_eq!(
+        bits(&after.pred),
+        bits(&want.pred),
+        "predict after thinning must match a fresh clone to the bit"
+    );
+}

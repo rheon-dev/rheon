@@ -1519,8 +1519,15 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
-/// Cached Cholesky factor `(L, was_held)` for one target on `&self` reads.
-type CachedFactor = Option<(Vec<f64>, bool)>;
+/// Cached Cholesky factor `(L, pen, was_held)` for one target on `&self` reads.
+type CachedFactor = Option<(Vec<f64>, Vec<f64>, bool)>;
+
+/// Borrowed Cholesky factor returned by [`Glm::cached_factor_ref`].
+struct FactorRef<'a> {
+    l: &'a [f64],
+    pen: Option<&'a [f64]>,
+    held: bool,
+}
 
 /// The scratch a row writes: not state.
 #[derive(Debug, Clone, Default)]
@@ -2625,9 +2632,13 @@ impl Glm {
     /// reads, reusing `work.l_cache[j]` when warm and populating
     /// `work.read_factors[j]` at most once after `restore()` or non-teaching
     /// steps.
-    fn cached_factor_ref(&self, j: usize) -> Option<(&[f64], bool)> {
+    fn cached_factor_ref(&self, j: usize) -> Option<FactorRef<'_>> {
         if self.work.l_valid.get(j).copied().unwrap_or(false) {
-            return Some((self.work.l_cache[j].as_slice(), self.work.l_held[j]));
+            return Some(FactorRef {
+                l: self.work.l_cache[j].as_slice(),
+                pen: None,
+                held: self.work.l_held[j],
+            });
         }
         let k = self.cfg.k_total();
         let nf = self.cfg.n_features;
@@ -2648,10 +2659,15 @@ impl Glm {
                 );
                 let held = if self.cfg.fit_intercept { ridge } else { 0.0 };
                 let mut l = Vec::new();
-                factor_held(&self.gram[j], &mut pen, held, k, &mut l).map(|was_held| (l, was_held))
+                factor_held(&self.gram[j], &mut pen, held, k, &mut l)
+                    .map(|was_held| (l, pen, was_held))
             })
             .as_ref()
-            .map(|(l, was_held)| (l.as_slice(), *was_held))
+            .map(|(l, pen, held)| FactorRef {
+                l: l.as_slice(),
+                pen: Some(pen.as_slice()),
+                held: *held,
+            })
     }
 
     /// [`Self::row_quad_and_rho_mut_raw`] with `s²` read at the weights over
@@ -2758,20 +2774,22 @@ impl Glm {
             let rho = self.decay_share_held(j, h);
             return read_of(&h.factor, q, rho, &b.u, &h.pen, skip, &mut b.a);
         }
-        let (l, _) = self.cached_factor_ref(j)?;
-        let q = quad_from_factor(l, &b.x, &mut b.u)?;
-        let rho = self.decay_share_now(j);
-        if rho >= 1.0 {
-            return Some((q, q));
-        }
-        let ridge = self.ridge_now(j);
-        penalties_into(
-            &self.cfg,
-            ridge,
-            &self.x_square[j * nf..(j + 1) * nf],
-            &mut b.pen,
-        );
-        read_of(l, q, rho, &b.u, &b.pen, skip, &mut b.a)
+        let fac = self.cached_factor_ref(j)?;
+        let q = quad_from_factor(fac.l, &b.x, &mut b.u)?;
+        let pen = match fac.pen {
+            Some(p) => p,
+            None => {
+                let ridge = self.ridge_now(j);
+                penalties_into(
+                    &self.cfg,
+                    ridge,
+                    &self.x_square[j * nf..(j + 1) * nf],
+                    &mut b.pen,
+                );
+                b.pen.as_slice()
+            }
+        };
+        read_of(fac.l, q, self.decay_share_now(j), &b.u, pen, skip, &mut b.a)
     }
 
     /// Whether target `j`'s dispersion is estimated for its gate: the
@@ -2786,9 +2804,7 @@ impl Glm {
     /// zero-fraction dispersion bound (GLF-03).
     #[inline]
     fn tracks_tweedie_zeros(&self) -> bool {
-        self.tracks_dispersion()
-            && self.cfg.family == GlmFamily::Tweedie
-            && self.cfg.var_power < 2.0
+        self.cfg.uses_gate() && self.cfg.family == GlmFamily::Tweedie && self.cfg.var_power < 2.0
     }
 
     /// Target `j`'s dispersion estimate and its count, `(φ̃, ν)`: `φ̃` the
@@ -4620,17 +4636,23 @@ impl OnlineModel for Glm {
                 {
                     (h.factor.as_slice(), h.pen[0], h.pen.as_slice())
                 } else {
-                    penalties_into(
-                        &self.cfg,
-                        ridge,
-                        &self.x_square[j * nf..(j + 1) * nf],
-                        &mut b.pen,
-                    );
-                    let Some((l, was_held)) = self.cached_factor_ref(j) else {
+                    let Some(fac) = self.cached_factor_ref(j) else {
                         continue;
                     };
-                    let p0 = if was_held { held } else { b.pen[0] };
-                    (l, p0, b.pen.as_slice())
+                    let pen = match fac.pen {
+                        Some(p) => p,
+                        None => {
+                            penalties_into(
+                                &self.cfg,
+                                ridge,
+                                &self.x_square[j * nf..(j + 1) * nf],
+                                &mut b.pen,
+                            );
+                            b.pen.as_slice()
+                        }
+                    };
+                    let p0 = if fac.held { held } else { pen[0] };
+                    (fac.l, p0, pen)
                 };
                 let mut shrink = 0.0;
                 let mut ok = true;
@@ -5234,21 +5256,16 @@ impl OnlineModel for Glm {
                 let tracked = m.tracks_dispersion();
                 let legacy_dispersion = m.cfg.uses_gate()
                     && matches!(m.cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie);
-                let legacy_tweedie_pos = legacy_dispersion
-                    && m.cfg.family == GlmFamily::Tweedie
-                    && m.cfg.var_power < 2.0;
                 if tracked && m.dispersion.is_empty() {
                     m.dispersion = vec![0.0; DISPERSION_SUMS * n];
                 }
                 let width = m.cfg.buffer_width();
-                let shaped = (m.dispersion.len()
-                    == if tracked { DISPERSION_SUMS * n } else { 0 }
-                    || (!tracked && legacy_dispersion && m.dispersion.len() == DISPERSION_SUMS * n))
+                let shaped = (m.dispersion.is_empty()
+                    || (legacy_dispersion && m.dispersion.len() == DISPERSION_SUMS * n))
                     && (m.obs_events.is_empty()
                         || (m.cfg.counts_events() && m.obs_events.len() == n))
                     && (m.tweedie_pos.is_empty()
-                        || ((m.tracks_tweedie_zeros() || legacy_tweedie_pos)
-                            && m.tweedie_pos.len() == 2 * n))
+                        || (m.tracks_tweedie_zeros() && m.tweedie_pos.len() == 2 * n))
                     && m.risk_sums_shaped()
                     && m.w_target.len() == n
                     && m.w_target_d2.len() == n

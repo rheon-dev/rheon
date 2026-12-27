@@ -2431,22 +2431,15 @@ impl Robust {
     /// be served: a solve is due every few rows, and between two only the last
     /// row's is new.
     #[inline(never)]
-    fn hold_residuals(&mut self, pred: &[f64], may_read_own: bool) {
+    fn hold_residuals(&mut self) {
         let mut kept = std::mem::take(&mut self.scratch.residuals);
         kept.resize_with(self.level.len(), Default::default);
-        let (k, intercept, nc) = (
-            self.cfg.k_total(),
-            self.cfg.fit_intercept,
-            self.cfg.n_sets(),
-        );
         for (j, kept) in kept.iter_mut().enumerate() {
             if self.level_reads_rows(j)
-                && (may_read_own || pred[j * nc..(j + 1) * nc].iter().any(|p| p.is_finite()))
-                && Self::leans(self.counts(j, 1.0).1, k, intercept)
                 && let (Some(b), Some(held)) = (&self.beta, self.refit.get(j))
             {
                 let rows = held.rows(self.cfg.n_features);
-                kept.update(&rows, &b[j], intercept);
+                kept.update(&rows, &b[j], self.cfg.fit_intercept);
             }
         }
         self.scratch.residuals = kept;
@@ -4834,8 +4827,7 @@ impl OnlineModel for Robust {
         if matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
             std::mem::swap(&mut servings, &mut self.serving);
             if (0..self.level.len()).any(|j| self.level_reads_rows(j)) {
-                let may_read_own = !self.cfg.min_weight_holds_learning && any_withheld;
-                self.hold_residuals(&out.pred, may_read_own);
+                self.hold_residuals();
             }
             self.servings(&out.pred, &mut servings.0, false);
         }
