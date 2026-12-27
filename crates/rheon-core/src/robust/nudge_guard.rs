@@ -34,7 +34,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::quantile_band::Drawn;
-use super::{Robust, RobustLoss, SolveScratch, Solved};
+use super::{Robust, RobustLoss, SolveScratch};
 use crate::model::StateError;
 use crate::special::{ndtri, norm_cdf};
 

@@ -144,7 +144,14 @@ fn default_off_is_bit_identical_in_predictions_and_state() {
             assert_eq!(pa.to_bits(), pb.to_bits());
         }
     }
-    assert_eq!(base.state().to_bytes(), off.state().to_bytes());
+    assert_eq!(
+        rmp_serde::to_vec_named(&base.state()).unwrap(),
+        rmp_serde::to_vec_named(&off.state()).unwrap()
+    );
+    assert_eq!(
+        rmp_serde::to_vec(&base.state()).unwrap(),
+        rmp_serde::to_vec(&off.state()).unwrap()
+    );
 }
 
 #[test]
@@ -340,12 +347,24 @@ fn zero_weight_rows_and_through_origin_and_state_roundtrip() {
                 assert_eq!(a.to_bits(), b.to_bits());
             }
             if i == 250 {
-                // Mid-stream save/restore must continue bit-identically.
-                let bytes = m1.state().to_bytes().unwrap();
-                let restored = Robust::restore(&State::from_bytes(&bytes).unwrap()).unwrap();
-                assert_eq!(restored, m1);
-                assert_eq!(restored.state().to_bytes().unwrap(), bytes);
-                m1 = restored;
+                // Mid-stream save/restore must continue bit-identically across
+                // named msgpack, compact msgpack, and JSON.
+                let st = m1.state();
+                let named_bytes = rmp_serde::to_vec_named(&st).unwrap();
+                let compact_bytes = rmp_serde::to_vec(&st).unwrap();
+                let json_str = serde_json::to_string(&st).unwrap();
+                let named_st: State = rmp_serde::from_slice(&named_bytes).unwrap();
+                let compact_st: State = rmp_serde::from_slice(&compact_bytes).unwrap();
+                let json_st: State = serde_json::from_str(&json_str).unwrap();
+                for back in [named_st, compact_st, json_st] {
+                    let restored = Robust::restore(&back).unwrap();
+                    assert_eq!(restored, m1);
+                    assert_eq!(
+                        rmp_serde::to_vec_named(&restored.state()).unwrap(),
+                        named_bytes
+                    );
+                }
+                m1 = Robust::restore(&rmp_serde::from_slice(&named_bytes).unwrap()).unwrap();
             }
         }
     }
