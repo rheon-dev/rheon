@@ -1550,19 +1550,6 @@ impl Lasso {
     }
 }
 
-/// Coordinate descent at one point of the path: sweeps of [`cd_sweep`]
-/// below [`split::SPLIT_MIN_K`] features, of [`split::cd_sweep_split`] from
-/// it, until the largest move settles below `limit` (`gramfit::settled`)
-/// or `max_iter` sweeps have run; whether it settled. Out of line, so the
-/// sweep compiles on its own rather than inside the solve: there its run
-/// over a row lost its fusion and kept its bounds checks when the solve's
-/// body moved (2.5% more instructions in `lasso_k20` on x86, task 374).
-/// Below the floor nothing but the one comparison is added to the chained
-/// descent: no pass over `c` (task 479: the prototype's check of `c` at
-/// every width cost 2.5% to 4% a row at 20 features on x86). A call per sweep
-/// rather than per path point cost `lasso` 16% more instructions a row at
-/// four features on arm64. `c` is its own transpose to the bit, as
-/// `standardized` makes it.
 /// Whether path index `li` has a unique solution, computing and caching
 /// [`one_solution_count`] lazily on first demand.
 fn definite_at(
@@ -1630,6 +1617,19 @@ fn descend(
     )
 }
 
+/// Coordinate descent at one point of the path: sweeps of [`cd_sweep`]
+/// below [`split::SPLIT_MIN_K`] features, of [`split::cd_sweep_split`] from
+/// it, until the largest move settles below `limit` (`gramfit::settled`)
+/// or `max_iter` sweeps have run; whether it settled. Out of line, so the
+/// sweep compiles on its own rather than inside the solve: there its run
+/// over a row lost its fusion and kept its bounds checks when the solve's
+/// body moved (2.5% more instructions in `lasso_k20` on x86, task 374).
+/// Below the floor nothing but the one comparison is added to the chained
+/// descent: no pass over `c` (task 479: the prototype's check of `c` at
+/// every width cost 2.5% to 4% a row at 20 features on x86). A call per sweep
+/// rather than per path point cost `lasso` 16% more instructions a row at
+/// four features on arm64. `c` is its own transpose to the bit, as
+/// `standardized` makes it.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 fn descend_inner(

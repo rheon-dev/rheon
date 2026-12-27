@@ -83,3 +83,23 @@ fn the_constants_logarithms_are_taken_only_past_1e200() {
         );
     }
 }
+
+/// The scale matrix `(n M + h P)(1 + 1/n) / ν` is unbiased for a class like the
+/// pool, at any rows and features: its rows hold `(n − 1) Σ` of scatter on
+/// average, so `n − 1 + h` is `ν`. A class of one row has `h` degrees, and `h`
+/// is the least whole number that gives it a finite variance at one feature
+/// and one more a feature. A size rounded under its one row has that row's.
+#[test]
+fn a_class_like_the_pool_has_an_unbiased_scale_at_any_size() {
+    for d in [1, 2, 3, 12, 50] {
+        for n in [1.0, 1.5, 2.0, 7.0, 400.0] {
+            assert_eq!(dof(n, 1.0, d), n - 1.0 + prior_rows(d), "d={d} n={n}");
+        }
+        let one_row = prior_rows(d);
+        assert_eq!(dof(1.0 - 1e-9, 1.0, d), one_row, "d={d}");
+        assert!(dof(1.0 + 1e-9, 1.0, d) > one_row, "d={d}");
+        assert_eq!(one_row, prior_rows(1) + (d - 1) as f64, "d={d}");
+    }
+    let finite = |nu: f64| nu > 2.0;
+    assert!(finite(prior_rows(1)) && !finite(prior_rows(1) - 1.0));
+}

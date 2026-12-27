@@ -2927,22 +2927,6 @@ impl Robust {
         true
     }
 
-    /// What a row does to one target's accumulators (the module docs).
-    ///
-    /// Huber reweights it: an ordinary least-squares row at `min(1, delta*s/|r|)`,
-    /// a weight bounded by 1, and at weight 1 while the target has no scale
-    /// to draw the cut in (task 177). The quantile loss linearises it
-    /// instead, inside the band or outside it, and the two arms are
-    /// [`RowUpdate`]'s; while the target has no scale to draw the band in,
-    /// it takes a least-squares row, as in its warm-up.
-    ///
-    /// `pred` is the prediction the row was scored with, so both stay
-    /// out-of-sample, and `scale` is the residual scale, `None` until one
-    /// exists ([`Self::residual_scale`]).
-    /// `band` is the band the quantile loss draws the row in
-    /// ([`Self::row_band`]): with none the quantile fit takes an ordinary
-    /// least-squares row. That is the warm-up, and it is what rebuilds the
-    /// fit after a gap or a reset has aged the weight away (the module docs).
     #[inline]
     pub(super) fn huber_row_weight(
         &self,
@@ -2972,6 +2956,22 @@ impl Robust {
         weight * w_rob
     }
 
+    /// What a row does to one target's accumulators (the module docs).
+    ///
+    /// Huber reweights it: an ordinary least-squares row at `min(1, delta*s/|r|)`,
+    /// a weight bounded by 1, and at weight 1 while the target has no scale
+    /// to draw the cut in (task 177). The quantile loss linearises it
+    /// instead, inside the band or outside it, and the two arms are
+    /// [`RowUpdate`]'s; while the target has no scale to draw the band in,
+    /// it takes a least-squares row, as in its warm-up.
+    ///
+    /// `pred` is the prediction the row was scored with, so both stay
+    /// out-of-sample, and `scale` is the residual scale, `None` until one
+    /// exists ([`Self::residual_scale`]).
+    /// `band` is the band the quantile loss draws the row in
+    /// ([`Self::row_band`]): with none the quantile fit takes an ordinary
+    /// least-squares row. That is the warm-up, and it is what rebuilds the
+    /// fit after a gap or a reset has aged the weight away (the module docs).
     fn row_update(
         &self,
         yj: f64,

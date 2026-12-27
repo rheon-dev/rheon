@@ -5417,7 +5417,7 @@ from = 5695758
 to = 5854231
 date = 2026-12-22
 reason = "PLAN 821's lookups in the row step huber shares with quantile (whether a target keeps a signed sketch, a band weight, a sum of squared weights): CI Linux x86-64 Callgrind at 750ed1d77 (run 51069525757) 5,854,231 against 5,768,596 at 703841b16 (run 50996631607), +1.48%, on a drift of +1.28% the earlier push already carried. On arm64 the block (macOS proc_pid_rusage) is 5,815,765, 5,891,773 and, with the band's arithmetic no longer run for huber, 5,881,509. Set at CI's count before that last cut, to be tightened to CI's next count"
-changelog = "`huber`'s row carries the lookups of `quantile`'s scale"
+changelog = "`huber` has a row step of its own, without `quantile`'s branches"
 
 [[raised]]
 key = "instructions.quantile"
@@ -5571,7 +5571,7 @@ from = 5854231
 to = 6017086
 date = 2026-12-26
 reason = "huber and quantile share Robust::step_row_into; PLAN 889 (level-serving checks, 847a5f63e), PLAN 1129 (still-feature match, 9a509879a), and PLAN 890 (late-row age, 6a3c7cc3c) add ~171 instructions/row across all three huber_k20 cases on x86-64 Callgrind (5,845,208 at 0ab74ae5b -> 6,017,086 at 447827b5f, CI run 51931174861, +2.78% over budget, +4.55% vs 2.2.0)"
-changelog = "`huber`'s shared row step carries `quantile`'s per-row checks"
+changelog = "`huber` has a row step of its own, without `quantile`'s branches"
 
 [[raised]]
 key = "instructions.huber_k20_sets"
@@ -5579,7 +5579,7 @@ from = 7420218
 to = 7684063
 date = 2026-12-26
 reason = "Shared Robust::step_row_into per-row checks from PLAN 889 (847a5f63e), PLAN 1129 (9a509879a), and PLAN 890 (6a3c7cc3c) (+171,464 from 0ab74ae5b's 7,512,599) on top of PLAN 821's +88,007 pre-wave drift above c4081233b's Dec 13 budget; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 7,684,063 (+3.56% over budget, +3.49% vs 2.2.0)"
-changelog = "`huber`'s shared row step carries `quantile`'s per-row checks"
+changelog = "`huber` has a row step of its own, without `quantile`'s branches"
 
 [[raised]]
 key = "instructions.huber_k20_sum"
@@ -5587,7 +5587,7 @@ from = 5858293
 to = 6089262
 date = 2026-12-26
 reason = "Shared Robust::step_row_into per-row checks from PLAN 889 (847a5f63e), PLAN 1129 (9a509879a), and PLAN 890 (6a3c7cc3c) (+170,998 from 0ab74ae5b's 5,918,264) on top of PLAN 821's +57,247 pre-wave drift above c4081233b's Dec 13 budget; CI Linux x86-64 Callgrind at 447827b5f (run 51931174861) measures 6,089,262 (+3.94% over budget, +3.89% vs 2.2.0)"
-changelog = "`huber`'s shared row step carries `quantile`'s per-row checks"
+changelog = "`huber` has a row step of its own, without `quantile`'s branches"
 
 [[raised]]
 key = "instructions.kalman_ekf_k5"

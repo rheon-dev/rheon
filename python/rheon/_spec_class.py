@@ -238,15 +238,15 @@ def ew_class(
         M_c     = C_c + omega_c * I                            (its diagonal under "diag")
         d_eff   = max(N - sum_c pi_c * N / k_c, 1)
         M_pool  = sum_c pi_c * ((N / d_eff) * C_c + omega_c * I)   ("full"/"diag" unbiased prior)
-        P       = (N * M_pool + (k + 1) * diag(M_pool)) / (N + k + 1)
+        P       = (N * M_pool + (k + 2) * diag(M_pool)) / (N + k + 2)
         M_tied  = sum_c pi_c * M_c
         P_tied  = (N * M_tied + (k + 2) * diag(M_tied)) / (N + k + 2)
         t_c     = mean_i C_c[i, i] / sum_c' pi_c' C_c'[i, i]
         tau_c   = exp(u) at the root of k_c * t_c * exp(-u) - (k_c - 1) - 3 * u
-        "full"  nu = k_c + k + 2,   S_c = (k_c * M_c + (k + 1) * tau_c * P) / nu * (1 + 1 / k_c)
+        "full"  nu = k_c + k + 1,   S_c = (k_c * M_c + (k + 2) * tau_c * P) / nu * (1 + 1 / k_c)
         "tied"  nu = max(N - sum_c pi_c * N / k_c, 0) + 3
                 S_c = (N + k + 2) * P_tied / nu * (1 + 1 / k_c)
-        "diag"  "full" at k = 1 (nu = k_c + 3, prior weight 2), one feature at a time
+        "diag"  "full" at k = 1 (nu = k_c + 2, prior weight 3), one feature at a time
         q_c     = (N * pi_c + 1 / C) / (N + 1)                             (or the fixed priors)
         l_c     = ln q_c + ln t_nu(x; mu_c, S_c)                           (multivariate Student t)
         p_c     = q_c if class c is not yet seen, else its part of the rest by exp(l_c)
@@ -333,10 +333,11 @@ def ew_class(
     running moments as exact, producing extreme log-loss penalties while a
     class has few rows. By default, ``ew_class`` scores each Gaussian class by
     its posterior predictive multivariate Student-t density under a conjugate
-    Normal-Inverse-Wishart prior (Murphy, 2007) with ``nu_0 = 2k + 2`` degrees
-    of freedom and scale ``(k + 1) * tau_c * P`` (prior covariance mean equal
-    to ``tau_c * P`` for every ``k >= 1``), where ``tau_c`` carries 3 prior rows
-    on its log. Its tails narrow toward a Gaussian as class
+    Normal-Inverse-Wishart prior (Murphy, 2007) with ``nu_0 = 2k + 1`` degrees
+    of freedom and scale matrix ``(k + 2) * tau_c * P``, where ``tau_c`` carries
+    3 prior rows on its log. For a class spread like the pool the scale matrix
+    ``S_c`` then averages the true covariance times ``1 + 1 / k_c`` at any number
+    of rows and features. Its tails narrow toward a Gaussian as class
     counts grow; while counts are small, the class with the fewest rows has the
     heaviest tails and attracts far outliers. Setting ``reg_param`` or
     ``var_smoothing`` switches to scikit-learn's plug-in Gaussian (faster when

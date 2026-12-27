@@ -319,3 +319,129 @@ fn a_fit_reports_its_wait_and_its_kish_size() {
     assert!(m.target_kish_into(&mut kish));
     assert_eq!(kish, [3.0]);
 }
+
+/// Counts of a rare event, a rate of about 0.05 a row on one feature: the
+/// first event comes after some rows, and a later one is a step past
+/// [`WAITING_CAP`].
+fn rare_counts(n: usize) -> Vec<(Vec<f64>, f64)> {
+    let mut data = stream_of(GlmFamily::Poisson, 2, n, 7);
+    for (i, row) in data.iter_mut().enumerate() {
+        row.1 = f64::from(u8::from(i % 20 == 12));
+    }
+    data
+}
+
+/// A row the fit withholds as `not_identified` has no reading at the noise
+/// gate, which would otherwise name it `above_max_error_inflation`: while the
+/// level waits, with rows already learned, and on the row after a cut step.
+/// The bare inflation of a waiting level stays infinite.
+#[test]
+fn a_row_the_fit_withholds_has_no_reading_at_the_noise_gate() {
+    let cfg = GlmCfg {
+        decay: Decay::Halflife(15.0),
+        max_se: f64::INFINITY,
+        ..cfg_of(GlmFamily::Poisson, 1, 500)
+    };
+    let mut m = Glm::new(cfg).unwrap();
+    let (mut gate, mut row) = (Vec::new(), Vec::new());
+    let (mut waited, mut cut, mut read) = (0, 0, 0);
+    for (i, (x, y)) in rare_counts(200).iter().enumerate() {
+        assert!(m.error_inflation_gate_into(x, 1.0, &mut gate, 2.0));
+        assert!(m.row_error_inflation_into(x, 1.0, &mut row));
+        if m.waits(0) {
+            assert!(gate[0].is_nan(), "row {i}, the level waits: {gate:?}");
+            assert_eq!(row, [f64::INFINITY], "row {i}, the level waits");
+            waited += usize::from(m.w_target[0] > 0.0);
+        } else if m.is_cut(0) {
+            assert!(gate[0].is_nan(), "row {i}, after a cut step: {gate:?}");
+            assert!(row[0].is_finite(), "row {i}: {row:?}");
+            cut += 1;
+        } else {
+            read += usize::from(gate[0].is_finite());
+        }
+        let out = m.step(x, &[Some(*y)], 1.0, 1.0);
+        assert_eq!(
+            gate[0].is_nan(),
+            out.withheld == crate::Reason::NotIdentified,
+            "row {i}: {gate:?}, {:?}",
+            out.withheld
+        );
+    }
+    assert!(waited > 3 && cut > 1 && read > 100, "{waited} {cut} {read}");
+}
+
+/// The average inflation of a target reads its own features' spreads, not
+/// those of the target before it: a second target seen only on rows of small
+/// features, which the ridge holds harder. It is the exact `√(1 + edf /
+/// n_kish)` for each target, and a reloaded model gives the same number.
+#[test]
+fn each_targets_average_inflation_reads_its_own_spreads() {
+    let mut m = Glm::new(GlmCfg {
+        n_targets: 2,
+        ridge: 5.0,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    })
+    .unwrap();
+    for (i, (x, y)) in stream_of(GlmFamily::Poisson, 3, 240, 19).iter().enumerate() {
+        let calm = i % 4 == 0;
+        let x: Vec<f64> = x.iter().map(|v| if calm { 0.2 * v } else { *v }).collect();
+        m.step(&x, &[Some(*y), calm.then_some(*y)], 1.0, 1.0);
+    }
+    assert!(!m.waits(0) && !m.waits(1));
+    let x = [0.1, -0.1];
+    m.step(&x, &[Some(1.0), Some(1.0)], 1.0, 1.0);
+    let (mut live, mut loaded) = (Vec::new(), Vec::new());
+    assert!(m.error_inflation_into(&mut live));
+    for (j, got) in live.iter().enumerate() {
+        let n_kish = m.w_target[j] * m.w_target[j] / m.w_target_d2[j];
+        let want = (1.0 + super::se_gate_tests::oracle_edf(&m, j) / n_kish).sqrt();
+        assert!(
+            (got / want - 1.0).abs() < 1e-12,
+            "target {j}: {got}, {want}"
+        );
+    }
+    let back = Glm::restore(&m.state()).unwrap();
+    assert!(back.error_inflation_into(&mut loaded));
+    assert_eq!(live, loaded);
+}
+
+/// A row refused at the state's cap is still told why it has no prediction. A
+/// Poisson fit whose cap holds twelve rows refuses the rest: those near the
+/// twelve are predicted, with no reason, and those far out, where the fit's
+/// error is past `max_se`, are null as `not_identified`.
+#[test]
+fn a_row_refused_at_the_cap_names_why_it_is_withheld() {
+    let mut m = Glm::new(GlmCfg {
+        refit_clock: Some(1e12),
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Poisson, 1, 0)
+    })
+    .unwrap();
+    // Room for twelve rows of `n_features + 2` numbers, and the stamp.
+    let stamp = std::mem::size_of::<Option<Stamp>>() as u64;
+    m.cfg.max_state_bytes = Some(stamp + 12 * 24);
+    let (mut served, mut withheld) = (0, 0);
+    for (i, (x, y)) in stream_of(GlmFamily::Poisson, 2, 60, 11).iter().enumerate() {
+        let x = [if i % 3 == 0 && i >= 12 {
+            8.0 * x[0]
+        } else {
+            x[0]
+        }];
+        m.stamp_next(Stamp::Ns(i as i128 * 1_000_000_000));
+        let out = m.step(&x, &[Some(*y)], 1.0, 1.0);
+        assert_eq!(m.state_over_cap().is_some(), i >= 12, "row {i}");
+        if i < 12 {
+            continue;
+        }
+        assert!(!m.level_waits(), "the level has its rows");
+        if out.pred[0].is_nan() {
+            assert_eq!(out.withheld, crate::Reason::NotIdentified, "row {i}");
+            withheld += 1;
+        } else {
+            assert_eq!(out.withheld, crate::Reason::None, "row {i}");
+            served += 1;
+        }
+    }
+    assert!(served > 20 && withheld > 5, "{served} {withheld}");
+}

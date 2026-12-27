@@ -551,8 +551,14 @@ def test_default_left_limit_is_zero_and_absent_beside_another():
     ("kw", "words"),
     [
         ({"left": 1.0, "right": 1.0}, "left must be below right"),
-        ({"left": 0.0, "left_column": "lo"}, "left_column"),
-        ({"right": 1.0, "right_column": "hi"}, "right_column"),
+        (
+            {"left": 0.0, "left_column": "lo"},
+            "left and left_column are both given.* Drop one: left .* or left_column",
+        ),
+        (
+            {"right": 1.0, "right_column": "hi"},
+            "right and right_column are both given.* Drop one: right .* or right_column",
+        ),
         ({"left": float("inf")}, "left"),
     ],
 )

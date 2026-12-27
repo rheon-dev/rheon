@@ -166,11 +166,7 @@ fn definition(rows: &[Row], (x, d): (&[f64], f64), cfg: &EwClassCfg) -> Option<V
     };
     let diagonal = cfg.covariance == Covariance::Diagonal;
     let dim = if diagonal { 1 } else { k };
-    let h = if tied {
-        k as f64 + 2.0
-    } else {
-        dim as f64 + 1.0
-    };
+    let h = dim as f64 + 2.0;
     let pooled = |i: usize, j: usize| match i == j {
         true => whole(i, i),
         false => whole(i, j) * n_all / (n_all + h),
@@ -200,7 +196,7 @@ fn definition(rows: &[Row], (x, d): (&[f64], f64), cfg: &EwClassCfg) -> Option<V
             let nu = if tied {
                 (n_all - means + 3.0).max(3.0)
             } else {
-                (nc + dim as f64 + 2.0).max(dim as f64 + 3.0)
+                (nc + dim as f64 + 1.0).max(dim as f64 + 2.0)
             };
             let size = size(c);
             let entry = |i: usize, j: usize| {
@@ -559,12 +555,12 @@ fn the_diagonal_density_is_the_features_own_in_any_units() {
     }
 }
 
-/// With `ν₀ = 2p + 2` and `Ψ₀ = (p + 1) τ_c P`, the prior covariance mean is
-/// `τ_c P` identically for all `p ≥ 1`: at `p = 50` on two identical
-/// `N(0, I_p)` classes (`n₀ = 5, n₁ = 500`, equal priors), a small class no
-/// longer suffers the `-22` nat `O(p)` variance-inflation penalty.
+/// Degrees of freedom that grow with the features keep a class of few rows as
+/// wide as the pool: at `p = 50` on two identical `N(0, I_p)` classes
+/// (`n₀ = 5, n₁ = 500`, equal priors) the small one is not some 15 to 22 nats
+/// behind, as it is at the `n + 2` degrees of a prior of `ν₀ = p + 2`.
 #[test]
-fn full_niw_prior_has_no_dimension_inflation_at_p50() {
+fn a_young_class_is_not_scored_wider_for_its_features_at_p50() {
     let p = 50;
     let cfg = EwClassCfg {
         n_features: p,
@@ -583,7 +579,7 @@ fn full_niw_prior_has_no_dimension_inflation_at_p50() {
         ..Default::default()
     };
     // 1. Exact population moments (`M₀ = M₁ = I_50`, `n₀ = 5`, `n₁ = 500`):
-    // log density difference at origin stays within ~1 nat (was -22.02 nats).
+    // log density difference at origin stays within 1 nat (-22.02 at `n + 2` degrees).
     let mut exact = EwClass::with_opts(cfg.clone(), opts.clone()).unwrap();
     let zero = vec![0.0; p];
     let mut eye = vec![0.0; p * p];
@@ -602,8 +598,8 @@ fn full_niw_prior_has_no_dimension_inflation_at_p50() {
     );
 
     // 2. Real `N(0, I_50)` samples (`n₀ = 5`, `n₁ = 500`): mean log-odds stays
-    // near the exact known-Σ Bayes mean-uncertainty penalty (~-4.51 nats), not
-    // the old ~-15 nats.
+    // near the exact known-Σ Bayes mean-uncertainty penalty (~-4.51 nats),
+    // where `n + 2` degrees give ~-15.
     let mut s = 12345u64;
     let mut std_norm = || {
         let u = 1.0 - lcg(&mut s);
@@ -633,7 +629,7 @@ fn full_niw_prior_has_no_dimension_inflation_at_p50() {
     );
 }
 
-/// At `k = 1`, `"full"` (`ν₀ = 2k + 2 = 4, h = 2`) and `"diag"` (`ν₀ = 4, h = 2`)
+/// At `k = 1`, `"full"` (`ν₀ = 2k + 1 = 3, h = 3`) and `"diag"` (`ν₀ = 3, h = 3`)
 /// agree identically on every row.
 #[test]
 fn full_and_diag_agree_identically_at_k_one() {
