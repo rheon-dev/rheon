@@ -737,6 +737,27 @@ fn weight_scale_invariance_holds_across_seeding_online_learning_and_restore() {
         };
 
         let (base_m, base_preds) = run(1.0, None);
+        // Verify `own_size` matches the exact decayed mean weight over rows
+        // with a finite target and populated lag (`order = 1`).
+        let decay = crate::Decay::Halflife(20.0);
+        let (mut num, mut den) = (0.0, 0.0);
+        let mut prev_ok = false;
+        for (_, y, d, w) in &rows {
+            let lam = decay.factor(*d);
+            num *= lam;
+            den *= lam;
+            if prev_ok && y.is_some() {
+                num += *w;
+                den += 1.0;
+            }
+            prev_ok = y.is_some();
+        }
+        let want_own = num / den;
+        let got_own = base_m.sw().unwrap().own_size;
+        assert!(
+            (got_own - want_own).abs() < 1e-12,
+            "{label}: own_size={got_own} vs exact decayed mean {want_own}"
+        );
         for scale in [1e-6, 1e6, 2f64.powi(-20), 2f64.powi(20)] {
             let (m, preds) = run(scale, Some(35));
             let tol = if scale.log2().fract() == 0.0 {

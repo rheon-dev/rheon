@@ -375,32 +375,17 @@ fn is_unit_size(v: &f64) -> bool {
 
 /// Running mean single-copy row weight after adding total weight `w` composed
 /// of copies each weighing `row_w` (`w = k * row_w`, `w2 = k * row_w^2` under
-/// Poisson resampling). For a single row (`row_w == w`), agrees with
-/// [`crate::own_size::after`] to the bit; for resampled copies (`k > 1`),
-/// tracks the single-row weight `row_w` so Poisson multiplicity `k` is
-/// preserved (`w / own_size == k` at unit weights) while scaling all input
-/// weights by any positive constant remains invariant.
+/// Poisson resampling). Delegates via `(W + k u) / (W / m + k) = (W / k + u) /
+/// ((W / k) / m + 1)` to [`crate::own_size::after`], agreeing to the bit for a
+/// single row (`copies == 1`) while preserving Poisson multiplicity `k` and
+/// exact invariance under constant weight rescaling.
 #[inline]
 fn own_size_after_copies(m: f64, held: f64, w: f64, row_w: f64) -> f64 {
-    if row_w == m {
-        return m;
-    }
-    if !(row_w > 0.0 && row_w.is_finite()) {
-        return m;
-    }
-    if held.is_nan() || held <= 0.0 {
-        return row_w;
-    }
     let copies = w / row_w;
-    if !(copies > 0.0 && copies.is_finite()) {
-        return crate::own_size::after(m, held, w);
-    }
-    let count = held / m + copies;
-    let next = m + copies * (row_w - m) / count;
-    if next >= 0.5 * m {
-        next
+    if copies > 0.0 && copies.is_finite() {
+        crate::own_size::after(m, held / copies, row_w)
     } else {
-        (held + w) / count
+        crate::own_size::after(m, held, w)
     }
 }
 
@@ -1285,16 +1270,7 @@ impl LeafLinear {
         mode: RegLeafPrediction,
         cfg: &LeafLinearCfg,
     ) {
-        if w < f64::MIN_POSITIVE {
-            return;
-        }
-        let row_w = if w2_row > 0.0 && w2_row.is_finite() {
-            let u = w2_row / w;
-            if u > 0.0 && u.is_finite() { u } else { w }
-        } else {
-            w
-        };
-        self.update_inner(x, y, w, w2_row, row_w, mean_pred, has_mean, mode, cfg);
+        self.update_inner(x, y, w, w2_row, w2_row / w, mean_pred, has_mean, mode, cfg);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2317,6 +2293,61 @@ mod tests {
                     "{kind:?} bagging scale={scale:e}: got={got}, base={base}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn own_size_after_copies_and_update_w2_cover_copy_and_fallback_branches() {
+        // Exact multi-copy update: (6 + 2 * 4) / (6 / 2 + 2) = 14 / 5 = 2.8.
+        let got = own_size_after_copies(2.0, 6.0, 8.0, 4.0);
+        assert!((got - 2.8).abs() < 1e-15, "got={got}");
+        // copies == 0.0 at held == 0.0 falls back to after(2, 0, 0) = 2.0
+        // (would return 4.0 via 0/0 = NaN if `>` mutated to `>=`).
+        assert_eq!(own_size_after_copies(2.0, 0.0, 0.0, 4.0), 2.0);
+        // copies < 0.0 falls back to single-row after(2, 6, 8) = (6 + 8) / (3 + 1) = 3.5.
+        assert!((own_size_after_copies(2.0, 6.0, 8.0, -4.0) - 3.5).abs() < 1e-15);
+        // copies = +inf falls back to single-row after(2, 6, 1e300) = (6 + 1e300) / 4 = 2.5e299.
+        assert_eq!(own_size_after_copies(2.0, 6.0, 1e300, 1e-100), 2.5e299);
+        // NaN row_w falls back to single-row after(2, 6, 8) = 3.5.
+        assert!((own_size_after_copies(2.0, 6.0, 8.0, f64::NAN) - 3.5).abs() < 1e-15);
+
+        // `update_w2` extracts `row_w = w2_row / w` for valid multi-copy rows
+        // and falls back to `w` when `w2_row` is 0, negative, infinite, or NaN.
+        let cfg = LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ..Default::default()
+        };
+        let own_of = |l: &LeafLinear| match &l.inner {
+            LeafLinearInner::Perceptron(p) => p.own_size,
+            LeafLinearInner::Ridge(r) => r.own_size,
+        };
+        let mut copies_leaf = LeafLinear::new(1, &cfg);
+        // 3 copies of single-row weight 2: w = 6, w2_row = 3 * 4 = 12 -> own_size = 2.0.
+        copies_leaf.update_w2(
+            &[1.0],
+            2.0,
+            6.0,
+            12.0,
+            0.0,
+            false,
+            RegLeafPrediction::Model,
+            &cfg,
+        );
+        assert_eq!(own_of(&copies_leaf), 2.0);
+        // Degenerate w2_row values fall back to single-row weight w = 4.0.
+        for bad_w2 in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            let mut leaf = LeafLinear::new(1, &cfg);
+            leaf.update_w2(
+                &[1.0],
+                2.0,
+                4.0,
+                bad_w2,
+                0.0,
+                false,
+                RegLeafPrediction::Model,
+                &cfg,
+            );
+            assert_eq!(own_of(&leaf), 4.0, "bad_w2={bad_w2}");
         }
     }
 }

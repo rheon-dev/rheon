@@ -409,21 +409,6 @@ impl Switching {
     }
 }
 
-/// Expected decayed weight currently held across all regimes' emission
-/// statistics `rho_e`: `Σ_k p_k Σ_l rho_e[k, l].n`.
-fn sw_held_weight(sw: &Switching, p: &[f64], k: usize, m: usize) -> f64 {
-    let dl = SwitchingCfg::stat_len(m);
-    let kd = k * dl;
-    let mut sum = 0.0;
-    for (kk, &pk) in p.iter().enumerate() {
-        let base = kk * kd;
-        for l in 0..k {
-            sum += pk * sw.rho_e[base + l * dl + dl - 1];
-        }
-    }
-    sum
-}
-
 /// `w` times the row's statistic, added to `dst`: `z z'`'s packed lower
 /// triangle, `z ỹ`, `ỹ²`, `1`.
 fn add_stat(dst: &mut [f64], z: &[f64], yt: f64, w: f64) {
@@ -1007,8 +992,8 @@ impl Hmm {
         };
         if learn {
             if y.is_some() {
-                let (k, m) = (self.cfg.k, self.n_regressors().expect("switching"));
-                let held = sw_held_weight(self.sw().expect("switching"), &self.p, k, m);
+                let dl = SwitchingCfg::stat_len(self.n_regressors().expect("switching"));
+                let held: f64 = sw_work.stats.chunks_exact(dl).map(|s| s[dl - 1]).sum();
                 let sw = self.sw_mut().expect("switching");
                 sw.own_size = crate::own_size::after(sw.own_size, held, weight);
             }
