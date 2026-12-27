@@ -1191,11 +1191,22 @@ The entries hold the rest, each with the fields it moves.
   calibration's sums) take the same factor every row, so `weight_sum` is the
   base's own to the bit, whatever the copies draw. On a decaying base the
   calibration's share returned to its prior settles at about `1 - lam` a
-  step: on a 3-class stream over `ew_class` (8 seeds), 0.004 and 0.007
-  lower log loss a row where the label noise changed every 400 rows (at
-  half-lives of 1,000 and 200 rows), within 0.001 where it changed every
-  2,000, and 0.003 higher on a stationary stream at a half-life of 200. The
-  default `min_weight` is the base's, a count of rows, and the wrapper holds it
+  step. Its gain over a share that keeps falling, in log loss a row (the
+  falling share's less the settled one's, so a positive figure favours the
+  settled one), on streams of 12,000 rows of 3 classes in 4 features (class
+  means drawn standard normal, unit noise, a label replaced by a class drawn
+  at random with probability 5%, or 35% in every other block of 400 or of
+  2,000 rows), read over the last 6,000, means of 8 seeds, 10 copies of a
+  `"full"` `ew_class` at `precision_prior=1`:
+
+  | wrapper | half-life | noise every 400 | every 2,000 | stationary |
+  |---|---:|---:|---:|---:|
+  | bagging `"oza"` | 1,000 | +0.0031 | +0.0006 | -0.0004 |
+  | bagging `"oza"` | 200 | +0.0044 | -0.0002 | -0.0030 |
+  | boosting `"oza"` | 1,000 | +0.0033 | +0.0008 | -0.0003 |
+  | boosting `"oza"` | 200 | +0.0044 | -0.0004 | -0.0031 |
+
+  The default `min_weight` is the base's, a count of rows, and the wrapper holds it
   against Kish's size `(Σw)² / Σw²` of its labelled rows, each target its own;
   a `min_weight` given is held against their weight. The copies hold none. The
   squares take 12 bytes a target, and are not kept where the weight is read.
@@ -4790,12 +4801,14 @@ The entries hold the rest, each with the fields it moves.
   takes 1.8 to 2.0, 0.01 3.4 to 3.8, `1e-4` 6.4 to 7.8 and 0 16 to 20. A path
   of 0.3, 0.1, 0.03 and 0.01 takes 1.0 times as long there. No state grows.
 
-- **Wide `lasso` (`500` features, `3` penalties, `2,000` rows) runs `8.0%`
-  slower on arm64** (`scripts/wide_benchmark.py`, release wheels vs `2.2.0`
-  at load `3.9–4.2`: `1,998` to `1,855` rows/s, and `1,994–1,999` to
-  `1,823–1,843` rows/s across four alternating rounds; `k=200`, `800` rows
-  went `5,246` to `5,551` rows/s), from PLAN 908 (SLV-02)'s exact face-step
-  convergence and correlation factorization.
+- **Wide `lasso` (`500` features, `3` penalties, `2,000` rows) runs `12%`
+  slower than 2.2.0 on arm64** by time (`9%` to `17%` from run to run) and
+  retires `16%` more instructions (the case in `scripts/wide_benchmark.py`, run
+  in turn 7 times with 2.2.0 built by the same toolchain, and with its PyPI
+  wheel, which reads alike: `1,937` rows/s on the wheel and `1,723` now), from
+  PLAN 908 (SLV-02)'s exact face-step
+  convergence and correlation factorization. At `k=200` and `800` rows it is
+  `6%` faster, on `8%` fewer instructions (`5,101` to `5,368` rows/s).
 
 - **`kalman`'s nonlinear filters cost a little less a row** (PLAN 1028, 1030),
   their steps held to the link's range included: under Callgrind 1.8% to 2.6% at
@@ -4864,14 +4877,32 @@ The entries hold the rest, each with the fields it moves.
 - **`ew_class`'s predictive densities** (PLAN 908, CLS-02) take a factorization of every class's
   matrix at every row under `"full"`, where the Gaussians refactored the row's
   own class alone: the covariance the classes share is part of each, and moves
-  with every row. On x86-64 at 20 features a row went from 3.1 to 6.9 µs at 3
-  classes and from 6.1 to 17.7 µs at 8; `"tied"`, one factorization as before,
-  from 2.94 to 2.97 and from 4.21 to 4.36; `"diag"` from 0.45 to 1.08 and from
-  0.78 to 2.9. At 50 features `"full"` went from 11.5 to 28 µs at 3 classes and
-  from 26 to 91 µs at 10. With 1 row in 20 labelled it went from 7.1 to 28 µs
-  and from 22 to 90 µs, since a row without a label factorized nothing before. The budgeted case, `"full"` at 20 features and 3 classes, went
-  from 37.0 to 98.2 million instructions a block of rows. A group's state does
-  not grow.
+  with every row. A group's state does not grow.
+
+  On arm64 (Apple silicon), at 3 classes, a row in ns from release 2.2.0 to now
+  (`ModelBank.fit_predict` at a half-life of 1,000, one thread, both builds
+  made with one toolchain, run in turn; the median of 11 runs each):
+
+  | `covariance_type` | 4 features | 20 features | 50 features |
+  |---|---:|---:|---:|
+  | `"full"` | 359 to 743 (2.1x) | 1,495 to 3,069 (2.1x) | 5,905 to 13,211 (2.2x) |
+  | `"tied"` | 348 to 388 (1.12x) | 1,444 to 1,480 (1.02x) | 6,359 to 6,466 (1.02x) |
+  | `"diag"` | 237 to 451 (1.9x) | 329 to 716 (2.2x) | 559 to 1,165 (2.1x) |
+
+  These include two later savings that leave every number as it was. `"full"`
+  forms each class's matrix as its packed lower triangle and factorizes it from
+  that, with no square laid out, which left a row at 4 features where it was
+  and took 9% off it at 20 and 18% at 50; `"diag"` reads each feature's variance
+  once, which took 1% off at 20 and 6% at 50.
+
+  On x86-64, measured before those two, at 20 features a row went from 3.1 to
+  6.9 µs at 3 classes and from 6.1 to 17.7 µs at 8; `"tied"`, one factorization
+  as before, from 2.94 to 2.97 and from 4.21 to 4.36; `"diag"` from 0.45 to 1.08
+  and from 0.78 to 2.9. At 50 features `"full"` went from 11.5 to 28 µs at 3
+  classes and from 26 to 91 µs at 10. With 1 row in 20 labelled it went from 7.1
+  to 28 µs and from 22 to 90 µs, since a row without a label factorized nothing
+  before. The budgeted case, `"full"` at 20 features and 3 classes, went from
+  37.0 to 98.2 million instructions a block of rows, again before those two.
 - **`hoeffding_tree_classifier`'s nonzero statistics are clipped** (PLAN
   1035), which costs a leaf where a feature mixes zeros and nonzeros.
   Instructions a row on x86-64 (Valgrind's count, `adaptive` leaves at the
