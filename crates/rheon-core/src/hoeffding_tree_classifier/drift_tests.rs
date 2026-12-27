@@ -253,10 +253,10 @@ fn risen(lo: usize, hi: usize) -> ClfWatch {
     let mut w = ClfWatch::default();
     for i in 0..lo + hi {
         let e = i >= lo && class0(i - lo);
-        assert!(!w.rise.add(f64::from(u8::from(e)), 1.0, 1.0, ln) || i >= lo);
+        assert!(!w.rise.add(f64::from(u8::from(e)), 1.0, 1.0, ln, 1_000) || i >= lo);
     }
     assert!(
-        w.rise.add(1.0, 1.0, 1.0, ln),
+        w.rise.add(1.0, 1.0, 1.0, ln, 1_000),
         "the flag stands at the end of the history"
     );
     w
@@ -493,4 +493,80 @@ fn emit_n_replaced_requires_alternates_and_tracks_swaps() {
             counts: vec![m.alternate_counts().1 as f64],
         })
     );
+}
+
+/// Two classes of equal weight in a leaf are a tie at every factor on the
+/// weights, the first of them read: three rows of 0.1 against one of 0.3 sum
+/// to 0.30000000000000004 and 0.3. The watch and the race score the class
+/// emitted, and a step emits the class its read did.
+#[test]
+fn a_tie_of_classes_reads_the_first_at_every_factor() {
+    let tied = [0.3, 0.1 + 0.1 + 0.1];
+    assert!(tied[1] > tied[0]);
+    for lead in [false, true] {
+        // The main leaf and its alternate both tie, and neither is the
+        // better on a row of either class.
+        let mut m = hand_tree(
+            tied,
+            [0.0, 1000.0],
+            tied,
+            risen(2_000, 2_000),
+            risen(2_000, 2_000),
+        );
+        if lead {
+            let race = &mut m.leaf_watches[0].alt.as_mut().expect("live").race;
+            assert_eq!(race.add(true, 1.0, 1.0, 0.05), Verdict::Wait);
+        }
+        let race = m.leaf_watches[0].alt.expect("live").race;
+        assert_eq!(m.predict(&[0.1], 0.0).pred[0], 0.0, "lead {lead}");
+        let mut out = m.clone();
+        assert_eq!(out.step(&[0.1], &[Some(0.0)], 1.0, 0.1).pred[0], 0.0);
+        assert_eq!(out.leaf_watches[0].alt.expect("live").race, race);
+        let mut out = m.clone();
+        assert_eq!(out.step(&[0.1], &[Some(1.0)], 1.0, 0.1).pred[0], 0.0);
+        assert_eq!(out.leaf_watches[0].alt.expect("live").race, race);
+        // One row more of the second class is no tie.
+        m.leaves[0].counts[1] += 0.1;
+        m.leaves[3].counts[1] += 0.1;
+        assert_eq!(m.predict(&[0.1], 0.0).pred[0], 1.0, "lead {lead}");
+    }
+}
+
+/// Rows of weights 1, 2 and 4, all times a factor that is no power of two:
+/// the same classes and shares, and the same alternates.
+#[test]
+fn a_factor_on_every_weight_grows_and_swaps_the_same_alternates() {
+    for seed in 0..6u64 {
+        let rows = flip_stream(seed, 3_000, 3, 1_500, 0.2);
+        let run = |c: f64| {
+            let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+                leaf_prediction: LeafPrediction::MajorityClass,
+                ..cfg(3, Some(AlternateCfg::with_share(0.25)))
+            })
+            .unwrap();
+            let mut rng = SplitMix64::new(77 + seed);
+            let pred: Vec<Vec<f64>> = rows
+                .iter()
+                .map(|(x, y)| {
+                    let w = [1.0, 2.0, 4.0][(rng.uniform() * 3.0) as usize];
+                    m.step(x, &[Some(*y)], 1.0, w * c).pred
+                })
+                .collect();
+            (pred, m.alternate_counts())
+        };
+        let (base, counts) = run(1.0);
+        assert!(counts.0 > 0, "no alternate grown: seed {seed}");
+        for c in [0.1, 3.0, 1e-3, 123.456] {
+            let (got, n) = run(c);
+            assert_eq!(n, counts, "seed {seed} times {c}");
+            for (i, (g, b)) in got.iter().zip(&base).enumerate() {
+                assert!(
+                    g.iter()
+                        .zip(b)
+                        .all(|(g, b)| (g - b).abs() < 1e-9 || (g.is_nan() && b.is_nan())),
+                    "seed {seed} times {c}, row {i}: {g:?} against {b:?}"
+                );
+            }
+        }
+    }
 }

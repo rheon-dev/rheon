@@ -15,12 +15,3 @@ line_has = "if lead > 0.0 {"
 why = """the branch is reached only where `lead * lead >= eps2`, and `eps2` is \
 above 0 (`ln(2 t (t + 1) / alpha)` is, with `alpha` below 1), so `lead` is \
 not 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/tree_drift.rs"
-function = "AltRace::leads"
-mutation = "replace > with >="
-line_has = "self.w > 0.0 && self.wins > 0.5 * self.w"
-columns = [16]
-why = """`>=` differs only at `w == 0`, where the wins, never above the weight \
-(`is_valid`), are 0 and not above half of it"""

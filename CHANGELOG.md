@@ -1110,7 +1110,13 @@ The entries hold the rest, each with the fields it moves.
   `2.169` / `2.134` on abrupt `gra`, `1.708` vs `1.836` / `2.233` / `2.197`
   on abrupt `gsg`). Zero released `v61..v75` or existing `v76` fixtures move;
   schema-76 fixture `hoeffding_tree_regressor_alternates` freezes the new
-  layout.
+  layout. A constant factor on every weight changes no decision of the
+  alternates of either tree: a race with half its weight won, two reads
+  equally far from the target, a residual equal to the spread, a cut between
+  parts of equal mean and Kish size, and a leaf of two classes of equal
+  weight are ties, read within the rounding of what is compared. Compared to
+  the last bit, three rows won of six led at weights of 0.1 and not at 1, and
+  ridge trees on 8,000 rows parted by up to 3.4 on 49 of them.
 
 - **`multinomial`, softmax logistic regression** (PLAN 807).
   `rheon.spec.multinomial` reads a `label` of `classes` (two or more) and
