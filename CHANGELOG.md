@@ -4731,8 +4731,7 @@ The entries hold the rest, each with the fields it moves.
   *Changed*: a check loss a third lower on first rows and a fifth lower on
   settled ones. The bench cases `quantile` and `quantile_refit` go up by 23.1%
   and 18.1%, and `quantile_start`, a stream's first 1,000 rows, is new.
-  `huber`, which shares the row step and keeps no level, goes up by 0.9% (50
-  instructions a row at 20 features); its results do not move.
+  `huber`'s results do not move.
 
   The refit of the first rows takes more passes on short streams with a
   shifted level, since its wider band and its fit pull on each other more: over
@@ -4914,13 +4913,6 @@ The entries hold the rest, each with the fields it moves.
   features, 3 classes) `ordinal` went from 87.72 to 79.61 million and
   `multinomial` from 148.66 to 146.60 million; without the correction they
   were 69.96 and 116.50 million.
-
-- **`huber`'s row carries the lookups of `quantile`'s scale** (PLAN 821): the
-  two share one row step, which now asks for each target whether it keeps a
-  signed sketch, a band weight and a sum of squared weights. It costs about 65
-  instructions a row on arm64, 1.1% of a 20-feature row, and `huber`'s
-  results do not move. The band's own arithmetic is no longer run for
-  `huber`.
 
 - **`tobit`'s overflow guard checks the sums only where they could overflow**
   (PLAN 854): a row's largest possible addition is bounded first, and the

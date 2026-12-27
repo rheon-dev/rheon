@@ -5417,7 +5417,7 @@ from = 5695758
 to = 5854231
 date = 2026-12-22
 reason = "PLAN 821's lookups in the row step huber shares with quantile (whether a target keeps a signed sketch, a band weight, a sum of squared weights): CI Linux x86-64 Callgrind at 750ed1d77 (run 51069525757) 5,854,231 against 5,768,596 at 703841b16 (run 50996631607), +1.48%, on a drift of +1.28% the earlier push already carried. On arm64 the block (macOS proc_pid_rusage) is 5,815,765, 5,891,773 and, with the band's arithmetic no longer run for huber, 5,881,509. Set at CI's count before that last cut, to be tightened to CI's next count"
-changelog = "`huber`'s row carries the lookups of `quantile`'s scale"
+changelog = "`huber` has a row step of its own, without `quantile`'s branches"
 
 [[raised]]
 key = "instructions.quantile"
