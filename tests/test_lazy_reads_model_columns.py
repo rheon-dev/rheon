@@ -13,6 +13,8 @@ import rheon
 import rheon.polars as rp
 from rheon.polars._frame import _MODEL_COLUMN_KEYS
 
+TIER = "essential"
+
 
 @pytest.fixture(scope="module")
 def frame() -> pl.DataFrame:

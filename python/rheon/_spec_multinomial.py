@@ -47,8 +47,7 @@ def multinomial(
     ``ValueError`` naming the row.
 
     ``features``
-        Feature columns; passing ``[]`` with ``fit_intercept=True`` fits the
-        class shares alone.
+        Feature columns, at least one.
     ``label``
         Column holding each row's class, read as text.
     ``classes``

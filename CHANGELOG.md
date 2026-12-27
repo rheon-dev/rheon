@@ -32,6 +32,20 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+**Upgrading from 2.2.0.** A saved bank keeps the settings it was built with,
+defaults included; where an entry below changes what a model computes, the entry
+says what a loaded bank does. To give a new model the numbers of 2.2.0:
+
+- `rls`: `delta=1.0, max_error_inflation=float("inf")`, to the bit.
+- `kalman`: `max_error_inflation=float("inf")`, to the bit.
+- `quantile`, `pca`, `ew_class` with `precision_prior`, `glm` with a `half_life`
+  and `sarima` without one have no setting that does: each corrects numbers that
+  were wrong.
+- `ewridge`, `holt` and `huber` at their defaults, on rows of weight 1, have not
+  moved.
+
+The entries hold the rest, each with the fields it moves.
+
 ### Changed
 
 - **`pca` writes a component's variance and share from its first rows, and a
@@ -237,9 +251,9 @@ functions or window operators, outside the `Moves:` grammar.
     say nothing of the class, no form beats the class shares in the first 200
     rows.
   - `reg_param` and `var_smoothing` are scikit-learn's estimators and keep its
-    Gaussians, to the bit: a model started with `reg_param=0.0` gives the former
-    numbers, but under `shrinkage`, which does not take it. The
-    discrete likelihoods do not change.
+    Gaussians, to the bit. `reg_param=0.0` is not a way back for a model built
+    with `precision_prior`: it scores by another covariance. The discrete
+    likelihoods do not change.
   - *Saved states* do not change in layout or size. A state saved before loads,
     and from its first row predicts what a model that ran on this build
     throughout does. Bagging and boosting over an `ew_class` base move with it.
@@ -2145,7 +2159,22 @@ functions or window operators, outside the `Moves:` grammar.
   trailing diagnostic or `last_row.dfbetas` entries trim cleanly on load. On
   noise-gated warmup rows `kalman.forecast_*` is now withheld alongside
   `kalman.pred_*`, and `kalman.dfbetas` no longer emits trailing nulls for
-  forecast slots. Moves: `kalman.forecast_*`, `kalman.dfbetas`.
+  forecast slots. With `forecast_spans` and two or more targets, 2.2.0 took the
+  residual of every target after the first against the first target's value, so
+  all that is read from it was wrong for those targets: `resid`, `sigma`, the
+  z-score, intervals and their coverage, metrics and autocorrelation. A bank
+  saved by 2.2.0 and loaded keeps the spreads it learned that way, and they fade
+  at the half-life: in one stream `sigma` read 40.2 at the load where 3.3 is
+  right, 9.6 after five half-lives and about right after eleven. Moves:
+  `kalman.forecast_*`, `kalman.dfbetas`, `holt.resid_*`, `holt.sigma_*`,
+  `holt.zscore_*`, `holt.lo_*`, `holt.hi_*`, `holt.coverage_*`,
+  `holt.conformal_p_*`, `holt.ic_*`, `holt.r2_*`, `holt.hit_rate_*`,
+  `holt.autocorr_*`, `holt.drift_*`, `holt.calibration_*`, `holt.skew_*`,
+  `holt.kurtosis_*`, `holt.jarque_bera_*`, `kalman.resid_*`, `kalman.sigma_*`,
+  `kalman.zscore_*`, `kalman.lo_*`, `kalman.hi_*`, `kalman.coverage_*`,
+  `kalman.conformal_p_*`, `kalman.ic_*`, `kalman.r2_*`, `kalman.hit_rate_*`,
+  `kalman.autocorr_*`, `kalman.drift_*`, `kalman.calibration_*`,
+  `kalman.skew_*`, `kalman.kurtosis_*`, `kalman.jarque_bera_*`.
 
 - **Feature-time k-NN windowing and monotone clock frontier under `label_clock`
   (`knn_regressor`, `knn_classifier`, `krls`):** Row-counted k-NN windows

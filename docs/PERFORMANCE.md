@@ -79,7 +79,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for benchmarking changes against these
 
 ### Rows a second for each model
 
-Throughput in rows per second for the twenty-two models benchmarked in `scripts/benchmark.py` at typical settings. The remaining forty-four models—including factorization machines, censored regression, multiclass and ordinal classification, dynamic factors, nearest neighbors, incremental trees, forests, rules, and ensembles—are tracked by Linux Callgrind instruction budgets in `budgets.toml` and by the asymptotic scaling cells in [How cost grows with size](#how-cost-grows-with-size).
+Throughput in rows per second for the twenty-two models benchmarked in `scripts/benchmark.py` at typical settings. The remaining forty-four models have no throughput row here. Twenty-six of them, factorization machines, censored regression, multiclass and ordinal classification and dynamic factors among them, have an instruction count that continuous integration holds to a budget (`budgets.toml`). The other eighteen, mostly tree ensembles and their boosting and bagging, have none. [How cost grows with size](#how-cost-grows-with-size) says how a model's cost grows.
 
 | | |
 |---|---|
@@ -296,7 +296,7 @@ Use these spec parameters to skip the heaviest per-row or startup operations ins
 | `corrchange` | `kind="window"` redraws `n_perm` permutations every `permute_every_rows` | pass a fixed numeric `crit`, widen `permute_every_rows`, or switch to `kind="monitor"` | removes $`O(\text{n\_perm} \cdot W k^2)`$ permutation redraws (more than 2.7× faster in benchmarks) |
 | `bocpd` | `covariance_type="full"` ($`O(\text{runs} \cdot d^3)`$) and small `prune_below=1e-6` | switch to `covariance_type="diag"` ($`O(\text{runs} \cdot d)`$), increase `prune_below` (such as `1e-4`), and cap `max_run` | trims active run-length hypotheses dramatically, especially on single-feature streams |
 | `garch`, `dcc` | `vol="figarch"` ($`O(M)`$ truncation lags per row); learned `margins` on `dcc` | use `vol="garch"` ($`O(1)`$ per row) when long memory is unnecessary; pass pre-standardized returns with `margins="none"` on `dcc` | avoids $`O(M)`$ lag passes and joint GARCH margin fitting |
-| `ew_cov` | requesting `mahal`, `loglik`, `pcorr`, `cond`, or frequent `pca` | limit `stats` to the moments you read (`["mean", "var", "corr"]`) and widen `pca_every` | omits per-row $`k \times k`$ Cholesky factorizations and matrix inversions |
+| `ew_cov` | requesting `mahal`, `loglik`, `partial_corr`, or frequent `pca` | limit `stats` to the moments you read (`["mean", "var", "corr"]`) and widen `pca_every` | omits per-row $`k \times k`$ Cholesky factorizations and matrix inversions |
 | `fm` | field-aware interactions (`fields=[...]`) and high `n_factors` | omit `fields` for a plain factorization machine and keep `n_factors` modest | reduces latent state and per-row work from $`O(k F n_f)`$ to $`O(k n_f)`$ |
 
 ### Bank-level diagnostic and serving knobs
