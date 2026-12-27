@@ -1912,7 +1912,7 @@ pub enum ModelKind {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_se_eta: bool,
         /// What a row past `max_se` is judged by, under the binomial with the
-        /// logit link: `"log_odds"` (absent), nothing, so it is withheld, or
+        /// logit link: `"link"` (absent), nothing, so it is withheld, or
         /// `"probability"`, the expected error of its probability. Skipped
         /// when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]

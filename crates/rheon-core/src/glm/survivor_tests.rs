@@ -8,7 +8,7 @@ use super::tests::{cfg_of, stream_of};
 use super::*;
 use crate::oracle;
 
-/// A spec writes `se_gate` only where it is not the default, log-odds, and
+/// A spec writes `se_gate` only where it is not the default, the link, and
 /// reads it back as written.
 #[test]
 fn only_the_probability_gate_is_written_in_a_spec() {
@@ -16,7 +16,7 @@ fn only_the_probability_gate_is_written_in_a_spec() {
         se_gate,
         ..cfg_of(GlmFamily::Binomial, 1, 0)
     };
-    for gate in [GlmSeGate::LogOdds, GlmSeGate::Probability] {
+    for gate in [GlmSeGate::Link, GlmSeGate::Probability] {
         let bytes = rmp_serde::to_vec_named(&spec(gate)).unwrap();
         let key = b"se_gate";
         let written = bytes.windows(key.len()).any(|w| w == key);

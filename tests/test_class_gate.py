@@ -174,7 +174,7 @@ def test_a_rare_class_does_not_shut_the_gate(kind):
     """A class of 0.1% leaves the others' probabilities sound: held to every
     class's share instead, the gate served 1.5% and 2.6% of these rows."""
     d = draw(kind, 2, rare(4, 0.001), 4_000, seed=1)
-    for se_gate in ("log_odds", "probability"):
+    for se_gate in ("link", "probability"):
         s = score(d, 100.0, se_gate=se_gate)
         rows = slice(800, None)
         assert s.share(rows) >= 0.98, (se_gate, s.share(rows))
@@ -183,7 +183,7 @@ def test_a_rare_class_does_not_shut_the_gate(kind):
         assert s.coef[:, rows].mean() < 0.5
 
 
-@pytest.mark.parametrize("se_gate", ["log_odds", "probability"])
+@pytest.mark.parametrize("se_gate", ["link", "probability"])
 def test_an_overfitted_fit_stays_shut(se_gate):
     """4 even classes on 10 features: 33 coefficients on 14 rows of Kish
     weight at a half-life of 5, and on 58 at 20. Weighed by its own fitted
@@ -198,7 +198,7 @@ def test_an_overfitted_fit_stays_shut(se_gate):
         assert s.cost(rows) <= 1 / 8
 
 
-@pytest.mark.parametrize("se_gate", ["log_odds", "probability"])
+@pytest.mark.parametrize("se_gate", ["link", "probability"])
 def test_an_overfitted_ordinal_fit_stays_shut(se_gate):
     d = draw("ordinal", 10, even(2), 2_000, seed=3)
     assert score(d, 5.0, se_gate=se_gate).share(slice(400, None)) <= 0.02

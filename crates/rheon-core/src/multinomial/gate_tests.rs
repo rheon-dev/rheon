@@ -164,7 +164,7 @@ fn the_gate_is_the_expected_loss_in_dense_algebra() {
             if i >= 200 && i % 20 == 0 {
                 let (row, share) = expected(&m, &x);
                 turns_at(&m, ClassSeGate::Probability, &x, row);
-                turns_at(&m, ClassSeGate::LogOdds, &x, row.max(share));
+                turns_at(&m, ClassSeGate::Link, &x, row.max(share));
                 apart += usize::from(share > 1.1 * row);
             }
             m.step(&x, &[Some(y as f64)], 1.0, w);
@@ -184,7 +184,7 @@ fn the_gate_is_the_expected_loss_at_more_classes_and_columns_than_a_strip() {
             let x: Vec<f64> = (0..k).map(|j| 1.5 * feature(n + i, j)).collect();
             let (row, share) = expected(&m, &x);
             turns_at(&m, ClassSeGate::Probability, &x, row);
-            turns_at(&m, ClassSeGate::LogOdds, &x, row.max(share));
+            turns_at(&m, ClassSeGate::Link, &x, row.max(share));
         }
     }
 }
@@ -217,7 +217,7 @@ fn a_class_no_row_has_taken_is_served_at_the_priors_share_without_coefficients()
 #[test]
 fn a_departure_from_a_feature_of_no_spread_is_withheld() {
     let beta = vec![vec![0.0; 3], vec![0.5, 1.0, -0.5]];
-    for se_gate in [ClassSeGate::LogOdds, ClassSeGate::Probability] {
+    for se_gate in [ClassSeGate::Link, ClassSeGate::Probability] {
         let mut m = Multinomial::new(MultinomialCfg {
             n_features: 2,
             n_classes: 2,

@@ -26,7 +26,7 @@ def multinomial(
     ridge: float | None = None,
     offset: list[str] | None = None,
     max_se: float = 1.0,
-    se_gate: Literal["log_odds", "probability"] = "log_odds",
+    se_gate: Literal["link", "probability"] = "link",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Unordered classes from the features by softmax logistic regression.
@@ -87,7 +87,7 @@ def multinomial(
         serve the same share of rows. ``coef`` uses its own share-level check.
     ``se_gate``
         Which variance criterion the gate holds to ``max_se**2 / 8``, using
-        :func:`glm`'s two modes: ``"log_odds"`` (default) enforces both the
+        :func:`glm`'s two modes: ``"link"`` (default) enforces both the
         row's expected excess log loss and the stream-share criterion, so rows
         with sharp fitted probabilities are still withheld while their log-odds
         are uncertain; ``"probability"`` checks the row criterion alone,
@@ -193,7 +193,7 @@ def multinomial(
         c = max(p_a p_b, min(pi_a, pi_b) m)
         E_row   = sum_{a<b} (min(r, c) v_ab + r (s_ab^2 - v_ab)) / 2
         E_share = sum_{a<b} pi_a pi_b s_ab^2 / 2
-        serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "log_odds")
+        serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "link")
 
     Evaluating ``r`` one standard error closer to even odds guards thin,
     overconfident fits while ``c`` caps the intercept-only contribution at the
@@ -289,6 +289,6 @@ def multinomial(
         model["offset"] = list(offset)
     if max_se != 1.0:
         model["max_se"] = max_se
-    if se_gate != "log_odds":
+    if se_gate != "link":
         model["se_gate"] = se_gate
     return _common(name, model, targets=[label], features=list(features), **common)

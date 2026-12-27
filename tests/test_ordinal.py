@@ -138,7 +138,8 @@ def test_coef_names_the_thresholds():
         ({"ridge": 0.0}, "ridge"),
         ({"max_se": 0.0}, "max_se"),
         ({"max_se": -1.0}, "max_se"),
-        ({"se_gate": "odds"}, 'se_gate must be "log_odds" or "probability"'),
+        ({"se_gate": "odds"}, 'se_gate must be "link" or "probability"'),
+        ({"se_gate": "log_odds"}, 'se_gate must be "link" or "probability"'),
         ({"max_state_bytes": 64}, "max_state_bytes"),
     ],
 )

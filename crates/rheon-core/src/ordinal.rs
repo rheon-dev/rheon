@@ -320,7 +320,7 @@
 //! (`class_risk.rs`). The thresholds come first in `H`, so its factor and
 //! its solves hold that block's already; it is read where a share can cap a
 //! pair (`p_a + p_b > 4 min(π_a, π_b)`). [`ClassSeGate::Probability`] holds it alone to `max_se²
-//! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too, so a row
+//! / 8`, and [`ClassSeGate::Link`], the default, `E_share` too, so a row
 //! the features place sharply is withheld while its log-odds are unsure. A
 //! row that departs from a feature of no spread over the learned rows is
 //! withheld, as `glm`'s is: that slope's ridge `R m s_i` has no scale.
@@ -335,7 +335,7 @@
 //! `h_j` at the stream's cumulative share `P_j = π_0 + … + π_j`, `k_j =
 //! f(F⁻¹(P_j))/(P_j(1 − P_j))`, `1 − P_j` summed from the classes above, so
 //! that a class no row has taken leaves it above 0:
-//! [`ClassSeGate::LogOdds`] holds the error on the link's scale. A class deep
+//! [`ClassSeGate::Link`] holds the error on the link's scale. A class deep
 //! in a tail then has log-odds less sure than the gate reads, by `h/k`:
 //! under the cloglog, at a cut value's standard error of 0.03, a class at
 //! `10⁻¹⁶` is known to a factor of 3.
@@ -579,7 +579,7 @@ impl Default for OrdinalCfg {
             offset: false,
             max_state_bytes: None,
             max_se: DEFAULT_ORDINAL_MAX_SE,
-            se_gate: ClassSeGate::LogOdds,
+            se_gate: ClassSeGate::Link,
         }
     }
 }
@@ -1373,7 +1373,7 @@ impl Ordinal {
             share: w.shares[c],
         };
         // The logit's factor is 1 at every row, so its two variances are one.
-        let by_link = self.cfg.se_gate == ClassSeGate::LogOdds && link != OrdinalLink::Logit;
+        let by_link = self.cfg.se_gate == ClassSeGate::Link && link != OrdinalLink::Logit;
         if by_link {
             w.share_ratios.read(link, &w.cats, &w.shares);
         }

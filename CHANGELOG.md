@@ -184,7 +184,7 @@ The entries hold the rest, each with the fields it moves.
   says nothing of them. Under
   `ordinal`'s probit and cloglog the shares' sum reads the link's own factor
   at the stream's cumulative shares, so it holds the error on the link's scale.
-  `se_gate="log_odds"`, the default, holds the same sum at the classes' shares
+  `se_gate="link"`, the default, holds the same sum at the classes' shares
   of the stream to the limit too; `"probability"` does not, and serves sharply
   separated rows whose log-odds are unsure. `class` and every `p_<class>` open
   and shut together. `coef` waits as it did, until the rows place every
@@ -1047,7 +1047,7 @@ The entries hold the rest, each with the fields it moves.
   logit. Three numbers a target are kept, and saved, only with it on, and a
   learned row costs 0.2% to 14% more instructions, the most where many rows
   are past `max_se`. Off by
-  default (`"log_odds"`): every output and saved byte is then as before.
+  default (`"link"`): every output and saved byte is then as before.
 - **`rcov` reports a covariance at every row under `spot_bandwidth`** (PLAN
   789). `rp.spec.rcov(..., spot_bandwidth=h, spot_kind="plain" | "lag1")`
   writes `spot_cov_<a>_<b>`, the covariance per unit of clock just before the
@@ -2749,7 +2749,7 @@ The entries hold the rest, each with the fields it moves.
 - **`ordinal`'s gate at the classes' shares holds under the probit and cloglog
   links where a class has all but no share** (PLAN 1080). Beside a top class no
   row had taken, at a ridge of 1e-14, the share of the classes below it rounds
-  to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
+  to 1, the link's factor there was 0/0, and `se_gate="link"` withheld every
   row that `"probability"` served. The share above a cut is now summed from the
   classes above it. The model is in no release.
 - **The Tweedie deviance is its value wherever that is a double** (PLAN 1097).

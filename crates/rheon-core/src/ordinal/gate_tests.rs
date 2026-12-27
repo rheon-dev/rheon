@@ -224,7 +224,7 @@ fn the_gate_is_the_expected_loss_in_dense_algebra() {
                 let x = [&x[..], &[0.3][..usize::from(offset)]].concat();
                 let (row, share) = expected(&m, &x);
                 turns_at(&m, ClassSeGate::Probability, &x, row);
-                turns_at(&m, ClassSeGate::LogOdds, &x, row.max(share));
+                turns_at(&m, ClassSeGate::Link, &x, row.max(share));
                 apart += usize::from(share > 1.1 * row);
             }
         }

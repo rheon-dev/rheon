@@ -286,7 +286,13 @@ def test_refused_by_name_where_it_does_not_fit(kw: dict[str, Any], names: list[s
         assert name in str(e.value)
 
 
-def test_another_word_is_refused_with_the_two_it_takes() -> None:
-    with pytest.raises(ValueError, match="se_gate") as e:
-        rp.ModelBank([spec(3, 20.0, se_gate="odds")])
-    assert "log_odds" in str(e.value) and "probability" in str(e.value)
+@pytest.mark.parametrize("word", ["odds", "log_odds"])
+def test_another_word_is_refused_with_the_two_it_takes(word: str) -> None:
+    """By the builder, and in a spec's own table."""
+    words = 'se_gate must be "link" or "probability"'
+    with pytest.raises(ValueError, match=words):
+        spec(3, 20.0, se_gate=word)
+    table = spec(3, 20.0)
+    table["model"]["se_gate"] = word
+    with pytest.raises(ValueError, match=words):
+        rp.ModelBank([table])

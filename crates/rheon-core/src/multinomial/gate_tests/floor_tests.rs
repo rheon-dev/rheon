@@ -34,6 +34,6 @@ fn an_empty_class_weighs_the_priors_rows_over_the_classes() {
     for x in [[0.0, 0.5], [1.5, -0.5], [-1.0, 1.5]] {
         let (row, share) = expected(&m, &x);
         turns_at(&m, ClassSeGate::Probability, &x, row);
-        turns_at(&m, ClassSeGate::LogOdds, &x, row.max(share));
+        turns_at(&m, ClassSeGate::Link, &x, row.max(share));
     }
 }

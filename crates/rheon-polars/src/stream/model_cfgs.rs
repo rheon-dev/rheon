@@ -2510,7 +2510,7 @@ pub const GLM_LINKS: [&str; 8] = [
 ];
 
 /// The words a `glm`'s `se_gate` takes, the default first.
-pub const GLM_SE_GATES: [&str; 2] = ["log_odds", "probability"];
+pub const GLM_SE_GATES: [&str; 2] = ["link", "probability"];
 
 /// A `glm` spec's configuration, its decay `Lam(1)` for the caller to set:
 /// the family and link read from their words, with no refit given the
@@ -2579,7 +2579,7 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         Some(other) => return Err(words("link", &GLM_LINKS, other)),
     };
     let se_gate = match se_gate.as_deref() {
-        None | Some("log_odds") => GlmSeGate::LogOdds,
+        None | Some("link") => GlmSeGate::Link,
         Some("probability") => GlmSeGate::Probability,
         Some(other) => return Err(words("se_gate", &GLM_SE_GATES, other)),
     };
