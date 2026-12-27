@@ -311,3 +311,46 @@ fn the_count_of_a_regime_with_no_weight_is_0() {
     assert_eq!(folds_after(7.0, 0.0, 2.0), 1.0);
     assert_eq!(folds_after(8.0, 3.0, 1.0), 7.0);
 }
+
+/// A pivot is held to the rounding of its own regime's sums. Two regimes of
+/// two features each, the features of one `2^-30` of the other's, so that the
+/// larger one's floor is over the smaller one's whole sum: each regime's
+/// slopes are those that made its targets, whichever of the two is first.
+#[test]
+fn a_regimes_pivots_are_held_to_its_own_sums() {
+    let (m, dl) = (2, SwitchingCfg::stat_len(2));
+    let c = sc(false, 0, vec![true; 2], true);
+    let small = 2f64.powi(-30);
+    for scale in [[1.0, small], [small, 1.0]] {
+        let slopes = [[2.0, -1.0], [0.5, 3.0]];
+        let mut stats = vec![0.0; 2 * dl];
+        for i in 0..40 {
+            for l in 0..2 {
+                let z = [(i % 7) as f64 - 2.5, (i % 5) as f64 - 1.5].map(|v| v * scale[l]);
+                let y = (slopes[l][0] * z[0] + slopes[l][1] * z[1]) / scale[l];
+                add_stat(&mut stats[l * dl..][..dl], &z, y, 1.0);
+            }
+        }
+        let step = MStep {
+            cfg: &c,
+            k: 2,
+            m,
+            folds: &[40.0; 2],
+            ridge: 0.0,
+            p0: 1.0,
+            centre: &[0.0; 4],
+            psi: &[1.0; 2],
+            var_in: &[1.0; 2],
+            y0: 0.0,
+            origin: &[0.0; 2],
+        };
+        let (mut coef, mut var) = (Vec::new(), Vec::new());
+        assert!(step.solve(&stats, &mut coef, &mut var, &mut Solve::default()));
+        for l in 0..2 {
+            for j in 0..2 {
+                let got = coef[l * m + j] * scale[l];
+                assert!((got - slopes[l][j]).abs() < 1e-12, "{scale:?}: {coef:?}");
+            }
+        }
+    }
+}
