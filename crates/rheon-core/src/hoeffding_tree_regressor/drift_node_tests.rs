@@ -316,3 +316,53 @@ fn the_branches_above_a_walk_follow_a_renumbering() {
     remap_above(&mut above, &[1, u32::MAX, 0]);
     assert_eq!(above, [0, 1]);
 }
+
+/// A leaf's read against a target: past the spread by more than the margin,
+/// and closer than another read by more than half of both.
+#[test]
+fn a_read_is_compared_within_its_margin() {
+    let read = |pred: f64, scale: Option<f64>, slack: f64| LeafRead { pred, scale, slack };
+    let r = read(0.0, Some(1.0), 0.25);
+    assert_eq!(r.exceeds(1.25), Some(false));
+    assert_eq!(r.exceeds(1.25_f64.next_up()), Some(true));
+    assert_eq!(r.exceeds(-1.5), Some(true));
+    assert_eq!(read(0.0, None, 0.25).exceeds(9.0), None);
+    assert_eq!(read(f64::NAN, Some(1.0), 0.0).exceeds(9.0), None);
+    assert_eq!(LeafRead::NONE.exceeds(9.0), None);
+
+    // Between 1 and 3 the residuals differ by `2 y - 4`; the margin is half
+    // of 0.25 + 0.75.
+    let (a, b) = (read(1.0, None, 0.25), read(3.0, None, 0.75));
+    assert_eq!(a.closer(&b, 2.25), None);
+    assert_eq!(a.closer(&b, 2.25_f64.next_up()), Some(false));
+    assert_eq!(a.closer(&b, 1.75), None);
+    assert_eq!(a.closer(&b, 1.75_f64.next_down()), Some(true));
+    assert_eq!(b.closer(&a, 1.5), Some(false));
+    assert_eq!(a.closer(&LeafRead::NONE, 1.0), None);
+    assert_eq!(LeafRead::NONE.closer(&a, 1.0), None);
+    assert_eq!(
+        read(1.0, None, 0.0).closer(&read(3.0, None, 0.0), 2.0),
+        None
+    );
+}
+
+/// A leaf's margin is taken at the tree's rows, its prediction and its
+/// targets' spread; an empty leaf reads nothing.
+#[test]
+fn a_leaf_s_margin_is_that_of_its_mean() {
+    let cfg = settings(0.5);
+    let mut t = main_tree(&cfg);
+    t.rows_learned = 12;
+    t.leaves[0].stats = TargetVar {
+        n: 4.0,
+        mean: -2.0,
+        s: 16.0,
+    };
+    t.leaves[0].stats_w2 = 4.0;
+    let r = t.leaf_read(0, &[0.0, 0.0], &cfg);
+    assert_eq!((r.pred, r.scale), (-2.0, t.watch_scale_at(0)));
+    assert_eq!(r.slack, 16.0 * f64::EPSILON * 8.0);
+    let empty = t.leaf_read(1, &[0.0, 0.0], &cfg);
+    assert_eq!(empty.exceeds(1.0), None);
+    assert_eq!(empty.slack, 0.0);
+}

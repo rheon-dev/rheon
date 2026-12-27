@@ -454,9 +454,9 @@ fn risen_watch(before: usize, after: usize) -> RegWatch {
     let mut w = RegWatch::default();
     for i in 0..before + after {
         let e = i >= before && (i - before) % 5 < 2;
-        w.rise.add(f64::from(u8::from(e)), 1.0, 1.0, ln);
+        w.rise.add(f64::from(u8::from(e)), 1.0, 1.0, ln, 1_000);
     }
-    assert!(w.rise.add(1.0, 1.0, 1.0, ln));
+    assert!(w.rise.add(1.0, 1.0, 1.0, ln, 1_000));
     w
 }
 
@@ -726,6 +726,54 @@ fn single_row_leaf_never_triggers_watch_and_weights_are_scale_invariant() {
                     assert!(
                         (a - b).abs() <= 1e-10 * (1.0 + a.abs()),
                         "seed {seed} scale {scale} row {i}: {a} vs {b}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Rows of one weight, times a factor that is no power of two: the same
+/// predictions to rounding, and the same alternates grown, swapped in and
+/// dropped. A race of six rows, three of them won, led at a weight of 0.1 and
+/// not at 1. On a target of -1, 0 and 1 two leaves can predict one value and
+/// a residual can equal the spread, and a last bit there gave a race one look
+/// more (`a_read_is_compared_within_its_margin` holds those sides).
+#[test]
+fn a_factor_on_every_weight_grows_and_swaps_the_same_alternates() {
+    for (steps, linear) in [(false, true), (true, false), (true, true)] {
+        for seed in 0..4u64 {
+            let mut rows = Vec::new();
+            for part in 0..3 {
+                let flip = if part % 2 == 0 { usize::MAX } else { 0 };
+                rows.extend(shift_stream(10 * seed + part, 1_000, 2, flip, 5.0));
+            }
+            if steps {
+                for (_, y) in &mut rows {
+                    *y = (*y / 6.0).round().clamp(-1.0, 1.0);
+                }
+            }
+            let run = |c: f64| {
+                let mut cfg = cfg(2, Some(AlternateCfg::with_share(0.3)));
+                if linear {
+                    cfg.leaf_prediction = RegLeafPrediction::Model;
+                }
+                let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+                let pred: Vec<f64> = rows
+                    .iter()
+                    .map(|(x, y)| m.step(x, &[Some(*y)], 1.0, c).pred[0])
+                    .collect();
+                (pred, m.alternate_counts(0))
+            };
+            let (base, counts) = run(1.0);
+            assert!(counts.0 > 0, "no alternate grown: {steps}, seed {seed}");
+            for c in [0.1, 3.0, 1e-3, 123.456] {
+                let (got, n) = run(c);
+                assert_eq!(n, counts, "{steps}, {linear}, seed {seed}, times {c}");
+                for (i, (g, b)) in got.iter().zip(&base).enumerate() {
+                    assert!(
+                        (g - b).abs() < 1e-9 || (g.is_nan() && b.is_nan()),
+                        "{steps}, {linear}, seed {seed}, times {c}, row {i}: {g} against {b}"
                     );
                 }
             }

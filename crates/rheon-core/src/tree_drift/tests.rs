@@ -4,6 +4,9 @@
 use super::*;
 use crate::cluster::SplitMix64;
 
+/// At least the rows any watch here is given.
+const ROWS: u64 = 30_000;
+
 /// The flag's definition written longhand over the row history: the rows
 /// kept start where the fall side last forgot; the fall's earlier part is
 /// the prefix of them whose lower bound is the running maximum, and once the
@@ -86,7 +89,10 @@ fn the_flag_is_its_definition() {
         let want = flags_longhand(&rows, 0.002);
         let mut m = ErrorRise::default();
         let ln = -libm::log(0.002);
-        let got: Vec<bool> = rows.iter().map(|&(e, w)| m.add(e, w, w * w, ln)).collect();
+        let got: Vec<bool> = rows
+            .iter()
+            .map(|&(e, w)| m.add(e, w, w * w, ln, ROWS))
+            .collect();
         // Sums kept incrementally and longhand differ in their last bits
         // only; the flags they decide are the same rows.
         assert_eq!(got, want, "seed {seed}");
@@ -112,11 +118,11 @@ fn a_learning_phase_does_not_mask_a_later_rise() {
         let mut m = ErrorRise::default();
         for i in 0..10_000 {
             let p = 0.1 + 0.4 * libm::exp(-f64::from(i) / 2_000.0);
-            m.add(f64::from(u8::from(rng.uniform() < p)), 1.0, 1.0, ln);
+            m.add(f64::from(u8::from(rng.uniform() < p)), 1.0, 1.0, ln, ROWS);
         }
         let mut delay = 20_000;
         for i in 0..20_000 {
-            if m.add(f64::from(u8::from(rng.uniform() < 0.2)), 1.0, 1.0, ln) {
+            if m.add(f64::from(u8::from(rng.uniform() < 0.2)), 1.0, 1.0, ln, ROWS) {
                 delay = i;
                 break;
             }
@@ -143,14 +149,14 @@ fn the_flag_is_rare_under_the_null_and_quick_on_a_rise() {
         let mut up = false;
         for _ in 0..2_000 {
             let e = f64::from(u8::from(rng.uniform() < 0.1));
-            let flag = m.add(e, 1.0, 1.0, ln);
+            let flag = m.add(e, 1.0, 1.0, ln, ROWS);
             false_flags += usize::from(flag && !up);
             up = flag;
         }
         let mut delay = None;
         for i in 0..2_000 {
             let e = f64::from(u8::from(rng.uniform() < 0.3));
-            if m.add(e, 1.0, 1.0, ln) {
+            if m.add(e, 1.0, 1.0, ln, ROWS) {
                 delay = Some(i);
                 break;
             }
@@ -180,7 +186,7 @@ fn the_flag_does_not_read_the_weights_scale() {
     let run = |scale: f64| {
         let mut m = ErrorRise::default();
         rows.iter()
-            .map(|&(e, w)| m.add(e, w * scale, (w * scale) * (w * scale), ln))
+            .map(|&(e, w)| m.add(e, w * scale, (w * scale) * (w * scale), ln, ROWS))
             .collect::<Vec<_>>()
     };
     assert_eq!(run(1.0), run(1024.0));
@@ -377,7 +383,7 @@ fn a_fall_keeps_the_rest_of_the_rise_s_earlier_part() {
     let mut rise = ErrorRise::default();
     let got: Vec<bool> = rows
         .iter()
-        .map(|&(e, w)| rise.add(e, w, w * w, ln))
+        .map(|&(e, w)| rise.add(e, w, w * w, ln, ROWS))
         .collect();
     let want = flags_longhand(&rows, delta);
     assert_eq!(got, want);
@@ -389,9 +395,9 @@ fn a_fall_keeps_the_rest_of_the_rise_s_earlier_part() {
 fn sums_past_a_doubles_range_start_again() {
     let mut rise = ErrorRise::default();
     for _ in 0..4 {
-        assert!(!rise.add(1.0, 1.0, 1.0, 3.0));
+        assert!(!rise.add(1.0, 1.0, 1.0, 3.0, ROWS));
     }
-    assert!(!rise.add(1.0, 1.0, f64::INFINITY, 3.0));
+    assert!(!rise.add(1.0, 1.0, f64::INFINITY, 3.0, ROWS));
     assert_eq!(rise, ErrorRise::default());
 }
 
@@ -488,4 +494,196 @@ fn a_restored_race_is_read_whole() {
     ] {
         assert!(!bad.is_valid(), "{bad:?}");
     }
+}
+
+/// Factors on every weight that are no power of two, so sums round.
+const FACTORS: [f64; 4] = [0.1, 3.0, 1e-3, 123.456];
+
+/// Half the discordant weight is a tie at every factor on the weights, and
+/// one row more is a lead: six rows of 0.1, three of them won, sum to 0.6 and
+/// 0.30000000000000004, which a bare `wins > W / 2` read as a lead.
+#[test]
+fn a_tied_race_leads_at_no_factor_on_the_weights() {
+    let mut parted = 0usize;
+    for c in FACTORS {
+        for first in [true, false] {
+            let mut r = AltRace::default();
+            for pair in 0..2_000 {
+                for right in [first, !first] {
+                    let _ = r.add(right, c, c * c, 1e-300);
+                }
+                assert!(!r.leads(), "{} pairs of {c}", pair + 1);
+                parted += usize::from(r.wins > 0.5 * r.w);
+                let mut won = r;
+                let _ = won.add(true, c, c * c, 1e-300);
+                assert!(won.leads(), "{} pairs of {c} and a win", pair + 1);
+            }
+        }
+    }
+    assert!(parted > 100, "the sums never rounded apart: {parted}");
+}
+
+/// The lead's margin is `(looks + 1) u W`: a lead of that is none, and one of
+/// the next double is.
+#[test]
+fn a_lead_is_past_the_rounding_of_its_sums() {
+    let u = 0.5 * f64::EPSILON;
+    for (w, looks) in [(1.0, 1.0), (1.0, 3.0), (2.0, 1.0), (0.25, 5.0)] {
+        let race = |lead: f64| AltRace {
+            w,
+            w2: w,
+            wins: 0.5 * w + lead * u * w,
+            looks,
+        };
+        assert!(!race(looks + 1.0).leads(), "at the margin: {w}, {looks}");
+        assert!(race(looks + 2.0).leads(), "past it: {w}, {looks}");
+    }
+}
+
+/// Whether the row just added moved the fall's cut and the rise's to now.
+fn moved(m: &ErrorRise) -> (bool, bool) {
+    (m.q == m.a, m.p == m.a)
+}
+
+/// Both cuts move on the same rows at every factor on the weights. Prefixes
+/// of equal mean and equal Kish size tie, as rows of weights 1 and 1 (`n =
+/// 2^2 / 2`) and of 1, 1 and 4 (`n = 6^2 / 18`); without the margin the two
+/// sides' last bits decided 468 of 4,000 such streams another way at a
+/// factor of 123.456.
+#[test]
+fn the_cuts_move_on_the_same_rows_at_every_factor() {
+    let ln = -libm::log(DEFAULT_DRIFT_DELTA);
+    let mut rng = SplitMix64::new(17);
+    for stream in 0..200 {
+        let p = [0.0, 0.05, 0.3][stream % 3];
+        let rows: Vec<(f64, f64)> = (0..200)
+            .map(|_| {
+                let w = if rng.uniform() < 1.0 / 3.0 { 4.0 } else { 1.0 };
+                (f64::from(u8::from(rng.uniform() < p)), w)
+            })
+            .collect();
+        let run = |c: f64| {
+            let mut m = ErrorRise::default();
+            (1u64..)
+                .zip(&rows)
+                .map(|(t, &(e, w))| {
+                    let flag = m.add(e, w * c, (w * c) * (w * c), ln, t);
+                    (flag, moved(&m))
+                })
+                .collect::<Vec<_>>()
+        };
+        let base = run(1.0);
+        for c in FACTORS {
+            assert_eq!(run(c), base, "stream {stream} times {c}");
+        }
+    }
+}
+
+/// An exact tie moves both cuts, down to the first rows of a tree: after rows
+/// of 1 and 1, one of 4 leaves the mean and the Kish size where they were.
+#[test]
+fn a_tied_cut_moves_to_now() {
+    for (e, rows) in [(0.0, 0), (1.0, 0), (0.0, 1), (1.0, 3)] {
+        let mut m = ErrorRise::default();
+        m.add(e, 1.0, 1.0, 3.0, rows);
+        m.add(e, 1.0, 1.0, 3.0, rows);
+        m.add(e, 4.0, 16.0, 3.0, rows);
+        assert_eq!(moved(&m), (true, true), "error {e}, {rows} rows");
+        assert_eq!(m.a.n(), 2.0);
+    }
+}
+
+/// The cuts' margin is `(2 T + 5) 2u (mean + eps)`, held on both sides of it
+/// at a `T` large enough to see it: a row of 16 after 16 rows of 1 takes the
+/// Kish size from 16 to `32^2 / 272`, so `eps` rises, and the cut moves where
+/// the margin covers the rise.
+#[test]
+fn a_cut_moves_within_its_rounding_and_not_past_it() {
+    let ln = 4.0;
+    let eps = |n: f64| libm::sqrt(0.5 * ln / n);
+    for e in [0.0, 1.0] {
+        let filled = ErrSums {
+            w: 16.0,
+            w2: 16.0,
+            s: 16.0 * e,
+        };
+        let (was, now) = (eps(16.0), eps(32.0 * 32.0 / 272.0));
+        // (2 T + 5) 2u (e + now) = now - was
+        let t = 0.5 * ((now - was) / (e + now) / f64::EPSILON - 5.0);
+        for (share, moves) in [(1.0 - 1e-6, false), (1.0 + 1e-6, true)] {
+            let mut m = ErrorRise {
+                a: filled,
+                p: filled,
+                q: filled,
+            };
+            m.add(e, 16.0, 256.0, ln, (t * share) as u64);
+            assert_eq!(moved(&m), (moves, moves), "error {e}, share {share}");
+        }
+    }
+}
+
+/// The cuts' margin to the last bit: at `T = 0` and an `eps` of 1/2 now it is
+/// `10 * 2^-54`, ten doubles under 1/2. An earlier `eps` that far under is a
+/// tie, and the cut moves; one double further it does not.
+#[test]
+fn a_cut_s_margin_is_held_to_the_last_bit() {
+    // The eps of a prefix `n` rows large at `half = 1`.
+    let eps = |x: ErrSums| (1.0 / x.n()).sqrt();
+    let ulp = 0.25 * f64::EPSILON;
+    for (steps, moves) in [(10.0, true), (11.0, false)] {
+        let want = 0.5 - steps * ulp;
+        let mut early = ErrSums {
+            w: 4.0,
+            w2: 4.0,
+            s: 0.0,
+        };
+        while eps(early) > want {
+            early.w2 = early.w2.next_down();
+        }
+        assert_eq!(eps(early), want);
+        let mut m = ErrorRise {
+            a: ErrSums {
+                w: 3.0,
+                w2: 3.0,
+                s: 0.0,
+            },
+            p: early,
+            q: early,
+        };
+        m.add(0.0, 1.0, 1.0, 2.0, 0);
+        assert_eq!(eps(m.a), 0.5);
+        assert_eq!(moved(&m), (moves, moves), "{steps} doubles under");
+    }
+}
+
+/// A read's margin is `(rows + 4) 2u (|pred| + 3 sd)`, and none where that is
+/// past a double.
+#[test]
+fn a_read_s_margin_is_its_formula() {
+    let e = f64::EPSILON;
+    assert_eq!(read_slack(0, 1.0, 0.0), 4.0 * e);
+    assert_eq!(read_slack(12, -2.0, 1.0), 80.0 * e);
+    assert_eq!(read_slack(12, 0.0, 2.0), 96.0 * e);
+    assert_eq!(read_slack(12, 0.0, f64::INFINITY), 0.0);
+    assert_eq!(read_slack(12, f64::NAN, 1.0), 0.0);
+}
+
+/// The first class within `(rows + 2) 2u` of the largest is read, and the
+/// one a last bit further is not; none is read of a withheld row.
+#[test]
+fn the_class_read_is_the_first_within_the_rounding_of_the_top() {
+    let u = 0.5 * f64::EPSILON;
+    for (rows, top) in [(0u64, 1.0), (2, 1.0), (2, 0.5), (6, 0.25)] {
+        let at = top - (rows as f64 + 2.0) * 2.0 * u * top;
+        assert_eq!(first_of_top(&[0.0, at, top], rows), Some(1), "{rows} {top}");
+        let past = at.next_down();
+        assert_eq!(
+            first_of_top(&[0.0, past, top], rows),
+            Some(2),
+            "{rows} {top}"
+        );
+    }
+    assert_eq!(first_of_top(&[0.7, 0.3], 10), Some(0));
+    assert_eq!(first_of_top(&[f64::NAN, f64::NAN], 10), None);
+    assert_eq!(first_of_top(&[], 10), None);
 }

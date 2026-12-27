@@ -10,7 +10,9 @@ use super::{
     NodeRef, clf_leaf_bytes, clf_obs_reserve, clf_struct_bytes,
 };
 use crate::model::Step;
-use crate::tree_drift::{ALT_BYTES, AltRace, COUNTER_BYTES, ErrorRise, Verdict, WATCH_BYTES};
+use crate::tree_drift::{
+    ALT_BYTES, AltRace, COUNTER_BYTES, ErrorRise, Verdict, WATCH_BYTES, first_of_top,
+};
 
 thread_local! {
     /// The alternates' reads: a step's own `out` holds the main tree's.
@@ -289,14 +291,26 @@ impl HoeffdingTreeClassifier {
         let (class, nb, terms) = crate::scratch::lend(&ALT_READ, |st| {
             st.pred.clear();
             let (nb, terms) = self.read_leaf_into(leaf, x, st, ly);
-            let p = st.pred[0];
-            ((!p.is_nan()).then_some(p as usize), nb, terms)
+            (first_of_top(&st.pred[1..], self.rows_learned), nb, terms)
         });
         let terms = match y {
             Some(c) => terms.or_else(|| self.terms_of(li, x, c)),
             None => None,
         };
         (class, nb, terms)
+    }
+
+    /// The class of the probabilities in `out`, the first of a tie within
+    /// their rounding ([`first_of_top`]), written over the class there. A leaf
+    /// whose classes hold equal weight reads one class in every unit of the
+    /// weights, and the watch and the race score the class emitted.
+    #[inline]
+    fn tied_class_into(&self, out: &mut Step) -> Option<usize> {
+        let class = first_of_top(&out.pred[1..], self.rows_learned);
+        if let Some(c) = class {
+            out.pred[0] = c as f64;
+        }
+        class
     }
 
     /// The read of `x` under `alternates`, past the model's `min_weight`,
@@ -352,8 +366,8 @@ impl HoeffdingTreeClassifier {
             // The main leaf is the read, and the read from below every node.
             let lean_y = y.filter(|_| self.leans());
             let read = self.read_leaf_into(&self.leaves[main_li], x, out, lean_y);
-            let p = out.pred[0];
-            pr.below.fill((!p.is_nan()).then_some(p as usize));
+            let class = self.tied_class_into(out);
+            pr.below.fill(class);
             return read;
         }
         // Where an alternate leads, the main leaf is read aside: its class
@@ -373,6 +387,7 @@ impl HoeffdingTreeClassifier {
             }
         }
         let _ = self.read_leaf_into(&self.leaves[comp.1], x, out, None);
+        self.tied_class_into(out);
         (None, None)
     }
 
@@ -506,8 +521,9 @@ impl HoeffdingTreeClassifier {
         } = *row;
         if let Some(b) = below {
             let e = if b == c { 0.0 } else { 1.0 };
+            let rows = self.rows_learned;
             let watch = self.watch_mut(at);
-            let flag = watch.rise.add(e, w, w2, ln_inv_delta);
+            let flag = watch.rise.add(e, w, w2, ln_inv_delta, rows);
             if flag && watch.alt.is_none() {
                 self.spawn_alt(at, depth);
             } else if !flag && watch.alt.is_some() {

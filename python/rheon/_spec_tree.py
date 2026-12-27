@@ -395,6 +395,9 @@ def hoeffding_tree_classifier(
     far) reads the alternate in place of the read from below it, so the
     class emitted can come from an alternate not yet swapped in. That read is
     taken again on every row and moves nothing, so it needs no significance.
+    Sides that are equal, such as a race with half its weight won, are read
+    as a tie within the rounding of their sums, so multiplying every weight
+    by one constant changes no decision here.
     The alternates together hold at most
     ``alternate_share * max_state_bytes`` bytes. Their leaves' observers come
     out of the main tree's budget, so the tree stays within
@@ -791,11 +794,14 @@ def hoeffding_tree_regressor(
     resists isolated gross outliers. A flagged rise grows an alternate subtree
     beside the node from one empty leaf; the flag's fall drops it. Each
     alternate races the read from below on rows where
-    ``|y - pred_alt| != |y - pred_below|`` via the exact McNemar sign test
+    ``|y - pred_alt| != |y - pred_below|`` by more than the rounding of the
+    two predictions, via the exact McNemar sign test
     (``switch_significance``, default ``0.05``) using Kish effective sizes,
     swapping in or pruning without waiting for a fixed row count. Along a
     row's path bottom-up, any leading alternate controls the emitted
     prediction (and leaf interval when configured) before it is swapped in.
+    Each comparison that can tie is read within its rounding, so multiplying
+    every weight by one constant changes no decision here.
     Alternates per target hold at most
     ``alternate_share * (max_state_bytes / n_targets)`` bytes, drawing their
     active leaves' observers from the target's cap so total state stays within

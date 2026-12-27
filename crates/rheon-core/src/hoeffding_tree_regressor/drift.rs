@@ -11,7 +11,9 @@ use super::{
 };
 use crate::ddsketch::Mapping as DdSketchMapping;
 use crate::leaf_linear::{LeafLinear, LeafQuantiles};
-use crate::tree_drift::{ALT_BYTES, AltRace, COUNTER_BYTES, ErrorRise, Verdict, WATCH_BYTES};
+use crate::tree_drift::{
+    ALT_BYTES, AltRace, COUNTER_BYTES, ErrorRise, Verdict, WATCH_BYTES, read_slack,
+};
 
 use super::qo::TargetVar;
 
@@ -26,6 +28,44 @@ thread_local! {
 #[derive(Debug, Default)]
 struct Above(Vec<usize>);
 
+/// A leaf's read of a row under `alternates`, taken before the row.
+#[derive(Debug, Clone, Copy)]
+struct LeafRead {
+    /// The leaf's prediction (`NAN` where it has none).
+    pred: f64,
+    /// The spread the watch holds the residual to ([`RegTree::watch_scale_at`]).
+    scale: Option<f64>,
+    /// What rounding can move the residual against the spread by
+    /// ([`read_slack`]).
+    slack: f64,
+}
+
+impl LeafRead {
+    const NONE: Self = Self {
+        pred: f64::NAN,
+        scale: None,
+        slack: 0.0,
+    };
+
+    /// The watch's error at target `y`: whether the residual is past the
+    /// spread, by more than their rounding. `None` where the leaf reads
+    /// nothing.
+    #[inline]
+    fn exceeds(&self, y: f64) -> Option<bool> {
+        let scale = self.scale.filter(|_| self.pred.is_finite())?;
+        Some((y - self.pred).abs() - scale > self.slack)
+    }
+
+    /// Whether this read is the closer to `y` than `other`, `None` for a tie
+    /// within the two predictions' rounding or where either reads nothing.
+    #[inline]
+    fn closer(&self, other: &Self, y: f64) -> Option<bool> {
+        let d = (y - self.pred).abs() - (y - other.pred).abs();
+        // Each prediction's own rounding is within half its slack.
+        (d.abs() > 0.5 * (self.slack + other.slack)).then_some(d < 0.0)
+    }
+}
+
 /// A row's read along one target tree's main path under `alternates`, taken
 /// before the row: per node on the path, top-down, its alternate's leaf and
 /// pre-row `(pred, watch_scale)`, and the `(pred_below, scale_below)` from
@@ -36,11 +76,10 @@ pub(super) struct RegPathRead {
     /// Per node: its alternate's leaf, where one lives, and whether the
     /// alternate leads its race.
     alt_leaf: Vec<Option<(usize, bool)>>,
-    /// Per node: its alternate's pre-row `(pred, watch_scale)` (`NAN` where
-    /// none or empty).
-    alt_read: Vec<(f64, Option<f64>)>,
-    /// Per node: the `(pred_below, scale_below)` read from below it.
-    below: Vec<(f64, Option<f64>)>,
+    /// Per node: its alternate's pre-row read (`NAN` where none or empty).
+    alt_read: Vec<LeafRead>,
+    /// Per node: the read from below it.
+    below: Vec<LeafRead>,
 }
 
 impl RegPathRead {
@@ -292,6 +331,19 @@ impl RegTree {
         }
     }
 
+    /// Leaf `li`'s read of `x`.
+    fn leaf_read(&self, li: usize, x: &[f64], cfg: &HoeffdingTreeRegressorCfg) -> LeafRead {
+        let pred = self.predict_leaf(li, x, cfg);
+        let st = &self.leaves[li].stats;
+        // NaN at an empty leaf, whose margin is then 0.
+        let sd = (st.s / st.n).sqrt();
+        LeafRead {
+            pred,
+            scale: self.watch_scale_at(li),
+            slack: read_slack(self.rows_learned, pred, sd),
+        }
+    }
+
     /// Read `x` along the main path under `alternates`, filling `pr` with each
     /// node's alternate and below reads (`(pred_below, scale_below)` from the
     /// actual leader leaf). Returns `(emitted_leaf_index, emitted_pred)`.
@@ -312,16 +364,15 @@ impl RegTree {
             match watch.alt {
                 Some(alt) => {
                     let (ali, _) = self.alt_leaf_of(alt.root, hung, x);
-                    let apred = self.predict_leaf(ali, x, cfg);
-                    let ascale = self.watch_scale_at(ali);
-                    let leads = apred.is_finite() && alt.race.leads();
+                    let read = self.leaf_read(ali, x, cfg);
+                    let leads = read.pred.is_finite() && alt.race.leads();
                     lead_any |= leads;
                     pr.alt_leaf.push(Some((ali, leads)));
-                    pr.alt_read.push((apred, ascale));
+                    pr.alt_read.push(read);
                 }
                 None => {
                     pr.alt_leaf.push(None);
-                    pr.alt_read.push((f64::NAN, None));
+                    pr.alt_read.push(LeafRead::NONE);
                 }
             }
             match node {
@@ -337,23 +388,19 @@ impl RegTree {
             }
         };
         let n = pr.alt_leaf.len();
-        pr.below.resize(n, (f64::NAN, None));
-        let main_pred = self.predict_leaf(main_li, x, cfg);
-        let main_scale = self.watch_scale_at(main_li);
+        let main = self.leaf_read(main_li, x, cfg);
+        pr.below.resize(n, main);
         if !lead_any {
-            pr.below.fill((main_pred, main_scale));
-            return (main_li, main_pred);
+            return (main_li, main.pred);
         }
-        let mut comp = (main_pred, main_scale, main_li);
+        let mut comp = (main_li, main);
         for j in (0..n).rev() {
-            pr.below[j] = (comp.0, comp.1);
-            if let (Some((ali, true)), (ap, asc)) = (pr.alt_leaf[j], pr.alt_read[j])
-                && ap.is_finite()
-            {
-                comp = (ap, asc, ali);
+            pr.below[j] = comp.1;
+            if let Some((ali, true)) = pr.alt_leaf[j] {
+                comp = (ali, pr.alt_read[j]);
             }
         }
-        (comp.2, comp.0)
+        (comp.0, comp.1.pred)
     }
 
     /// Emitted leaf index and prediction for `x` (following any leading
@@ -440,7 +487,9 @@ impl RegTree {
     /// binary indicator `1{|y - pred_below| > scale_below}`, grows/drops
     /// alternates, races live alternates by McNemar's sign test on
     /// `|r_alt| < |r_main|` (skipping ties), and returns the reached main leaf
-    /// and its link.
+    /// and its link. Both comparisons are read within their sides' rounding
+    /// ([`read_slack`]): on a target of few values, such as -1, 0 and 1, a
+    /// residual equal to the spread and two leaves of equal mean are common.
     #[allow(clippy::too_many_arguments)]
     fn drift_walk(
         &mut self,
@@ -460,8 +509,8 @@ impl RegTree {
             let mut link = Link::Root;
             let mut depth = 0u16;
             // Below a swap, the nodes are the alternate's, read by its own
-            // pre-row `(pred, scale)`.
-            let mut swapped: Option<(f64, Option<f64>)> = None;
+            // pre-row read.
+            let mut swapped: Option<LeafRead> = None;
             let mut j = 0usize;
             loop {
                 let at = match node {
@@ -469,10 +518,10 @@ impl RegTree {
                     NodeRef::Leaf(l) => At::Leaf(l as usize),
                 };
                 let (below, alt_read) = match swapped {
-                    Some(prev) => (prev, (f64::NAN, None)),
+                    Some(prev) => (prev, LeafRead::NONE),
                     None => (
-                        pr.below.get(j).copied().unwrap_or((f64::NAN, None)),
-                        pr.alt_read.get(j).copied().unwrap_or((f64::NAN, None)),
+                        pr.below.get(j).copied().unwrap_or(LeafRead::NONE),
+                        pr.alt_read.get(j).copied().unwrap_or(LeafRead::NONE),
                     ),
                 };
                 let row = NodeRow {
@@ -481,7 +530,7 @@ impl RegTree {
                     w,
                     w2,
                     below,
-                    alt_pred: alt_read.0,
+                    alt_read,
                     ln_inv_delta,
                 };
                 let at = match self.watch_step(at, link, depth, &row, above, cfg, q_map, tree_cap) {
@@ -535,20 +584,15 @@ impl RegTree {
             y,
             w,
             w2,
-            below: (below_pred, below_scale),
-            alt_pred,
+            below,
+            alt_read,
             ln_inv_delta,
         } = *row;
-        if below_pred.is_finite()
-            && let Some(scale) = below_scale
-        {
-            let e = if (y - below_pred).abs() > scale {
-                1.0
-            } else {
-                0.0
-            };
+        if let Some(past) = below.exceeds(y) {
+            let e = if past { 1.0 } else { 0.0 };
+            let rows = self.rows_learned;
             let watch = self.watch_mut(at);
-            let flag = watch.rise.add(e, w, w2, ln_inv_delta);
+            let flag = watch.rise.add(e, w, w2, ln_inv_delta, rows);
             if flag && watch.alt.is_none() {
                 self.spawn_alt(at, depth, cfg, tree_cap);
             } else if !flag && watch.alt.is_some() {
@@ -566,13 +610,9 @@ impl RegTree {
         };
         let (ali, alink) = self.alt_leaf_of(alt.root, hung, x);
         let mut verdict = Verdict::Wait;
-        if below_pred.is_finite() && alt_pred.is_finite() {
-            let r_main = (y - below_pred).abs();
-            let r_alt = (y - alt_pred).abs();
-            if r_alt != r_main {
-                let race = &mut self.watch_mut(at).alt.as_mut().expect("live").race;
-                verdict = race.add(r_alt < r_main, w, w2, alt_cfg.switch_significance);
-            }
+        if let Some(alt_right) = alt_read.closer(&below, y) {
+            let race = &mut self.watch_mut(at).alt.as_mut().expect("live").race;
+            verdict = race.add(alt_right, w, w2, alt_cfg.switch_significance);
         }
         match verdict {
             Verdict::Swap => {
@@ -744,8 +784,8 @@ struct NodeRow<'a> {
     y: f64,
     w: f64,
     w2: f64,
-    below: (f64, Option<f64>),
-    alt_pred: f64,
+    below: LeafRead,
+    alt_read: LeafRead,
     ln_inv_delta: f64,
 }
 
