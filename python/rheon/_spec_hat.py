@@ -178,6 +178,9 @@ def hat_classifier(
     ``adwin_delta``
         Confidence of each node's ADWIN detector in ``(0, 1)``; smaller
         values need stronger evidence of a rise in error. Default ``0.002``.
+        The detector counts every row whose weight is above ``0`` as one whole
+        row, however small the weight: give a row you distrust a weight of
+        ``0``.
     ``switch_significance``
         Level of the test that swaps an alternate in or prunes it, in
         ``(0, 1)``. Default ``0.05``.
@@ -403,7 +406,9 @@ def hat_regressor(
         compared, integer at least ``1``. Default ``300``.
     ``adwin_delta``
         Confidence of each node's ADWIN detector in ``(0, 1)``. Default
-        ``0.002``.
+        ``0.002``. The detector counts every row whose weight is above ``0``
+        as one whole row, however small the weight: give a row you distrust a
+        weight of ``0``.
     ``switch_significance``
         Level of the two-sided test that swaps an alternate in or prunes it,
         in ``(0, 1)``. Default ``0.05``.

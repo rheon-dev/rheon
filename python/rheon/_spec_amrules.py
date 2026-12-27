@@ -123,7 +123,9 @@ def amrules(
     ``adwin_delta``
         Confidence of each rule's ADWIN detector on its absolute error, in
         ``[0, 1)``; ``0`` detects nothing, so no rule is dropped. Default
-        ``0.002``.
+        ``0.002``. The detector counts every row whose weight is above ``0``
+        as one whole row, so a run of bad rows can drop a rule however small
+        their weights: give such rows a weight of ``0``.
     ``anomaly_threshold``
         The anomaly score below which a row teaches no rule; ``-inf`` skips
         none. Default ``-ln(1 + e^0.75)``, about ``-1.137``.

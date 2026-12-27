@@ -79,7 +79,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for benchmarking changes against these
 
 ### Rows a second for each model
 
-Throughput in rows per second for the twenty-two models benchmarked in `scripts/benchmark.py` at typical settings. The remaining forty-four models have no throughput row here. Twenty-six of them, factorization machines, censored regression, multiclass and ordinal classification and dynamic factors among them, have an instruction count that continuous integration holds to a budget (`budgets.toml`). The other eighteen, mostly tree ensembles and their boosting and bagging, have none. [How cost grows with size](#how-cost-grows-with-size) says how a model's cost grows.
+Throughput in rows per second for the twenty-two models benchmarked in `scripts/benchmark.py` at typical settings. The remaining forty-four models have no throughput row here. Twenty-six of them, factorization machines, censored regression, multiclass and ordinal classification and dynamic factors among them, have an instruction count that continuous integration holds to a budget (`budgets.toml`). The other eighteen, mostly tree ensembles and their boosting and bagging, have none. The scaling cells in [How cost grows with size](#how-cost-grows-with-size) cover how a model's cost grows.
 
 | | |
 |---|---|

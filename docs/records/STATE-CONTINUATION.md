@@ -4780,7 +4780,7 @@ to the bit.
 The alternative: the old counts for old states, behind a mark in the file; they
 would go on losing the rows.
 
-Without a number, **granted by the user, 2026-12-25** (PLAN 1129, the first row that moves a feature a `quantile` fit has seen stand still; tier (c), a change of definition; narrow rule approved as fallback when the wider form failed Must 5(c)): "a state of any earlier release loads unchanged and takes the new rule from the first row it applies to". No layout changes, no field is added, no state is refused, no kept or current fixture moves and no check is relaxed.
+Without a number, **granted by the user, 2026-12-25** (PLAN 1129, the first row that moves a feature a `quantile` fit has seen stand still; tier (c), a change of definition; the narrow rule; the wider one also moves the kept `v75/quantile_refit_done` past its bound at two rows, needs an exception of its own, and is PLAN 1146): "a state of any earlier release loads unchanged and takes the new rule from the first row it applies to". No layout changes, no field is added, no state is refused, no kept or current fixture moves and no check is relaxed.
 
 *Which states*: a `quantile` state in which a feature has had one value on every row inside the smoothing band, so that its variance in the band (through the origin its mean square) is exactly 0. A state whose features all have a variance there goes on to the bit.
 

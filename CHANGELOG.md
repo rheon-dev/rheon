@@ -38,9 +38,9 @@ says what a loaded bank does. To give a new model the numbers of 2.2.0:
 
 - `rls`: `delta=1.0, max_error_inflation=float("inf")`, to the bit.
 - `kalman`: `max_error_inflation=float("inf")`, to the bit.
-- `quantile`, `pca`, `ew_class` with `precision_prior`, `glm` with a `half_life`
-  and `sarima` without one have no setting that does: each corrects numbers that
-  were wrong.
+- `quantile`, `pca`, `ew_class` with `precision_prior`, `glm` with a `half_life`,
+  `sarima` without one and `ewridge` with a prior on weighted rows have no setting
+  that does: each corrects numbers that were wrong.
 - `ewridge`, `holt` and `huber` at their defaults, on rows of weight 1, have not
   moved.
 
@@ -2494,11 +2494,11 @@ The entries hold the rest, each with the fields it moves.
   | features | 2.2.0 | now | error of the first 100, now |
   |---|---|---|---|
   | a column of ones | 2,775 | 108 | 1.013 (1.050) |
-  | a column of ones, at 0.95 | never | 162 | 1.006 (1.063) |
-  | ones beside a feature of mean 0 | 2,397 | 140 | 1.013 (1.056) |
+  | a column of ones, at 0.95 | never | 162 on 3,000 rows, 243 on 6,000 | 1.006 (1.063) |
+  | ones beside a feature of mean 0 | 3,596 | 140 | 1.013 (1.056) |
   | ones beside a feature 5 spreads from 0 | 5,394 | 1,065 | 1.005 (1.030) |
   | two indicators that sum to 1 | 710 | 140 | 1.017 (1.052) |
-  | seven indicators that sum to 1 | 506 | 120 | 1.045 (1.132) |
+  | seven indicators that sum to 1 | 405 | 120 | 1.045 (1.132) |
   | a slow feature, an AR(1) of 0.99 | 1,850 | 108 | 1.014 (1.076) |
   | a feature of mean 0 | 72 | 72 | 1.012 (1.055) |
   | mean 1, spread 0.1 or 0.5 | 72 | 108 | 1.006 (1.055), 1.009 (1.043) |
@@ -2507,7 +2507,11 @@ The entries hold the rest, each with the fields it moves.
   The last is the one to know of: 2.2.0 started, and was 192 innovations off
   (the median; 617 at most) on the row where one of the two moved by 1. Such
   features now stay `not_identified`, as near-copies of a feature that varies
-  already did: leave one out. A feature with a mean and no constant beside it
+  already did: leave one out. On a series of long memory the level is learned
+  less well at the start than an exact likelihood would: at 0.95 the level a
+  column of ones reads is off by 2.5 innovations (root mean square), against 1.4
+  from the exact likelihood on the same rows. A one-step prediction reads a
+  twentieth of that. A feature with a mean and no constant beside it
   starts one try later. Under a `half_life`, new for `sarima` in this
   release, a constant or slowly changing feature needs `1 / max_se**2` rows
   of the decayed weight, which a half-life under about 35 rows never holds at
@@ -4540,11 +4544,6 @@ The entries hold the rest, each with the fields it moves.
   `ModelBank.load() -> predict()` runs 2.0×–3.0× faster for `ordinal`,
   `ew_cov`, `tobit`, `multinomial`, and `glm` (`5.7×` with `emit_se_eta=True`)
   and `10.3×` faster for open-refit `quantile`.
-
-- **Skipped unneeded gate solves and dispersion tracking in `glm` when
-  `max_se=inf` and `emit_se_eta=False`:** avoids per-row SE-gate triangular
-  solves and Gamma/Tweedie dispersion tracking when the gate is disabled
-  (1.11×–1.17× faster on arm64, bit-identical).
 
 - **Deferred Cholesky inversion in `dcc`:** moved `chol_inverse` out of
   correlation reads into score/information evaluation so fixed-`params`,
