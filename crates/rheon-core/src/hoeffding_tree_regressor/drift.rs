@@ -10,7 +10,7 @@ use super::{
     RegTree, RegWatch, reg_struct_bytes_with,
 };
 use crate::ddsketch::Mapping as DdSketchMapping;
-use crate::leaf_linear::{LeafLinear, LeafQuantiles, OWN_SIZE_BYTES};
+use crate::leaf_linear::{LeafLinear, LeafQuantiles};
 use crate::tree_drift::{ALT_BYTES, AltRace, COUNTER_BYTES, ErrorRise, Verdict, WATCH_BYTES};
 
 use super::qo::TargetVar;
@@ -70,34 +70,10 @@ impl RegTree {
         db: usize,
         da: usize,
     ) -> u64 {
-        self.struct_bytes_at(cfg, self.own_size_bytes(), dl, db, da)
-    }
-
-    /// What each leaf's mean row weight takes: the saved tree holds one for
-    /// every leaf once one leaf's is not 1, and none until then, so a tree of
-    /// rows of weight 1 counts what it did before the leaves kept one.
-    pub(super) fn own_size_bytes(&self) -> u64 {
-        if self.leaf_models.iter().any(LeafLinear::keeps_own_size) {
-            OWN_SIZE_BYTES
-        } else {
-            0
-        }
-    }
-
-    /// [`Self::struct_bytes_with`], each leaf's mean row weight at `own`
-    /// bytes.
-    pub(super) fn struct_bytes_at(
-        &self,
-        cfg: &HoeffdingTreeRegressorCfg,
-        own: u64,
-        dl: usize,
-        db: usize,
-        da: usize,
-    ) -> u64 {
         let base = reg_struct_bytes_with(
             self.leaves.len() + dl,
             self.branches.len() + db,
-            cfg.leaf_extra_bytes().saturating_add(own),
+            cfg.leaf_extra_bytes(),
         )
         .saturating_add(cfg.tree_extra_bytes());
         if cfg.alternates.is_none() {
@@ -116,15 +92,9 @@ impl RegTree {
     /// watches, fields, and their active leaves' observers), and the part of
     /// it that is those active leaves' observer reserves.
     pub(super) fn alt_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> (u64, u64) {
-        self.alt_bytes_at(cfg, self.own_size_bytes())
-    }
-
-    /// [`Self::alt_bytes`], each leaf's mean row weight at `own` bytes.
-    pub(super) fn alt_bytes_at(&self, cfg: &HoeffdingTreeRegressorCfg, own: u64) -> (u64, u64) {
         let reserve = cfg.obs_reserve();
         let leaf_b = REG_LEAF_BYTES
             .saturating_add(cfg.leaf_extra_bytes())
-            .saturating_add(own)
             .saturating_add(WATCH_BYTES);
         let (mut total, mut obs) = (0u64, 0u64);
         let mut stack = Vec::new();
@@ -187,7 +157,6 @@ impl RegTree {
             .saturating_add(2 * WATCH_BYTES)
             .saturating_add(REG_LEAF_BYTES)
             .saturating_add(cfg.leaf_extra_bytes())
-            .saturating_add(self.own_size_bytes())
             .saturating_add(reserve);
         total.saturating_add(add) <= alt.budget(tree_cap)
             && self
@@ -223,8 +192,7 @@ impl RegTree {
         };
         let reserve = cfg.obs_reserve();
         let (total, obs) = self.alt_bytes(cfg);
-        let first = cfg.alt_leaf_bytes().saturating_add(self.own_size_bytes());
-        if total.saturating_add(first) > alt.budget(tree_cap)
+        if total.saturating_add(cfg.alt_leaf_bytes()) > alt.budget(tree_cap)
             || self
                 .struct_bytes_with(cfg, 1, 0, 1)
                 .saturating_add(obs)

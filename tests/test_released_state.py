@@ -3503,6 +3503,40 @@ def test_a_full_tree_of_linear_leaves_goes_on_as_2_2_0_did(leaf_model, cap, tmp_
     assert got["pred_y"].equals(want["pred_y"], null_equal=True)
 
 
+@pytest.mark.parametrize("weight", [1.0, 0.1])
+def test_a_2_2_0_tree_takes_a_cut_at_the_floor_in_any_unit_of_weight(weight, tmp_path):
+    """A tree of mean leaves whose cuts leave exactly ``min_child_weight`` rows
+    on a side, on weights all 1 and all 0.1. The count of five rows of 0.1 is
+    computed a last bit under 5: 2.2.0 refused those cuts, and took them at
+    weights of 1. A file of the first goes on to the bit. One of the second,
+    which had met no such cut when it was saved, goes on as the tree of weights
+    of 1 does, and so parts from 2.2.0 by up to 7.9 on a target of standard
+    deviation 2.6."""
+    n = 20_000
+    rng = np.random.default_rng(105)
+    x = rng.normal(size=(n, 3))
+    y = np.sign(x[:, 0]) * x[:, 1] * 2 + np.where(x[:, 2] > 0.5, 3, 0) + x[:, 0]
+    y += 0.2 * rng.normal(size=n)
+    df = pl.DataFrame({"a": x[:, 0], "b": x[:, 1], "c": x[:, 2], "y": y, "w": np.ones(n)})
+    spec = rp.spec.hoeffding_tree_regressor(
+        "m",
+        targets=["y"],
+        features=["a", "b", "c"],
+        weight="w",
+        leaf_prediction="mean",
+        grace_period=50.0,
+    )
+    got, ones = _continued(spec, df, 1_000, tmp_path)
+    assert got["pred_y"].equals(ones["pred_y"], null_equal=True)
+    if weight == 1.0:
+        return
+    got, want = _continued(spec, df.with_columns(w=pl.lit(weight)), 1_000, tmp_path)
+    p = got["pred_y"].to_numpy()
+    np.testing.assert_allclose(p, ones["pred_y"].to_numpy(), rtol=0.0, atol=1e-9)
+    gap = np.max(np.abs(p - want["pred_y"].to_numpy()))
+    assert 7.0 < gap < 8.0, gap
+
+
 def _uneven_isotonic() -> tuple[dict, pl.DataFrame]:
     n = 3_000
     rng = np.random.default_rng(42)
@@ -3529,18 +3563,37 @@ def _rounded_gamma() -> tuple[dict, pl.DataFrame]:
     return spec, pl.DataFrame({"y": y})
 
 
-@pytest.mark.parametrize(
-    ("stream", "bound"), [(_uneven_isotonic, 2.0**-51), (_rounded_gamma, 2.5e-7)]
-)
-def test_a_2_2_0_state_goes_on_within_its_kernels_rounding(stream, bound, tmp_path):
-    """Two kernels compute the same numbers in another order: ``isotonic``'s
-    decay between uneven stamps, by the same power on every system, and the
-    score of a rounded row under a ``dist_fit`` gamma of shape 20 and up,
-    whose search then stops elsewhere within its own tolerance. A file of
-    2.2.0 whose rows reach them goes on within ``bound`` of 2.2.0, relative
-    where the number is past 1, and serves the same rows. The bounds are
-    measured, and rounded up."""
-    spec, df = stream()
+def test_a_2_2_0_isotonic_goes_on_within_its_powers_rounding(tmp_path):
+    """``isotonic`` takes its decay from one power function on every system,
+    where 2.2.0 took the platform's. Either is within a last place of the true
+    power, so a kept weight moves by at most two, and a mean of targets of 0 and
+    1 by twice that and its own rounding: 8 units of ``2**-52`` hold it. The
+    weight a file holds is a product over its rows, two last places each. Whether
+    any row moves is the platform's: Apple's power moves one in 50 at the most
+    under a ``half_life``, by 2 units."""
+    spec, df = _uneven_isotonic()
+    got, want = _continued(spec, df, 1_500, tmp_path)
+    rows = want["weight_sum"].to_numpy()
+    for name in want.columns:
+        if not want[name].dtype.is_float():
+            assert got[name].equals(want[name], null_equal=True), name
+            continue
+        a, b = got[name].to_numpy(), want[name].to_numpy()
+        assert np.array_equal(np.isnan(a), np.isnan(b)), name
+        bound = 2.0**-51 * rows * (rows + 1.0) if name == "weight_sum" else 2.0**-49
+        assert np.nanmax(np.abs(a - b) - bound, initial=-1.0) <= 0.0, name
+
+
+def test_a_2_2_0_gamma_goes_on_within_its_searchs_tolerance(tmp_path):
+    """The score of a rounded row under a ``dist_fit`` gamma of shape 20 and up
+    is computed in another order, so a row's search stops elsewhere within its
+    tolerance, a gain of 1e-15 in the log likelihood: some 4e-8 of a standard
+    error a row. This file is 3,000 rows of gamma(400, 2) rounded to 1 under a
+    half-life of 200, whose shape has a relative standard error of 0.08. It goes
+    on within 1e-5 of that, and serves the same rows; the gap is 9e-8 here, and
+    2.1e-7 at most over 24 other draws. It grows with the shape and as the
+    half-life shortens."""
+    spec, df = _rounded_gamma()
     got, want = _continued(spec, df, 1_500, tmp_path)
     moved = 0
     for name in want.columns:
@@ -3550,6 +3603,6 @@ def test_a_2_2_0_state_goes_on_within_its_kernels_rounding(stream, bound, tmp_pa
         a, b = got[name].to_numpy(), want[name].to_numpy()
         assert np.array_equal(np.isnan(a), np.isnan(b)), name
         gap = np.nanmax(np.abs(a - b) / np.maximum(1.0, np.abs(b)), initial=0.0)
-        assert gap <= bound, (name, gap)
+        assert gap <= 8e-7, (name, gap)
         moved += int(np.sum(np.isfinite(b) & (a != b)))
     assert moved > 0, "the rows do not reach the kernel"

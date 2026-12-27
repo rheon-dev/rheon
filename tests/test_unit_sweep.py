@@ -697,3 +697,74 @@ def test_weights_in_any_unit_grow_the_same_trees(case: str) -> None:
     assert np.unique(np.round(base[-500:], 6)).size > 4, "nothing was grown"
     for by in ODD_FACTORS:
         np.testing.assert_allclose(pred(by), base, rtol=0.0, atol=1e-9, err_msg=f"times {by}")
+
+
+#: The same learners at a ``max_state_bytes`` that binds within the rows of
+#: ``_full_frame``: each splits and sleeps by its cap there. An ensemble's
+#: share of the default cap binds of itself.
+FULL: dict[str, tuple[str, dict[str, object]]] = {
+    "hoeffding_tree_regressor_ridge": (
+        "hoeffding_tree_regressor",
+        {
+            "leaf_prediction": "model",
+            "leaf_model": "ridge",
+            "grace_period": 50.0,
+            "max_state_bytes": 13_000,
+        },
+    ),
+    "hoeffding_tree_regressor_perceptron": (
+        "hoeffding_tree_regressor",
+        {"leaf_prediction": "model", "grace_period": 50.0, "max_state_bytes": 16_000},
+    ),
+    "hat_regressor": (
+        "hat_regressor",
+        {"leaf_prediction": "model", "grace_period": 50.0, "max_state_bytes": 30_000},
+    ),
+    "arf_regressor": (
+        "arf_regressor",
+        {"leaf_prediction": "model", "grace_period": 50.0, "max_state_bytes": 100_000},
+    ),
+    "amrules": (
+        "amrules",
+        {"n_min": 50.0, "pred_type": "model", "max_state_bytes": 16_000},
+    ),
+    "online_bagging_regressor_leveraging": GROWN["online_bagging_regressor_leveraging"],
+}
+
+
+@functools.cache
+def _full_frame() -> pl.DataFrame:
+    """The stream of ``_grown_frame``, longer, on weights of exactly 1."""
+    n = 8_000
+    rng = np.random.default_rng(11)
+    x0, x1 = rng.normal(size=n), 1.0 + 2.0 * rng.normal(size=n)
+    y = np.where(x0 > 0, 1.0 + 2.0 * x0 - x1, -2.0 + 0.5 * x1) + 0.3 * rng.normal(size=n)
+    return pl.DataFrame({"x0": x0, "x1": x1, "y": y, "w": np.ones(n)})
+
+
+@pytest.mark.parametrize("case", FULL)
+def test_weights_in_any_unit_fill_a_cap_alike(case: str) -> None:
+    """A learner at its cap: rows of weight 1 and the same rows of weight 3,
+    0.1 or 1e-3 give the same predictions to rounding.
+
+    A linear leaf keeps its rows' mean weight, which a saved state writes only
+    where it is not 1. Counted against the cap where it is written, eight
+    bytes a leaf, it put other leaves to sleep on weights of 1 than on the same
+    stream in any other unit, and the trees and the ensemble here parted by up
+    to 1.8 on a target of standard deviation 2.4."""
+    kind, extra = FULL[case]
+    df = _full_frame()
+
+    def pred(by: float, **over: object) -> np.ndarray:
+        spec = getattr(rp.spec, kind)(
+            "m", targets=["y"], features=["x0", "x1"], weight="w", **(extra | over)
+        )
+        out = rp.ModelBank([spec]).fit_predict(df.with_columns(pl.col("w") * by))
+        return out["m"].struct.field("pred_y").to_numpy()
+
+    base = pred(1.0)
+    assert not np.array_equal(base, pred(1.0, max_state_bytes=1 << 20), equal_nan=True), (
+        "the cap does not bind"
+    )
+    for by in (3.0, 0.1, 1e-3):
+        np.testing.assert_allclose(pred(by), base, rtol=0.0, atol=1e-9, err_msg=f"times {by}")
