@@ -282,6 +282,13 @@ jobs:
       - run: uv sync --locked
       - name: build the extension
         run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+      # The binaries the tests run, built here, one at a time, before
+      # pytest's workers hold their memory, as ci.yml's step of this name:
+      # under SDE, with two workers, rustc ran out of memory compiling
+      # rheon-core inside a fixture's build (2026-12-26). The tests take them
+      # from the folder (RHEON_TEST_BINARIES) and run no cargo.
+      - name: build the test binaries
+        run: uv run python tests/cargo_build.py --out "${{ runner.temp }}/binaries"
       # As the `sde` job's: Intel's kit, checked by Intel's SHA-256.
       - name: Intel SDE
         if: matrix.sde != ''
@@ -328,6 +335,7 @@ jobs:
         env:
           SDE_KNOB: ${{ matrix.sde }}
           WORKERS: ${{ matrix.workers }}
+          RHEON_TEST_BINARIES: ${{ runner.temp }}/binaries
         run: |
           uv run python scripts/cpu_paths.py under --sde-args="$SDE_KNOB" -- \
             .venv/Scripts/python.exe -m pytest -m "oracle and not soak and not oracle_grid" -n "$WORKERS" --dist worksteal

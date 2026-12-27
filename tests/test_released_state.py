@@ -1654,8 +1654,8 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
     # since the release is named in `DECLARED`, and held here to its row
     # count, since its rows withheld may move too (task 278's `kalman`);
     # `test_a_moved_spec_goes_on_as_its_release_did` holds every field of it
-    # to the release's own continuation. `OWN_WITHIN` names the specs held
-    # to a bound.
+    # to the release's own continuation. `OWN_WITHIN` and `POWER_WITHIN`
+    # name the specs held to a bound.
     moved = _moved(version)
     gaps = {}
     for name, _, _, reads in probe.WORKLOAD:
@@ -1685,7 +1685,8 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
             if got.height:
                 gap = max(gap, _worst_gap(got, want))
         gaps[name] = gap
-    wrong = {k: f"{v:.1e}" for k, v in gaps.items() if not v <= OWN_WITHIN.get((k, version), 0.0)}
+    within = {**OWN_WITHIN, **POWER_WITHIN}
+    wrong = {k: f"{v:.1e}" for k, v in gaps.items() if not v <= within.get((k, version), 0.0)}
     assert not wrong, wrong
 
 
@@ -1794,6 +1795,17 @@ OWN_WITHIN: dict[tuple[str, str], float] = {
         for version in ("2.1.0", "2.2.0")
     },
     ("full_lasso", "2.2.0"): 2e-3,
+}
+
+#: `isotonic` decays by one power function on every system, where a release up
+#: to 2.2.0 took the platform's, so a file's kept weights part from this build's
+#: own by a last bit where the two powers do: 8 units of 2**-52, relative to
+#: ``1 + |v|``, as in `test_a_2_2_0_isotonic_goes_on_within_its_powers_rounding`.
+#: Measured 0 on macOS arm64 and 6.0e-16 (2.7 units) on windows-2022,
+#: 2026-12-27; a last bit moved at random in every power gives 6.3 at most.
+POWER_WITHIN: dict[tuple[str, str], float] = {
+    ("isotonic", "2.1.0"): 2.0**-49,
+    ("isotonic", "2.2.0"): 2.0**-49,
 }
 
 #: The same exception, a file against its release's own continuation: the
@@ -3003,6 +3015,8 @@ def test_every_declared_move_names_a_spec_and_a_release():
     kinds = {name: kind for name, kind, *_ in probe.WORKLOAD}
     for name, _ in [*OWN_WITHIN, *WIDER]:
         assert kinds[name] == "lasso", name
+    for (name, _), tol in POWER_WITHIN.items():
+        assert kinds[name] == "isotonic" and tol <= 2.0**-49, name
     assert set(WIDER) <= set(WITHIN)
     assert set(RESETS) <= {n for n, _ in DECLARED}
 

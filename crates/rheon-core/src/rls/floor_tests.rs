@@ -228,7 +228,7 @@ fn a_step_stops_at_a_quarter_row_a_coefficient_and_not_before() {
         ] {
             let mut m = warm.clone();
             m.step(&x, &[Some(y)], d, 1.0);
-            let plain = Decay::Halflife(hl).factor(d) * n + 1.0;
+            let plain = Decay::Halflife(hl).factor_at_run_time(d) * n + 1.0;
             if floored {
                 assert!((m.w_target[0] - (line + 1.0)).abs() < 1e-12, "{d}");
                 assert!(m.w_target[0] > plain, "{d}");
@@ -253,7 +253,7 @@ fn null_rows_do_not_pile_up_in_the_weight_reported() {
     let (k, hl) = (4usize, 5.0);
     let mut m = Rls::new(cfg(k, hl)).unwrap();
     let mut s = 13u64;
-    let (lam, mut want) = (Decay::Halflife(hl).factor(1.0), 0.0);
+    let (lam, mut want) = (Decay::Halflife(hl).factor_at_run_time(1.0), 0.0);
     for i in 0..300 {
         let (x, y) = row(k, &mut s);
         let (d, l) = if i == 0 { (0.0, 1.0) } else { (1.0, lam) };
@@ -282,7 +282,7 @@ fn a_memory_under_the_line_decays_as_the_spec_says() {
         m.s2 *= to * to;
         let n = m.w_target[0];
         m.step(&[0.0; 4], &[None], 7.0, 1.0);
-        let want = Decay::Halflife(20.0).factor(7.0) * n;
+        let want = Decay::Halflife(20.0).factor_at_run_time(7.0) * n;
         if plain {
             assert_eq!(m.w_target[0].to_bits(), want.to_bits());
         } else {

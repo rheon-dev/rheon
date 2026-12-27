@@ -384,6 +384,21 @@ class TestTheWorkflow:
             < self._at("oracles", "cpu_paths.py check")
         )
 
+    def test_the_test_binaries_are_built_before_the_workers_start(self):
+        """Every leg builds what the tests run in a step of its own, before the
+        paths are forced and pytest's workers hold their memory, and the tests
+        take it from there: under SDE rustc ran out of memory compiling
+        rheon-core inside a fixture's build (2026-12-26)."""
+        at = self._at("oracles", "tests/cargo_build.py")
+        assert self._at("oracles", "maturin develop") < at
+        assert at < self._at("oracles", "cpu_paths.py numpy-env")
+        built = self._steps("oracles")[at]
+        assert "if" not in built and "continue-on-error" not in built, built
+        folder = "${{ runner.temp }}/binaries"
+        assert built["run"].endswith(f'cargo_build.py --out "{folder}"'), built["run"]
+        (step,) = [s for s in self._steps("oracles") if "-m pytest" in s.get("run", "")]
+        assert step["env"]["RHEON_TEST_BINARIES"] == folder
+
     def test_the_sde_leg_runs_fewer_workers_than_the_native_legs(self):
         """Under SDE every pytest process carries Pin's translated code for
         NumPy, SciPy, Polars, LLVM and the extension, and four of them (with

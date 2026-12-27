@@ -37,13 +37,21 @@ fn restore_pairs<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, St
         .map_err(|e| e.to_string())
 }
 
-/// [`Pairs`], the first feature and the targets 1e4 off from the second
+/// [`Pairs`], the first feature and the last target [`FAR`] off from the second
 /// row before the save to the fourth after: a run each one's bound holds back,
 /// saved part way.
 struct Wild {
     of: Pairs<Fm>,
     row: usize,
 }
+
+/// How far `fm_run`'s run is, some 700 of the feature's standard deviations:
+/// past its bound, and no further than the pairs' sum can be read alike on two
+/// platforms. That sum is half a difference of squares, each growing as the
+/// square of this where the score grows as it, so at 1e4 one ulp of the
+/// latents moved the score by `2e-12` of itself, past the bound another
+/// platform's fixture is held to; here it moves it by under `1e-13`.
+const FAR: f64 = 1e3;
 
 /// The rows before `fm_run`'s save.
 const RUN: usize = 80;
@@ -52,9 +60,9 @@ impl Run for Wild {
     fn step(&mut self, r: &Row) -> Out {
         let mut r = r.clone();
         if (RUN - 2..RUN + 4).contains(&self.row) {
-            r.x[0] += 1e4;
+            r.x[0] += FAR;
             if let Some(y) = r.y.last_mut() {
-                *y = y.map(|y| y + 1e4);
+                *y = y.map(|y| y + FAR);
             }
         }
         self.row += 1;

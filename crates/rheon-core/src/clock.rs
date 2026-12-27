@@ -108,6 +108,16 @@ impl Decay {
         }
     }
 
+    /// [`Decay::factor`] as a model takes it, for a test that holds a model to
+    /// it to the bit: from the platform's function at run time. A `factor` of
+    /// constants may be folded while the test is compiled, by the compiler's
+    /// own math library, whose last bit need not be that of the `exp2` the model
+    /// calls (tests that wrote one failed by an ulp on Windows Server 2022).
+    #[cfg(test)]
+    pub(crate) fn factor_at_run_time(&self, d_clock: f64) -> f64 {
+        std::hint::black_box(*self).factor(std::hint::black_box(d_clock))
+    }
+
     /// [`Decay::factor`] from the `libm` crate's `exp2` and `pow`, not the
     /// platform's: the same bits on every OS. For a value that leaves the
     /// model only inside bytes compared byte for byte: the clock operators
