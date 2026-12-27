@@ -256,7 +256,7 @@ fn cappes_statistics_are_the_smoothed_expectation_of_every_path() {
 fn the_m_step_solves_the_normal_equations() {
     // A shared coefficient and switching variances: the coupled system
     // `Σₗ ωₗ Aₗ'(Gₗ + Qₗ)Aₗ θ = Σₗ ωₗ Aₗ'(bₗ + Qₗ β̄ₗ)`, `Qₗ` the ridge at the
-    // regime's mean, `r (z̄ₗ z̄ₗ' + diag(0, 1, 1))`, laid out in full and solved
+    // regime's mean, `r (z̄ₗ z̄ₗ' + diag(0, v₁, v₂))`, laid out in full and solved
     // by faer's LU.
     let (k, m) = (2, 3);
     let c = sc(true, 0, vec![true, false, true], true);
@@ -294,10 +294,15 @@ fn the_m_step_solves_the_normal_equations() {
         _ => 2 + 2 * l,
     };
     let nt = 5;
+    // `vⱼ`, the two regimes' sums about their own means over their weight.
+    let v = |j: usize| {
+        let about = |g: &[f64]| packed(g, j, j) - packed(g, 0, j).powi(2) / packed(g, 0, 0);
+        (about(&stats) + about(&stats[dl..])) / (stats[0] + stats[dl])
+    };
     // `Qₗ`'s entry, `z̄ₗ` read from the Gram's intercept row.
     let pulled = |g: &[f64], i: usize, j: usize| {
         let mean = |j: usize| packed(g, 0, j) / packed(g, 0, 0);
-        let slope = if i == j && i > 0 { 1.0 } else { 0.0 };
+        let slope = if i == j && i > 0 { v(i) } else { 0.0 };
         ridge * (mean(i) * mean(j) + slope)
     };
     let mut a = vec![0.0; nt * nt];

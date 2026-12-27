@@ -159,11 +159,29 @@ fn stat(rows: &[(Vec<f64>, f64, f64)], y0: f64) -> Vec<f64> {
     out
 }
 
+/// Each term's weighted variance about its regime's mean, or about 0 without
+/// an intercept, pooled over the regimes' rows.
+pub(super) fn spreads(regimes: &[Vec<(Vec<f64>, f64, f64)>], intercept: bool) -> Vec<f64> {
+    let m = regimes[0][0].0.len();
+    let n: f64 = regimes.iter().flatten().map(|r| r.2).sum();
+    let about = |rows: &[(Vec<f64>, f64, f64)], j: usize| -> f64 {
+        let own: f64 = rows.iter().map(|r| r.2).sum();
+        let sum: f64 = rows.iter().map(|(z, _, w)| w * z[j]).sum();
+        let mean = if intercept { sum / own } else { 0.0 };
+        rows.iter().map(|(z, _, w)| w * (z[j] - mean).powi(2)).sum()
+    };
+    (0..m)
+        .map(|j| regimes.iter().map(|rows| about(rows, j)).sum::<f64>() / n)
+        .collect()
+}
+
 /// The ridge as rows `(z, ỹ, weight)` of a least squares: `ridge` rows on the
 /// prior's line at the rows' weighted mean, and `ridge` rows of each slope
-/// alone; without an intercept, of each term alone.
+/// alone, its regressor at `spread` squared from 0; without an intercept, of
+/// each term alone.
 pub(super) fn ridge_rows(
     rows: &[(Vec<f64>, f64, f64)],
+    spread: &[f64],
     centre: &[f64],
     ridge: f64,
     y0: f64,
@@ -182,7 +200,7 @@ pub(super) fn ridge_rows(
     for j in usize::from(intercept)..m {
         let mut z = vec![0.0; m];
         z[j] = 1.0;
-        out.push((z, centre[j], ridge));
+        out.push((z, centre[j], ridge * spread[j]));
     }
     out
 }
@@ -234,6 +252,7 @@ fn joint_ridge_regression(intercept: bool, y0: f64) {
             .map(|i| if switching[i % m] { i } else { i % m })
             .map(|i| (i % 4) as f64 / 5.0 - 0.3)
             .collect();
+        let spread = spreads(&rows, intercept);
         // Each regime's rows as the least squares reads them, the ridge's after.
         let fit_rows: Vec<Vec<(Vec<f64>, f64, f64)>> = (0..k)
             .map(|l| {
@@ -243,6 +262,7 @@ fn joint_ridge_regression(intercept: bool, y0: f64) {
                     .collect();
                 out.extend(ridge_rows(
                     &rows[l],
+                    &spread,
                     &centre[l * m..(l + 1) * m],
                     ridge,
                     y0,
@@ -607,18 +627,20 @@ fn a_row_no_regime_gives_a_density_is_counted() {
 fn a_fit_that_will_not_solve_is_counted() {
     let mut c = regression(2, true);
     c.warm_rows = 4;
+    // The ridge is a part of the sum too: one that leaves it under the double.
+    c.precision_prior = 1e-12;
     let mut m = Hmm::new(c).unwrap();
     for i in 0..8 {
         let x = (i % 3) as f64 - 1.0;
         m.step(&[x], &[Some((i % 4) as f64 - 1.5)], 1.0, 1.0);
     }
     let (coef, failures) = (m.sw().unwrap().coef.clone(), m.solve_failures);
-    // Each regime's sum of the feature's squares short of the largest double
-    // by less than the next row adds.
+    // The first regime's sum of the feature's squares short of the largest
+    // double by less than the next row adds to the two regimes'.
     let dl = SwitchingCfg::stat_len(2);
     let sw = m.sw_mut().unwrap();
     sw.centre = vec![0.0; 4];
-    for block in sw.rho_e.chunks_exact_mut(dl) {
+    for block in sw.rho_e.chunks_exact_mut(dl).step_by(2) {
         block[2] = f64::MAX * (1.0 - 1e-9);
     }
     let step = m.step(&[1e100], &[Some(1.0)], 1.0, 1e100);
@@ -889,7 +911,8 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
         .iter()
         .map(|r| (vec![1.0, r.0], r.1 - y0, r.3))
         .collect();
-    let prior = ridge_rows(&as_rows, &[0.0; 2], ridge, 0.0, true);
+    let spread = spreads(std::slice::from_ref(&as_rows), true);
+    let prior = ridge_rows(&as_rows, &spread, &[0.0; 2], ridge, 0.0, true);
     for (z, y, w) in as_rows.iter().chain(&prior) {
         for i in 0..2 {
             for j in 0..2 {

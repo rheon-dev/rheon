@@ -2,7 +2,7 @@
 //! the target's under lags, moves the intercepts and nothing else, since the
 //! ridge pulls each regime's level at that regime's own mean.
 
-use super::ae_tests::ridge_rows;
+use super::ae_tests::{ridge_rows, spreads};
 use super::tests::{cfg, sc, two_regimes};
 use super::*;
 use crate::{Decay, OnlineModel};
@@ -398,10 +398,11 @@ fn a_regime_with_no_rows_is_the_priors() {
         // The first regime's own least squares: its rows, the ridge at their
         // mean, and the second regime's ridge on a slope they share.
         let mut fit = rows.clone();
-        fit.extend(ridge_rows(&rows, &centre[..2], ridge, 0.0, true));
+        let spread = spreads(std::slice::from_ref(&rows), true);
+        fit.extend(ridge_rows(&rows, &spread, &centre[..2], ridge, 0.0, true));
         if !switching[1] {
             // Weighed by its own variance, 3 for the first regime's 1.
-            fit.push((vec![0.0, 1.0], centre[1], ridge / 3.0));
+            fit.push((vec![0.0, 1.0], centre[1], ridge * spread[1] / 3.0));
         }
         let (mut a, mut h) = ([0.0; 4], [0.0; 2]);
         for (z, y, w) in &fit {
@@ -533,8 +534,18 @@ fn the_m_step_raises_the_expected_penalised_likelihood() {
             })
             .sum()
     };
+    let spread = spreads(&rows, true);
     let prior: Vec<_> = (0..k)
-        .map(|l| ridge_rows(&rows[l], &centre[l * m..(l + 1) * m], ridge, 0.0, true))
+        .map(|l| {
+            ridge_rows(
+                &rows[l],
+                &spread,
+                &centre[l * m..(l + 1) * m],
+                ridge,
+                0.0,
+                true,
+            )
+        })
         .collect();
     let stats: Vec<f64> = rows
         .iter()
@@ -678,4 +689,193 @@ fn the_one_step_error_does_not_depend_on_a_features_origin() {
         let e = error(c);
         assert!((e - at_0).abs() < rounding(c), "{c}: {e} {at_0}");
     }
+}
+
+/// A feature times `a` has its slopes over `a`, and a target times `b` its
+/// coefficients times `b` (a lag's stay): the predictions and the regimes'
+/// chances are the same, through the start and the online steps, at a ridge
+/// that counts. Powers of 2 move no bit of a feature's.
+#[test]
+fn rescaling_a_feature_or_the_target_rescales_the_coefficients() {
+    let made = two_regimes(900, 28, 0.97);
+    for (intercept, switching) in [
+        (true, [true; 3]),
+        (true, [true, false, true]),
+        (true, [false, true, false]),
+        (false, [true; 3]),
+    ] {
+        for sv in [true, false] {
+            for ridge in [1e-3, 5.0] {
+                let mut flags = switching.to_vec();
+                if !intercept {
+                    flags.remove(0);
+                }
+                let c = settings(sc(intercept, 1, flags, sv), 1, ridge);
+                let fit = |a: f64, b: f64| {
+                    let rows: Vec<Row> = made.iter().map(|r| (vec![r.0 * a], r.1 * b)).collect();
+                    let (m, mut out) = run(&c, &rows);
+                    for p in &mut out {
+                        let last = p.len() - 1;
+                        p[last] /= b;
+                        p[last - 1] += b.ln();
+                    }
+                    let first = usize::from(intercept);
+                    let mut coef = m.sw().unwrap().coef.clone();
+                    for l in coef.chunks_exact_mut(first + 2) {
+                        l[..=first].iter_mut().for_each(|v| *v /= b);
+                        l[first] *= a;
+                    }
+                    (
+                        out,
+                        coef,
+                        m.sw()
+                            .unwrap()
+                            .var
+                            .iter()
+                            .map(|v| v / (b * b))
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                let (want, coef, var) = fit(1.0, 1.0);
+                let exact = fit(2f64.powi(13), 1.0);
+                assert_eq!(
+                    (&exact.1, &exact.2),
+                    (&coef, &var),
+                    "{switching:?} {sv} {ridge}"
+                );
+                for (a, b) in [
+                    (1e-4, 1.0),
+                    (1e4, 1.0),
+                    (1.0, 1e-4),
+                    (1.0, 1e4),
+                    (1e4, 1e-4),
+                ] {
+                    let what = format!("{intercept} {switching:?} {sv} {ridge}: {a} {b}");
+                    let (out, c2, v2) = fit(a, b);
+                    let off = apart(&out, &want, 0.0);
+                    assert!(off < RESCALED, "{what}: {off:e}");
+                    for (g, w) in c2.iter().zip(&coef).chain(v2.iter().zip(&var)) {
+                        assert!(
+                            (g - w).abs() < RESCALED * (1.0 + w.abs()),
+                            "{what}: {g} {w}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How far a rescaling by a factor that is no power of 2 moves an output or a
+/// rescaled coefficient, of 1 and its size. A feature's is the products' last
+/// bits; a target's also moves the log-likelihood by `n ln b`, and with it
+/// the rounding at which the start's iterations stop. Measured: 1.7e-9.
+const RESCALED: f64 = 1e-8;
+
+/// The ridge is `r` rows for a slope as for the level: over `n` rows each is
+/// `n/(n + r)` of the way from the prior's to the least squares', whatever
+/// the feature's size and however the rows have decayed.
+#[test]
+fn a_slope_is_pulled_by_its_share_of_the_rows() {
+    for scale in [1e-6, 1.0, 1e6] {
+        for decayed in [1.0, 0.01, 1e-6] {
+            for ridge in [1e-3, 1.0, 100.0] {
+                let rows: Vec<(Vec<f64>, f64, f64)> = (0..50)
+                    .map(|i| {
+                        let x = ((i * 7) % 11) as f64 - 5.0;
+                        (vec![1.0, x * scale], 4.0 + 3.0 * x, decayed)
+                    })
+                    .collect();
+                let n = 50.0 * decayed;
+                let mean = rows.iter().map(|r| r.0[1] / scale).sum::<f64>() / 50.0;
+                let coef = fit_one(&rows, &[1.0, 2.0 / scale], ridge);
+                let share = n / (n + ridge);
+                let slope = 2.0 + share;
+                assert!(
+                    (coef[1] * scale - slope).abs() < 1e-9,
+                    "{scale} {decayed} {ridge}: {coef:?} {slope}"
+                );
+                let (prior, line) = (1.0 + 2.0 * mean, 4.0 + 3.0 * mean);
+                let level = prior + share * (line - prior);
+                assert!(
+                    (coef[0] + coef[1] * scale * mean - level).abs() < 1e-9,
+                    "{scale} {decayed} {ridge}: {coef:?} {level}"
+                );
+            }
+        }
+    }
+}
+
+/// The slopes' measure is the spread within the regimes: two regimes far
+/// apart in a feature are each pulled by their share of the rows, as they are
+/// side by side, and a regime of few rows by the measure of the other's.
+#[test]
+fn regimes_apart_in_a_feature_are_pulled_no_harder() {
+    let (dl, ridge) = (SwitchingCfg::stat_len(2), 5.0);
+    for apart in [0.0, 3.0, 50.0] {
+        for few in [40, 4] {
+            let mut stats = vec![0.0; 2 * dl];
+            let (mut sums, mut n) = ([0.0; 2], 0.0);
+            for (l, rows) in [40, few].into_iter().enumerate() {
+                // -1, 1, -1, ... about the regime's mean, twice as wide in one.
+                for i in 0..rows {
+                    let d = (1.0 + l as f64) * if i % 2 == 0 { -1.0 } else { 1.0 };
+                    let z = [1.0, apart * l as f64 + d];
+                    let y = [3.0, -2.0][l] * d;
+                    add_stat(&mut stats[l * dl..(l + 1) * dl], &z, y, 1.0);
+                    sums[l] += d * d;
+                    n += 1.0;
+                }
+            }
+            let v = (sums[0] + sums[1]) / n;
+            let (coef, _) = fit_two(&[true; 2], true, ridge, &[0.0; 4], &[1.0; 2], &stats);
+            for (l, slope) in [3.0, -2.0].into_iter().enumerate() {
+                let want = slope * sums[l] / (sums[l] + ridge * v);
+                let got = coef[2 * l + 1];
+                assert!(
+                    (got - want).abs() < 1e-10,
+                    "{apart} {few} {l}: {got} {want}"
+                );
+            }
+        }
+    }
+}
+
+/// A feature that is one number in each regime has no spread, and under an
+/// intercept the regimes share only their levels to read slopes from: a shared
+/// slope is the levels' line, and of two that switch the second keeps the
+/// prior's, with both levels fitted.
+#[test]
+fn a_feature_that_tells_the_regimes_apart_is_read_from_the_levels() {
+    let dl = SwitchingCfg::stat_len(2);
+    let (at, y) = ([1.0, 3.0], [2.0, 8.0]);
+    let mut stats = vec![0.0; 2 * dl];
+    for l in 0..2 {
+        for i in 0..30 {
+            let e = if i % 2 == 0 { 0.5 } else { -0.5 };
+            add_stat(
+                &mut stats[l * dl..(l + 1) * dl],
+                &[1.0, at[l]],
+                y[l] + e,
+                1.0,
+            );
+        }
+    }
+    for (switches, centre) in [(false, [0.0, 0.5, 0.0, 0.5]), (true, [0.0, 0.5, 0.0, 0.25])] {
+        let (coef, var) = fit_two(&[false, switches], true, 1e-9, &centre, &[1.0; 2], &stats);
+        for l in 0..2 {
+            let level = coef[2 * l] + coef[2 * l + 1] * at[l];
+            assert!((level - y[l]).abs() < 1e-8, "{switches} {l}: {coef:?}");
+            assert!(
+                (var[l] - (30.0 * 0.25 + 1.0) / 31.0).abs() < 1e-8,
+                "{var:?}"
+            );
+        }
+        let last = if switches { 0.25 } else { 3.0 };
+        assert!((coef[3] - last).abs() < 1e-8, "{switches}: {coef:?}");
+    }
+    // An intercept of each regime's own has the levels: the slopes stay.
+    let centre = [0.0, 0.5, 0.0, 0.25];
+    let (coef, _) = fit_two(&[true; 2], true, 1e-9, &centre, &[1.0; 2], &stats);
+    assert_eq!([coef[1], coef[3]], [0.5, 0.25]);
 }

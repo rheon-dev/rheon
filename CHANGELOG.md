@@ -1973,10 +1973,12 @@ functions or window operators, outside the `Moves:` grammar.
   moving a feature's zero, or the target's under `order`, changes the
   intercepts and nothing else, except under a shared intercept beside a
   slope that switches, where the regimes' lines cross at the feature's 0;
-  with `fit_intercept=False` it is about 0. A feature whose spread
-  cannot be told from its sums' rounding (a constant; an epoch clock, 4
-  million spreads from 0) keeps the prior's slope: subtract a constant from
-  a clock. Without `coefs` and `variances` it fits its
+  with `fit_intercept=False` it is about 0. A slope is pulled in
+  proportion to its feature's variance within the regimes, so `precision_prior`
+  counts rows for the slopes as for the level, whatever the features'
+  units. A feature whose spread cannot be told from its sums' rounding (a
+  constant; an epoch clock, 4 million spreads from 0) keeps the prior's
+  slope: subtract a constant from a clock. Without `coefs` and `variances` it fits its
   first `warm_rows` learned rows by batch EM to convergence first, each row
   weighed over the paths of the chain, also where its likeliest regime is
   one the chain can hardly be in; with

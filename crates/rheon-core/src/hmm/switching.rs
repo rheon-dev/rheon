@@ -57,7 +57,8 @@
 //! ```text
 //! (G, b, c, n)ₗ = Ŝ's regime-l block       Σ w z z', Σ w z ỹ, Σ w ỹ², Σ w
 //! RSSₗ(β) = cₗ − 2β'bₗ + β'Gₗβ
-//! Pₗ(β) = r [(z̄ₗ'(β − β̄ₗ))² + Σⱼ (βⱼ − β̄ₗⱼ)²]      j over the slopes, z̄ₗ = Σwz/Σw
+//! Pₗ(β) = r [(z̄ₗ'(β − β̄ₗ))² + Σⱼ vⱼ (βⱼ − β̄ₗⱼ)²]   j over the slopes, z̄ₗ = Σwz/Σw
+//! vⱼ = Σₗ Σw(zⱼ − z̄ₗⱼ)² / Σₗ nₗ             a regime's rows about its own mean, pooled
 //! β = argmin Σₗ ωₗ [RSSₗ(β) + Pₗ(β)]       ωₗ = 1/σₗ² where the variances switch
 //! σₗ² = (RSSₗ + P₀ψₗ)/(nₗ + P₀)             or pooled over ℓ when it is shared
 //! Πₖₗ = (Ŝₖₗ + τₖₗ)/Σₗ(Ŝₖₗ + τₖₗ)
@@ -81,10 +82,10 @@
 //! under lags) moves `β₀` and `β̄₀` by the same line and nothing else, where
 //! the intercept switches or the feature's slope is shared.
 //! Without an intercept the line passes through 0 by definition, 0 is the
-//! model's own origin, and the ridge is `r|β − β̄|²`. A shared intercept
-//! beside a slope that switches is such an origin too -- the regimes' lines
-//! cross at that feature's 0 -- so there the model itself, not the ridge,
-//! depends on it.
+//! model's own origin, and the ridge is `r Σⱼ vⱼ(βⱼ − β̄ⱼ)²` with `vⱼ =
+//! Σwzⱼ²/Σw`, the spread about it. A shared intercept beside a slope that
+//! switches is such an origin too -- the regimes' lines cross at that
+//! feature's 0 -- so there the model itself, not the ridge, depends on it.
 //!
 //! About its own mean each regime's level is orthogonal to its slopes. With
 //! `Sₗ`, `s_xy` the sums about the means and `ᾱₗ = z̄ₗ'β̄ₗ`, an intercept that
@@ -92,7 +93,7 @@
 //!
 //! ```text
 //! level at z̄ₗ = ᾱₗ + nₗ (ȳₗ − ᾱₗ)/(nₗ + r)
-//! slopes      = β̄ + (Σₗ ωₗ (Sₗ + rI))⁻¹ Σₗ ωₗ (s_xy,ₗ − Sₗβ̄)      l alone where they switch
+//! slopes      = β̄ + (Σₗ ωₗ (Sₗ + rV))⁻¹ Σₗ ωₗ (s_xy,ₗ − Sₗβ̄)      l alone where they switch
 //! ```
 //!
 //! and a shared one stays in the slopes' system. The sums about the means
@@ -108,29 +109,57 @@
 //! intercept a term for it would pull the line at `z = 0`. A weight under the
 //! normal doubles counts as none, since its sums have lost their digits.
 //!
+//! # The slopes' ridge has no units
+//!
+//! `vⱼ` makes `r` a count of rows for a slope as it is for the level: `r`
+//! rows whose feature is as spread as the stream's, each on the prior's line.
+//! A slope alone, over `n` rows of that spread, is `β̄ + (β̂ − β̄) n/(n + r)`,
+//! the level's own share. `r` on the bare slopes would be in the feature's
+//! squared units: a feature of spread `1e-4` has `n·1e-8` of its own against `r`, so 400 rows at
+//! `r = 1e-3` leave its slope 0.004 of the least squares'. With `vⱼ`, a
+//! feature times `a` has its slope over `a`, a target times `a` its
+//! coefficients times `a`, and no prediction moves.
+//!
+//! `vⱼ` is the pooled variance: each regime's rows about their own mean, one
+//! number for all regimes, so that a slope that is shared, one that switches,
+//! and one of a regime of few rows are pulled by one measure. It is read from
+//! the sums the step has, and a decay leaves it, a ratio of them, as it is.
+//! The variance about one mean of all rows would not move with the
+//! responsibilities, but regimes `D` spreads apart add `D²/4` to it, and
+//! their slopes are pulled by `r(1 + D²/4)` rows: at 150 rows a regime and
+//! `r = 1` the slopes' median error went from 0.019 to 0.044 at `D = 3` and to
+//! 0.30 at `D = 10`, where the pooled variance left it at 0.019.
+//!
+//! A feature with no spread in any regime has `vⱼ = 0` and no row in the
+//! system: its pivot is at the floor, and its coefficient the prior's. Under
+//! a shared intercept a feature that tells the regimes apart exactly still
+//! has the levels: they fix a shared slope, and one fewer switching slopes
+//! than there are regimes; the last keeps the prior's.
+//!
 //! # What a step raises
 //!
-//! Given the responsibilities and the variances `v` in force, let
+//! Given the responsibilities and the variances `φ` in force, let
 //!
 //! ```text
-//! Q(β, σ²; v) = −½ Σₗ [(nₗ + P₀) ln σₗ² + (RSSₗ(β) + P₀ψₗ)/σₗ²] − ½ Σₗ Pₗ(β)/vₗ
+//! Q(β, σ²; φ) = −½ Σₗ [(nₗ + P₀) ln σₗ² + (RSSₗ(β) + P₀ψₗ)/σₗ²] − ½ Σₗ Pₗ(β)/φₗ
 //! ```
 //!
 //! the expected log-likelihood, the variances' prior, and a normal prior on
-//! the coefficients whose variance is `vₗ/r`, held at the variances in force.
-//! The coefficients above maximize `Q` at `σ² = v`, and the variances then
-//! maximize it at those coefficients, so the step raises `Q(·; v)` (two
-//! conditional maximizations: ECM, Meng and Rubin 1993). `Pₗ` is in no
-//! variance. Were its scale the `σ²` being fitted, `Pₗ` would join
-//! `RSSₗ`, and a level that has moved `Δ` from the prior's line would add
-//! `rΔ²/(nₗ + P₀)` to the variance for as long as it stays there: the line is
-//! the start's, so on a target that drifts the variance would grow with the
-//! square of the drift, where the filter needs the spread about the fit.
+//! the level at `z̄ₗ` and on each slope times `√vⱼ`, whose variance is
+//! `φₗ/r`, held at the variances in force. The coefficients above maximize
+//! `Q` at `σ² = φ`, and the variances then maximize it at those
+//! coefficients, so the step raises `Q(·; φ)` (two conditional
+//! maximizations: ECM, Meng and Rubin 1993). `Pₗ` is in no variance. Were
+//! its scale the `σ²` being fitted, `Pₗ` would join `RSSₗ`, and a level that
+//! has moved `Δ` from the prior's line would add `rΔ²/(nₗ + P₀)` to the
+//! variance for as long as it stays there: the line is the start's, so on a
+//! target that drifts the variance would grow with the square of the drift,
+//! where the filter needs the spread about the fit.
 //!
-//! `v` and `z̄ₗ` move between steps, so no one function rises through the
-//! iterations. A mean pooled over the regimes would hold `z̄ₗ`
-//! still, but there a regime far from the pool has the fault above again: with
-//! two regimes' features 50 spreads apart and `r = 0.01` it took the slopes'
+//! `φ`, `z̄ₗ` and `vⱼ` move between steps, so no one function rises through the
+//! iterations. A mean pooled over the regimes would hold `z̄ₗ` still, but
+//! there a regime far from the pool has the fault above again: with two
+//! regimes' features 50 spreads apart and `r = 0.01` it took the slopes'
 //! median error from 0.05 to 0.13.
 //!
 //! `ỹ = y − y₀`, `y₀` the first learned target, under an intercept: a shift
@@ -356,6 +385,9 @@ struct Solve {
     at: Vec<usize>,
     /// The terms with no spread, in the regime being centred.
     flat: Vec<bool>,
+    /// Each slope's `v`, its regressor's variance about each regime's mean,
+    /// pooled over the regimes (its mean square, without an intercept).
+    spread: Vec<f64>,
     /// Each regime's `z̄`, `K*m`; 0 without an intercept.
     mean: Vec<f64>,
     /// Each regime's `Σ w (z − z̄)(z − z̄)'`, `K*m*m`, lower triangles.
@@ -670,7 +702,7 @@ impl MStep<'_> {
                         }
                         let mut v = s.about(m, l, i, j);
                         if i == j && i >= first {
-                            v += r;
+                            v += r * s.spread[i];
                         }
                         if joint_level {
                             // The regime's level is `Σⱼ z̄ₗⱼ uⱼ`: no term, its
@@ -800,6 +832,15 @@ impl MStep<'_> {
                 0.0
             };
             s.level.push([n, ybar, yy - ybar * b[0], abar]);
+        }
+        s.spread.clear();
+        s.spread.resize(m, 0.0);
+        let total: f64 = s.level.iter().map(|v| v[0]).sum();
+        if total > 0.0 {
+            for j in usize::from(self.cfg.intercept)..m {
+                let sum: f64 = (0..k).map(|l| s.about(m, l, j, j)).sum();
+                s.spread[j] = sum / total;
+            }
         }
     }
 }
