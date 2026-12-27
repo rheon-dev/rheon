@@ -795,6 +795,27 @@ fn a_column_with_no_pivot_is_held_in_the_bread() {
     assert_eq!(out, [0.0, 0.0, f64::INFINITY, 0.0]);
 }
 
+/// Under a constraint the same column's coefficient is placed by it, not held
+/// at 0, so its penalty is the others': none.
+#[test]
+fn a_constraint_places_a_column_with_no_pivot_in_the_bread() {
+    let mut m = Rls::new(RlsCfg {
+        constraints: Some(LinearConstraints {
+            matrix: vec![vec![1.0, 1.0, 1.0]],
+            rhs: vec![1.0],
+        }),
+        ..cfg(3, 200.0)
+    })
+    .unwrap();
+    let mut out = Vec::new();
+    for (x, y, d, w) in rows(2, 60, 14) {
+        feed(&mut m, &[(vec![x[0], 0.87, x[1]], y, d, w)]);
+    }
+    assert_eq!(pivots(&m)[2], 0.0);
+    assert!(m.bread_penalty_into(0, 1.0, &mut out));
+    assert_eq!(out, [0.0; 4]);
+}
+
 /// In bare mode (`delta = 0.0`), a huge `R` whose `sum(R^2)` overflows to `+inf`
 /// followed by a `lam == 0.0` decay step (both learning and non-learning rows)
 /// must never compute `0.0 * inf = NaN` in `self.trace.0`, silently disable

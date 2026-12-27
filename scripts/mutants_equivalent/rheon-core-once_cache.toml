@@ -1,0 +1,6 @@
+[[equivalent]]
+file = "crates/rheon-core/src/once_cache.rs"
+function = "<impl Clone for OnceCache<T>>::clone"
+mutation = "replace <impl Clone for OnceCache<T>>::clone -> Self with Default::default()"
+line_has = "Self::new()"
+why = """`default` is `Self::new()`, which is what `clone` returns"""

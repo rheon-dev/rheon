@@ -689,6 +689,7 @@ fn a_fit_on_the_rms_is_served_as_it_was() {
             n += 1;
         }
         m.step(&row.x, &row.y, 1.0, 1.0);
+        assert_eq!(m.coef_level(0), 0.0);
     }
     assert!(n > 70, "{n}");
 }
