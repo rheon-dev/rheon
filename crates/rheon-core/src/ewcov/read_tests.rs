@@ -646,22 +646,33 @@ fn load_predict_mahal_loglik_caches_factor_and_clears_on_update_and_trim() {
     let data = rows(5, 60);
     let probe = &data[55].0;
 
-    for (label, stats, shrinkage, window) in [
-        ("mahal", vec![EwCovStat::Mahal], None, None),
+    // The last without `bias`, where what the moments are scaled by is not 1.
+    for (label, stats, shrinkage, window, bias) in [
+        ("mahal", vec![EwCovStat::Mahal], None, None, true),
         (
             "mahal_loglik_lw",
             vec![EwCovStat::Mahal, EwCovStat::Loglik],
             Some(Shrinkage::LedoitWolfDiag),
             None,
+            true,
         ),
         (
             "windowed",
             vec![EwCovStat::Mahal, EwCovStat::Loglik],
             None,
             Some(20.0),
+            true,
+        ),
+        (
+            "unbiased",
+            vec![EwCovStat::Mahal, EwCovStat::Loglik],
+            None,
+            None,
+            false,
         ),
     ] {
         let mut c = cfg(stats, shrinkage);
+        c.bias = bias;
         c.n_features = 5;
         c.decay = Decay::Halflife(30.0);
         c.window = window;
