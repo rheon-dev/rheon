@@ -449,6 +449,26 @@ fn the_bound_is_the_sum_of_its_parts() {
         let got = got / f64::EPSILON;
         assert!((got / want - 1.0).abs() < 1e-12, "{got} {want}");
     }
+
+    // A bracket alone: its score is of both ends, each at its own `w̃`, and
+    // the calls' `8 ε` are of the numbers formed and of `P` again.
+    // `[row, read, v, Σ|sizes|, 1 + |a| + |b|, curvature]`.
+    for (r, b, v, sizes, ends, curv) in [
+        (&near, &b, 0.5, 1.0 + 1.0625, 3.0625, b.c + b.c2),
+        (&wide, &c, 2.0, 0.75 + 2.0, 4.0, c.c + c.c2 + 2.0 * c.c12),
+    ] {
+        rounding(&ONE, r, decay, None, &psi, &mut score);
+        let calls = 8.0 * (b.g.abs() + b.g2.abs()) * ends;
+        let (w, w2) = ([1.0, r[0], -b.at(r[1], r[2])], [1.0, r[0], -r[2]]);
+        for i in 0..3 {
+            let g = (b.g * w[i] + b.g2 * w2[i]).abs();
+            let size = f64::max(w[i].abs(), w2[i].abs());
+            let theta = if i == 2 { 8.0 * v * b.alpha / 2.0 } else { 0.0 };
+            let want = v * ((curv * 3.0 * sizes + calls) * size + calls * g) + v * g + theta;
+            let got = score[i] / f64::EPSILON;
+            assert!((got / want - 1.0).abs() < 1e-12, "{r:?} {i}: {got} {want}");
+        }
+    }
 }
 
 /// The decrement a score off by `s` can read at a maximum is `(Σ_i s_i
