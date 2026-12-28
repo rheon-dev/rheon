@@ -358,3 +358,20 @@ bound at `psi`, the same number whenever it is read in a pass. Taken for a trial
 that does not fall past `slack`, it leaves that trial accepted, which ends the \
 halving; a trial that does fall past it takes the branch either way. `off`, which \
 it also fills, is filled again before it is next read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "rounding"
+mutation = "replace += with -="
+line_has = "f += v * r.ll;"
+why = """`f` starts at 0 and is read only as `f.abs()`: with every term taken off \
+instead of added, each partial sum is the other's negative to the bit, rounding to \
+nearest being the same on both sides of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "decrement_rounding"
+mutation = "replace += with -="
+line_has = "norm += s * e.iter().map(|v| v * v).sum::<f64>().sqrt();"
+why = """`norm` starts at 0 and is read only as `norm * norm`: with every term taken \
+off instead of added it is the other's negative to the bit, and the square is the same"""
