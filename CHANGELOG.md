@@ -2191,6 +2191,17 @@ The entries hold the rest, each with the fields it moves.
 
 ### Fixed
 
+- **`dependence`: a saved windowed model always loads.** With `window_rows` or
+  `window_size` and bin edges learned from the window's own values, the state
+  keeps the share of the weight below each edge. Each share is one sum over
+  another of the same cells added in another order, so on weights that are not
+  whole numbers it could come out a rounding above 1 (`1.0000000000000002`),
+  and the load then refused the file as damaged. On streams of 4 to 25 rows
+  with random weights, saved after every row, about 1 stream in 350 reached
+  such a save. The load now takes a share up to the rounding its two sums can
+  add. Nothing in the file was wrong: no output moves, and a file 2.2.0 wrote
+  that was refused for this loads and goes on to the bit.
+
 - **Forecast and factor diagnostic slot sizing (`holt`, `kalman`,
   `dynamic_factor`):** Per-slot residual, spread, drift, conformal, metric,
   score, check, `dfbetas`, held-row byte bound, residual-window prepass, and

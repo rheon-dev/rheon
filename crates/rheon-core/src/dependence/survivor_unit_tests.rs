@@ -333,6 +333,31 @@ fn a_table_of_the_wrong_shape_is_refused() {
     refuses(true, false, |m| m.at_learn[0] = 2.0, "a share past 1");
 }
 
+/// A share is one sum over another of the same cells added in another order,
+/// so with nothing past an edge it can come out a rounding above 1: the state
+/// that holds it loads, and a share past what rounding gives is refused.
+#[test]
+fn a_share_a_rounding_above_one_is_a_shape() {
+    let mut over = 0;
+    for seed in 0..200_u32 {
+        let mut mt = MiTables::new(vec![vec![0.0, 1.0, 2.0]], vec![vec![0.0, 1.0, 2.0]], true);
+        // Nothing past the last edge of either margin.
+        for i in 0..9_u16 {
+            let w = 0.1 + f64::from((seed * 31 + u32::from(i) * 17) % 97) / 61.0;
+            mt.add_binned(&[i / 3], &[i % 3], w);
+        }
+        mt.remember_shares();
+        over += usize::from(mt.at_learn.iter().any(|&v| v > 1.0));
+        assert!(mt.has_shape(1, 1, true, false), "{:?}", mt.at_learn);
+        // 16 cells: their rounding is at most 32 epsilons.
+        mt.at_learn[2] = 1.0 + 32.0 * f64::EPSILON;
+        assert!(mt.has_shape(1, 1, true, false));
+        mt.at_learn[2] = 1.0 + 33.0 * f64::EPSILON;
+        assert!(!mt.has_shape(1, 1, true, false));
+    }
+    assert!(over > 0, "no table's share came out above 1");
+}
+
 /// Decay is held as one factor until it leaves the normal range, then folded
 /// into the cells; a factor that is no decay leaves the table.
 #[test]

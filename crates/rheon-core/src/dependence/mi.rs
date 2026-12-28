@@ -599,11 +599,22 @@ impl MiTables {
                 || !self
                     .at_learn
                     .iter()
-                    .all(|v| v.is_nan() || (0.0..=1.0).contains(v)))
+                    .all(|v| v.is_nan() || (0.0..=self.most_share()).contains(v)))
         {
             return false;
         }
         true
+    }
+
+    /// The most a share of [`Self::for_each_share`] can come to. It is a sum
+    /// of cells over the sum of all of them, added in another order, so where
+    /// nothing lies past an edge it can read above 1: each of the two sums of
+    /// `n` cells at least 0 is within `(n - 1) ε/2` of its value, and the
+    /// division adds `ε/2`. `2nε`, of the largest pair's cells, is past them
+    /// together.
+    fn most_share(&self) -> f64 {
+        let cells = self.pair_off.windows(2).map(|w| w[1] - w[0]).max();
+        1.0 + 2.0 * cells.unwrap_or(0) as f64 * f64::EPSILON
     }
 
     /// Decay the tables by factor `lam` in `O(1)` unless `scale * lam < RENORM_AT`.
