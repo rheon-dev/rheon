@@ -633,6 +633,23 @@ fn a_ratio_past_the_doubles_is_held_at_the_largest() {
     assert_eq!(m, back);
 }
 
+/// Returns that cover no clock have no ratio yet: it stays at 0, as at the
+/// start, until one covers some, and the rows wait for the clock.
+#[test]
+fn returns_of_no_clock_leave_the_ratio_at_0() {
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        let mut m = model(1, H, kind);
+        for x in [1.0, -0.7, 0.4] {
+            let got = feed(&mut m, 5.0, 0.0, &[x]);
+            assert_eq!(got.withheld, Reason::NotIdentified);
+            let spot = m.spot.as_ref().unwrap();
+            assert_eq!((spot.d, spot.rel), (0.0, 0.0));
+        }
+        feed(&mut m, 6.0, 1.0, &[0.5]);
+        assert!(m.spot.as_ref().unwrap().rel > 0.0);
+    }
+}
+
 /// Decay alone leaves the reading as it is while the clock it is over is a
 /// normal double, and it is withheld from there, where the sums have lost
 /// their digits.

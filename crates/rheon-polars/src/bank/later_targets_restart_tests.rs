@@ -469,3 +469,33 @@ fn a_state_whose_residuals_were_right_goes_on() {
         }
     }
 }
+
+/// A held row's record of another length, which is read as no prediction, is
+/// left as it is: one a value short of what a row was shown, and one of the
+/// predictions alone.
+#[test]
+fn a_record_of_another_length_is_left_as_it_is() {
+    let (targets, m) = (&["y0", "y1"], 2);
+    let s = spec("holt", targets, true, "0.8", true);
+    let mut bank = Bank::new(vec![s.clone()]).unwrap();
+    bank.fit_predict(&rows().slice(0, AT as usize)).unwrap();
+    let kept = state(&bank);
+    let n_slots = bank.states[0].values().next().unwrap().n_slots();
+    let shown_end = m * (1 + shown(&kept.persisted));
+    let mut old = as_2_2_0(&kept, m, n_slots);
+    for q in &mut old.persisted.score_pred {
+        let mut recs = q.take_records();
+        assert!(recs.len() > 2);
+        recs[0] = (0..shown_end - 1).map(|i| i as f64).collect();
+        recs[1] = vec![1.0, 2.0];
+        *q = recs.into();
+    }
+    let mut loaded = Stream::restore(&s, &old).unwrap().save().persisted;
+    for q in &mut loaded.score_pred {
+        let recs = q.take_records();
+        let short: Vec<f64> = (0..shown_end - 1).map(|i| i as f64).collect();
+        assert_eq!((&recs[0], &recs[1]), (&short, &vec![1.0, 2.0]));
+        // The next one has its length, and the second target starts over.
+        assert!(recs[2][m].is_finite() && recs[2][m + 1].is_nan());
+    }
+}

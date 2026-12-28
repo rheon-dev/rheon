@@ -316,3 +316,12 @@ mutation = "replace > with >="
 line_has = "if wk.trial[p] > 0.0 {"
 why = """they part only at `θ = 0`, where `evaluate` gives no likelihood, so \
 the trial is not taken either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "evaluate"
+mutation = "replace += with -="
+line_has = "f += noise(seed, psi) * rounding(d, rows, decay, frozen, psi, &mut Vec::new());"
+why = """the line is under `cfg(test)`, so no build that ships has it: the noise the \
+tests put on the likelihood is a number in `[-1, 1]` hashed from the seed, and its \
+negative is as good a draw"""

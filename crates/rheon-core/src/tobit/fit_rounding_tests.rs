@@ -396,13 +396,13 @@ fn the_bound_is_the_sum_of_its_parts() {
     let frozen = Frozen {
         gram: &[3.0, -1.0, 2.0, 0.5, -4.0, 5.0],
         score: &[-1.0, 2.0, 3.0],
-        exact: 2.5,
+        exact: 4.0,
     };
     // `Σ|ψ_i| (|h_i| + Σ|G̃_im ψ_m|)`.
     let terms = 0.5 * (1.0 + 1.5 + 0.25 + 1.0)
         + 0.25 * (2.0 + 0.5 + 0.5 + 8.0)
         + 2.0 * (3.0 + 0.25 + 1.0 + 10.0);
-    let want = held + 5.0 * (terms + 2.5 * ln2 + partial[2].abs());
+    let want = held + 5.0 * (terms + 4.0 * ln2 + partial[2].abs());
     let got = rounding(
         &ONE,
         rows.as_flattened(),
@@ -422,7 +422,28 @@ fn the_bound_is_the_sum_of_its_parts() {
     let want = [
         row + 5.0 * (3.75 + at_row),
         row + 5.0 * (11.0 + at_row),
-        row + 8.0 * 0.75 + 5.0 * (14.25 + at_row - 0.75) + 5.0 * 1.25,
+        row + 8.0 * 0.75 + 5.0 * (14.25 + at_row - 0.75) + 5.0 * 2.0,
+    ];
+    for (got, want) in score.iter().zip(want) {
+        let got = got / f64::EPSILON;
+        assert!((got / want - 1.0).abs() < 1e-12, "{got} {want}");
+    }
+
+    // The row twice: each partial sum's `ε` is of the rows before it too, and
+    // the last number's go on from the barrier's part of the first, `v/θ`.
+    rounding(
+        &ONE,
+        [exact, exact].as_flattened(),
+        decay,
+        None,
+        &psi,
+        &mut score,
+    );
+    let own = row - at_row;
+    let want = [
+        2.0 * own + at_row + 2.0 * at_row,
+        2.0 * own + at_row + 2.0 * at_row,
+        2.0 * (own + 8.0 * 0.75) + at_row + (2.0 * at_row - 0.75),
     ];
     for (got, want) in score.iter().zip(want) {
         let got = got / f64::EPSILON;

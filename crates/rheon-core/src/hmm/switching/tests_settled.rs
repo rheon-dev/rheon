@@ -227,13 +227,22 @@ fn the_rounding_is_read_from_the_rows() {
 }
 
 /// Each regime's rounding is of its own rows, parameters and folds: the
-/// formula written out for two regimes of rows, each with two features.
+/// formula written out for two regimes of rows, each with two features. A
+/// feature that is one value in every row has no slope to round, only its part
+/// of the line.
 #[test]
 fn the_rounding_is_each_regimes_own() {
+    for constant in [false, true] {
+        rounding_by_regime(constant);
+    }
+}
+
+fn rounding_by_regime(constant: bool) {
     let (ridge, p0, m) = (0.5, 2.0, 3);
     let dl = SwitchingCfg::stat_len(m);
     let row = |l: usize, i: usize| {
-        let x = [((i * 5) % 7) as f64 + l as f64, ((i * 4) % 9) as f64 * 0.5];
+        let second = if constant { 3 } else { (i * 4) % 9 };
+        let x = [((i * 5) % 7) as f64 + l as f64, second as f64 * 0.5];
         let y = ((i * 3) % 4) as f64 - 1.0 - 2.0 * l as f64;
         (x, y, 1.0 + (i % 3) as f64)
     };
@@ -283,7 +292,9 @@ fn the_rounding_is_each_regimes_own() {
             let spread = (of[0][j].1 + of[1][j].1) / (n[0] + n[1]);
             line += f64::abs(coef[l * m + 1 + j])
                 * ((origin[1 + j] + mean).abs() + (about / n[l]).sqrt());
-            slopes += (about + n[l] * mean * mean) / (about + ridge * spread);
+            if j == 0 || !constant {
+                slopes += (about + n[l] * mean * mean) / (about + ridge * spread);
+            }
         }
         (n[l] + ridge) / var[l] * line * line + folds[l] * (yy * slopes + yy * yy / (n[l] + p0))
     };
@@ -291,7 +302,10 @@ fn the_rounding_is_each_regimes_own() {
     let got = ms.rounding(&s, &coef, &var);
     // Neither regime's part is lost in the other's.
     assert!(term(0).min(term(1)) > 1e-3 * (term(0) + term(1)));
-    assert!((got - want).abs() < 1e-12 * want, "{got} {want}");
+    assert!(
+        (got - want).abs() < 1e-12 * want,
+        "{constant}: {got} {want}"
+    );
 }
 
 /// A row of the held ones: the feature, the target, the exogenous value and
