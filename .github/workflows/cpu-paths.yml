@@ -349,6 +349,9 @@ jobs:
       # pyproject's. The oracle grids (oracles.yml) hold bounds measured with
       # headroom far above a CPU path's last bits, and take an hour. The leg's
       # `workers` (above); none of these tests is `serial`.
+      # A test 15 minutes in has every thread's stack printed, and runs on:
+      # under SDE a part stopped at 99% and was cut at the job's limit 2 h
+      # 40 min later, with nothing in the log to name the test (2026-12-28).
       - name: pytest
         shell: bash
         env:
@@ -359,4 +362,5 @@ jobs:
         run: |
           uv run python scripts/cpu_paths.py under --sde-args="$SDE_KNOB" -- \
             .venv/Scripts/python.exe -m pytest -m "oracle and not soak and not oracle_grid" \
-            --shard "$SHARD" -n "$WORKERS" --dist worksteal
+            --shard "$SHARD" -n "$WORKERS" --dist worksteal \
+            -o faulthandler_timeout=900
