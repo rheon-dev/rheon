@@ -226,6 +226,74 @@ fn the_rounding_is_read_from_the_rows() {
     }
 }
 
+/// Each regime's rounding is of its own rows, parameters and folds: the
+/// formula written out for two regimes of rows, each with two features.
+#[test]
+fn the_rounding_is_each_regimes_own() {
+    let (ridge, p0, m) = (0.5, 2.0, 3);
+    let dl = SwitchingCfg::stat_len(m);
+    let row = |l: usize, i: usize| {
+        let x = [((i * 5) % 7) as f64 + l as f64, ((i * 4) % 9) as f64 * 0.5];
+        let y = ((i * 3) % 4) as f64 - 1.0 - 2.0 * l as f64;
+        (x, y, 1.0 + (i % 3) as f64)
+    };
+    let rows = [
+        (0..12).map(|i| row(0, i)).collect::<Vec<_>>(),
+        (0..20).map(|i| row(1, i)).collect(),
+    ];
+    let mut stats = vec![0.0; 2 * dl];
+    for (l, rows) in rows.iter().enumerate() {
+        for (x, y, w) in rows {
+            add_stat(&mut stats[l * dl..][..dl], &[1.0, x[0], x[1]], *y, *w);
+        }
+    }
+    let origin = [0.0, 10.0, -4.0];
+    let (folds, var) = ([12.0, 7.0], [0.25, 4.0]);
+    let coef = [-3.0, -0.5, 1.5, 40.0, 2.0, -0.25];
+    let c = sc(true, 0, vec![true; m], true);
+    let ms = MStep {
+        cfg: &c,
+        k: 2,
+        m,
+        folds: &folds,
+        ridge,
+        p0,
+        centre: &[0.0; 6],
+        psi: &[1.0; 2],
+        var_in: &[1.0; 2],
+        y0: 0.0,
+        origin: &origin,
+    };
+    let mut s = Solve::default();
+    assert!(ms.solve(&stats, &mut Vec::new(), &mut Vec::new(), &mut s));
+    // Each regime's weight, and each feature's mean and centred sum there.
+    let n = [0, 1].map(|l| rows[l].iter().map(|r| r.2).sum::<f64>());
+    let of = [0, 1].map(|l| {
+        [0, 1].map(|j| {
+            let mean = rows[l].iter().map(|r| r.2 * r.0[j]).sum::<f64>() / n[l];
+            let about = rows[l].iter().map(|r| r.2 * (r.0[j] - mean).powi(2));
+            (mean, about.sum::<f64>())
+        })
+    });
+    let term = |l: usize| {
+        let yy = rows[l].iter().map(|r| r.2 * r.1 * r.1).sum::<f64>() / var[l];
+        let (mut line, mut slopes) = (f64::abs(coef[l * m]), 0.0);
+        for j in 0..2 {
+            let (mean, about) = of[l][j];
+            let spread = (of[0][j].1 + of[1][j].1) / (n[0] + n[1]);
+            line += f64::abs(coef[l * m + 1 + j])
+                * ((origin[1 + j] + mean).abs() + (about / n[l]).sqrt());
+            slopes += (about + n[l] * mean * mean) / (about + ridge * spread);
+        }
+        (n[l] + ridge) / var[l] * line * line + folds[l] * (yy * slopes + yy * yy / (n[l] + p0))
+    };
+    let want = 0.5 * f64::EPSILON.powi(2) * (term(0) + term(1));
+    let got = ms.rounding(&s, &coef, &var);
+    // Neither regime's part is lost in the other's.
+    assert!(term(0).min(term(1)) > 1e-3 * (term(0) + term(1)));
+    assert!((got - want).abs() < 1e-12 * want, "{got} {want}");
+}
+
 /// A row of the held ones: the feature, the target, the exogenous value and
 /// the weight at the last row.
 type HeldBy = (f64, f64, f64, f64);
