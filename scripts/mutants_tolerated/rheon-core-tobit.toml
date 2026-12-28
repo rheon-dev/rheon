@@ -315,3 +315,14 @@ kind = "rounding"
 why = """the two part only at `a = 0`, where `ln_1p(-Φ(-0))` and `ln Φ(0)` are \
 both `-ln 2`: the same double here (measured 0), and at most a rounding \
 of it apart on another math library"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "fit"
+mutation = "replace + with -"
+line_has = "let mut slack = 64.0 * f64::EPSILON * (f.abs() + scale);"
+kind = "rounding"
+why = """a trial that seems to fall past the smaller room is read again with the \
+rounding's own bound at `psi`, so the two part only on a fall past that bound and \
+within `64 ε` of the likelihood's size and the rows' weight: none of the 38,590 \
+trials of `tobit`'s tests is one"""

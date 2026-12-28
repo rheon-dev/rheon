@@ -1262,7 +1262,7 @@ class TestMutationTesting:
         assert conds == {"needs.changed-list.outputs.mutants != '0'"}
         assert shard["env"]["MUTANT_TIMEOUT"] == "${{ needs.baseline.outputs.timeout }}"
         run = shard["run"]
-        assert '--baseline=skip --timeout "$MUTANT_TIMEOUT" -j 2 ' in run
+        assert '--baseline=skip --timeout "$MUTANT_TIMEOUT" -j 1 ' in run
         assert re.search(r'if \[ -z "\$MUTANT_TIMEOUT" \]; then .*exit 1; fi', run)
         order, mutants, clean = (
             run.index("mutants_order.py listed.txt || exit 1"),

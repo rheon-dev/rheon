@@ -325,3 +325,36 @@ line_has = "f += noise(seed, psi) * rounding(d, rows, decay, frozen, psi, &mut V
 why = """the line is under `cfg(test)`, so no build that ships has it: the noise the \
 tests put on the likelihood is a number in `[-1, 1]` hashed from the seed, and its \
 negative is as good a draw"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "fit"
+mutation = "replace < with <="
+line_has = "if ft < f - slack && !bounded {"
+why = """the branch only widens `slack` to the larger of itself and the rounding's \
+bound at `psi`, the same number whenever it is read in a pass. Taken for a trial \
+that does not fall past `slack`, it leaves that trial accepted, which ends the \
+halving; a trial that does fall past it takes the branch either way. `off`, which \
+it also fills, is filled again before it is next read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "fit"
+mutation = "replace - with +"
+line_has = "if ft < f - slack && !bounded {"
+why = """the branch only widens `slack` to the larger of itself and the rounding's \
+bound at `psi`, the same number whenever it is read in a pass. Taken for a trial \
+that does not fall past `slack`, it leaves that trial accepted, which ends the \
+halving; a trial that does fall past it takes the branch either way. `off`, which \
+it also fills, is filled again before it is next read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "fit"
+mutation = "replace && with ||"
+line_has = "if ft < f - slack && !bounded {"
+why = """the branch only widens `slack` to the larger of itself and the rounding's \
+bound at `psi`, the same number whenever it is read in a pass. Taken for a trial \
+that does not fall past `slack`, it leaves that trial accepted, which ends the \
+halving; a trial that does fall past it takes the branch either way. `off`, which \
+it also fills, is filled again before it is next read"""

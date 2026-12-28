@@ -66,12 +66,10 @@ name: Mutants
 # survivor runs the whole suite. The whole-crate pass, at `-j 4`, measures its
 # own baseline and allows ten times it: at three, the first full pass counted
 # 1,588 timeouts, and 19 of the 25 sampled were survivors. The changed lines'
-# pass, at `-j 2`, allows five times the `baseline` job's slower crate: two
-# jobs share a runner's four cores, which can double a run's time, and the
-# slowest runner's baseline took 1.9 times the fastest's (run 50863388036), so
-# 3.8 is about the worst of both. Only a mutant that runs the whole suite, a
-# survivor, comes near it. One that hangs holds one of the shard's two jobs
-# for that long, which is why it is not ten.
+# pass, at `-j 1`, allows five times the `baseline` job's slower crate: the
+# slowest runner's baseline took 1.9 times the fastest's (run 50863388036).
+# Only a mutant that runs the whole suite, a survivor, comes near it. One that
+# hangs holds its shard for that long, which is why it is not ten.
 #
 # THE CHANGED LINES' BASELINE IS ONE JOB. Each shard ran its own, 1.5 to 2.9
 # hours of it, 47% of all shard time. `baseline` runs, on the unmutated tree,
@@ -491,10 +489,11 @@ jobs:
           # The selection, and the three things that make a run cheap (the
           # top of this file). CARGO_INCREMENTAL=1 here overrides the
           # cache action's 0, which would turn the `mutants` profile's
-          # incremental builds off. CARGO_BUILD_JOBS=1 caps concurrent
-          # rustc/lld processes under `-j 2` to 2 × 1 = 2 instead of 2 × 4 = 8,
-          # avoiding SIGKILL (exit 101) false-unviable builds inside the 12G
-          # memory scope.
+          # incremental builds off. CARGO_BUILD_JOBS=1 with `-j 1`: one
+          # rustc at a time. rheon-core's test build is several GB, and two
+          # beside each other did not fit the 12G scope: the kernel killed
+          # them, and 366 mutants of run 52045198209 and 229 of run
+          # 52157604807 came back unviable, never tested.
           NEXTEST_PROFILE: mutants
           PROPTEST_CASES: "32"
           CARGO_INCREMENTAL: "1"
@@ -533,7 +532,7 @@ jobs:
             bash scripts/memory_scope.sh "$MUTANTS_MEMORY_MAX" -- \
               timeout --signal=INT --kill-after=2m 300m cargo mutants "${args[@]}" \
               --profile mutants --test-tool nextest --cargo-test-arg=--tests --cargo-test-arg=--run-ignored=all \
-              --baseline=skip --timeout "$MUTANT_TIMEOUT" -j 2 --output mutants-out
+              --baseline=skip --timeout "$MUTANT_TIMEOUT" -j 1 --output mutants-out
             code=$?
             kill "$sampler"
             # Without its clean.json the report counts no mutant caught.

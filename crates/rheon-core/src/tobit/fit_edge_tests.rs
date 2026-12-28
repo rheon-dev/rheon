@@ -261,7 +261,9 @@ fn a_factor_on_every_weight_leaves_every_step_of_a_batch_fit() {
 
 /// From these rows' start a full Newton step lands where the likelihood is far
 /// lower; it is halved until the likelihood does not fall, but for its own
-/// rounding, so it rises or stays from pass to pass.
+/// rounding, so it rises or stays from pass to pass. That room is a share of
+/// the likelihood's size, so weights of `1e-30` in all, where a fall is as
+/// small, take the same steps to the bit.
 #[test]
 fn the_likelihood_never_falls_from_one_pass_of_a_batch_fit_to_the_next() {
     let d = Design {
@@ -342,6 +344,18 @@ fn the_likelihood_never_falls_from_one_pass_of_a_batch_fit_to_the_next() {
         for pass in seen.windows(2) {
             assert!(pass[1] >= pass[0] - 1e-9 * scale, "{seen:?}");
         }
+
+        // A power of 4, so that no root of a weight rounds.
+        let tiny = 1.0 / (1_u128 << 100) as f64;
+        let mut light = rows.to_vec();
+        for row in light.as_chunks_mut::<5>().0 {
+            row[4] *= tiny;
+        }
+        LIKELIHOODS.set(Some(Vec::new()));
+        fit(&d, &light, 1.0, None, scale * tiny, &mut wk);
+        let light_seen = LIKELIHOODS.take().unwrap();
+        let want: Vec<f64> = seen.iter().map(|f| f * tiny).collect();
+        assert_eq!(light_seen, want);
     }
 }
 
