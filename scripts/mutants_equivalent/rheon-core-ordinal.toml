@@ -677,3 +677,12 @@ columns = [17]
 why = """`below` is at least the first class's weight (a sum of weights of at least 0 \
 only grows), so `m1` is at least that class's count, which the class check held above \
 a half: `m1` is never a half"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace && with ||"
+line_has = "let by_link = self.cfg.se_gate == ClassSeGate::Link && link != OrdinalLink::Logit;"
+why = """the arm only saves the work: under the logit the share ratios are the row's own \
+to the bit (the factor is 1, and `Cats` reads its density as the same `lf + ls`), and \
+under the probability gate `ClassRisk::serves` never reads the share's sum"""
