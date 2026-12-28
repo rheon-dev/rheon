@@ -113,3 +113,13 @@ function = "Shut<'_>::half_life_needed"
 mutation = "replace > with >="
 line_has = "(lo > 0.0).then_some(std::f64::consts::LN_2 / lo)"
 why = """they part only at `lo = 0`, where the mutant says an infinite half-life and `decay_above` refuses it as not finite, as it does none; the window holds more rows than the need, so that is reached only at a decay factor of 0, where the bisection's upper end is infinite"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/build.rs"
+function = "outputs_per_instance"
+mutation = "delete match arm ModelKind::Hmm{k, smooth_lag, smooth_span, targets, ..}"
+line_has = "ModelKind::Hmm {"
+why = """without the arm the width is read from a model built for the spec, as \
+every other kind's is, and `an_hmms_width_is_that_of_the_model_it_builds` holds the \
+two equal: the arm only spares the build. A spec whose model does not build is refused \
+by the model's own check either way"""

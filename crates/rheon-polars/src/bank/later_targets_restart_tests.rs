@@ -499,3 +499,63 @@ fn a_record_of_another_length_is_left_as_it_is() {
         assert!(recs[2][m].is_finite() && recs[2][m + 1].is_nan());
     }
 }
+
+/// Of a held row's record, what the second target was shown starts over and
+/// nothing else: the radius, or two offsets a level for one, two and three
+/// levels, and the spread of the p-value.
+#[test]
+fn a_record_starts_over_what_the_later_target_was_shown() {
+    let (targets, m) = (&["y0", "y1"], 2);
+    for levels in ["0.8", "[0.8]", "[0.5, 0.8]", "[0.5, 0.8, 0.9]"] {
+        let s = spec("holt", targets, true, levels, true);
+        let mut bank = Bank::new(vec![s.clone()]).unwrap();
+        bank.fit_predict(&rows().slice(0, AT as usize)).unwrap();
+        let kept = state(&bank);
+        let n_slots = bank.states[0].values().next().unwrap().n_slots();
+        let per = shown(&kept.persisted);
+        let old = as_2_2_0(&kept, m, n_slots);
+        let mut loaded = Stream::restore(&s, &old).unwrap().save().persisted;
+        let mut want = kept.persisted;
+        // The offsets or the radius, a target's together, then the spread.
+        let first = m * per - m;
+        for (l, w) in loaded.score_pred.iter_mut().zip(&mut want.score_pred) {
+            let (l, w) = (l.take_records(), w.take_records());
+            assert!(!l.is_empty() && l.len() == w.len(), "{levels}");
+            for (l, w) in l.iter().zip(&w) {
+                assert_eq!(l.len(), w.len(), "{levels}");
+                for (i, (l, w)) in l.iter().zip(w).enumerate() {
+                    let later = (m + first / m..m + first).contains(&i) || i == m + first + 1;
+                    if later {
+                        assert!(l.is_nan() && w.is_finite(), "{levels} {i}: {l} {w}");
+                    } else {
+                        assert_eq!(l.to_bits(), w.to_bits(), "{levels} {i}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A `dynamic_factor`'s factors are slots after its predictions too, but its
+/// residuals were each its own target's: nothing of it starts over.
+#[test]
+fn a_dynamic_factors_diagnostics_go_on() {
+    let s: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "dynamic_factor", "n_factors": 1,
+            "params": [0.8, -0.5, 0.1, 0.2, 0.3, 0.4, 0.6]},
+            "targets": ["y0", "y1"], "features": [], "clock": "t", "gap_cap": 50.0,
+            "min_weight": 3.0, "emit_sigma": true}"#,
+    )
+    .unwrap();
+    let mut bank = Bank::new(vec![s.clone()]).unwrap();
+    bank.fit_predict(&rows().slice(0, AT as usize)).unwrap();
+    let kept = state(&bank);
+    assert!(kept.persisted.resid_var[0][1] > 0.0);
+    let mut old = kept.clone();
+    old.models.iter_mut().for_each(|m| m.schema_version = 75);
+    let loaded = Stream::restore(&s, &old).unwrap().save();
+    assert_eq!(
+        rmp_serde::to_vec_named(&loaded.persisted).unwrap(),
+        rmp_serde::to_vec_named(&kept.persisted).unwrap()
+    );
+}

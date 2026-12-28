@@ -1676,4 +1676,31 @@ mod tests {
         )));
         assert!(!first_model_builds(&spec(ar, r#", "max_state_bytes": 64"#)));
     }
+
+    /// An `hmm`'s width, taken from its settings, is the built model's, with no
+    /// smoother and with either of the two.
+    #[test]
+    fn an_hmms_width_is_that_of_the_model_it_builds() {
+        let hmm = |more: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "m", "features": ["a", "b"], "half_life": 20.0,
+                    "clock": "t", "gap_cap": 100.0,
+                    "model": {{"type": "hmm", "n_components": 3,
+                        "precision_prior": 0.1{more}}}}}"#
+            ))
+            .unwrap()
+        };
+        for (more, width) in [
+            ("", 0),
+            (r#", "smooth_lag": 4"#, 3),
+            (r#", "smooth_span": 10.0"#, 3),
+        ] {
+            let s = hmm(more);
+            let (_, decay) = s.decays().unwrap().into_iter().next().unwrap();
+            let built = build_one(&s, decay).unwrap().n_outputs();
+            assert_eq!(outputs_per_instance(&s), Ok(built), "{more}");
+            let plain = outputs_per_instance(&hmm("")).unwrap();
+            assert_eq!(built, plain + width, "{more}");
+        }
+    }
 }
