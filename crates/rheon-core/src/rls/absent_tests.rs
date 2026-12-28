@@ -557,6 +557,24 @@ fn the_leverage_leaves_out_what_no_row_excites() {
     assert_eq!(var[0][2], f64::INFINITY);
 }
 
+/// What is left of a row at a pivot is asked for rounding only where it is
+/// more than the pivot: one equal to it is a row's own share, and adds 1 to
+/// the leverage. Both are under the rounding of the column here.
+#[test]
+fn what_is_left_at_the_pivots_own_size_is_no_rounding() {
+    let mut m = model(1, 300.0);
+    let d = 2.0_f64.powi(-50);
+    m.r.copy_from_slice(&[1.0, 1.0, d]);
+    let (mut v, mut u) = (Vec::new(), Vec::new());
+    for (left, want) in [(d, 2.0), (-d, 2.0), (2.0 * d, 1.0), (-2.0 * d, 1.0)] {
+        let z = [1.0, 1.0 + left];
+        assert_eq!(z[1] - 1.0, left);
+        assert!(absent::is_rounding_at(&m.r, 2, 1, left, 1.0, m.folds));
+        assert_eq!(m.leverage(&z), want, "{left:e}");
+        assert_eq!(m.solve_gram_in(&z, &mut v, &mut u), Some(want), "{left:e}");
+    }
+}
+
 /// A constraint on a feature the rows do not excite is met there, at no cost
 /// to the fit: the others keep the coefficients least squares gives them.
 #[test]
