@@ -1695,7 +1695,7 @@ pub const MIN_SCHEMA_VERSION: u32 = 61;
 /// it by its number, as `rheon_polars`' bank does a bank file of it, saying
 /// that no release wrote it. The loaders stay: each serves every released
 /// schema older than the change it converts.
-pub const RELEASED_SCHEMA_VERSIONS: &[u32] = &[61, 62, 63, 64, 67, 72, 75];
+pub const RELEASED_SCHEMA_VERSIONS: &[u32] = &[61, 62, 63, 64, 67, 72, 75, 76];
 
 /// Whether this build loads a state of schema `version`: the one it writes,
 /// [`SCHEMA_VERSION`], or one a release carried ([`RELEASED_SCHEMA_VERSIONS`])

@@ -17,19 +17,19 @@ members = [
 ]
 
 [workspace.package]
-version = "2.2.0"
+version = "2.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
 repository = "https://github.com/rheon-dev/rheon"
 
 [workspace.dependencies]
-rheon-core = { path = "crates/rheon-core", version = "2.2.0" }
-rheon-polars = { path = "crates/rheon-polars", version = "2.2.0" }
-rheon-codec = { path = "crates/rheon-codec", version = "2.2.0" }
-rheon-load = { path = "crates/rheon-load", version = "2.2.0" }
-rheon-bank = { path = "crates/rheon-bank", version = "2.2.0" }
-rheon-testkit = { path = "crates/rheon-testkit", version = "2.2.0" }
+rheon-core = { path = "crates/rheon-core", version = "2.3.0" }
+rheon-polars = { path = "crates/rheon-polars", version = "2.3.0" }
+rheon-codec = { path = "crates/rheon-codec", version = "2.3.0" }
+rheon-load = { path = "crates/rheon-load", version = "2.3.0" }
+rheon-bank = { path = "crates/rheon-bank", version = "2.3.0" }
+rheon-testkit = { path = "crates/rheon-testkit", version = "2.3.0" }
 
 # Rust polars is hard-pinned and linked statically into the wheel, so it is
 # fixed at build time; py-polars is a runtime range in pyproject.toml

@@ -32,6 +32,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+## [2.3.0] — 2026-12-29
+
 **Upgrading from 2.2.0.** A saved bank keeps the settings it was built with,
 defaults included; where an entry below changes what a model computes, the entry
 says what a loaded bank does. To give a new model the numbers of 2.2.0:
