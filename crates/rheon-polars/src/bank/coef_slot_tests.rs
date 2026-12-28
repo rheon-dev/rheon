@@ -107,3 +107,24 @@ fn each_slot_names_what_its_coefficients_belong_to() {
         ])
     );
 }
+
+/// Each of a `dynamic_factor`'s fields reads its own slot: after the
+/// predictions its filtered factors, then its smoothed ones.
+#[test]
+fn each_factor_reads_its_own_slot() {
+    let spec: Spec = serde_json::from_str(
+        r#"{"name": "d", "model": {"type": "dynamic_factor", "n_factors": 3,
+            "smooth_lag": 2}, "targets": ["y0", "y1", "y2", "y3", "y4", "y5", "y6"],
+            "features": []}"#,
+    )
+    .unwrap();
+    let of = |kind: &str| -> Vec<Source> {
+        output_index_base(&spec)
+            .into_iter()
+            .filter(|f| f.kind == kind)
+            .map(|f| f.src)
+            .collect()
+    };
+    assert_eq!(of("factor"), [7, 8, 9].map(Source::Stat));
+    assert_eq!(of("smoothed_factor"), [10, 11, 12].map(Source::Stat));
+}
