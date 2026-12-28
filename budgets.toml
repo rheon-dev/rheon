@@ -5682,7 +5682,7 @@ reason = "+33.00% since 2.2.0 (44,750,317 -> 59,517,357, CI Linux x86-64 Callgri
 [[signoff]]
 key = "instructions.ew_class"
 version = "2.3.0"
-reason = "+165.75% since 2.2.0 (36,788,878 -> 97,767,639, CI Linux x86-64 Callgrind at 447827b5f, run 51931174861): PLAN 908 (CLS-02, 38647b9e3/e2e2e8d42) posterior predictive Student-t density scoring under full covariance factorizes every class's covariance at every row because the pooled component changes every row, plus a scalar root per class per row under the log-prior on class size; raised in [242] and documented in CHANGELOG Performance"
+reason = "+99.94% since 2.2.0 (36,788,878 -> 73,554,639, CI Linux x86-64 Callgrind at cd451327e, run 52281930448): PLAN 908 (CLS-02, 38647b9e3/e2e2e8d42) posterior predictive Student-t density scoring under full covariance factorizes every class's covariance at every row because the pooled component changes every row, plus a scalar root per class per row under the log-prior on class size (97,767,639 at 447827b5f); factorizing each class's blend from its packed triangle (c0ec08366) took a quarter of that off; raised in [242] and documented in CHANGELOG Performance"
 
 [[signoff]]
 key = "instructions.sarima"

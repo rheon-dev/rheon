@@ -1359,7 +1359,10 @@ impl RefreshTime {
         let by = by.as_ref().map(|s| s.str()).transpose()?;
         // The names apart from `self`, which a monotone close changes.
         let names = self.names.clone();
-        let index: HashMap<&str, usize> = names
+        // Read on every row, so under the fixed seed: with a random one a tag
+        // two names shared by chance cost a compare a row, in one run and not
+        // the next (`rheon_core::hasher`).
+        let index: HashMap<&str, usize, FixedState> = names
             .iter()
             .enumerate()
             .map(|(i, n)| (n.as_str(), i))
