@@ -94,7 +94,11 @@ def _python_in(venv: Path) -> Path:
 
 def released_python(version: str) -> Path:
     """A venv holding the release `version` (`polars-online`, or `rheon` from
-    2.0) and this environment's Polars.
+    2.0) and this environment's Polars and NumPy. Each build draws the probe's
+    stream itself, partly through `numpy.linalg`, whose last bits follow NumPy's
+    release and its BLAS: under two of them the builds are compared on two
+    streams, and one last bit in the returns parts `dcc` and `garch_span` by
+    1.3e-15 where the test allows nothing.
 
     Built under a name of this process's own and renamed into place once
     installed, so a venv at the cached path is always a whole one: the test
@@ -113,7 +117,8 @@ def released_python(version: str) -> Path:
         subprocess.run(
             [
                 "uv", "pip", "install", "-q", "--python", str(_python_in(building)),
-                f"{release_project(version)}=={version}", f"polars=={pl.__version__}", "numpy",
+                f"{release_project(version)}=={version}", f"polars=={pl.__version__}",
+                f"numpy=={np.__version__}",
             ],
             check=True,
         )  # fmt: skip
