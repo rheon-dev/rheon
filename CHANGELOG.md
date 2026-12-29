@@ -85,8 +85,7 @@ functions or window operators, outside the `Moves:` grammar.
   rule, and solves by that rule from its next solve on. Moves:
   `ewridge.pred_*`, `ewridge.resid_*`, `ewridge.coef`, `ewridge.support_coef`,
   `ewridge.se_coef`, `ewridge.error_inflation_*`, `ewridge.withheld_reason`,
-  `ewridge.sigma_*`, `ewridge.zscore_*`, `online_bagging.*`,
-  `online_bagging_regressor.*`.
+  `ewridge.sigma_*`, `ewridge.zscore_*`, `online_bagging_regressor.*`.
 
 ### Removed
 
