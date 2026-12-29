@@ -13,17 +13,67 @@ fn c(scales: f64) -> Threshold {
 /// `n` equal rows' scale of mean square `s`, with no majority.
 fn scale_of(n: f64, s: f64) -> TargetScale {
     TargetScale {
-        w: n,
-        q: n,
-        s,
-        u: 0.0,
-        g: 0.0,
+        weight: n,
+        weight_sq: n,
+        scale_sq: s,
+        majority: 0.0,
+        majority_net: 0.0,
+    }
+}
+
+/// One feature's ranges, flat, so that a test can hold and set each number.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+struct One {
+    w: f64,
+    q: f64,
+    m: f64,
+    v: f64,
+    u: f64,
+    g: f64,
+}
+
+impl One {
+    fn ranges(self) -> FeatureRanges {
+        FeatureRanges {
+            weight: self.w,
+            weight_sq: self.q,
+            columns: vec![FeatureRange {
+                center: self.m,
+                variance: self.v,
+                majority: self.u,
+                majority_net: self.g,
+            }],
+        }
+    }
+
+    fn of(r: &FeatureRanges, at: usize) -> Self {
+        let c = r.columns[at];
+        One {
+            w: r.weight,
+            q: r.weight_sq,
+            m: c.center,
+            v: c.variance,
+            u: c.majority,
+            g: c.majority_net,
+        }
+    }
+
+    fn learn(&mut self, c: Threshold, x: f64, w: f64, lam: f64) -> f64 {
+        let mut r = self.ranges();
+        let g = r.learn(c, &[x], w, lam);
+        *self = Self::of(&r, 0);
+        g
+    }
+
+    fn limit_squared(&self, c: Threshold) -> f64 {
+        let r = self.ranges();
+        r.columns[0].limit_squared(r.limit_in_variances(c), r.weight)
     }
 }
 
 /// `n` equal rows' range of centre `m` and variance `v`, with no majority.
-fn range_of(n: f64, m: f64, v: f64) -> FeatureRange {
-    FeatureRange {
+fn range_of(n: f64, m: f64, v: f64) -> One {
+    One {
         w: n,
         q: n,
         m,
@@ -39,10 +89,67 @@ fn quiet(i: usize) -> f64 {
     2.0 * t - 1.0
 }
 
+/// Normal values of mean 0 and variance 1, the same on every run.
+fn normal(seed: u64) -> impl FnMut() -> f64 {
+    let mut state = seed;
+    let mut uniform = move || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 11) as f64 + 0.5) / (1_u64 << 53) as f64
+    };
+    move || (-2.0 * uniform().ln()).sqrt() * (std::f64::consts::TAU * uniform()).cos()
+}
+
+/// The share of the factors under 1, and the least.
+fn capped(factors: &[f64]) -> (f64, f64) {
+    let n = factors.iter().filter(|&&f| f < 1.0).count();
+    let least = factors.iter().copied().fold(1.0, f64::min);
+    (n as f64 / factors.len() as f64, least)
+}
+
+/// 40 bytes a target; 16 a row's features and 32 for each, beside the list.
 #[test]
-fn the_state_is_forty_and_forty_eight_bytes() {
+fn the_state_is_five_numbers_a_target_and_four_a_feature() {
     assert_eq!(size_of::<TargetScale>(), 40);
-    assert_eq!(size_of::<FeatureRange>(), 48);
+    assert_eq!(size_of::<FeatureRange>(), 32);
+    assert_eq!(size_of::<FeatureRanges>(), 16 + size_of::<Vec<u8>>());
+}
+
+/// The features of a row share its weight and its count and nothing else:
+/// each one's range is the one it has alone, and the row's factor is the
+/// least of theirs. A value that is not finite takes the row from them all.
+#[test]
+fn a_features_range_does_not_depend_on_the_others() {
+    const K: usize = 4;
+    let mut all = FeatureRanges::new(K);
+    let mut alone = [One::default(); K];
+    let (mut z, mut low) = (normal(3), 0);
+    for i in 0..400 {
+        let mut xs = [z(), 1e6 + z(), f64::from(u8::from(i % 9 == 0)), 7.0];
+        if i % 37 == 30 {
+            xs[i % 2] = -1e9;
+        }
+        let missing = i % 23 == 11;
+        if missing {
+            xs[i % K] = [f64::NAN, f64::INFINITY][i % 2];
+        }
+        let (w, lam) = ([1.0, 0.0, 3.5][i % 3], [1.0, 0.97, 0.6][i % 7 % 3]);
+        let got = all.learn(c(3.0), &xs, w, lam);
+        let mut least = 1.0_f64;
+        for (r, x) in alone.iter_mut().zip(xs) {
+            least = least.min(r.learn(c(3.0), if missing { f64::NAN } else { x }, w, lam));
+        }
+        assert_eq!(got, least, "row {i}");
+        for (j, r) in alone.iter().enumerate() {
+            assert_eq!(One::of(&all, j), *r, "row {i}, feature {j}");
+        }
+        low += usize::from(got < 1.0);
+    }
+    assert!(low >= 5, "{low}");
+    assert_eq!(all.features(), K);
+    all.restart();
+    assert_eq!(all, FeatureRanges::new(K));
 }
 
 #[test]
@@ -72,17 +179,29 @@ fn a_targets_first_rows_by_hand() {
     let mut t = TargetScale::default();
     assert_eq!(t.learn(c(5.0), 1.0, 0.0, 1.0, 1.0), 1.0);
     assert_eq!(t.learn(c(5.0), 5.0, 3.0, 3.0, 1.0), 1.0);
-    assert_eq!((t.w, t.q, t.s, t.u, t.g), (4.0, 10.0, 3.25, 5.0, 2.0));
+    assert_eq!(
+        (
+            t.weight,
+            t.weight_sq,
+            t.scale_sq,
+            t.majority,
+            t.majority_net
+        ),
+        (4.0, 10.0, 3.25, 5.0, 2.0)
+    );
     assert_eq!(t.learn(c(5.0), 7.0, 3.0, 1.0, 0.5), 1.0);
-    assert_eq!((t.w, t.q, t.u, t.g), (3.0, 3.5, 7.0, 0.0));
-    assert!((t.s - 7.5).abs() < 1e-14);
+    assert_eq!(
+        (t.weight, t.weight_sq, t.majority, t.majority_net),
+        (3.0, 3.5, 7.0, 0.0)
+    );
+    assert!((t.scale_sq - 7.5).abs() < 1e-14);
 }
 
 /// Values 1 and 5 of weights 1 and 3: mean 4, variance 3. Then a halving and
 /// an 8: mean 16/3, variance `(2·3 + 2·(4/3)² + (8/3)²)/3 = 50/9`.
 #[test]
 fn a_features_first_rows_by_hand() {
-    let mut f = FeatureRange::default();
+    let mut f = One::default();
     assert_eq!(f.learn(c(5.0), 1.0, 1.0, 1.0), 1.0);
     assert_eq!((f.m, f.v), (1.0, 0.0));
     assert_eq!(f.learn(c(5.0), 5.0, 3.0, 1.0), 1.0);
@@ -103,7 +222,7 @@ fn a_far_row_keeps_the_ratio_and_enters_at_the_limit() {
     let mut after = t;
     let f = after.learn(c(3.0), 1e3, 0.0, 1.0, 1.0);
     assert_eq!(f, l2 / 1e6);
-    assert!((after.s - (36.0 + l2) / 10.0).abs() < 1e-13 * after.s);
+    assert!((after.scale_sq - (36.0 + l2) / 10.0).abs() < 1e-13 * after.scale_sq);
 
     let r = range_of(9.0, 2.0, 4.0);
     let l2 = r.limit_squared(c(3.0));
@@ -157,7 +276,7 @@ fn a_row_at_the_limit_is_whole_and_one_step_past_it_is_not() {
 fn no_limit_before_there_is_a_scale() {
     let none = f64::INFINITY;
     assert_eq!(TargetScale::default().limit_squared(c(3.0)), none);
-    assert_eq!(FeatureRange::default().limit_squared(c(3.0)), none);
+    assert_eq!(One::default().limit_squared(c(3.0)), none);
     // S = 0 and v = 0, and the least numbers above.
     assert_eq!(scale_of(20.0, 0.0).limit_squared(c(3.0)), none);
     assert_eq!(range_of(20.0, 0.0, 0.0).limit_squared(c(3.0)), none);
@@ -177,10 +296,10 @@ fn no_limit_before_there_is_a_scale() {
 #[test]
 fn a_column_is_still_past_half_its_weight_and_not_at_it() {
     let (mut t, mut r) = (scale_of(8.0, 1.0), range_of(8.0, 0.0, 1.0));
-    (t.g, r.g) = (4.0, 4.0);
+    (t.majority_net, r.g) = (4.0, 4.0);
     assert!(t.limit_squared(c(3.0)).is_finite());
     assert!(r.limit_squared(c(3.0)).is_finite());
-    (t.g, r.g) = (4.0_f64.next_up(), 4.0_f64.next_up());
+    (t.majority_net, r.g) = (4.0_f64.next_up(), 4.0_f64.next_up());
     assert_eq!(t.limit_squared(c(3.0)), f64::INFINITY);
     assert_eq!(r.limit_squared(c(3.0)), f64::INFINITY);
 }
@@ -202,7 +321,7 @@ fn the_vote_takes_a_new_candidate_at_a_tie() {
 /// rows in ten: every row is learned whole.
 #[test]
 fn an_indicator_has_no_limit() {
-    let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+    let (mut t, mut r) = (TargetScale::default(), One::default());
     for i in 0..500 {
         let x = f64::from(u8::from(i % 10 == 9));
         assert_eq!(r.learn(c(1.5), x, 1.0, 0.99), 1.0, "row {i}");
@@ -211,30 +330,11 @@ fn an_indicator_has_no_limit() {
     }
 }
 
-/// A residual of 8ε of the larger operand is rounding, one of 9ε is not.
+/// A residual of 8ε of the larger operand is never far and one of 9ε is, and
+/// the scale takes either.
 #[test]
-fn a_residual_within_the_rounding_is_none() {
-    let edge = 1.0 + 8.0 * f64::EPSILON;
-    for (y, p, rounding) in [
-        (1.0, 1.0 + 7.0 * f64::EPSILON, true),
-        (1.0 - 8.0 * f64::EPSILON, 1.0, true),
-        (-1.0, -1.0 + 8.0 * f64::EPSILON, true),
-        (edge, 1.0, true),
-        (1.0, 1.0 + 9.0 * f64::EPSILON, false),
-        (1.0 - 9.0 * f64::EPSILON, 1.0, false),
-    ] {
-        // A scale so small that any residual but 0 is far.
-        let mut t = scale_of(50.0, 1e-60);
-        let f = t.learn(c(5.0), y, p, 1.0, 1.0);
-        assert_eq!(f == 1.0, rounding, "{y:e} {p:e}: {f:e}");
-        assert_eq!(t.s < 1e-60, rounding, "{y:e} {p:e}");
-    }
-}
-
-/// And so is a value that far from its centre.
-#[test]
-fn a_distance_within_the_rounding_is_none() {
-    for (x, m, rounding) in [
+fn a_residual_within_the_rounding_is_never_far() {
+    for (y, p, near) in [
         (1.0, 1.0 + 7.0 * f64::EPSILON, true),
         (1.0 - 8.0 * f64::EPSILON, 1.0, true),
         (-1.0, -1.0 + 8.0 * f64::EPSILON, true),
@@ -242,34 +342,168 @@ fn a_distance_within_the_rounding_is_none() {
         (1.0, 1.0 + 9.0 * f64::EPSILON, false),
         (1.0 - 9.0 * f64::EPSILON, 1.0, false),
     ] {
-        // A spread so small that any distance but 0 is far.
-        let mut r = range_of(50.0, m, 1e-60);
-        let g = r.learn(c(5.0), x, 1.0, 1.0);
-        assert_eq!(g == 1.0, rounding, "{x:e} {m:e}: {g:e}");
-        assert_eq!(r.v < 1e-60, rounding, "{x:e} {m:e}");
-        assert!(!rounding || r.m == m, "{x:e} {m:e}: {:e}", r.m);
+        // A scale so small that any residual but 0 is past the limit.
+        let mut t = scale_of(50.0, 1e-60);
+        let l2 = t.limit_squared(c(5.0));
+        let f = t.learn(c(5.0), y, p, 1.0, 1.0);
+        assert_eq!(f == 1.0, near, "{y:e} {p:e}: {f:e}");
+        let added = if near { (y - p) * (y - p) } else { l2 };
+        let want = (50.0 * 1e-60 + added) / 51.0;
+        assert!((t.scale_sq / want - 1.0).abs() < 1e-14, "{y:e} {p:e}");
     }
 }
 
-/// A column that moved by rounding alone has no spread, so the ordinary
-/// values after it open its range as a column's first values do.
+/// And so with a value that far from its centre, which moves toward it.
 #[test]
-fn a_column_of_rounding_alone_has_no_scale() {
-    let mut r = FeatureRange::default();
-    for i in 0..100 {
-        let x = 1.0 + ((i * 7) % 4) as f64 * f64::EPSILON;
-        assert_eq!(r.learn(c(5.0), x, 1.0, 1.0), 1.0, "row {i}");
-        assert_eq!((r.m, r.v), (1.0, 0.0), "row {i}");
+fn a_distance_within_the_rounding_is_never_far() {
+    for (x, m, near) in [
+        (1.0, 1.0 + 7.0 * f64::EPSILON, true),
+        (1.0 - 8.0 * f64::EPSILON, 1.0, true),
+        (-1.0, -1.0 + 8.0 * f64::EPSILON, true),
+        (1.0 + 8.0 * f64::EPSILON, 1.0, true),
+        (1.0, 1.0 + 9.0 * f64::EPSILON, false),
+        (1.0 - 9.0 * f64::EPSILON, 1.0, false),
+    ] {
+        let mut r = range_of(4.0, m, 1e-60);
+        let l2 = r.limit_squared(c(5.0));
+        let g = r.learn(c(5.0), x, 1.0, 1.0);
+        assert_eq!(g == 1.0, near, "{x:e} {m:e}: {g:e}");
+        let d = x - m;
+        let added = if near { d * d } else { l2 };
+        let want = 0.8 * (1e-60 + 0.2 * added);
+        assert!((r.v / want - 1.0).abs() < 1e-14, "{x:e} {m:e}");
+        assert_eq!(r.m, if near { m + 0.2 * d } else { m }, "{x:e} {m:e}");
+        assert!(!near || r.m != m);
     }
-    let capped = (0..300)
-        .filter(|&i| r.learn(c(5.0), 1.0 + 1e-3 * quiet(i), 1.0, 1.0) < 1.0)
-        .count();
-    assert!(capped <= 3, "{capped}");
+}
+
+/// A value within 8ε of the candidate is the candidate and one 9ε from it is
+/// not; about 0 no other value is that close.
+#[test]
+fn the_vote_reads_values_within_the_rounding_as_one() {
+    let cast = |u: f64, x: f64| {
+        let (mut to, mut g) = (u, 2.0);
+        vote(&mut to, &mut g, x, 1.0);
+        assert_eq!(to, u, "the candidate stands");
+        g
+    };
+    for u in [1.0, -3.0e9, 1e-300] {
+        // Within a step of the edge: the products round.
+        for k in [7.0, -7.0] {
+            assert_eq!(cast(u, u * (1.0 + k * f64::EPSILON)), 3.0, "{u:e} {k}");
+        }
+        for k in [10.0, -10.0] {
+            assert_eq!(cast(u, u * (1.0 + k * f64::EPSILON)), 1.0, "{u:e} {k}");
+        }
+    }
+    assert_eq!(cast(1.0, 1.0 + 8.0 * f64::EPSILON), 3.0);
+    assert_eq!(cast(1.0, 1.0 + 9.0 * f64::EPSILON), 1.0);
+    assert_eq!(cast(0.0, 0.0), 3.0);
+    for x in [f64::MIN_POSITIVE, -1e-200, 1.0] {
+        assert_eq!(cast(0.0, x), 1.0, "{x:e}");
+    }
+}
+
+/// The factors of `after` normal values of spread `sd` about `level`, once a
+/// column has held `before(i)` for `n` rows.
+fn once_it_moves(
+    (n, after): (usize, usize),
+    lam: f64,
+    before: impl Fn(usize) -> f64,
+    (level, sd): (f64, f64),
+) -> Vec<f64> {
+    let mut r = One::default();
+    for i in 0..n {
+        assert_eq!(r.learn(c(5.0), before(i), 1.0, lam), 1.0, "row {i}");
+    }
+    let mut z = normal(976);
+    (0..after)
+        .map(|_| r.learn(c(5.0), level + sd * z(), 1.0, lam))
+        .collect()
+}
+
+/// A column constant to its rounding, or exactly, and then of a real spread:
+/// the vote holds the range open until the values that moved have a scale.
+#[test]
+fn a_column_that_starts_to_move_is_not_capped() {
+    let decayed = 0.5_f64.powf(1.0 / 300.0);
+    for level in [1.0, -3.0e9] {
+        for (n, after, lam) in [
+            (100, 300, 1.0),
+            (10_000, 3_000, 1.0),
+            (2_000, 1_000, decayed),
+        ] {
+            for (what, steps, every) in [("jitter", 4, 1), ("constant", 1, 1), ("pair", 2, 4)] {
+                let before =
+                    |i: usize| level * (1.0 + ((i * 7) % steps * every) as f64 * f64::EPSILON);
+                let to = (level, 1e-3 * level.abs());
+                let (share, least) = capped(&once_it_moves((n, after), lam, before, to));
+                assert!(
+                    share <= 0.005 && least > 0.5,
+                    "{what} at {level:e} for {n} rows: {share} capped, {least:e}"
+                );
+            }
+        }
+    }
+}
+
+/// The edge of that: a jitter wider than 8ε is values that differ, so its
+/// scale is believed, and most rows are capped once the column moves.
+#[test]
+fn a_jitter_past_the_rounding_is_a_spread() {
+    let before = |i: usize| 1.0 + ((i * 7) % 13) as f64 * f64::EPSILON;
+    let (share, _) = capped(&once_it_moves((10_000, 1_000), 1.0, before, (1.0, 1e-3)));
+    assert!(share > 0.5, "{share}");
+}
+
+/// A real spread of a few rounding steps is a spread: normal values are not
+/// capped however near `8ε|x|` it is, nor integers whose doubles are 2 apart.
+#[test]
+fn a_spread_of_a_few_rounding_steps_is_kept() {
+    let run = |level: f64, sd: f64, half_life: f64| {
+        let (mut r, mut z) = (One::default(), normal(17));
+        let lam = 0.5_f64.powf(1.0 / half_life);
+        let all: Vec<f64> = (0..20_000)
+            .map(|_| r.learn(c(5.0), level + sd * z(), 1.0, lam))
+            .collect();
+        capped(&all)
+    };
+    let step = 8.0 * f64::EPSILON * 1e9;
+    for half_life in [20.0, 200.0, f64::INFINITY] {
+        for by in [0.3, 0.4, 0.45, 0.5, 1.0, 8.0] {
+            let (share, least) = run(1e9, by * step, half_life);
+            assert!(
+                share <= 1e-3 && least > 0.5,
+                "{by} at {half_life}: {share} capped, {least:e}"
+            );
+        }
+        let (share, least) = run(1e16, 10.0, half_life);
+        assert!(
+            share <= 1e-3 && least > 0.5,
+            "integers at {half_life}: {share}"
+        );
+    }
+}
+
+/// A model that predicts its target to the rounding: the residuals of 0 to
+/// 12ε that are left cap nothing.
+#[test]
+fn an_exact_fit_has_nothing_to_cap() {
+    let (mut t, mut z) = (TargetScale::default(), normal(5));
+    let all: Vec<f64> = (0..20_000)
+        .map(|_| {
+            let y = 50.0 + z();
+            let p = y * (1.0 + (4.0 * z()).round() * f64::EPSILON);
+            t.learn(c(5.0), y, p, 1.0, 0.5_f64.powf(1.0 / 200.0))
+        })
+        .collect();
+    let (share, least) = capped(&all);
+    assert!(share <= 1e-3 && least > 0.5, "{share} capped, {least:e}");
 }
 
 #[test]
 fn a_row_of_weight_zero_changes_no_bit() {
-    let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+    let (mut t, mut r) = (TargetScale::default(), One::default());
     for i in 0..30 {
         // As the first row of a stream too, whatever decay comes with it.
         for w in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY] {
@@ -288,7 +522,7 @@ fn a_row_of_weight_zero_changes_no_bit() {
 #[test]
 fn a_missing_value_only_ages_the_sums() {
     for missing in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+        let (mut t, mut r) = (TargetScale::default(), One::default());
         assert_eq!(t.learn(c(3.0), missing, 0.0, 1.0, 0.5), 1.0);
         assert_eq!(r.learn(c(3.0), missing, 1.0, 0.5), 1.0);
         assert_eq!((t, r), Default::default());
@@ -301,7 +535,10 @@ fn a_missing_value_only_ages_the_sums() {
         assert_eq!(t2.learn(c(3.0), 0.3, missing, 1.0, 0.5), 1.0);
         assert_eq!(r1.learn(c(3.0), missing, 1.0, 0.5), 1.0);
         assert_eq!(t1, t2);
-        assert_eq!((t1.w, t1.q, t1.s), (0.5 * t.w, 0.25 * t.q, t.s));
+        assert_eq!(
+            (t1.weight, t1.weight_sq, t1.scale_sq),
+            (0.5 * t.weight, 0.25 * t.weight_sq, t.scale_sq)
+        );
         assert_eq!((r1.w, r1.q, r1.m, r1.v), (0.5 * r.w, 0.25 * r.q, r.m, r.v));
         assert_eq!(
             t1.learn(c(3.0), 9.0, 0.0, 1.0, 0.5),
@@ -320,7 +557,7 @@ fn a_missing_value_only_ages_the_sums() {
 #[test]
 fn weights_from_the_floor_to_the_bound() {
     let run = |unit: f64| -> Vec<f64> {
-        let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+        let (mut t, mut r) = (TargetScale::default(), One::default());
         (0..60)
             .flat_map(|i| {
                 let x = if i % 20 == 19 { 1e3 } else { quiet(i) };
@@ -338,7 +575,7 @@ fn weights_from_the_floor_to_the_bound() {
             assert!((a / b - 1.0).abs() < 1e-12, "{unit:e}: {a:e} {b:e}");
         }
     }
-    let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+    let (mut t, mut r) = (TargetScale::default(), One::default());
     for i in 0..20 {
         t.learn(c(3.0), quiet(i), 0.0, 1e100, 1.0);
         r.learn(c(3.0), quiet(i), 1e100, 1.0);
@@ -346,7 +583,10 @@ fn weights_from_the_floor_to_the_bound() {
     let (t0, r0) = (t, r);
     assert!(t.learn(c(3.0), 1e3, 0.0, 1e-100, 1.0) < 1e-4);
     assert!(r.learn(c(3.0), 1e3, 1e-100, 1.0) < 1e-4);
-    assert_eq!((t.w, t.s, r.w, r.m, r.v), (t0.w, t0.s, r0.w, r0.m, r0.v));
+    assert_eq!(
+        (t.weight, t.scale_sq, r.w, r.m, r.v),
+        (t0.weight, t0.scale_sq, r0.w, r0.m, r0.v)
+    );
 }
 
 /// A decay that takes `W` to 0, `Q` alone to 0 (`λ² = 1e-400`), or `Q` into
@@ -354,14 +594,23 @@ fn weights_from_the_floor_to_the_bound() {
 #[test]
 fn a_gap_past_the_doubles_leaves_an_open_column() {
     for lam in [0.0, 1e-320, 1e-200, 1e-155] {
-        let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+        let (mut t, mut r) = (TargetScale::default(), One::default());
         for i in 0..20 {
             t.learn(c(3.0), quiet(i), 0.0, 1.0, 1.0);
             r.learn(c(3.0), 1e18 * (2.0 + quiet(i)), 1.0, 1.0);
         }
         assert_eq!(t.learn(c(3.0), 1e6, 0.0, 1.0, lam), 1.0, "{lam:e}");
         assert_eq!(r.learn(c(3.0), 7.0, 1.0, lam), 1.0, "{lam:e}");
-        assert_eq!((t.w, t.q, t.s, t.u, t.g), (1.0, 1.0, 1e12, 1e6, 1.0));
+        assert_eq!(
+            (
+                t.weight,
+                t.weight_sq,
+                t.scale_sq,
+                t.majority,
+                t.majority_net
+            ),
+            (1.0, 1.0, 1e12, 1e6, 1.0)
+        );
         assert_eq!((r.w, r.q, r.m, r.u, r.g), (1.0, 1.0, 7.0, 7.0, 1.0));
         assert!(r.v < 1e-100, "{lam:e}");
         for i in 0..40 {
@@ -383,8 +632,50 @@ fn a_gap_within_the_doubles_keeps_the_limit() {
     let fr = r.learn(c(5.0), 1e3, 1.0, 2.0_f64.powi(-100));
     assert_eq!((ft, fr), (lt / 1e6, lr / 1e6));
     // The history is forgotten: the scale is that row's, at its limit.
-    assert!((t.s / lt - 1.0).abs() < 1e-14);
+    assert!((t.scale_sq / lt - 1.0).abs() < 1e-14);
     assert!((r.m / lr.sqrt() - 1.0).abs() < 1e-14);
+}
+
+/// `Q λ²` of heavy rows is an ordinary double where `λ²` alone is not: the
+/// count is still 20 there.
+#[test]
+fn a_decay_whose_square_is_under_the_doubles_keeps_the_count() {
+    for lam in [2.4e-162, 2.0e-162, 1.5e-162, 1e-170] {
+        let (mut w, mut q) = (20.0 * 1e50, 20.0 * 1e100);
+        age(&mut w, &mut q, lam);
+        let n = kish(w, q);
+        assert!((n - 20.0).abs() < 1e-12, "{lam:e}: {n}");
+    }
+}
+
+/// After a gap that leaves a thousandth of the memory the first row back
+/// meets the whole of the old limit, neither wider nor narrower, whatever the
+/// gap; the next meets none, as the row that came back holds the memory, and
+/// the ones after it a limit that narrows as they fill it.
+#[test]
+fn the_first_row_after_a_gap_is_judged_as_the_last_before_it() {
+    let mut old = TargetScale::default();
+    let mut z = normal(11);
+    for _ in 0..500 {
+        old.learn(c(5.0), z(), 0.0, 1.0, 0.99);
+    }
+    let l2 = old.limit_squared(c(5.0));
+    for gap in [0.5, 1e-3, 1e-12] {
+        for (e, far) in [(0.999, false), (1.001, true)] {
+            let f = { old }.learn(c(5.0), e * l2.sqrt(), 0.0, 1.0, gap);
+            assert_eq!(f < 1.0, far, "{gap:e} {e}");
+        }
+    }
+    let mut back = old;
+    back.learn(c(5.0), 1.0, 0.0, 1.0, 1e-3);
+    assert_eq!(back.limit_squared(c(5.0)), f64::INFINITY);
+    let mut limits = Vec::new();
+    for _ in 0..200 {
+        back.learn(c(5.0), z(), 0.0, 1.0, 0.99);
+        limits.push(back.limit_squared(c(5.0)));
+    }
+    assert!(limits[3] > 4.0 * l2, "{:e} {l2:e}", limits[3]);
+    assert!(limits[199] < 1.5 * l2);
 }
 
 /// A centre far away takes the first row after a gap to its last bit, where
@@ -399,33 +690,46 @@ fn a_forgotten_far_centre_becomes_the_row() {
 /// Squares at and past the largest double (about `1.34e154` squared).
 #[test]
 fn a_square_past_the_largest_double_leaves_every_sum_finite() {
-    let finite = |t: &TargetScale, r: &FeatureRange| {
-        let all = [t.w, t.q, t.s, t.g, r.w, r.q, r.m, r.v, r.g];
+    let finite = |t: &TargetScale, r: &One| {
+        let all = [
+            t.weight,
+            t.weight_sq,
+            t.scale_sq,
+            t.majority_net,
+            r.w,
+            r.q,
+            r.m,
+            r.v,
+            r.g,
+        ];
         assert!(all.iter().all(|x| x.is_finite()), "{t:?} {r:?}");
     };
     for far in [1e154, 1.35e154, 1e200, 1e300, f64::MAX] {
         // As the first rows, both signs: nothing is capped, and the scale the
         // squares leave fades until a far row is far again.
-        let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+        let (mut t, mut r) = (TargetScale::default(), One::default());
         for x in [far, -far, 0.5 * far] {
             assert_eq!(t.learn(c(5.0), x, -x, 1.0, 0.5), 1.0);
             assert_eq!(r.learn(c(5.0), x, 1.0, 0.5), 1.0);
             finite(&t, &r);
         }
-        assert!(t.s > 1e300 && r.v > 1e300);
+        assert!(t.scale_sq > 1e300 && r.v > 1e300);
         for i in 0..2500 {
             t.learn(c(5.0), quiet(i), 0.0, 1.0, 0.5);
             r.learn(c(5.0), quiet(i), 1.0, 0.5);
             finite(&t, &r);
         }
-        assert!(t.s < 1.0 && r.v < 1.0 && r.m.abs() < 1.0, "{t:?} {r:?}");
+        assert!(
+            t.scale_sq < 1.0 && r.v < 1.0 && r.m.abs() < 1.0,
+            "{t:?} {r:?}"
+        );
         // As an outlier: the ratio of the distances, squared.
         let (t0, r0) = (scale_of(20.0, 1.0), range_of(20.0, 0.0, 1.0));
         let (mut t, mut r) = (t0, r0);
         let ft = t.learn(c(5.0), far, 0.0, 1.0, 1.0);
         let fr = r.learn(c(5.0), -far, 1.0, 1.0);
         finite(&t, &r);
-        assert!(t.s < 20.0 && r.v < 20.0);
+        assert!(t.scale_sq < 20.0 && r.v < 20.0);
         for (f, l2) in [
             (ft, t0.limit_squared(c(5.0))),
             (fr, r0.limit_squared(c(5.0))),
@@ -446,7 +750,7 @@ fn a_square_past_the_largest_double_leaves_every_sum_finite() {
 /// mean of two equal numbers can round above both.
 #[test]
 fn a_scale_at_the_largest_double_never_passes_it() {
-    let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+    let (mut t, mut r) = (TargetScale::default(), One::default());
     for i in 0..300 {
         let (side, w) = (
             if i % 2 == 0 { 1e200 } else { -1e200 },
@@ -454,7 +758,7 @@ fn a_scale_at_the_largest_double_never_passes_it() {
         );
         t.learn(c(5.0), side, 0.0, w, 0.9);
         r.learn(c(5.0), side, w, 0.9);
-        assert!(t.s.is_finite() && r.v.is_finite() && r.m.abs() <= 1e200);
+        assert!(t.scale_sq.is_finite() && r.v.is_finite() && r.m.abs() <= 1e200);
     }
 }
 
@@ -465,7 +769,11 @@ fn a_reduced_weight_is_never_zero() {
     assert_eq!(reduced_weight(1.0, 1e-300, 1e-300), WEIGHT_FLOOR);
     assert_eq!(reduced_weight(1e100, 0.0, 1.0), WEIGHT_FLOOR);
     assert_eq!(reduced_weight(WEIGHT_FLOOR, 1.0, 1.0), WEIGHT_FLOOR);
-    assert_eq!(reduced_weight(0.0, 0.5, 0.5), 0.0);
+    // What teaches nothing is handed back.
+    for w in [0.0, -1.0, f64::INFINITY] {
+        assert_eq!(reduced_weight(w, 0.5, 0.5), w);
+    }
+    assert!(reduced_weight(f64::NAN, 0.5, 0.5).is_nan());
     // A late row's weight, decayed under the floor before it is handed over,
     // is not raised to it.
     for light in [1e-120, f64::MIN_POSITIVE] {
@@ -498,13 +806,13 @@ fn far_values_are_capped_while_they_are_rare() {
 
 #[test]
 fn a_saved_state_continues_to_the_bit() {
-    let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+    let (mut t, mut r) = (TargetScale::default(), One::default());
     for i in 0..60 {
         let x = if i % 13 == 12 { 1e5 } else { quiet(i) / 3.0 };
         let bytes = rmp_serde::to_vec(&(t, r)).unwrap();
-        let (mut t2, mut r2): (TargetScale, FeatureRange) = rmp_serde::from_slice(&bytes).unwrap();
+        let (mut t2, mut r2): (TargetScale, One) = rmp_serde::from_slice(&bytes).unwrap();
         assert_eq!((t2, r2), (t, r));
-        let on = |t: &mut TargetScale, r: &mut FeatureRange| {
+        let on = |t: &mut TargetScale, r: &mut One| {
             (
                 t.learn(c(3.0), x, 0.1, 1.5, 0.97),
                 r.learn(c(3.0), x, 1.5, 0.97),
@@ -538,15 +846,15 @@ proptest! {
         let mut held: Vec<(f64, f64)> = Vec::new(); // (weight at its age, L²; 0 where whole)
         for (e, w, lam) in rows {
             let mut before = t;
-            (before.w, before.q, before.g) = (t.w * lam, t.q * lam * lam, t.g * lam);
+            (before.weight, before.weight_sq, before.majority_net) = (t.weight * lam, t.weight_sq * lam * lam, t.majority_net * lam);
             let l2 = before.limit_squared(c);
             let f = t.learn(c, e, 0.0, w, lam);
             held.iter_mut().for_each(|h| h.0 *= lam);
             held.push((w, if f < 1.0 { l2 } else { 0.0 }));
             let now = t.limit_squared(c);
             if now.is_finite() && now > 0.0 {
-                let share = held.iter().filter(|h| h.1 >= now).map(|h| h.0).sum::<f64>() / t.w;
-                let cut = c.cut_squared(kish(t.w, t.q));
+                let share = held.iter().filter(|h| h.1 >= now).map(|h| h.0).sum::<f64>() / t.weight;
+                let cut = c.cut_squared(kish(t.weight, t.weight_sq));
                 prop_assert!(share <= (1.0 + 1e-9) / cut, "{share} {cut}");
                 prop_assert!(cut > scales * scales);
             }
@@ -581,7 +889,7 @@ proptest! {
     #[test]
     fn units_move_no_factor(rows in rows(), k in -60..60_i32, j in -60..60_i32) {
         let (by, wt) = (2.0_f64.powi(k), 2.0_f64.powi(j));
-        let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+        let (mut t, mut r) = (TargetScale::default(), One::default());
         let (mut t2, mut r2) = (t, r);
         for (x, w, lam) in rows {
             // Inside the squares' range in both units.
@@ -596,18 +904,18 @@ proptest! {
             );
         }
         prop_assert_eq!(r.m * by, r2.m);
-        prop_assert_eq!(t.s * by * by, t2.s);
+        prop_assert_eq!(t.scale_sq * by * by, t2.scale_sq);
     }
 
     /// What a row adds is bounded: `f e² ≤ L²`, a factor is in `[0, 1]`, and
     /// a feature's centre stays among the values.
     #[test]
     fn a_rows_part_is_bounded(rows in rows()) {
-        let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
+        let (mut t, mut r) = (TargetScale::default(), One::default());
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for (x, w, lam) in rows {
             let mut before = t;
-            (before.w, before.q, before.g) = (t.w * lam, t.q * lam * lam, t.g * lam);
+            (before.weight, before.weight_sq, before.majority_net) = (t.weight * lam, t.weight_sq * lam * lam, t.majority_net * lam);
             let l2 = before.limit_squared(c(3.0));
             let f = t.learn(c(3.0), x, 0.0, w, lam);
             prop_assert!((0.0..=1.0).contains(&f));

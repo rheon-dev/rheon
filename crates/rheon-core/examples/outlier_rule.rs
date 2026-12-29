@@ -6,23 +6,23 @@
 //!
 //! ```text
 //! cut c nu             prints q(c, nu)²
-//! new c                starts an empty target scale and feature range
+//! new c k              starts an empty target scale and k features' ranges
 //! target y p w lam     prints the factor, then the state as JSON
-//! feature x w lam      the same
+//! features w lam x...  the same, the factor the least of the k
 //! ```
 
 use std::io::{BufRead, Write};
 
-use rheon_core::outlier::{FeatureRange, TargetScale, Threshold};
+use rheon_core::outlier::{FeatureRanges, TargetScale, Threshold};
 
 fn main() {
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     let threshold = |c: f64| Threshold::new(c).expect("a finite threshold above 1");
-    let (mut c, mut target, mut feature) = (
+    let (mut c, mut target, mut features) = (
         threshold(5.0),
         TargetScale::default(),
-        FeatureRange::default(),
+        FeatureRanges::new(1),
     );
     for line in stdin.lock().lines() {
         let line = line.expect("a line of stdin");
@@ -34,19 +34,20 @@ fn main() {
                 writeln!(out, "{:e}", threshold(c).cut_squared(nu)).expect("stdout");
                 continue;
             }
-            ("new", &[scales]) => {
+            ("new", &[scales, k]) => {
                 c = threshold(scales);
                 target = TargetScale::default();
-                feature = FeatureRange::default();
+                features = FeatureRanges::new(k as usize);
                 continue;
             }
             ("target", &[y, p, w, lam]) => (
                 target.learn(c, y, p, w, lam),
                 serde_json::to_string(&target),
             ),
-            ("feature", &[x, w, lam]) => {
-                (feature.learn(c, x, w, lam), serde_json::to_string(&feature))
-            }
+            ("features", [w, lam, xs @ ..]) => (
+                features.learn(c, xs, *w, *lam),
+                serde_json::to_string(&features),
+            ),
             _ => panic!("no such command: {line}"),
         };
         writeln!(out, "{factor:e} {}", state.expect("finite numbers")).expect("stdout");

@@ -8,7 +8,8 @@ row over all the rows so far, each at the product of the decays since it, in
 ``fractions.Fraction``. The scale is the weighted mean of the squares as they
 were cut, the centre and the variance those of the values as they were brought
 to their limits. The two numbers of the rule that are not rational, the cut and
-the limit's root, are ``mpmath``'s at 60 digits.
+the limit's root, are ``mpmath``'s at 60 digits, and what is held of a row is
+kept to 120, past which the fractions only grow.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import random
 import subprocess
 from fractions import Fraction
 from pathlib import Path
+from typing import NamedTuple
 
 import mpmath as mp
 import numpy as np
@@ -29,6 +31,7 @@ from cargo_build import built_executable
 
 TIER = "essential"
 
+MIN_NORMAL = Fraction(float(np.finfo(float).tiny))
 EPS = Fraction(float(np.finfo(float).eps))
 WILD = (1e6, -1e6, 40.0, -15.0, 1e150)
 
@@ -72,6 +75,20 @@ def cut_squared(c: float, nu: Fraction) -> Fraction | None:
         return _fraction(_mpf(nu) * mp.expm1(a))
 
 
+def held(x: Fraction) -> Fraction:
+    """``x`` to 400 bits: a rounding of 1e-120 of it."""
+    if x == 0:
+        return x
+    shift = 400 - (abs(x.numerator).bit_length() - x.denominator.bit_length())
+    scale = Fraction(2) ** shift
+    return Fraction(round(x * scale)) / scale
+
+
+def one_value(a: Fraction, b: Fraction) -> bool:
+    """Whether two numbers are one to their last bits."""
+    return abs(a - b) <= 8 * EPS * max(abs(a), abs(b))
+
+
 class Memory:
     """The rows learned so far: each row's weight at its age, and the value
     the sum takes of it."""
@@ -82,8 +99,9 @@ class Memory:
         self.candidate, self.net = Fraction(0), Fraction(0)
 
     def age(self, lam: float) -> None:
-        self.weights = [w * Fraction(lam) for w in self.weights]
-        self.net *= Fraction(lam)
+        if lam != 1:
+            self.weights = [held(w * Fraction(lam)) for w in self.weights]
+            self.net = held(self.net * Fraction(lam))
 
     @property
     def total(self) -> Fraction:
@@ -95,17 +113,20 @@ class Memory:
 
     @property
     def count(self) -> Fraction:
-        return self.total**2 / self.squares if self.weights else Fraction(0)
+        """Kish's count; 0 where the squares are too small for a double."""
+        if self.squares < MIN_NORMAL:
+            return Fraction(0)
+        return held(self.total**2 / self.squares)
+
+    def about(self, centre: Fraction, power: int) -> Fraction:
+        if not self.weights or self.total == 0:
+            return Fraction(0)
+        pairs = zip(self.weights, self.taken, strict=True)
+        return held(sum((w * (t - centre) ** power for w, t in pairs), Fraction(0)) / self.total)
 
     @property
     def mean(self) -> Fraction:
         return self.about(Fraction(0), 1)
-
-    def about(self, centre: Fraction, power: int) -> Fraction:
-        if not self.weights:
-            return Fraction(0)
-        pairs = zip(self.weights, self.taken, strict=True)
-        return sum((w * (t - centre) ** power for w, t in pairs), Fraction(0)) / self.total
 
     @property
     def still(self) -> bool:
@@ -113,9 +134,9 @@ class Memory:
 
     def add(self, w: float, taken: Fraction, value: float) -> None:
         self.weights.append(Fraction(w))
-        self.taken.append(taken)
+        self.taken.append(held(taken))
         x, weight = Fraction(value), Fraction(w)
-        if x == self.candidate:
+        if one_value(x, self.candidate):
             self.net += weight
         elif self.net > weight:
             self.net -= weight
@@ -123,31 +144,37 @@ class Memory:
             self.candidate, self.net = x, weight - self.net
 
 
-def target_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[tuple[Fraction, ...]]:
-    """Each row's ``(f, W, Q, S, u, g)``."""
+def target_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[dict[str, Fraction]]:
+    """Each row's factor and the scale after it."""
     memory, out = Memory(), []
     for y, p, w, lam in rows:
         f = Fraction(1)
         if w > 0:
             memory.age(lam)
         if w > 0 and math.isfinite(y) and math.isfinite(p):
-            e = Fraction(y) - Fraction(p)
-            if abs(e) <= 8 * EPS * max(abs(Fraction(y)), abs(Fraction(p))):
-                e = Fraction(0)
-            scale, square = memory.mean, e * e
-            cut = cut_squared(c, memory.count) if scale > 0 and not memory.still else None
-            if cut is not None and square > cut * scale:
+            scale, square = memory.mean, (Fraction(y) - Fraction(p)) ** 2
+            n = memory.count
+            cut = cut_squared(c, n) if scale > 0 and n > 0 and not memory.still else None
+            near = one_value(Fraction(y), Fraction(p))
+            if cut is not None and not near and square > cut * scale:
                 f = cut * scale / square
                 square = cut * scale
             memory.add(w, square, y)
         out.append(
-            (f, memory.total, memory.squares, memory.mean, memory.candidate, memory.net),
+            {
+                "factor": f,
+                "weight": memory.total,
+                "weight_sq": memory.squares,
+                "scale_sq": memory.mean,
+                "majority": memory.candidate,
+                "majority_net": memory.net,
+            }
         )
     return out
 
 
-def feature_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[tuple[Fraction, ...]]:
-    """Each row's ``(g_j, W, Q, m, v, u, g)``."""
+def feature_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[dict[str, Fraction]]:
+    """Each row's factor and the range after it."""
     memory, out = Memory(), []
     for x, w, lam in rows:
         f = Fraction(1)
@@ -156,10 +183,12 @@ def feature_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[tuple
         if w > 0 and math.isfinite(x):
             m = memory.mean
             v, n, d = memory.about(m, 2), memory.count, Fraction(x) - m
-            if abs(d) <= 8 * EPS * max(abs(Fraction(x)), abs(m)):
-                d = Fraction(0)
             cut = cut_squared(c, n - 1) if v > 0 and n > 1 and not memory.still else None
-            if cut is not None and d * d > (limit := cut * v * (n + 1) / (n - 1)):
+            if (
+                cut is not None
+                and not one_value(Fraction(x), m)
+                and d * d > (limit := cut * v * (n + 1) / (n - 1))
+            ):
                 f = limit / (d * d)
                 with mp.workdps(60):
                     root = _fraction(mp.sqrt(_mpf(limit)))
@@ -167,160 +196,222 @@ def feature_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[tuple
             memory.add(w, m + d, x)
         m = memory.mean
         out.append(
-            (
-                f,
-                memory.total,
-                memory.squares,
-                m,
-                memory.about(m, 2),
-                memory.candidate,
-                memory.net,
-            )
+            {
+                "factor": f,
+                "weight": memory.total,
+                "weight_sq": memory.squares,
+                "center": m,
+                "variance": memory.about(m, 2),
+                "majority": memory.candidate,
+                "majority_net": memory.net,
+            }
         )
     return out
 
 
-#: Stream shapes: the decays, the weights, and the values' level.
+class Shape(NamedTuple):
+    """A stream's decays and weights, the level its values are about (None: 0,
+    with most of them 1), and their spread."""
+
+    decays: tuple[float, ...]
+    weights: tuple[float, ...] = (1.0,)
+    level: float | None = 0.0
+    spread: float = 1.0
+    rows: int = 45
+
+
 SHAPES = {
-    "no decay": ((1.0,), (1.0,), 0.0),
-    "decay and a level": ((0.93, 0.93, 0.6), (1.0,), 40.0),
-    "weights": ((0.97,), (0.1, 1.0, 7.5), 0.0),
-    "a long gap": ((0.95,) * 12 + (1e-30,), (1.0,), 5.0),
-    "the ends of the weights": ((1.0, 0.9), (1e-100, 1.0, 1e100), 0.0),
-    "repeats": ((0.9,), (1.0,), None),
+    "no decay": Shape((1.0,), rows=150),
+    "decay and a level": Shape((0.93, 0.93, 0.6), level=40.0, rows=150),
+    "weights": Shape((0.97,), (0.1, 1.0, 7.5), rows=150),
+    "a gap that forgets": Shape((0.95,) * 12 + (1e-30,), level=5.0),
+    "a gap that leaves a little": Shape((0.95,) * 12 + (1e-3, 1e-7, 1e-12), level=5.0),
+    "the ends of the weights": Shape((1.0, 0.9), (1e-100, 1.0, 1e100)),
+    "late rows": Shape((1.0,), (1.0, 1e-3, 1e-40, 1e-170)),
+    "heavy rows and a gap whose square is 0": Shape((1.0,) * 14 + (2e-162,), (1e50,)),
+    "repeats": Shape((0.9,), level=None, rows=150),
+    "small values": Shape((0.95,), spread=1e-140),
+    "far from 0": Shape((0.95,), level=-3e9),
 }
 
 
-def stream(shape: str, seed: int, rows: int = 45) -> list[tuple[float, float, float]]:
+def stream(name: str, seed: int) -> list[tuple[float, float, float]]:
     """``(value, weight, decay)`` rows: normal values, one in seven wild, and
     rows of weight 0 and values that are missing among them."""
-    lams, weights, level = SHAPES[shape]
-    rng = random.Random(f"{shape} {seed}")
+    shape = SHAPES[name]
+    rng = random.Random(f"{name} {seed}")
     out = []
-    for i in range(rows):
-        value = rng.gauss(0.0, 1.0) + (level or 0.0)
-        if level is None and rng.random() < 0.6:
+    for i in range(shape.rows):
+        value = shape.spread * rng.gauss(0.0, 1.0) + (shape.level or 0.0)
+        if shape.level is None and rng.random() < 0.6:
             value = 1.0
         if i > 2 and rng.random() < 1 / 7:
-            value = rng.choice(WILD)
+            value = (shape.level or 0.0) + shape.spread * rng.choice(WILD)
         if rng.random() < 0.06:
             value = rng.choice((math.nan, math.inf, -math.inf))
-        weight = 0.0 if rng.random() < 0.1 else rng.choice(weights)
-        out.append((value, weight, rng.choice(lams)))
+        weight = 0.0 if rng.random() < 0.1 else rng.choice(shape.weights)
+        out.append((value, weight, rng.choice(shape.decays)))
     return out
 
 
-def errors(line: str, want: tuple[Fraction, ...]) -> tuple[list[float], dict[str, float]]:
-    """The factor and the state printed against the definition's: relative
-    errors in units of ε, but a centre's against the larger of it and the
-    spread, and the majority's net weight as a share of W. Its candidate is
-    compared where it holds more than the sums' own rounding: at a tie, one
+def errors(line: str, want: dict[str, Fraction]) -> dict[str, float]:
+    """How far the factor and the state printed are from the definition's:
+    relative errors in units of ε, but a centre's against the larger of it and
+    the spread, and the majority's net weight as a share of W. Its candidate
+    is compared where it holds more than the sums' own rounding: at a tie, one
     rounding step chooses between two that hold nothing."""
     factor, state = line.split(" ", 1)
     got = json.loads(state)
-    names = ("w", "q", "s", "u", "g") if "s" in got else ("w", "q", "m", "v", "u", "g")
-    assert tuple(got) == names
-    pairs = [("factor", float(factor), want[0])]
-    pairs += [(k, got[k], x) for k, x in zip(names, want[1:], strict=True)]
+    if "columns" in got:
+        got |= got.pop("columns")[0]
+    assert set(got) == set(want) - {"factor"}
+    got["factor"] = float(factor)
     off = {}
-    for name, have, exact in pairs:
-        if name == "u" and want[-1] <= 8 * EPS * want[1]:
+    for name, exact in want.items():
+        if name == "majority" and want["majority_net"] <= 8 * EPS * want["weight"]:
+            continue
+        # A sum under the least normal double has lost its digits.
+        if name == "weight_sq" and exact < MIN_NORMAL:
             continue
         unit = abs(exact)
-        if name == "g":
-            unit = want[1]
-        elif name == "m":
-            unit = max(unit, Fraction(math.sqrt(want[4])))
-        gap = abs(Fraction(have) - exact)
+        if name == "majority_net":
+            unit = want["weight"]
+        elif name == "center":
+            unit = max(unit, Fraction(math.sqrt(want["variance"])))
+        gap = abs(Fraction(got[name]) - exact)
         off[name] = 0.0 if gap == 0 else float(gap / unit / EPS) if unit else math.inf
-    return [p[1] for p in pairs], off
+    return off
 
 
-#: Bounds in units of ε. The largest errors measured on these streams (Apple
-#: arm64, 2026-12-29) were 99 for a factor, 92 for a scale squared, 16 for a
-#: centre, 2.8 for the weights and 0.7 for the net weight: `expm1` multiplies a
-#: rounding of its argument by the argument, and each limit is fed by the last.
-#: The room left is for another platform's `expm1`.
-BOUND = {"factor": 400, "s": 400, "v": 400, "m": 64, "w": 8, "q": 8, "g": 4, "u": 0}
+#: Bounds in units of ε, over the streams above at thresholds up to 8. `expm1`
+#: multiplies a rounding of its argument, up to `c²(11/9)²`, by the argument,
+#: and each limit is fed by the last. The largest errors measured (Apple
+#: arm64, 2026-12-29) were 104 for a factor, 107 for a scale squared, 28 for a
+#: centre, 3.1 for the weights and 0.6 for the net weight; the room left is for
+#: another platform's `expm1`.
+BOUND = {
+    "factor": 400,
+    "scale_sq": 400,
+    "variance": 400,
+    "center": 64,
+    "weight": 8,
+    "weight_sq": 8,
+    "majority_net": 4,
+    "majority": 0,
+}
+#: And the streams where one is wider. After a gap that leaves a share `s` of
+#: the history the centre is `m + a·d` with `m` the old one, off by `ε s^-½` of
+#: the spread it leaves: nothing beside a limit of `c` spreads (`s = 1e-12`
+#: here; measured 2.5e4 and 6.9e4). A distance from a centre at a level of 3e9
+#: spreads is good to 3e9 ε, so its square is too, and the centre moves by the
+#: root of a limit read from such squares (measured 1.2e9, and 1.6e5 for the
+#: centre).
+WIDER = {
+    "a gap that leaves a little": {"center": 1e6, "variance": 1e6, "factor": 1e6},
+    "far from 0": {"center": 1e7, "variance": 1e10, "factor": 1e10},
+}
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_target_is_the_definition(outlier_rule, shape):
+def held_to_definition(exe: Path, kind: str, name: str, c: float, lines, want) -> int:
+    """Check what the example prints for ``lines`` against ``want``; the count
+    of rows that were capped."""
+    got = run(exe, [f"new {c!r} 1", *(f"{kind} {line}" for line in lines)])
+    assert len(got) == len(want)
     worst: dict[str, float] = {}
-    capped = 0
-    for seed in range(4):
-        for c in (3.0, 5.0):
+    for i, (line, exact) in enumerate(zip(got, want, strict=True)):
+        assert (float(line.split(" ", 1)[0]) < 1) == (exact["factor"] < 1), (i, line)
+        for k, v in errors(line, exact).items():
+            worst[k] = max(worst.get(k, 0.0), v)
+    bound = BOUND | (WIDER.get(name, {}) if kind == "features" else {})
+    assert all(v <= bound[k] for k, v in worst.items()), worst
+    return sum(exact["factor"] < 1 for exact in want)
+
+
+@pytest.mark.parametrize("name", SHAPES)
+def test_a_target_is_the_definition(outlier_rule, name):
+    shape, capped = SHAPES[name], 0
+    for seed in range(2):
+        for c in (1.5, 3.0, 5.0, 8.0):
             rng = random.Random(seed)
             rows = []
-            for value, w, lam in stream(shape, seed):
-                p = rng.gauss(0.0, 1.0) if SHAPES[shape][2] is not None else 0.0
+            for value, w, lam in stream(name, seed):
+                p = 0.0
+                if shape.level is not None:
+                    p = shape.level + shape.spread * rng.gauss(0.0, 1.0)
                 if rng.random() < 0.05:
                     p = value * (1 + 2 * float(EPS))
                 rows.append((value, p, w, lam))
-            text = [f"new {c!r}"]
-            text += [f"target {y!r} {p!r} {w!r} {lam!r}" for y, p, w, lam in rows]
-            got = run(outlier_rule, text)
+            lines = [f"{y!r} {p!r} {w!r} {lam!r}" for y, p, w, lam in rows]
             want = target_by_definition(c, rows)
-            assert len(got) == len(want)
-            for line, exact in zip(got, want, strict=True):
-                _, off = errors(line, exact)
-                capped += exact[0] < 1
-                for k, v in off.items():
-                    worst[k] = max(worst.get(k, 0.0), v)
+            capped += held_to_definition(outlier_rule, "target", name, c, lines, want)
     assert capped >= 5
-    for k, v in worst.items():
-        assert v <= BOUND[k], (k, v)
 
 
-@pytest.mark.parametrize("shape", SHAPES)
-def test_a_feature_is_the_definition(outlier_rule, shape):
-    worst: dict[str, float] = {}
+@pytest.mark.parametrize("name", SHAPES)
+def test_a_feature_is_the_definition(outlier_rule, name):
     capped = 0
-    for seed in range(4):
-        for c in (3.0, 5.0):
-            rows = stream(shape, seed)
-            text = [f"new {c!r}"] + [f"feature {x!r} {w!r} {lam!r}" for x, w, lam in rows]
-            got = run(outlier_rule, text)
+    for seed in range(2):
+        for c in (1.5, 3.0, 5.0, 8.0):
+            rows = stream(name, seed)
+            lines = [f"{w!r} {lam!r} {x!r}" for x, w, lam in rows]
             want = feature_by_definition(c, rows)
-            assert len(got) == len(want)
-            for line, exact in zip(got, want, strict=True):
-                _, off = errors(line, exact)
-                capped += exact[0] < 1
-                for k, v in off.items():
-                    worst[k] = max(worst.get(k, 0.0), v)
+            capped += held_to_definition(outlier_rule, "features", name, c, lines, want)
     assert capped >= 5
-    for k, v in worst.items():
-        assert v <= BOUND[k], (k, v)
 
 
 @pytest.mark.parametrize("level", [1.0, -3.0e9])
-def test_rounding_alone_is_no_spread(outlier_rule, level):
+def test_a_column_that_was_one_value_to_its_rounding(outlier_rule, level):
     """A column that moves by a few rounding steps, then by a thousandth of
-    itself. The first part is one value, so the second is judged by its own
-    rows: some are capped while the range opens on them, and then none, where
-    a range read off the rounding capped every one. The values are a thousand
-    times their spread, so a rounding of one is a thousand of its distance's."""
-    bound = {k: 1000 * v if k in ("factor", "v") else v for k, v in BOUND.items()}
+    itself: no row is capped, by the rule or by the core. The values are a
+    thousand times their spread, so a rounding of one is a thousand of its
+    distance's."""
     rng = random.Random(976)
     steps = [level * (1 + rng.randrange(4) * float(EPS)) for _ in range(100)]
     rows = [(x, 1.0, 1.0) for x in steps]
-    rows += [(level * (1 + 1e-3 * rng.gauss(0.0, 1.0)), 1.0, 1.0) for _ in range(200)]
-    got = run(outlier_rule, ["new 5.0"] + [f"feature {x!r} {w!r} {lam!r}" for x, w, lam in rows])
+    rows += [(level * (1 + 1e-3 * rng.gauss(0.0, 1.0)), 1.0, 1.0) for _ in range(150)]
+    got = run(outlier_rule, ["new 5.0 1"] + [f"features {w!r} {lam!r} {x!r}" for x, w, lam in rows])
     want = feature_by_definition(5.0, rows)
     assert len(got) == len(want)
     for i, (line, exact) in enumerate(zip(got, want, strict=True)):
-        _, off = errors(line, exact)
-        assert all(v <= bound[k] for k, v in off.items()), (i, off)
-    assert [w[4] for w in want[:100]] == [0] * 100
-    assert want[100][0] == 1
-    assert all(w[0] == 1 for w in want[200:])
+        assert line.startswith("1e0 "), (i, line)
+        assert exact["factor"] == 1, i
+        if i > 130:
+            off = errors(line, exact)
+            assert off["center"] <= BOUND["center"], (i, off)
+            assert off["variance"] <= 1000 * BOUND["variance"], (i, off)
+
+
+def test_the_features_of_a_row_share_its_weight(outlier_rule):
+    """Four features at once are the four alone: a row's factor is the least
+    of theirs, and each range is its own."""
+    streams = [stream("weights", seed) for seed in range(4)]
+    rows = [(w, lam, [s[i][0] for s in streams]) for i, (_, w, lam) in enumerate(streams[0])]
+    # A row with a value missing teaches none of the features.
+    rows = [(w, lam, xs if all(map(math.isfinite, xs)) else [math.nan] * 4) for w, lam, xs in rows]
+    got = run(
+        outlier_rule,
+        ["new 3.0 4"]
+        + [f"features {w!r} {lam!r} {' '.join(map(repr, xs))}" for w, lam, xs in rows],
+    )
+    alone = [feature_by_definition(3.0, [(xs[j], w, lam) for w, lam, xs in rows]) for j in range(4)]
+    for i, line in enumerate(got):
+        factor, state = line.split(" ", 1)
+        least = min(a[i]["factor"] for a in alone)
+        assert float(factor) == pytest.approx(float(least), rel=400 * float(EPS), abs=0)
+        for j, column in enumerate(json.loads(state)["columns"]):
+            want = float(alone[j][i]["center"])
+            assert column["center"] == pytest.approx(want, rel=1e-12, abs=1e-12)
+    assert sum(min(a[i]["factor"] for a in alone) < 1 for i in range(len(got))) >= 5
 
 
 NUS = np.unique(np.concatenate([np.arange(1.0, 31.0), np.geomspace(1.0, 1000.0, 200)]))
+#: A feature reads the cut at ``n - 1`` degrees of freedom, under 1 while it
+#: holds fewer than two rows' worth.
+FEW = np.geomspace(0.05, 1.0, 40)
 
 
-def _cuts(exe: Path, c: float) -> np.ndarray:
-    lines = run(exe, [f"cut {c!r} {float(nu)!r}" for nu in NUS])
+def _cuts(exe: Path, c: float, nus: np.ndarray = NUS) -> np.ndarray:
+    lines = run(exe, [f"cut {c!r} {float(nu)!r}" for nu in nus])
     return np.sqrt([float(x) for x in lines])
 
 
@@ -353,3 +444,19 @@ def test_a_cut_near_one_is_under_the_quantile_by_a_third_of_a_percent(outlier_ru
     """Wallace's form is no bound there; no fit turns on it."""
     exact = stats.t.isf(stats.norm.sf(c), NUS)
     assert (_cuts(outlier_rule, c) / exact - 1).min() > -0.0032
+
+
+@pytest.mark.parametrize("c", [1.0001, 1.5, 3.0, 5.0, 8.0])
+def test_the_cut_under_one_degree_of_freedom(outlier_rule, c):
+    """Never under Student's quantile there, and infinite only where the
+    definition is past the largest double."""
+    got = _cuts(outlier_rule, c, FEW)
+    exact = stats.t.isf(stats.norm.sf(c), FEW)
+    assert (got >= exact).all()
+    for nu, cut in zip(FEW, got, strict=True):
+        want = cut_squared(c, Fraction(float(nu)))
+        if want is None or want > Fraction(float(np.finfo(float).max)):
+            assert math.isinf(cut)
+        else:
+            argument = c * c * (11 / 3) ** 2 / nu
+            assert cut**2 == pytest.approx(float(want), rel=(8 + 4 * argument) * float(EPS), abs=0)
