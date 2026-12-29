@@ -146,7 +146,7 @@ impl Scaler {
     }
 
     /// One row's weight of the stream; 1 before any.
-    fn one(&self) -> f64 {
+    pub(super) fn one(&self) -> f64 {
         if self.rows > 0.0 {
             self.weight / self.rows
         } else {
@@ -269,6 +269,29 @@ impl Scaler {
             self.run.clear();
         }
         any
+    }
+
+    /// `Σ_i |v_i|² s_i²`, `|v_i|²` the sum of feature `i`'s part of `n`, with
+    /// the row [`Self::read`] read in `s_i²` at its own `weight`, where
+    /// [`Row::u2`] has it at one row's.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn span(&self, lam: f64, weight: f64, row: &Row, n: &[f64]) -> f64 {
+        let held = self.held(lam);
+        let (old, new) = (held / (held + weight), weight / (held + weight));
+        let own = if self.centred() { old * new } else { new };
+        n.chunks_exact(n.len() / row.d.len())
+            .zip(&row.d)
+            .enumerate()
+            .map(|(i, (n, d))| {
+                let var = if self.is_known(i) {
+                    old * self.var[i] + own * d * d
+                } else {
+                    1.0
+                };
+                var * n.iter().sum::<f64>()
+            })
+            .sum()
     }
 
     /// The decay alone: a step of weight 0 across `lam`.

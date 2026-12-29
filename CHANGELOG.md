@@ -32,6 +32,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A far feature value on a row of next to no weight no longer makes `fm`
+  start again.** A target starts again once its latents are so long that their
+  products keep under half a double's digits. That test had the row in the
+  features' variances at one ordinary row's weight, whatever its own. So one
+  row of weight 1e-12 with a feature 1e6 standard deviations off, which adds no
+  more to a sum of squares than an ordinary row, was read as latents about
+  60,000 times too long, and the target went back to its first draws: an error
+  of 1.44 against 0.031 over the next 300 rows at a `half_life` of 200. A row lighter than the
+  stream's mean weight is now in the test at its own weight, and leaves the fit
+  of the stream without it. From weight 1 to 1e-100 the move is in proportion to
+  the weight times the distance squared, until the feature's bound holds the
+  row back. Rows of the mean weight or more, and lighter ones where the test
+  did not fail, give the same bits, and a saved state loads as it is and goes
+  on under the new test. Moves: `fm.pred_*`, `fm.resid_*`, `fm.coef*`.
+
 ## [2.3.0] — 2026-12-29
 
 **Upgrading from 2.2.0.** A saved bank keeps the settings it was built with,

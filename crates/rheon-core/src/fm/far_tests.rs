@@ -529,3 +529,111 @@ fn a_state_saved_about_a_wild_row_goes_on_to_the_bit() {
         }
     }
 }
+
+/// A target starts again on a light row where the features' variances with
+/// the row in them at its own weight say so: `σ_0 ΣT √ε = s_y`, longhand from
+/// the moments the row leaves, found by moving one latent's length a bit at a
+/// time through the step. At weights from one row's down to 1e-100, the row
+/// at `d² = s² / 2ν` of its own share `ν`, inside its feature's bound. At one
+/// row's weight in them, a value `1/√w` spreads out read the latents `1/√w`
+/// times too long.
+#[test]
+fn a_light_row_enters_the_digits_test_at_its_own_weight() {
+    let (data, _) = line(900, 11);
+    for fit_intercept in [true, false] {
+        let c = FmCfg {
+            fit_intercept,
+            ..at(60.0)
+        };
+        let (_, mut m) = run(&c, &data, |_| 1.0);
+        m.latent[0].copy_from_slice(&[0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.2, 0.0, 0.0]);
+        let held = 0.5f64.powf(1.0 / 60.0) * m.scaler.weight;
+        let (mean, var) = moments(&m, 1);
+        for w in [1.0, 1.0 - 1e-9, 0.5, 1e-3, 1e-6, 1e-12, 1e-100] {
+            let mut x = data[0].0.clone();
+            x[1] = mean + (0.5 * var * (held + w) / w).sqrt();
+            // The target at its mean: a residual of the row's own, and no
+            // more, in the spread.
+            let y = m.target[0].mean;
+            let step = |v: f64| {
+                let mut m = m.clone();
+                m.latent[0][0] = v;
+                m.step(&x, &[Some(y)], 1.0, w);
+                m
+            };
+            let (no, yes) = edge(1.0, 1e12, |v| step(v).target[0].pair == 0.0);
+            let after = step(no);
+            assert_eq!(after.rows_passed_over(), 0, "inside the bound");
+            let s2 = &after.scaler.var;
+            let span = m.target[0].pair * (yes * yes * s2[0] + 0.09 * s2[1] + 0.04 * s2[2]);
+            let digits = after.target[0].var.sqrt() / f64::EPSILON.sqrt();
+            // An ordinary feature's variance is the same at either weight but
+            // for the row's share.
+            let what = format!("{fit_intercept}, {w:e}");
+            close(span / digits, 1.0, 1.0 / held, &what);
+            // The far feature's own latent, which its variance multiplies.
+            let step = |v: f64| {
+                let mut m = m.clone();
+                m.latent[0][3] = v;
+                m.step(&x, &[Some(y)], 1.0, w);
+                m
+            };
+            let (no, yes) = edge(0.3, 1e12, |v| step(v).target[0].pair == 0.0);
+            let after = step(no);
+            let s2 = &after.scaler.var;
+            let span = m.target[0].pair * (yes * yes * s2[1] + 0.04 * s2[2]);
+            let digits = after.target[0].var.sqrt() / f64::EPSILON.sqrt();
+            let what = format!("{fit_intercept}, {w:e}: the far feature's");
+            close(span / digits, 1.0, 1e-9, &what);
+        }
+    }
+}
+
+/// What a row teaches goes to nothing with its weight, however far out it
+/// is: at each weight from one row's down to 1e-100 the error of the 300 rows
+/// after a wild one is the stream's without it, in each form of the machine,
+/// with a pair in the truth and long latents for it. And from `w d² < 1` down,
+/// the fit goes to that of the same row at an ordinary value. At weights of
+/// 1e-12 and less a row inside its feature's bound started the target again:
+/// an error 20 to 50 times the clean one's.
+#[test]
+fn a_wild_row_teaches_nothing_as_its_weight_goes_to_nothing() {
+    let (line, mean) = line(1100, 1);
+    let pair = |x: &[f64]| x[0] * x[1];
+    let data: Data = line.iter().map(|(x, y)| (x.clone(), y + pair(x))).collect();
+    let truth: Vec<f64> = line
+        .iter()
+        .zip(&mean)
+        .map(|(d, m)| m + pair(&d.0))
+        .collect();
+    let rms = |p: &[f64], q: &[f64]| {
+        let all = (801..1100).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>();
+        (all / 299.0).sqrt()
+    };
+    for (fields, fit_intercept) in [(None, true), (Some(vec![0, 1, 1]), true), (None, false)] {
+        let c = FmCfg {
+            fields,
+            fit_intercept,
+            ..at(200.0)
+        };
+        let after = |by: f64, w: f64| {
+            let mut data = data.clone();
+            data[800].0[0] += by;
+            run(&c, &data, |i| if i == 800 { w } else { 1.0 }).0
+        };
+        let clean = rms(&after(0.0, 0.0), &truth);
+        for w in [
+            1.0, 1e-3, 1e-6, 1e-8, 1e-9, 1e-10, 1e-11, 1e-12, 1e-14, 1e-20, 1e-50, 1e-100,
+        ] {
+            let plain = after(0.0, w);
+            for by in [1e3, -1e6, 1e9, 1e30, 1e49] {
+                let what = format!("{:?}, {fit_intercept}: {by:e} at {w:e}", c.fields);
+                let got = after(by, w);
+                let (err, moved) = (rms(&got, &truth), rms(&got, &plain));
+                assert!(err < 1.2 * clean, "{what}: {err} against {clean}");
+                let worth = w * by * by;
+                assert!(moved < 1e-3 * worth + 1e-9, "{what}: moved by {moved}");
+            }
+        }
+    }
+}

@@ -240,6 +240,13 @@
 //! magnitude past the stream's own, or a target whose spread falls that far
 //! for good.
 //!
+//! The test is of the latents, so `T` has the row in its `s_i²` at the row's
+//! own weight `w` where that is under one row's, and not at one row's, as the
+//! step's divisor has it. A value `d` spreads out adds `w d²/h` of the variance
+//! there, at most 1 inside the feature's bound; at one row's weight it added
+//! `d²/h`, up to `1/w`, and a row of weight 1e-12, which teaches nothing,
+//! started the target again.
+//!
 //! The spread has to be known to say so (the test above, by Kish's count of
 //! the rows in the moments), and to be more than rounding: `s_y >= √ε |m_y|`.
 //! Under a target that stands still at a level, `s_y` does not fall to 0. The
@@ -1079,7 +1086,15 @@ impl Fm {
     /// score's sums beside it: every parameter or, where one would not be
     /// finite or the pairs' sum is lost to rounding, none and `false`.
     #[must_use]
-    fn descend(&mut self, j: usize, g: &Gains, scored: bool, work: &mut Work) -> bool {
+    fn descend(
+        &mut self,
+        j: usize,
+        g: &Gains,
+        scored: bool,
+        lam: f64,
+        weight: f64,
+        work: &mut Work,
+    ) -> bool {
         let Work {
             row,
             pairs,
@@ -1105,7 +1120,15 @@ impl Fm {
         let mut q = whole(0.0, l2);
         let mut resolved = true;
         if latents {
-            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.digits);
+            // The latents' lengths are judged, not the row's: in `T` a light
+            // row is at one row's weight, as the step divides by it, and a
+            // far one would be nearly all of it.
+            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.digits)
+                || weight < self.scaler.one()
+                    && resolves(
+                        g.pair * self.scaler.span(lam, weight, row, &pairs.n),
+                        g.digits,
+                    );
             let mut steep = |bound, partners: &mut Vec<f64>| {
                 crate::shrink::dispatch_simd(kernels::Steep {
                     shape,
@@ -1325,7 +1348,7 @@ impl OnlineModel for Fm {
                 let scored = self.pair(j) > 0.0;
                 if let Some(g) = self.gains(j, p, yj, lam, weight, late, &mut held_back)
                     && !far
-                    && !(r.is_finite() && self.descend(j, &g, scored, work))
+                    && !(r.is_finite() && self.descend(j, &g, scored, lam, weight, work))
                 {
                     self.restart(j);
                 }
