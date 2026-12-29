@@ -42,23 +42,6 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **`tobit` fits a target or a feature far from 0.** A start was refused as
-  `not_identified` for as long as the target's level was more than about
-  11,600 of its residual standard deviations from 0, or a feature's mean more
-  than about 8,200 of its own, so a price of 60,000 with a residual of 5 was
-  never predicted. The check that the rows carry information read each
-  coefficient's information beyond the ones before it against its information
-  with none before it, and far from 0 the intercept explains nearly all of
-  that. It now also reads it against the same quantity of the same rows were
-  each seen exactly, which does not depend on where 0 is. Rows with no maximum
-  (all at a limit, or brackets a line threads) are refused as before. The
-  one-pass steps still work on the values as given, and lose digits with the
-  square of the level: over 200,000 rows with no half-life the worst error of
-  a prediction is 7e-5 of the residual standard deviation at a level of
-  100,000 of them, 2e-3 at 300,000 and 5e-2 at 700,000; past about 800,000 the
-  start is refused, as not identified. Subtract a constant near the level from
-  such a target. A stream the old check passed is unchanged to the bit. Moves:
-  `tobit.*`.
 - **`dist_fit(family="weibull", resolution=...)` keeps a cell's width far from
   `floc`** (PLAN 1054). A row's likelihood is that of its cell `y ± h/2`, whose
   length on the log scale was the difference of two logarithms that agree to

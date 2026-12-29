@@ -220,11 +220,6 @@ def tobit(
     :meth:`ModelBank.summary <rheon.polars.ModelBank.summary>`'s
     ``refit_at_room``.
 
-    The one-pass steps work on the values as given and lose digits with the
-    square of the target's level over its noise. Subtract a constant from a
-    target whose level is more than about 100,000 times ``sigma`` from 0; past
-    about 800,000 times, the start is refused as ``not_identified``.
-
     Predictions are served when
     ``sqrt(1 + max(q / (n_g - q - 1), 2 R_Tobit)) <= max_error_inflation``
     (pass ``max_error_inflation=float("inf")`` to disable). Here

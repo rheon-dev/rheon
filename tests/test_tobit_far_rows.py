@@ -11,10 +11,7 @@ difference of numbers that agree to all but their last digits. Here:
   ``erfc`` itself, at 3 to ``1e12`` noise deviations and on both sides of
   each change of form;
 - one censored row far out in a stream: scipy's maximum of the likelihood
-  of the same rows;
-- every row far from 0, the target's level or a feature's many times its
-  spread: scipy's maximum of the likelihood of the same rows about their
-  middle, whose line and noise are the same.
+  of the same rows.
 """
 
 from __future__ import annotations
@@ -206,43 +203,3 @@ def test_a_censored_row_far_out_in_a_stream_is_scipys_maximum(far):
     assert abs((u - b0) / far) < 1e-6
     assert abs(coef[1]) < 1e-6, (coef, best.x)
     assert -10 < coef[0] + coef[1] * far < 1, (coef, best.x)
-
-
-@pytest.mark.parametrize(
-    ("level", "offset"),
-    [(0.0, 0.0), (5e3, 0.0), (2e4, 0.0), (1e5, 0.0), (0.0, 5e3), (0.0, 2e4), (0.0, 1e5)],
-)
-def test_a_target_or_a_feature_far_from_zero_is_fitted(level: float, offset: float) -> None:
-    """The start's fit of 60 rows, a third of them at the limit, at levels on
-    both sides of 11,600 residual deviations and offsets on both sides of
-    8,200 of a feature's, past which every start was refused as
-    ``not_identified``. The slope, the noise and the line at the features'
-    middle are scipy's of the rows about their middle, within what the
-    one-pass steps after the start leave, 0.3 of a standard error."""
-    n = 60
-    rng = np.random.default_rng(5)
-    x = np.round(rng.standard_normal(n) * 2**20) / 2**20
-    y = np.round((0.4 + 0.8 * x + rng.standard_normal(n)) * 2**20) / 2**20
-    y = np.maximum(y, 0.0)
-    cens = y == 0.0
-
-    def loss(p: np.ndarray) -> float:
-        z = (y - p[0] - p[1] * x) / math.exp(p[2])
-        ll = np.where(cens, stats.norm.logcdf(z), stats.norm.logpdf(z) - p[2])
-        return -float(ll.sum())
-
-    res = optimize.minimize(loss, np.zeros(3), method="BFGS", options={"gtol": 1e-10})
-    want = res.x
-    se = np.sqrt(np.diag(res.hess_inv))
-    df = pl.DataFrame({"x": x + offset, "y": y + level})
-    spec = rp.spec.tobit(
-        "m", targets=["y"], features=["x"], left=level, half_life=math.inf, min_weight=0.0
-    )
-    out = rp.ModelBank([spec], threads=1).fit_predict(df).unnest("m")
-    coef = out["coef"].drop_nulls()
-    assert len(coef) > 0, out["withheld_reason"].value_counts()
-    b0, b1, sigma = np.ravel(coef[-1])
-    # The recursion follows the batch fit to a share of a standard error.
-    assert abs(b1 - want[1]) < 0.3 * se[1]
-    assert abs(b0 + b1 * offset - level - want[0]) < 0.3 * se[0]
-    assert abs(math.log(sigma) - want[2]) < 0.3 * se[2]

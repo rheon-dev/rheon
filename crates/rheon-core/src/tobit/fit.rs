@@ -958,98 +958,29 @@ pub(super) fn factor(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
 }
 
 /// The share of the information the rows would carry were each seen
-/// exactly ([`pivots_seen_exactly`]) below which a fit's pivot says the rows
-/// carry none: `√ε`, `2^-26`. A row's curvature in `e` is 1 seen exactly and
-/// a normal tail's past its limit or inside a bracket, `e φ(e)` and less, so
+/// exactly ([`Work::yard`]) below which a fit's pivot says the rows carry
+/// none: `√ε`, `2^-26`. A row's curvature in `e` is 1 seen exactly and a
+/// normal tail's past its limit or inside a bracket, `e φ(e)` and less, so
 /// the rows' information falls under this share only where nearly all of
 /// their weight is some six standard deviations deep: a likelihood that
 /// still rises as `σ → 0`. Read against the pivot's own diagonal alone the
 /// information is scale-free, and one of size `1e-15` of the rows' passed;
 /// the one-pass recursion's first row after it then outweighed it by
 /// `1e15` and solved its sums at pivots of `3e-12`, where a last-bit
-/// difference in the platform's `exp` moved `ψ` by `1e-4`. How much of its
-/// digits the recursion's own solve keeps is another question, of how far
-/// the rows are from 0 beside their spread ([`recursion_solves`]).
+/// difference in the platform's `exp` moved `ψ` by `1e-4`. At this share
+/// the recursion's sums keep a pivot of about `√ε` at the least, and its
+/// solve half its digits.
 const INFORMED: f64 = 1.490_116_119_384_765_6e-8;
 
 /// Whether every pivot of the factor `l` of a fit's information is at least
-/// [`INFORMED`] of `yard`, the same coefficients' information were each row
-/// seen exactly.
+/// [`INFORMED`] of the same coefficient's information were each row seen
+/// exactly (`yard`): its rows carry information that the coefficients
+/// before it do not explain.
 fn informed(l: &[f64], yard: &[f64], np: usize) -> bool {
     (0..np).all(|i| {
         let piv = l[at(i, i)];
         piv * piv >= INFORMED * yard[i]
     })
-}
-
-/// The pivots, into `piv`, of the information the rows would carry were each
-/// seen exactly, `Σ v w̃_m w̃_m' + (Σ v/θ²) e_θe_θ'` and the frozen rows' own
-/// ([`Work::yard`] is its diagonal): what each coefficient's would be beyond
-/// the ones before it. `false` where it has no factor.
-///
-/// The diagonal also counts what the coefficients before one explain: a
-/// target `r` residual spreads from 0 has about `2/r²` of `θ`'s diagonal in
-/// its pivot, the intercept explaining the rest, and a feature `r` of its own
-/// spreads from 0 has `1/r²`, though every row is seen exactly. Against the
-/// pivots the share is of the censoring alone, the same wherever 0 is.
-fn pivots_seen_exactly(
-    d: &Design,
-    rows: &[f64],
-    decay: f64,
-    frozen: Option<Frozen<'_>>,
-    theta: f64,
-    piv: &mut Vec<f64>,
-) -> bool {
-    let (np, p) = (d.np(), d.p());
-    let mut seen = vec![0.0; np * (np + 1) / 2];
-    let mut w = vec![0.0; np];
-    for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, _, raw_v) = d.parts(row);
-        let v = raw_v * decay;
-        if v == 0.0 {
-            continue;
-        }
-        d.tilde(x, midpoint(t, t2), &mut w);
-        for i in 0..np {
-            let vi = v * w[i];
-            for m in 0..=i {
-                seen[at(i, m)] += vi * w[m];
-            }
-        }
-        seen[at(p, p)] += v / (theta * theta);
-    }
-    if let Some(fz) = frozen {
-        for (s, g) in seen.iter_mut().zip(fz.gram) {
-            *s += g;
-        }
-        seen[at(p, p)] += fz.exact / (theta * theta);
-    }
-    let mut l = Vec::new();
-    if !factor(&seen, np, &mut l) {
-        return false;
-    }
-    piv.clear();
-    piv.extend((0..np).map(|i| l[at(i, i)] * l[at(i, i)]));
-    true
-}
-
-/// Whether the sums a fit at `b` hands the recursion ([`sums`], the frozen
-/// rows' with them) have a factor. They are the information without the
-/// exact rows' `(nₑ/θ²) e_θe_θ'`, so a target just past where the recursion
-/// can solve them still has a batch fit, which every later row would leave as
-/// it stands.
-fn recursion_solves(
-    d: &Design,
-    rows: &[f64],
-    decay: f64,
-    frozen: Option<Frozen<'_>>,
-    b: &[f64],
-) -> bool {
-    let np = d.np();
-    let mut gram = frozen.map_or_else(|| vec![0.0; np * (np + 1) / 2], |fz| fz.gram.to_vec());
-    let (mut score, mut w) = (vec![0.0; np], vec![0.0; 2 * np]);
-    sums(d, rows, decay, b, &mut gram, &mut score, &mut w);
-    factor(&gram, np, &mut Vec::new())
 }
 
 /// What a batch fit of the rows came to.
@@ -1063,8 +994,7 @@ pub(super) enum Fit {
     },
     /// The information at some pass had no factor: the rows do not
     /// identify `ψ` (too few rows, a feature constant over them or
-    /// collinear with the others, or a target so far from 0 that its spread
-    /// is lost beside its level).
+    /// collinear with the others).
     NotIdentified,
     /// The passes ran out, or a step reached the rounding floor, with the
     /// decrement above its cut: the likelihood still rises, as where every
@@ -1136,14 +1066,7 @@ pub(super) fn fit(
                 seen.push(f);
             }
         });
-        let factored = factor(&wk.info, np, &mut l);
-        // Far from 0 the diagonal asks too much, and the pivots are read.
-        let far = factored && !informed(&l, &wk.yard, np);
-        if !factored
-            || (far
-                && !(pivots_seen_exactly(d, rows, decay, frozen, psi[p], &mut wk.yard)
-                    && informed(&l, &wk.yard, np)))
-        {
+        if !factor(&wk.info, np, &mut l) || !informed(&l, &wk.yard, np) {
             // Where the start's information factored and a later pass's
             // does not, the passes have run to where the rows carry no
             // information: the likelihood rises toward a maximum at
@@ -1174,9 +1097,6 @@ pub(super) fn fit(
                 dec <= decrement_rounding(&l, np, &off)
             })
         {
-            if far && !recursion_solves(d, rows, decay, frozen, &psi) {
-                return Fit::NotIdentified;
-            }
             return Fit::Converged {
                 psi,
                 info: wk.info.clone(),
