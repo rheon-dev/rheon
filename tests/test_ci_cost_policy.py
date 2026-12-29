@@ -110,6 +110,7 @@ class TestEveryJobIsBounded:
     LONGER_WHILE_PUBLIC = {
         ("ci.yml", "test"): 355,
         ("ci.yml", "test-macos"): 355,
+        ("ci.yml", "test-macos-rust"): 355,
         ("ci.yml", "test-windows"): 355,
         ("ci.yml", "extension-macos"): 240,
         ("ci.yml", "extension-windows"): 240,
@@ -234,17 +235,32 @@ class TestTheMatrixDefaultsToCheap:
         expr = " ".join(str(CI["jobs"][job]["strategy"]["matrix"]["os"]).split())
         assert "github.event.repository.private == false" in expr
 
-    @pytest.mark.parametrize("job", MATRIX_JOBS)
-    def test_macos_is_reachable_only_by_dispatch_or_a_public_schedule(self, job):
+    @pytest.mark.parametrize("job", ["extension-macos", "test-macos-rust"])
+    def test_macos_runs_by_dispatch_a_public_schedule_or_a_releases_public_push(self, job):
         """macOS runners are scarce and bill at 10x: no push or pull request
-        reaches one, public repository or not."""
-        for clause in _clauses(job):
-            if "macos" not in clause:
-                continue
-            assert "github.event_name == 'workflow_dispatch'" in clause or (
-                "github.event_name == 'schedule'" in clause and "private == false" in clause
-            ), f"macOS reachable from another clause: {clause}"
-            assert "'push'" not in clause and "'pull_request'" not in clause, clause
+        reaches one, but the push a release will be dispatched on, whose run
+        the release takes in place of its own. The two jobs that start macOS
+        ask it in the same words, and no matrix names macOS beside another
+        OS; what `release-push` did not say, on any event, is not a yes."""
+        spec = CI["jobs"][job]
+        assert spec["needs"] == "release-push"
+        assert spec["strategy"]["matrix"]["os"] == ["macos-latest"]
+        assert spec["if"] == CI["jobs"]["extension-macos"]["if"]
+        for other in MATRIX_JOBS:
+            assert "macos" not in str(CI["jobs"][other]["strategy"]["matrix"]["os"]), other
+        for private in (False, True, None):
+            for release in ("true", "false", ""):
+                for event in ("push", "pull_request", "schedule", "workflow_dispatch", "release"):
+                    context = {
+                        "github.event_name": event,
+                        "github.event.repository.private": private,
+                        "needs.release-push.outputs.release": release,
+                    }
+                    want = event == "workflow_dispatch" or (
+                        private is False and (event == "schedule" or release == "true")
+                    )
+                    got = bool(workflow_model.evaluate(spec["if"], context))
+                    assert got is want, context
 
     @pytest.mark.parametrize("job", MATRIX_JOBS)
     def test_a_public_push_or_pull_request_gets_linux_and_windows_only(self, job):
@@ -258,33 +274,19 @@ class TestTheMatrixDefaultsToCheap:
 
     @staticmethod
     def _windows_clause(job):
-        """The weekly private clause: Linux and Windows, no macOS (in `bits`
-        the dispatch's clause too)."""
-        (clause,) = [c for c in _clauses(job) if "'schedule'" in c and "private == false" not in c]
+        """The dispatch's and the schedule's clause."""
+        (clause,) = [c for c in _clauses(job) if "'schedule'" in c]
         return clause
 
     @pytest.mark.parametrize("job", MATRIX_JOBS)
     def test_the_other_clauses(self, job):
-        """Dispatch and a public schedule take the full set; a private
-        schedule takes Linux and Windows; the fallback is Linux alone. `bits`
-        has its macOS leg in `bits-macos`, so its own full set is that of a
-        push, in one clause (`test_the_matrix_each_event_gets` holds both
-        jobs together)."""
-        clauses = _clauses(job)
-        if job == "bits":
-            by_hand, push, fallback = clauses
-            assert "macos" not in " ".join(clauses)
-            assert "'workflow_dispatch'" in by_hand and "'schedule'" in by_hand
-            assert _os_list(by_hand) == _os_list(push) == ["ubuntu-latest", "windows-latest"]
-            assert "&&" not in fallback and _os_list(fallback) == ["ubuntu-latest"]
-            return
-        assert len(clauses) == 5, clauses
-        dispatch, public_schedule, private_schedule, push, fallback = clauses
-        assert dispatch.startswith("github.event_name == 'workflow_dispatch'")
-        assert "macos-latest" in dispatch
-        assert "'schedule'" in public_schedule and "private == false" in public_schedule
-        assert _os_list(public_schedule) == _os_list(dispatch)
-        assert "macos" not in private_schedule and "windows-latest" in private_schedule
+        """A dispatch and a schedule take Linux and Windows, as a public push
+        does; the fallback is Linux alone. Their macOS legs are jobs of
+        their own (`test_the_matrix_each_event_gets` holds them together)."""
+        by_hand, push, fallback = _clauses(job)
+        assert "'workflow_dispatch'" in by_hand and "'schedule'" in by_hand
+        windows = ["windows-latest", "windows-2022"] if job == "test" else ["windows-latest"]
+        assert _os_list(by_hand) == _os_list(push) == ["ubuntu-latest", *windows]
         assert "&&" not in fallback and _os_list(fallback) == ["ubuntu-latest"]
 
     @pytest.mark.parametrize("job", MATRIX_JOBS)
@@ -306,7 +308,7 @@ class TestTheMatrixDefaultsToCheap:
         ],
     )
     def test_the_matrix_each_event_gets(self, job, event, private, macos, windows):
-        """The expression, evaluated as GitHub does for one event: macOS only
+        """The expressions, evaluated as GitHub does for one event: macOS only
         on a dispatch or a public weekly run; Windows on every public push
         and pull request and every schedule; a missing `private` field takes
         the cheap side."""
@@ -322,18 +324,92 @@ class TestTheMatrixDefaultsToCheap:
         assert ("windows-latest" in got) is windows, got
         assert ("windows-2022" in got) is (windows and job == "test"), got
 
+    @pytest.mark.parametrize("private", [False, True, None])
+    def test_a_releases_push_runs_what_a_dispatch_does_and_publishes_the_reference(self, private):
+        """The same jobs by name, so the release can take the run; `docs`
+        besides, which every push to main runs. Not in a private repository,
+        whose push is Linux's alone whatever is released."""
+        push = {j.name for j in workflow_model.jobs(CI, "push", private, release="true")}
+        full = {j.name for j in workflow_model.jobs(CI, "workflow_dispatch", private)}
+        plain = {j.name for j in workflow_model.jobs(CI, "push", private)}
+        assert push == (full | {"docs"} if private is False else plain)
 
-def _evaluate(job, event, private):
-    """Evaluate a job's `os` expression for an event name and a repository
-    visibility (`None`: the field is missing). Only the operators the
-    expression uses: `==`, `&&`, `||`, parentheses and `fromJSON`."""
-    expr = " ".join(str(CI["jobs"][job]["strategy"]["matrix"]["os"]).split())
-    expr = expr.removeprefix("${{").removesuffix("}}")
-    expr = re.sub(r"fromJSON\('(\[.*?\])'\)", r"json.loads('\1')", expr)
-    expr = expr.replace("github.event.repository.private", "private")
-    expr = expr.replace("github.event_name", "event").replace("== false", "== False")
-    expr = expr.replace("&&", " and ").replace("||", " or ")
-    return eval(expr, {"json": json, "event": event, "private": private})  # noqa: S307
+    def test_an_ordinary_push_runs_what_it_did_and_waits_for_nothing_more(self):
+        """`release-push` is one short job more; only the macOS jobs wait for
+        it, and it cannot fail the run."""
+        ran = workflow_model.jobs(CI, "push")
+        assert not [j for j in ran if "macos" in j.runs_on]
+        waits = {
+            job for job, spec in CI["jobs"].items() if "release-push" in str(spec.get("needs", ""))
+        }
+        assert waits == {"extension-macos", "test-macos-rust"}
+
+
+class TestAReleasesPush:
+    """The push of a version with no tag yet is the one a release is
+    dispatched on. Four workflows ask that question of one script
+    (scripts/release_version.py, `--push`): CI and the suites then run in
+    full, for the release to take, and Mutants and Benchmark start nothing,
+    so that those have the machines."""
+
+    ASKS = ("benchmark.yml", "ci.yml", "mutants.yml", "suites.yml")
+
+    def test_the_four_ask_the_same_question_the_same_way(self):
+        found = {
+            n: w["jobs"]["release-push"] for n, w in ALL.items() if "release-push" in w["jobs"]
+        }
+        assert sorted(found) == list(self.ASKS)
+        gate = found["ci.yml"]
+        assert all(g == gate for g in found.values())
+        # Always, so that nothing after it is skipped for its sake; and one
+        # that could not run is an ordinary push's.
+        assert "if" not in gate and "needs" not in gate
+        assert gate["continue-on-error"] is True
+        assert gate["permissions"] == {"contents": "read"}
+        assert gate["outputs"] == {"release": "${{ steps.push.outputs.release }}"}
+        _, step = gate["steps"]
+        assert step["id"] == "push"
+        assert step["run"] == "python3 scripts/release_version.py --push"
+
+    @pytest.mark.parametrize("name", ["mutants.yml", "benchmark.yml"])
+    @pytest.mark.parametrize("event", ["push", "pull_request"])
+    def test_mutants_and_the_benchmark_start_nothing_on_it_alone(self, name, event):
+        """And whatever `release-push` failed to say starts them, as before."""
+        if event not in ALL[name]["on"]:
+            return
+        jobs = ALL[name]["jobs"]
+        first = [j for j, s in jobs.items() if s.get("needs") == "release-push"]
+        assert first
+        for job in first:
+            for said, want in (("true", False), ("false", True), ("", True)):
+                context = {"github.event_name": event, "needs.release-push.outputs.release": said}
+                if event == "pull_request" and said == "true":
+                    continue  # a pull request is never told so
+                assert bool(workflow_model.evaluate(jobs[job]["if"], context)) is want, (job, said)
+
+    def test_what_a_dispatch_of_the_mutants_runs_does_not_ask(self):
+        """The pass a maintainer starts after such a push is a dispatch, which
+        `release-push` never holds back."""
+        condition = ALL["mutants.yml"]["jobs"]["changed-list"]["if"]
+        for proceed in (True, False):
+            context = {
+                "github.event_name": "workflow_dispatch",
+                "needs.release-push.outputs.release": "false",
+                "inputs.base": "",
+                "inputs.continue": proceed,
+            }
+            assert bool(workflow_model.evaluate(condition, context)) is proceed
+
+    @pytest.mark.parametrize("private", [False, True, None])
+    def test_the_suites_run_on_it_and_on_no_other_push(self, private):
+        suites = ALL["suites.yml"]
+        full = {j.name for j in workflow_model.jobs(suites, "workflow_dispatch", private)}
+        gate = {"whether this push is a release's"}
+        assert len(full) == 6
+        for said, want in (("true", full if private is False else gate), ("false", gate)):
+            ran = {j.name for j in workflow_model.jobs(suites, "push", private, release=said)}
+            assert ran == want, said
+        assert {j.name for j in workflow_model.jobs(suites, "push", private, release="")} == gate
 
 
 def _clauses(job):
@@ -371,7 +447,7 @@ class TestWindowsIsTwoImagesAndEveryJobNamesItsMachine:
 
     def test_windows_2022_runs_wherever_windows_latest_does(self):
         clauses = [c for c in _clauses("test") if "windows" in c]
-        assert len(clauses) == 4, clauses
+        assert len(clauses) == 2, clauses
         for clause in clauses:
             assert '"windows-latest", "windows-2022"' in clause, clause
 
@@ -679,9 +755,10 @@ class TestTheSuiteIsSplitIntoParts:
     lose a test: every OS and Python the matrix runs gets every shard."""
 
     JOB = CI["jobs"]["test"]
-    #: The jobs that hold the parts: Linux's shards and every OS's Rust tests
-    #: in the first, and the shards of the OS each other is named for.
-    JOBS = ("test", "test-macos", "test-windows")
+    #: The jobs that hold the parts: Linux's shards and its and Windows' Rust
+    #: tests in the first, macOS's Rust tests in the second, and the shards of
+    #: the OS each other is named for.
+    JOBS = ("test", "test-macos-rust", "test-macos", "test-windows")
 
     @classmethod
     def _shards(cls, os_label: str) -> int:
@@ -693,19 +770,25 @@ class TestTheSuiteIsSplitIntoParts:
 
     @classmethod
     def _expand(cls, event: str) -> list[tuple[str, str, object]]:
-        """Every (OS, Python, part) GitHub makes of the three jobs for a
+        """Every (OS, Python, part) GitHub makes of the four jobs for a
         public repository's event."""
-        ran = [j for j in workflow_model.jobs(CI, event) if j.key in cls.JOBS]
+        event, _, release = event.partition(" ")
+        ran = [
+            j
+            for j in workflow_model.jobs(CI, event, release="true" if release else "false")
+            if j.key in cls.JOBS
+        ]
         assert all(j.runs_on == j.matrix["os"] for j in ran), ran
         return [(j.matrix["os"], j.matrix["python"], j.matrix["part"]) for j in ran]
 
-    @pytest.mark.parametrize("event", ["workflow_dispatch", "push", "schedule"])
+    @pytest.mark.parametrize("event", ["workflow_dispatch", "push", "schedule", "push release"])
     def test_every_os_and_python_gets_every_shard_and_the_rust_tests_once(self, event):
         floor, declared = TestPythonVersions._declared()
         jobs = self._expand(event)
         assert len(jobs) == len(set(jobs)), jobs
         legs = {(o, p) for o, p, _ in jobs}
-        assert {o for o, _ in legs} == set(_evaluate("test", event, False)), legs
+        oses = {"ubuntu-latest", "windows-latest", "windows-2022"}
+        assert {o for o, _ in legs} == oses | ({"macos-latest"} if event != "push" else set())
         for o, p in legs:
             shards = sorted(part for oo, pp, part in jobs if (oo, pp) == (o, p) and part != "rust")
             assert shards == list(range(1, self._shards(o) + 1)), (o, p, shards)
@@ -947,11 +1030,12 @@ class TestMutationTesting:
         assert 2**30 <= cap <= self.RUNNER_MEMORY - self.RUNNER_KEEPS, cap
 
     def test_the_memory_scope_is_proven_on_every_run(self):
-        """A job with no condition plants a runaway in a scope of the
-        shards' own cap and holds it killed near the cap with its parent
-        going on; a step after it shows the job goes on too."""
+        """A job that runs wherever a pass does (a release's push has none)
+        plants a runaway in a scope of the shards' own cap and holds it killed
+        near the cap with its parent going on; a step after it shows the job goes on too."""
         job = self.MUT["jobs"]["memory-cap"]
-        assert "if" not in job and "needs" not in job
+        assert job["needs"] == "release-push"
+        assert job["if"] == "needs.release-push.outputs.release != 'true'"
         runs = [str(s.get("run", "")) for s in job["steps"]]
         at = runs.index('python3 scripts/memory_scope_check.py "$MUTANTS_MEMORY_MAX"')
         assert runs[at + 1 :], "a step after the check, which runs only if the runner lived"
@@ -1040,10 +1124,13 @@ class TestMutationTesting:
         return self.COUNT if job == "changed" else self.WEEKLY_COUNT
 
     def test_the_changed_lines_run_on_every_push_and_pull_request_and_gate(self):
+        """But on a release's push, whose lines the ledger still owes: the
+        maintainer starts that pass (`TestAReleasesPush`)."""
         assert {"push", "pull_request"} <= set(self.MUT["on"])
         cond = " ".join(self.MUT["jobs"][self.LISTING]["if"].split())
         assert cond == (
-            "github.event_name == 'push' || github.event_name == 'pull_request'"
+            "github.event_name == 'push' && needs.release-push.outputs.release != 'true'"
+            " || github.event_name == 'pull_request'"
             " || (github.event_name == 'workflow_dispatch'"
             " && (inputs.base != '' || inputs.continue))"
         )
@@ -1569,8 +1656,9 @@ class TestOneBuildIsTestedByEveryShard:
     def test_each_event_builds_for_the_images_it_tests_and_no_other(self, event, private):
         ran = workflow_model.jobs(CI, event, private)
         built = {j.runs_on for j in ran if j.key in BUILDERS}
-        shards = {j.runs_on for j in ran if j.key.startswith("test-")}
-        rust = {j.runs_on for j in ran if j.key == "test"} - {"ubuntu-latest"}
+        shards = {j.runs_on for j in ran if j.key in ("test-macos", "test-windows")}
+        rust = {j.runs_on for j in ran if j.key in ("test", "test-macos-rust")}
+        rust -= {"ubuntu-latest"}
         assert built == shards == rust
 
     @pytest.mark.parametrize("job", sorted(BUILT_ELSEWHERE))
@@ -1752,6 +1840,7 @@ class TestTheLinuxPrepIsOneAction:
             "ci.yml:bits-macos",
             "ci.yml:test",
             "ci.yml:test-macos",
+            "ci.yml:test-macos-rust",
             "ci.yml:test-windows",
             "cli-memory.yml:measure",
             "leakcheck.yml:native",

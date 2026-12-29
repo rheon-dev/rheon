@@ -9,7 +9,9 @@ name: Benchmark
 # ran weekly and on demand while minutes were metered; the repo is public now
 # (2026-09-02), so it also runs on a push that can change the numbers. Not on
 # pull requests: the summary is worth reading on the branch that ships, and a
-# fork's PR would run it on a runner nobody is comparing against.
+# fork's PR would run it on a runner nobody is comparing against. Nor on a
+# release's push (`release-push`, below), whose machines are CI's: it is run by
+# hand once CI has passed.
 on:
   push:
     branches: [main]
@@ -37,7 +39,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Whether this is the push a release will be dispatched on: one to `main`
+  # whose version has no tag yet (scripts/release_version.py, `--push`).
+  release-push:
+    name: whether this push is a release's
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    # A gate that could not run is an ordinary push's.
+    continue-on-error: true
+    outputs:
+      release: ${{ steps.push.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: a push to main of a version with no tag yet
+        id: push
+        run: python3 scripts/release_version.py --push
+
   throughput:
+    needs: release-push
+    if: needs.release-push.outputs.release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

@@ -31,7 +31,7 @@ the GitHub release asset ([The budgets baseline](#the-budgets-baseline)).
 | [Two projects, one source](#two-projects-one-source) | `rheon` (AVX2/FMA) and `rheon-compat` (baseline x86-64) wheel builds and CPU checks |
 | [The README's links on PyPI](#the-readmes-links-on-pypi) | relative-link rewriting |
 | [The budgets baseline](#the-budgets-baseline) | how `budgets-baseline.json` is merged, published, and read on later runs |
-| [The tests that hold the workflow](#the-tests-that-hold-the-workflow) | the five test files pinning workflow wiring and packaging |
+| [The tests that hold the workflow](#the-tests-that-hold-the-workflow) | the six test files pinning workflow wiring and packaging |
 | [Compare with the last release, bit for bit](#compare-with-the-last-release-bit-for-bit) | exact output diffing against PyPI via `scripts/compare_release.py` |
 
 ## The release gate
@@ -50,15 +50,17 @@ page, and GitHub emails when one is waiting.
 | job in `release.yml` | what it checks or makes | holds back the upload |
 |---|---|---|
 | `version` | the version's checks, as [Cut a release](contributing/cut-a-release.md) step 9 lists them: on every run, that the version agrees across its places, has its CHANGELOG section and is the example pin's minor; publishing, also that nothing is under `[Unreleased]`, no introduced version is newer, the tag is new and the run is on `main` | yes, and the wheels and the sdist are built only after it |
-| `accepted` | whether a run of `ci.yml`, and one of `suites.yml`, already passed on this commit and may stand for the two jobs below ([A run that already passed](#a-run-that-already-passed)) | no: where it finds none, or fails, the release runs both |
+| `accepted` | whether a run of each of `ci.yml`, `suites.yml`, `budgets.yml` and `oracles.yml` already passed on this commit and may stand for the job below that calls it ([A run that already passed](#a-run-that-already-passed)) | no: where it finds none, or fails, the release runs them |
 | `ci` | the whole of `ci.yml`, called: lint, and the Rust and Python suites on Linux, macOS and Windows | yes, by this run or the accepted one |
 | `suites` | the whole of `suites.yml`, called: the Python suite, less its `soak`, `pins` and `oracle_grid` tests, on other versions of Polars and NumPy ([The runs that watch the dependencies](#the-runs-that-watch-the-dependencies)) | yes, by this run or the accepted one; its two advisory legs hold back nothing |
-| `budgets` | the whole of `budgets.yml`, called: every instruction count against its budget, and each case's drift since the last release against the sign-off | yes |
+| `budgets` | the whole of `budgets.yml`, called: every instruction count against its budget | yes, by this run or the accepted one |
+| `oracles` | the whole of `oracles.yml`, called: the oracle grids, each case held to the ledger ([The oracle ledger](TESTING.md#the-oracle-ledger)) | yes, by this run or the accepted one |
+| `sign-off` | what those two measured, read from this run's files or the accepted run's and held to the budgets and the ledger again: each instruction count's drift since the last release, and each ledger number worse than the last release's, must be within a tenth or signed off for this version | yes |
 | `baseline` | the run's instruction counts and each OS's floor-Python memory, merged into `budgets-baseline.json` for the release's assets; refused if a budgeted quantity is missing or two legs disagree ([The budgets baseline](#the-budgets-baseline)) | yes |
 | `sdist` | the source distribution of `rheon`, installed and run, and the same source's distribution under the name `rheon-compat`, built | yes |
 | `build` | the six wheels of each of the two projects, `rheon` and `rheon-compat`, twelve in all, each installed and run; the x86-64 wheels of `rheon` are built for AVX2 and FMA and the rest are not ([Two projects, one source](#two-projects-one-source)) | yes |
 | `write-state`, then `read-state` | the cross-OS state hand-off: a state written on macOS is loaded, and its stream continued, on Windows and Linux | yes |
-| `ready` | that every job above succeeded, or, for `ci` and `suites` alone, was skipped for a run that `accepted` names | yes: `publish` waits for it and for `version` |
+| `ready` | that every job above succeeded, or, for `ci`, `suites`, `budgets` and `oracles` alone, was skipped for a run that `accepted` names | yes: `publish` waits for it and for `version` |
 | `publish to PyPI` | the upload of `rheon-compat`, then of `rheon` | it is the gate |
 | `tag`, then `release` | the tag `v<version>` on the tested sha, annotated with the CHANGELOG's section, then the GitHub release page with the wheels, the sdists and `budgets-baseline.json`, its notes the CHANGELOG's section and the wheels' exact sizes | no: they run after the upload |
 | `verify` | `rheon[polars]==<version>` and `rheon-compat[polars]==<version>` each installed from PyPI on Linux, macOS and Windows, its versions and schema checked and one fit run ([the last step](contributing/cut-a-release.md#steps)) | no: it reports on what was uploaded |
@@ -72,29 +74,40 @@ push to `main`.
 
 ### A run that already passed
 
-**A release takes a run of `ci.yml`, or of `suites.yml`, that already
-passed on its own commit, in place of running the same tests again.** Those
-two are the longest part of a release and need nothing the release makes,
-so they can run before it is dispatched. The release's `accepted` job looks
-for them through GitHub's API (`scripts/accepted_run.py`), and takes a run
-only when all of these hold:
+**A release takes a run of `ci.yml`, `suites.yml`, `budgets.yml` or
+`oracles.yml` that already passed on its own commit, in place of running
+the same tests again.** Those four are the longest part of a release and
+need nothing the release makes, so they can run before it is dispatched.
+The release's `accepted` job looks for them through GitHub's API
+(`scripts/accepted_run.py`), and takes a run only when all of these hold:
 
 | condition | why |
 |---|---|
 | the same full commit sha, on `main` of this repository | the same code, workflow files and lock files; never a fork's or a pull request's run |
-| started by a dispatch or the weekly schedule | a push's CI has no macOS jobs |
-| the run is complete and `success`, and so is every job the release would run, each there once | a run can be `success` with a job skipped, or with an advisory one failed |
+| started by a push, a dispatch or the weekly schedule; `budgets.yml`'s by a push alone | a dispatch of `budgets.yml` can be told to fail nothing, and the API does not show what a run was told |
+| the run is complete and `success`, and so is every job the release would run, each there once | a run can be `success` with a job skipped, or with an advisory one failed; an ordinary push's CI has no macOS jobs, and is refused here |
 | no other dispatched, scheduled or pushed run of that workflow failed on the commit | a test that passes once and fails once needs another run |
 | begun after the newest release, and within a week | the suite compares this build with every release on PyPI, and the runners' images change with time |
-| compiled with the Rust that is stable now | the wheels are built with it |
+| compiled with the Rust that is stable now; `budgets.yml` is held to the one `budgets.toml` names, on every run | the wheels are built with it |
 | `suites.yml`: resolving each of its legs again gives the same lock file | a Polars or NumPy published since has not been tested |
-| its memory measurements and build records have not expired | the release's `baseline` job reads the measurements |
+| the measurements and build records it left have not expired | the release's `sign-off` and `baseline` jobs read the measurements |
+
+**The push of a version that has no tag yet runs everything a release
+asks for.** CI and the suites each ask first whether the version in the
+pushed commit has its `v` tag (`scripts/release_version.py --push`). Where
+it has none, CI adds its macOS jobs and the suites on the other versions
+of Polars and NumPy run, so the release can take the push's own four
+runs. `mutants.yml` and `benchmark.yml` ask the same question and start
+nothing on that push, because the four need the machines. No changed line
+goes untested for it: the mutation ledger keeps every file no pass has
+tested, and [Cut a release](contributing/cut-a-release.md) step 12 starts
+the pass by hand. A question that cannot be answered makes the push an
+ordinary one, and so does a private repository.
 
 **Anything missing or in doubt accepts nothing, and the release runs the
-tests itself.** `budgets` and `oracles` always run in the release: it gives
-both the version it is about to publish, which adds the sign-off on what
-moved since the last release, and the API does not show what a run was
-given.
+tests itself.** The sign-off always runs in the release, since it is on
+the version about to be published. It reads the accepted run's own
+measurements of this commit, and fails if it cannot.
 
 **The `tag` and `release` jobs each try three times, with a growing pause,
 and a retry after an attempt that landed succeeds.** A push or a creation
@@ -136,8 +149,9 @@ grants. The deploy runs on a push alone, so under a release it is skipped
 ## No rehearsal
 
 **A release is not rehearsed, not even after a change to `release.yml`.**
-A push to `main` runs CI on Linux and Windows and the instruction budgets,
-and a release's run adds macOS. A publishing run tests everything before
+A push to `main` runs CI on Linux and Windows, the instruction budgets and
+the oracle grids, and the push of a new version adds macOS and the suites on
+other versions of Polars and NumPy. A publishing run tests everything before
 it asks for approval, in its own jobs or in a full run on the same commit
 that it accepts. It
 stops before the upload, and creates no tag, when any blocking job fails.
@@ -153,11 +167,13 @@ fail:**
 | `sdist` | the source distribution |
 | `build` | every wheel of both projects |
 | `write-state`, `read-state` | the state written on one OS and read on the others |
+| `sign-off` | the drift since the last release, held to its sign-offs |
 | `baseline` | the instruction counts and each OS's memory, merged into one file |
 | `publish to PyPI` | the upload |
 
-The macOS jobs of `ci.yml` and the whole of `suites.yml` can be dispatched
-before the release, which may then accept their runs. The floor of the
+The macOS jobs of `ci.yml` and the whole of `suites.yml` run on the push of
+a new version, or by a dispatch, before the release, which may then accept
+their runs. The floor of the
 Polars range can also be run locally before the dispatch
 ([Cut a release](contributing/cut-a-release.md), step 10). Two test files
 cover the post-upload jobs: `tests/test_release_packaging.py` runs the
@@ -434,14 +450,15 @@ no baseline and the budgets are held as ever.
 
 ## The tests that hold the workflow
 
-**Five test files hold the workflows' shape and what they build, and they run in the suite.**
+**Six test files hold the workflows' shape and what they build, and they run in the suite.**
 So a change to a workflow that breaks the shape fails before it reaches a
 release:
 
 | test | what it holds |
 |---|---|
-| `tests/test_release_workflow.py` | a dispatch is the only trigger, with `publish` off unless asked; the version is checked before the wheels and the sdist are built; CI runs inside the release on every OS, and its Pages grant is inert; the upload waits for every job, and the tag for the upload, on the tested sha; the NumPy legs; the floor leg, read from `pyproject.toml`, and the canary's monthly run of it; the floor Python in every leg that moves a dependency; no command-line binary built or attached; the budgets baseline merged and attached; the tag and the release each tried three times; the `verify` job's install from PyPI on every OS; only the release jobs write; `scripts/release_version.py`'s rules, its refusal of a version older than an `INTRODUCED` or `PARAMETER_INTRODUCED` entry among them; and the throughput table's date, no older than the previous release |
+| `tests/test_release_workflow.py` | a dispatch is the only trigger, with `publish` off unless asked; the version is checked before the wheels and the sdist are built; CI runs inside the release on every OS, and its Pages grant is inert; the upload waits for every job, and the tag for the upload, on the tested sha; the NumPy legs; the floor leg, read from `pyproject.toml`, and the canary's monthly run of it; the floor Python in every leg that moves a dependency; no command-line binary built or attached; the sign-off and the baseline each read the run that made the measurements, this one or the accepted one, and run on nothing else; which push is a release's; the budgets baseline merged and attached; the tag and the release each tried three times; the `verify` job's install from PyPI on every OS; only the release jobs write; `scripts/release_version.py`'s rules, its refusal of a version older than an `INTRODUCED` or `PARAMETER_INTRODUCED` entry among them; and the throughput table's date, no older than the previous release |
 | `tests/test_release_packaging.py` | the release job's steps run for real: the files it collects for the release page, and each project's packages in its own folder for PyPI; the tag's push against a local remote, which lands once, succeeds when the tag is there on the tested sha, fails when it is on another and gives up after three tries; the release's creation against a stand-in for `gh`, finished rather than repeated when an attempt landed; and its notes |
+| `tests/test_accepted_run.py` | each condition a run is taken on, met and broken, against a stand-in for GitHub's API; the jobs a run is held to, equal to the ones a dispatch and a release's push run; and what `ready` lets through |
 | `tests/test_compat_package.py` | the rename to `rheon-compat` and its refusal of a tree it already changed; every target built under both names, the `RUSTFLAGS` expression giving the feature list to the default x86-64 legs and to no other, the compat project renamed after the README's links and before the build, the smoke test's arguments, the compat sdist, both projects uploaded from folders of their own, compat first, and both verified from PyPI; the smoke test's refusals of the other project, another feature record and a runner without a feature; and the package running its CPU check before any other import |
 | `tests/test_cpu_check.py` | `build.rs`, compiled and run for real, recording exactly the `target-feature` flags in every spelling cargo passes them, and nothing off x86; the CPU check's comparison, its warning and `RHEON_SKIP_CPU_CHECK` against a faked CPU; the real reader against `/proc/cpuinfo` on an x86-64 Linux host; and, in a fresh interpreter, the order in which the package's modules are asked for |
 | `tests/test_ci_cost_policy.py` | every workflow bounded by timeouts and a concurrency group, releases queueing rather than canceling, and the rest of the CI policy ([The policy, as the test holds it](TESTING.md#the-policy-as-the-test-holds-it)) |

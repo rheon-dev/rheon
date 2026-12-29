@@ -3,14 +3,18 @@
 # newest NumPy and its next release candidate. Every release needs it.
 #
 # release.yml calls it, or takes a run of it that passed already on the same
-# commit: dispatched on `main` after the push and before the release, it
-# spends its hour and a half while nothing waits (scripts/accepted_run.py has
-# the conditions, among them that the newest versions are still the ones this
-# run tested). No input, on purpose: the API does not show what a run was
-# given, so a run with a choice in it could not be taken for another.
+# commit: a release's push (one whose version has no tag yet, `release-push`
+# below) runs it, and so does a dispatch on `main`, so its hour and a half is
+# spent before the release (scripts/accepted_run.py has the conditions, among
+# them that the newest versions are still the ones this run tested). On any
+# other push it runs that one check and tests nothing. No input, on purpose:
+# the API does not show what a run was given, so a run with a choice in it
+# could not be taken for another.
 name: Suites on other versions
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -27,8 +31,32 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Whether this is the push a release will be dispatched on: one to `main`
+  # whose version has no tag yet (scripts/release_version.py, `--push`). Every
+  # suite waits for it, and on another push none runs. Not while the
+  # repository is private, where the minutes are metered.
+  release-push:
+    name: whether this push is a release's
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    # A gate that could not run is an ordinary push's.
+    continue-on-error: true
+    outputs:
+      release: ${{ steps.push.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: a push to main of a version with no tag yet
+        id: push
+        run: python3 scripts/release_version.py --push
+
   next-polars:
     name: the suite on ${{ matrix.leg }} polars
+    needs: release-push
+    if: >-
+      github.event_name != 'push'
+      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
@@ -162,6 +190,10 @@ jobs:
   # (tests/polars_version.py). The canary runs the same leg monthly.
   floor-polars:
     name: the suite on the floor of the polars range
+    needs: release-push
+    if: >-
+      github.event_name != 'push'
+      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
@@ -205,6 +237,10 @@ jobs:
 
   next-numpy:
     name: the suite on ${{ matrix.leg }}
+    needs: release-push
+    if: >-
+      github.event_name != 'push'
+      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:

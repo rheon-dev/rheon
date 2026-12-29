@@ -97,7 +97,7 @@ def test_the_pages_grant_to_ci_is_inert():
     # The test jobs read the oracle runs' dataset artifact on a cache miss
     # (.github/actions/last-datasets); every other job reads the code alone.
     for job, spec in CI["jobs"].items():
-        if job in ("test", "test-macos", "test-windows"):
+        if job in ("test", "test-macos-rust", "test-macos", "test-windows"):
             assert spec["permissions"] == {"contents": "read", "actions": "read"}, job
         elif job != "docs":
             assert spec["permissions"] == {"contents": "read"}, job
@@ -169,11 +169,16 @@ def test_nothing_after_the_tests_runs_on_a_job_that_did_not_succeed(job):
             assert not runs(**{f"needs.{need}.result": result}), (need, result)
 
 
-@pytest.mark.parametrize(("job", "output"), [("ci", "ci_run"), ("suites", "suites_run")])
+CALLS = {j: f"{j}_run" for j in ("ci", "suites", "budgets", "oracles")}
+
+
+@pytest.mark.parametrize(("job", "output"), sorted(CALLS.items()))
 def test_the_tests_are_skipped_only_for_a_run_that_was_named(job, output):
     """``accepted`` passed and names a run: skipped. It found none, failed,
     was cancelled or never got a runner: the release runs them itself."""
     assert _needs(job) == {"accepted"}
+    # Nothing is said to a call that the same run on a push was not told.
+    assert JOBS[job]["uses"] == f"./.github/workflows/{job}.yml" and "with" not in JOBS[job]
 
     def runs(result, run, cancelled=False):
         context = {
@@ -192,14 +197,12 @@ def test_the_tests_are_skipped_only_for_a_run_that_was_named(job, output):
 
 def test_the_lookup_reads_and_asks_nothing_of_the_runs_input():
     """The lookup runs in the release, on its own sha, with read scopes; what
-    it found is the job's two outputs. A dispatch input could name a run by
+    it found is the job's outputs. A dispatch input could name a run by
     hand, so there is none."""
     job = JOBS["accepted"]
     assert "needs" not in job and "if" not in job
     assert job["permissions"] == {"contents": "read", "actions": "read"}
-    assert job["outputs"] == {
-        o: f"${{{{ steps.lookup.outputs.{o} }}}}" for o in ("ci_run", "suites_run")
-    }
+    assert job["outputs"] == {o: f"${{{{ steps.lookup.outputs.{o} }}}}" for o in CALLS.values()}
     (step,) = [s for s in job["steps"] if s.get("id") == "lookup"]
     assert " ".join(step["run"].split()).endswith(
         'scripts/accepted_run.py lookup --sha "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"'
@@ -219,23 +222,102 @@ def test_the_verdict_before_the_upload_always_runs():
 
 
 def test_the_release_is_held_to_the_oracle_ledger_on_its_own_sha():
-    """The grids and their ledger run inside the release, as ci.yml does,
-    with the sign-off on the drift since the last release, and publishing
-    waits on them; the mutation pass is not a release job."""
-    job = JOBS["oracles"]
-    assert job["uses"] == "./.github/workflows/oracles.yml"
-    assert job["with"]["release-check"] == "${{ needs.version.outputs.version }}"
-    assert "oracles" in _needs("ready")
-    # Always the release's own run, never one that passed before it.
-    assert "if" not in job and "if" not in JOBS["budgets"]
+    """The grids and their ledger run inside the release, as ci.yml does, or
+    in the run it accepted, and publishing waits on them; the mutation pass is
+    not a release job."""
+    assert {"budgets", "oracles", "sign-off"} <= _needs("ready")
     oracles = _load("oracles.yml")
-    triggers = oracles.get("on", oracles.get(True))
-    assert "release-check" in triggers["workflow_call"]["inputs"]
     assert "github.workflow" in oracles["concurrency"]["group"]
-    steps = oracles["jobs"]["ledger"]["steps"]
-    (check,) = [s for s in steps if "release-check" in s.get("run", "")]
-    assert check["if"] == "inputs.release-check != ''"
     assert not any("mutants" in str(j.get("uses", "")) for j in JOBS.values())
+
+
+#: Each job that reads what the calls measured, the calls it reads, and the
+#: artifacts of each.
+READERS = {
+    "sign-off": {
+        "budgets": "budgets-instructions-${{ github.sha }}",
+        "oracles": "oracle-ledger-measured",
+    },
+    "baseline": {
+        "budgets": "budgets-instructions-${{ github.sha }}",
+        "ci": "budgets-memory-*",
+    },
+}
+
+
+@pytest.mark.parametrize("job", sorted(READERS))
+def test_a_job_that_reads_a_calls_measurements_reads_the_run_that_made_them(job):
+    """This run's where the call ran here, and the accepted run's where it was
+    skipped for one; of the two downloads exactly one runs. A call that
+    failed, or was skipped with no run named, stops the job."""
+    spec, reads = JOBS[job], READERS[job]
+    assert _needs(job) == {"version", "accepted", *reads}
+    assert spec["permissions"] == {"contents": "read", "actions": "read"}
+    here = {"cancelled": False, "needs.version.result": "success"}
+    here |= {f"needs.{c}.result": "success" for c in reads}
+    here |= {"needs.accepted.result": "success"}
+    here |= {f"needs.accepted.outputs.{CALLS[c]}": "" for c in reads}
+
+    def runs(what=spec, **change):
+        return bool(workflow_model.evaluate(what["if"], {**here, **change}))
+
+    assert runs() and not runs(cancelled=True)
+    for result in ("failure", "cancelled", "skipped"):
+        assert not runs(**{"needs.version.result": result})
+    for call, artifact in reads.items():
+        skipped = {f"needs.{call}.result": "skipped"}
+        named = {f"needs.accepted.outputs.{CALLS[call]}": "501"}
+        assert runs(**skipped, **named) and not runs(**skipped)
+        for result in ("failure", "cancelled", "skipped"):
+            assert not runs(**skipped, **named, **{"needs.accepted.result": result})
+        for result in ("failure", "cancelled"):
+            assert not runs(**named, **{f"needs.{call}.result": result})
+        own, other = (
+            s
+            for s in spec["steps"]
+            if artifact in (s.get("with", {}).get("name"), s.get("with", {}).get("pattern"))
+        )
+        assert runs(own) and not runs(other)
+        assert not runs(own, **skipped) and runs(other, **skipped)
+        # Without a `run-id` the action reads this run's artifacts.
+        assert "run-id" not in own["with"] and "github-token" not in own["with"]
+        assert other["with"] == {
+            **own["with"],
+            "run-id": f"${{{{ needs.accepted.outputs.{CALLS[call]} }}}}",
+            "github-token": "${{ github.token }}",
+        }
+
+
+def test_the_sign_off_holds_the_measurements_to_every_budget_and_the_ledger():
+    """What a call with the version did before: the counts of both runs held
+    to their budgets again with the drift since the last release, a
+    baseline that cannot be read failing it; every case of all the shards held
+    to the ledger again; and the ledger against the last tag's, which needs
+    the history. Nothing passes over a failure."""
+    job = JOBS["sign-off"]
+    assert "continue-on-error" not in job
+    assert not any("continue-on-error" in s for s in job["steps"])
+    assert job["steps"][0]["with"] == {"fetch-depth": 0}
+    assert job["env"] == {"VERSION": "${{ needs.version.outputs.version }}"}
+    shards = len(_load("oracles.yml")["jobs"]["grid"]["strategy"]["matrix"]["shard"])
+    steps = [s for s in job["steps"] if "run" in s]
+    assert not any("if" in s for s in steps)
+    assert [s["run"] for s in steps] == [
+        "python3 scripts/budgets.py check counts/first.json counts/second.json"
+        ' --release-check "$VERSION"',
+        f"python3 scripts/oracles.py check ledger/measured.json --expect-shards {shards}",
+        'python3 scripts/oracles.py release-check "$VERSION"',
+    ]
+    # The files the two workflows leave under those names.
+    kept = {
+        s["with"]["name"]: s["with"]["path"].split()
+        for w in ("budgets.yml", "oracles.yml")
+        for j in _load(w)["jobs"].values()
+        for s in j["steps"]
+        if "upload-artifact" in str(s.get("uses", ""))
+    }
+    assert {"first.json", "second.json"} <= set(kept["budgets-instructions-${{ github.sha }}"])
+    assert kept["oracle-ledger-measured"] == ["measured.json"]
 
 
 def test_numpy_is_tested_at_its_newest_and_its_next_release_candidate():
@@ -794,10 +876,10 @@ def test_only_the_release_jobs_write():
             assert perms == {"contents": "write"}, job
         elif job == "publish":
             assert perms == {"id-token": "write"}, job
-        elif job in ("oracles", "accepted", "baseline"):
+        elif job in ("oracles", "accepted", "baseline", "sign-off"):
             # The datasets job reads an earlier run's artifact on a cache
             # miss; the lookup reads runs, their jobs and their artifacts,
-            # and the baseline the accepted run's memory measurements.
+            # and the last two the accepted runs' measurements.
             assert perms == {"contents": "read", "actions": "read"}, job
         elif job != "ci":
             assert perms == {"contents": "read"}, job
@@ -941,6 +1023,101 @@ def test_publishing_a_version_whose_tag_exists_is_refused(copy):
     assert release_version.problems(copy, tag_exists=exists) == []
 
 
+MAIN = ("push", "refs/heads/main")
+
+
+def test_a_push_of_a_version_with_no_tag_is_a_releases(copy):
+    asked = []
+
+    def tagged(tag):
+        asked.append(tag)
+        return tag != "v99.0.0"
+
+    current = release_version.versions(copy)["pyproject.toml"]
+    said = release_version.release_push(*MAIN, copy, tag_exists=tagged)
+    assert said == (False, f"v{current} exists")
+    for place in PLACES:
+        path = copy / place
+        path.write_text(
+            path.read_text(encoding="utf-8").replace(current, "99.0.0"), encoding="utf-8"
+        )
+    said = release_version.release_push(*MAIN, copy, tag_exists=tagged)
+    assert said == (True, "v99.0.0 has no tag yet")
+    assert asked == [f"v{current}", "v99.0.0"]
+
+
+@pytest.mark.parametrize(
+    ("event", "ref"),
+    [
+        ("workflow_dispatch", "refs/heads/main"),
+        ("schedule", "refs/heads/main"),
+        ("pull_request", "refs/pull/7/merge"),
+        ("push", "refs/heads/vm/x"),
+        ("push", "refs/tags/v99.0.0"),
+        ("", ""),
+    ],
+)
+def test_no_other_run_is_and_none_asks_the_remote(copy, event, ref):
+    def asked(tag):
+        raise AssertionError(tag)
+
+    assert release_version.release_push(event, ref, copy, tag_exists=asked)[0] is False
+
+
+def test_the_remote_is_asked_three_times_and_then_it_is_an_error(copy):
+    def failing(times):
+        calls = []
+
+        def tagged(tag):
+            calls.append(tag)
+            if len(calls) <= times:
+                raise subprocess.CalledProcessError(128, "git ls-remote")
+            return False
+
+        return calls, tagged
+
+    calls, tagged = failing(2)
+    assert release_version.release_push(*MAIN, copy, tag_exists=tagged, pause=0)[0] is True
+    assert len(calls) == 3
+    calls, tagged = failing(3)
+    with pytest.raises(subprocess.CalledProcessError):
+        release_version.release_push(*MAIN, copy, tag_exists=tagged, pause=0)
+    assert len(calls) == 3
+
+
+def test_versions_that_disagree_are_no_releases_push(copy):
+    init = copy / "python/rheon/__init__.py"
+    current = release_version.versions(copy)["pyproject.toml"]
+    init.write_text(init.read_text(encoding="utf-8").replace(current, "99.0.0"), encoding="utf-8")
+    with pytest.raises(ValueError, match="disagrees"):
+        release_version.release_push(*MAIN, copy, tag_exists=lambda tag: False)
+
+
+def test_the_push_is_answered_in_the_jobs_output_and_a_failure_is_no(tmp_path, monkeypatch, capsys):
+    """The command as the four workflows run it: `true` with the summary that
+    says what to run by hand, `false` without one, and `false`, a warning and
+    exit 0 where the question could not be answered."""
+    out, summary = tmp_path / "out", tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setattr(release_version.time, "sleep", lambda s: None)
+
+    def broken(tag):
+        raise subprocess.CalledProcessError(128, "git ls-remote")
+
+    for exists, want in ((lambda t: False, "true"), (lambda t: True, "false"), (broken, "false")):
+        out.write_text("", encoding="utf-8")
+        summary.write_text("", encoding="utf-8")
+        monkeypatch.setattr(release_version, "_remote_tag_exists", exists)
+        assert release_version.main(["--push"]) == 0
+        assert out.read_text(encoding="utf-8") == f"release={want}\n"
+        said = summary.read_text(encoding="utf-8")
+        assert ("mutants.yml --ref main -f continue=true" in said) is (want == "true")
+        assert ("::warning::" in capsys.readouterr().out) is (exists is broken)
+
+
 def test_the_versions_pages_pin_names_the_current_minor(copy):
     """Step 8 of a release moves the example pin, in docs/VERSIONS.md since
     the README became a landing page (task 338), to the new minor, and
@@ -971,41 +1148,17 @@ def test_the_runs_measurements_become_the_release_asset_the_next_release_reads()
     (asset,) = re.findall(r'^BASELINE_ASSET = "([^"]+)"$', text, re.M)
     assert asset == "budgets-baseline.json"
     job = JOBS["baseline"]
-    assert _needs("baseline") == {"version", "accepted", "ci", "budgets"}
     assert "baseline" in _needs("ready")
-    counts, own, accepted = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
     # By name: a pattern that matches one artifact unpacks it with no folder
-    # of its own, and the counts are this run's one `budgets-instructions-*`.
+    # of its own, and the counts are their run's one `budgets-instructions-*`.
     name = "budgets-instructions-${{ github.sha }}"
-    assert counts["with"] == {"name": name, "path": f"artifacts/{name}"} and "if" not in counts
-    memory = {"pattern": "budgets-memory-*", "path": "artifacts"}
-    assert own["with"] == memory and own["if"] == "needs.ci.result == 'success'"
-    assert accepted["if"] == "needs.ci.result == 'skipped'"
-    assert accepted["with"] == {
-        **memory,
-        "run-id": "${{ needs.accepted.outputs.ci_run }}",
-        "github-token": "${{ github.token }}",
-    }
-    good = {
-        "cancelled": False,
-        "needs.version.result": "success",
-        "needs.budgets.result": "success",
-        "needs.ci.result": "success",
-        "needs.accepted.result": "success",
-        "needs.accepted.outputs.ci_run": "",
-    }
-
-    def runs(**change):
-        return bool(workflow_model.evaluate(job["if"], {**good, **change}))
-
-    ci, found = "needs.ci.result", "needs.accepted.outputs.ci_run"
-    assert runs() and runs(**{"needs.accepted.result": "failure"})
-    assert runs(**{ci: "skipped", found: "123"})
-    assert not runs(**{ci: "skipped"})
-    assert not runs(**{ci: "skipped", found: "123", "needs.accepted.result": "failure"})
-    assert not runs(**{ci: "failure", found: "123"})
-    assert not runs(**{"needs.budgets.result": "failure"})
-    assert not runs(cancelled=True)
+    downloads = [s["with"] for s in job["steps"] if "download-artifact" in s.get("uses", "")]
+    assert [(d.get("name"), d.get("pattern"), d["path"]) for d in downloads] == [
+        (name, None, f"artifacts/{name}"),
+        (name, None, f"artifacts/{name}"),
+        (None, "budgets-memory-*", "artifacts"),
+        (None, "budgets-memory-*", "artifacts"),
+    ]
     merge = next(s for s in job["steps"] if "budgets.py baseline" in str(s.get("run", "")))
     run = " ".join(merge["run"].split())
     assert '"artifacts/budgets-instructions-$GITHUB_SHA/measured.json"' in run

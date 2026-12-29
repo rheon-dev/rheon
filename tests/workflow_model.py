@@ -100,17 +100,26 @@ def combinations(matrix: Mapping[str, Any], context: Mapping[str, Any]) -> list[
     return jobs + own
 
 
-def jobs(workflow: Mapping[str, Any], event: str, private: bool | None = False) -> list[Job]:
-    """Every job an event runs on `main`, as if each one that ran passed."""
+def jobs(
+    workflow: Mapping[str, Any], event: str, private: bool | None = False, release: str = "false"
+) -> list[Job]:
+    """Every job an event runs on `main`, as if each one that ran passed.
+    ``release`` is what the `release-push` job says of the push."""
     base = {
         "cancelled": False,
         "github.event_name": event,
         "github.event.repository.private": private,
         "github.ref": "refs/heads/main",
+        "needs.release-push.outputs.release": release,
     }
     specs = workflow["jobs"]
     result: dict[str, str] = {}
     out: list[Job] = []
+
+    def ancestors(key: str) -> set[str]:
+        needs = specs[key].get("needs", [])
+        needs = {needs} if isinstance(needs, str) else set(needs)
+        return needs.union(*(ancestors(n) for n in needs))
 
     def settle(key: str) -> str:
         if key in result:
@@ -121,8 +130,10 @@ def jobs(workflow: Mapping[str, Any], event: str, private: bool | None = False) 
         context = {**base, **{f"needs.{n}.result": settle(n) for n in needs}}
         condition = str(spec.get("if", "true"))
         runs = bool(evaluate(condition, context))
+        # With no status function GitHub adds `success()`, which asks it of
+        # every job before this one and not only of those it names.
         if not re.search(r"\b(cancelled|always|failure)\(\)", condition):
-            runs = runs and all(result[n] == "success" for n in needs)
+            runs = runs and all(result[n] == "success" for n in ancestors(key))
         result[key] = "success" if runs else "skipped"
         if runs:
             matrix = spec.get("strategy", {}).get("matrix")

@@ -5,8 +5,9 @@ name: Release
 # tag could not be moved). Dispatched on `main` with `publish` off it is the
 # rehearsal: CI on all three OSes, every wheel and the CLI, the state
 # hand-off and the suite on the newest Polars, and nothing tagged or uploaded.
-# CI and the suites on other versions may have passed already on the same
-# commit, and are then taken from that run (`accepted`, below).
+# CI, the suites on other versions, the budgets and the oracles may have passed
+# already on the same commit, on its push as a rule, and are then taken from
+# those runs (`accepted`, below).
 # With `publish` on, the same run then waits for approval, uploads to PyPI,
 # and only then creates the tag `v<version>` on the sha it tested and the
 # GitHub release. So a tag always names what was published, and a version
@@ -81,15 +82,15 @@ jobs:
           uv run --no-project --python 3.12 python scripts/release_version.py
           ${{ inputs.publish && '--publish' || '' }} >> "$GITHUB_OUTPUT"
 
-  # Whether a run of ci.yml, and one of suites.yml, already passed on this
-  # very commit and may stand for the two calls below. The conditions, and
-  # each one's reason, are scripts/accepted_run.py's: the same full sha on
-  # `main` of this repository, a dispatched or weekly run (a push's CI has no
-  # macOS legs), every job the call would run there and successful, begun
-  # after the newest release and within a week, with today's compiler and
-  # today's newest Polars and NumPy. The job summary names the run accepted,
-  # or says why none was. Whatever goes wrong here, no run is accepted and
-  # this release runs the tests itself.
+  # Whether a run of ci.yml, suites.yml, budgets.yml and oracles.yml each
+  # already passed on this very commit and may stand for the four calls below.
+  # The conditions, and each one's reason, are scripts/accepted_run.py's: the
+  # same full sha on `main` of this repository, every job the call would run
+  # there and successful (the push of a version with no tag yet runs them
+  # all), begun after the newest release and within a week, with today's
+  # compiler and today's newest Polars and NumPy. The job summary names each
+  # run accepted, or says why none was. Whatever goes wrong here, no run is
+  # accepted and this release runs the tests itself.
   #
   # `actions: read` is the lookup's: runs, their jobs and artifacts.
   accepted:
@@ -102,6 +103,8 @@ jobs:
     outputs:
       ci_run: ${{ steps.lookup.outputs.ci_run }}
       suites_run: ${{ steps.lookup.outputs.suites_run }}
+      budgets_run: ${{ steps.lookup.outputs.budgets_run }}
+      oracles_run: ${{ steps.lookup.outputs.oracles_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Today's stable, which the accepted run must have compiled with.
@@ -110,7 +113,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - id: lookup
-        name: a full CI run and a suites run on this commit
+        name: a full run of each on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -152,39 +155,98 @@ jobs:
     permissions:
       contents: read
 
-  # Never taken from another run, and neither are the oracles below: both are
-  # told the version about to be published, and the API does not show what
-  # input a run had.
-  #
-  # The instruction-count budgets, with the sign-off: a case that moved
-  # past `drift_signoff` since the last release, either way, fails without
-  # a `[[signoff]]` for this version in budgets.toml (budgets.yml).
+  # The instruction-count budgets (budgets.yml), under the same condition.
   budgets:
     name: budgets
-    needs: version
+    needs: accepted
+    if: ${{ !cancelled() && (needs.accepted.result != 'success' || needs.accepted.outputs.budgets_run == '') }}
     uses: ./.github/workflows/budgets.yml
-    with:
-      release-check: ${{ needs.version.outputs.version }}
     permissions:
       contents: read
 
-  # The oracle grids and their ledger (oracles.yml), on this sha: every
-  # case's error against its third-party oracle held to oracles.toml, which
-  # only tightens, and the sign-off on the ledger's drift since the last
-  # release. The gate leaves the grids out for their length, so without this
-  # a release would rest on someone having read the Oracles run of its sha.
-  # `actions: read` is the datasets job's (.github/actions/last-datasets).
-  # The mutation pass stays outside the release: its changed-lines report
-  # is read with each push.
+  # The oracle grids and their ledger (oracles.yml), under the same condition:
+  # every case's error against its third-party oracle held to oracles.toml,
+  # which only tightens. The gate leaves the grids out for their length, so
+  # without this a release would rest on someone having read the Oracles run
+  # of its sha. `actions: read` is the datasets job's
+  # (.github/actions/last-datasets). The mutation pass stays outside the
+  # release: its report is read before the dispatch.
   oracles:
     name: oracles
-    needs: version
+    needs: accepted
+    if: ${{ !cancelled() && (needs.accepted.result != 'success' || needs.accepted.outputs.oracles_run == '') }}
     uses: ./.github/workflows/oracles.yml
-    with:
-      release-check: ${{ needs.version.outputs.version }}
     permissions:
       contents: read
       actions: read
+
+  # What moved since the last release, signed off for this version: the one
+  # question about the counts and the oracles that a push's run cannot answer,
+  # since it was not told the version. It reads the measurements of the runs
+  # above, or of the accepted ones, both of this very sha, and holds them again
+  # to every budget and to the ledger before it asks. A count past
+  # `drift_signoff` since the last release, either way, fails without a
+  # `[[signoff]]` for this version in budgets.toml, and so does a number of
+  # oracles.toml that is worse by more than its own.
+  sign-off:
+    name: what moved since the last release is signed off
+    needs: [version, accepted, budgets, oracles]
+    # Named in full: under an accepted run its call is skipped, and a skipped
+    # `needs` would skip this job.
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success'
+      && (needs.budgets.result == 'success'
+      || needs.budgets.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.budgets_run != '')
+      && (needs.oracles.result == 'success'
+      || needs.oracles.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.oracles_run != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The accepted runs' artifacts.
+      actions: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # The whole history: the ledger is compared with the last tag's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Without a `run-id` the action reads this run's artifacts.
+      - name: the counts of this run
+        if: needs.budgets.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: budgets-instructions-${{ github.sha }}
+          path: counts
+      - name: the counts of the accepted run
+        if: needs.budgets.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: budgets-instructions-${{ github.sha }}
+          path: counts
+          run-id: ${{ needs.accepted.outputs.budgets_run }}
+          github-token: ${{ github.token }}
+      - name: the oracles' measurements of this run
+        if: needs.oracles.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oracle-ledger-measured
+          path: ledger
+      - name: the oracles' measurements of the accepted run
+        if: needs.oracles.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oracle-ledger-measured
+          path: ledger
+          run-id: ${{ needs.accepted.outputs.oracles_run }}
+          github-token: ${{ github.token }}
+      - name: every count within its budget, and its drift signed off
+        run: python3 scripts/budgets.py check counts/first.json counts/second.json --release-check "$VERSION"
+      - name: every case within the ledger
+        run: python3 scripts/oracles.py check ledger/measured.json --expect-shards 12
+      - name: the ledger's drift signed off
+        run: python3 scripts/oracles.py release-check "$VERSION"
 
   # A source distribution, so a platform with no wheel above can still build
   # from source (it needs a Rust toolchain, which is exactly why the wheel
@@ -624,24 +686,35 @@ jobs:
   baseline:
     name: the budgets baseline
     needs: [version, accepted, ci, budgets]
-    # Named in full: under an accepted run `ci` is skipped, and a skipped
-    # `needs` would skip this job.
+    # Named in full, as `sign-off`'s.
     if: >-
-      ${{ !cancelled() && needs.version.result == 'success' && needs.budgets.result == 'success'
+      ${{ !cancelled() && needs.version.result == 'success'
+      && (needs.budgets.result == 'success'
+      || needs.budgets.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.budgets_run != '')
       && (needs.ci.result == 'success'
       || needs.ci.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.ci_run != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      # The accepted run's artifacts.
+      # The accepted runs' artifacts.
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: the counts of this run
+        if: needs.budgets.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: budgets-instructions-${{ github.sha }}
           path: artifacts/budgets-instructions-${{ github.sha }}
+      - name: the counts of the accepted run
+        if: needs.budgets.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: budgets-instructions-${{ github.sha }}
+          path: artifacts/budgets-instructions-${{ github.sha }}
+          run-id: ${{ needs.accepted.outputs.budgets_run }}
+          github-token: ${{ github.token }}
       - name: the memory of this run's CI
         if: needs.ci.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -675,7 +748,7 @@ jobs:
           if-no-files-found: error
 
   # Every job before the upload, in one answer. It runs whatever became of
-  # them and fails unless each succeeded; `ci` and `suites` alone may be
+  # them and fails unless each succeeded; the four calls alone may be
   # skipped, each only where `accepted` succeeded and names the run in its
   # place (scripts/accepted_run.py, `ready`). `publish` cannot leave this to
   # GitHub's own rule: a job skips when any job before it was skipped, so an
@@ -690,6 +763,7 @@ jobs:
       - suites
       - budgets
       - oracles
+      - sign-off
       - baseline
       - sdist
       - build

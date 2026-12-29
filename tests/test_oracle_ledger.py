@@ -1005,7 +1005,11 @@ def test_the_oracle_workflow_records_every_shard_and_checks_the_ledger():
     assert grid["env"][oracles.OUT_VARIABLE]
     n = len(grid["strategy"]["matrix"]["shard"])
     uploads = [s for s in grid["steps"] if "upload-artifact" in str(s.get("uses", ""))]
-    assert len(uploads) == 1 and uploads[0]["if"] == "always()"
+    # The records whatever became of the shard, and what it was built from,
+    # which a release reads, only where its tests passed.
+    records, account = uploads
+    assert records["if"] == "always()" and records["with"]["path"] == "records"
+    assert "if" not in account and account["with"]["path"] == "built-by.json"
     job = wf["jobs"]["ledger"]
     assert job["needs"] == "grid" and "always()" in job["if"]
     assert job["steps"][0]["with"]["fetch-depth"] == 0, "the raise rule reads the whole history"

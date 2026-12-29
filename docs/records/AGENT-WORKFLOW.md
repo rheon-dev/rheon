@@ -151,8 +151,8 @@ Every brief carries these, each from a cost the coordinator paid on 2026-12-14/1
   light** (a doc, a script, a timing by instruction counts). Three builders took it to
   45-50 and a terminal-progress test failed under it. While others build, measure by
   instruction counts, not wall time.
-- **macOS CI legs run only on a manual CI dispatch, the weekly schedule and a release.**
-  A push's CI has none; waiting on one for a macOS read cost about an hour.
+- **macOS CI legs run only on a manual CI dispatch, the weekly schedule, a release and the
+  push of a version with no tag yet.** Any other push's CI has none; waiting on one for a macOS read cost about an hour.
 - **The smallest change that does the task, and a complete report** (2026-12-22, for the
   5.6 models). Suggest any other change instead of making it. The report lists every
   change made, and everything that failed, was assumed, or was not read or tested; it

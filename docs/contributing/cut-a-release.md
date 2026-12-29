@@ -115,7 +115,7 @@ Nothing leaves your checkout before step 12.
    `Budgets` run of the last push reports each count's drift since the
    last release, read from that release's measurements. Add a
    `[[signoff]]` to `budgets.toml` for each case that moved more than 10%
-   either way, or the release's `budgets` job fails ([Budgets that only
+   either way, or the release's `sign-off` job fails ([Budgets that only
    tighten](../TESTING.md#budgets-that-only-tighten)). Each gives the
    case's `key` as the report names it, this release's `version` and a
    `reason`.
@@ -171,19 +171,27 @@ Nothing leaves your checkout before step 12.
     7. Remove the copy with `git worktree remove <dir>`.
 11. **Run the full suite,** with `bash scripts/gate.sh --extended`,
     unpiped, until its last line says `gate: PASS` with the extended tier.
-12. **Commit on `main` itself and push,** not on a branch, and wait for CI
-    on the pushed sha to pass. Then run the release's longest tests ahead
-    of it, on the same sha:
-    1. Dispatch both, with `gh workflow run ci.yml --ref main` and
-       `gh workflow run suites.yml --ref main`. The first is CI with its
-       macOS jobs, which a push's run leaves out. The second is the suite on
-       the other versions of Polars and NumPy.
-    2. Wait until every job of both is green.
-
-    A release takes the two runs in place of its own when they still hold
-    for it ([A run that already
-    passed](../RELEASE-READINESS.md#a-run-that-already-passed)). Without
-    them it runs the same tests itself, and only takes longer.
+12. **Commit on `main` itself and push,** not on a branch, and wait for the
+    push's runs. The version has no tag yet, so the push runs all the
+    release needs: CI with its macOS jobs, the suites on the other versions
+    of Polars and NumPy, the budgets and the oracles.
+    1. Before the push, cancel each run of `mutants.yml` and `benchmark.yml`
+       still going from an earlier one, with `gh run cancel <run-id>`. The
+       two start nothing on this push, but an earlier pass holds up to
+       fourteen of the machines for hours.
+    2. Wait until every job of `CI`, `Suites on other versions`, `Budgets`
+       and `Oracles` is green on the pushed sha. A release takes the four runs in place of
+       its own ([A run that already
+       passed](../RELEASE-READINESS.md#a-run-that-already-passed)). A run
+       that is missing or refused is run again inside the release, which
+       only takes longer.
+    3. Start the mutation pass this push did not, with
+       `gh workflow run mutants.yml --ref main -f continue=true`, and read
+       its report. The release does not check for it. Kill each survivor
+       with a test, or list it with its reason, before going on. A fix is a
+       new commit, which goes through this step again.
+    4. Start the benchmark, with `gh workflow run benchmark.yml --ref main`.
+       It reports, and holds nothing back.
 13. **Dispatch the release,** with
     `gh workflow run release.yml --ref main -f publish=true`. The summary of
     its job `a run that passed on this commit` names each run it accepted,
