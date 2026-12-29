@@ -52,14 +52,26 @@ functions or window operators, outside the `Moves:` grammar.
     250 against 0.23. The bound now takes the larger of the two shares, and at
     most an ordinary row's.
 
-  Rows of the mean weight or more give the same bits, and so do lighter ones
-  on a stream with no gap whose targets are never null, where the first test
-  did not fail. A saved state loads as it is and goes on under the new rules.
-  Two cases stay as they were, after a gap of some 4 half-lives or more. With
-  `fields`, a light row right after it can throw the fit away at an ordinary
-  value too. And within some 15 rows of it, so can a far value on a target's
-  first row back, whatever its weight. A `gap_cap` of 3 half-lives kept both
-  away on every stream tried.
+  By these two rules rows of the mean weight or more keep their bits, and so
+  do lighter ones on a stream with no gap whose targets are never null, where
+  the first test did not fail. Where a target is sometimes null, a row lighter
+  than the mean is held to a tighter bound, as its step is a larger share of
+  that target's memory, and more rows are passed over: 47.5 of 3,000 against
+  39.4 with log-normal features and weights, a `half_life` of 30 and a target
+  on half the rows. Over 432 such streams the error against the truth was
+  0.3% lower in the mean. A saved state loads as it is and goes on under the
+  new rules.
+
+  One case stays as it was. After a gap of some 4 half-lives or more, too few
+  rows bear on a feature's spread for a bound from the 2nd row to about the
+  15th. A far value there is learned as any other, at the share its step has:
+  whole on a target's first row back. A light one whose value outweighs the
+  rows before it still starts the target again there. At a `half_life` of 5 to
+  7 rows the first row after the gap is such a row too. A `gap_cap` of 3
+  half-lives kept all of it away on every stream tried.
+
+  The diagnostics read from the residuals move with them, as in the next entry,
+  and so can `summary()`'s `n_passed_over`.
   Moves: `fm.pred_*`, `fm.resid_*`, `fm.log_loss_*`, `fm.coef*`.
 
 - **`fm`: a target keeps its spread over an absence.** The spread's history is

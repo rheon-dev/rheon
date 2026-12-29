@@ -146,7 +146,7 @@ impl Scaler {
     }
 
     /// One row's weight of the stream; 1 before any.
-    fn one(&self) -> f64 {
+    pub(super) fn one(&self) -> f64 {
         if self.rows > 0.0 {
             self.weight / self.rows
         } else {

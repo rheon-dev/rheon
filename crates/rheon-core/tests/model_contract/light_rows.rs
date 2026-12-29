@@ -6,9 +6,10 @@
 // decayed sum of squares, where an ordinary row adds about 1. One row of
 // weight 1e-6, 1e-12 or 1e-100 is far out here at `w d² = 1/100`, and at most
 // 1e6 spreads: a hundredth of an ordinary row's worth, so the fit after it is
-// the fit of the stream without it. A model that reads the row's value at a
-// whole row's weight anywhere, in a test that starts its fit again as in a
-// sum, fails here.
+// the one the same row leaves at the same weight and an ordinary value. What
+// the row's place alone does is held apart, against its weight 0. A model that
+// reads the row's value at a whole row's weight anywhere, in a test that
+// starts its fit again as in a sum, fails here.
 
 /// The rows of a light-row stream, and where its light row stands: past 25
 /// half-lives, so that every start is over, with 5 half-lives after it.
@@ -326,17 +327,21 @@ const LIGHT_MOVES: f64 = 0.01;
 /// each that far from the stream without it, and at most twice that apart.
 const LIGHT_LOSS: f64 = 2.0;
 
-/// The kinds that read a row whole whatever it weighs, each by its own
-/// definition, which says what the weight is for. A kind listed here that no
-/// longer moves fails the test, so the list stays the ones that do.
+/// The kinds that read a row whole whatever it weighs: most by their own
+/// definition, which says what the weight is for, and five by a fault or an
+/// open choice that a planned task takes up, as each says. A kind listed here
+/// that no longer moves fails the test, so the list stays the ones that do.
 const READS_ANY_WEIGHT: &[(&str, &str)] = &[
     ("garch", "the variance recursion is one step an observation; the weight scales its evidence"),
     ("dcc", "as garch, the correlation's recursion; the weight scales its evidence"),
-    ("dynamic_factor", "the filter steps once a learned row; the weight is in the statistics"),
+    ("dynamic_factor", "a fault, a task planned: the filter updates at full precision whatever \
+      the row weighs; the weight is in the statistics alone"),
     ("sarima", "the filter conditions on an observed value whatever it weighs"),
-    ("ar", "the row's value is a regressor of the rows after it, at their weights"),
+    ("ar", "an open choice, a task planned: the row's value is a regressor of the rows after \
+      it, at their weights"),
     ("vector_ar", "as ar"),
-    ("realized", "a product of neighboring returns takes the later one's weight"),
+    ("realized", "a fault, a task planned: a product of neighboring returns takes the later \
+      one's weight, not the least"),
     ("power_variation", "as realized"),
     ("rcov", "every accepted return counts 1"),
     ("hawkes", "an event is a fact of the process: any weight above 0 learns it"),
@@ -352,8 +357,12 @@ const COUNTS_ANY_ROW: &[(&str, &str)] = &[(
 )];
 
 /// The kinds that a run of light rows moves, faults not yet mended, each with
-/// what 200 of them do to its mean loss over the 99 rows after. The first two
-/// are PLAN 1150's; the cause in the others is not traced.
+/// what 200 of them do to its mean loss over the 99 rows after. `amrules`,
+/// `hat_regressor` and both `online_bagging_*` feed their drift detectors each
+/// error at a weight of 1, so the run reads as a drift and a rule, subtree or
+/// member that has seen those rows alone takes over. A new leaf of
+/// `amf_regressor` takes the light row's target as its mean. A task is planned
+/// for each cause.
 const FORGETS_BY_LIGHT_ROWS: &[(&str, &str)] = &[
     ("amrules", "drops what it learned: 1.3 times the loss"),
     ("hat_regressor", "drops what it learned: predicts the wild targets"),

@@ -259,12 +259,13 @@
 //! and a row of weight 1e-12, which teaches nothing, started the target
 //! again. So a sum past the bound is read once more with the row at the share
 //! `ν` its step takes of target `j`'s memory, the `ν` above with that one
-//! target in it, and the target starts again where both are past. For a row
-//! of weight `u` and over the two are one, and so they are for a value past
-//! its feature's bound at that share, `ν (x_i − m_i)² > s_i²`. A row the bound
-//! holds never comes here. But a few rows after a gap a scale is in use that
-//! too few rows bear on for a bound, and there a target back after an absence
-//! takes a step of such a value that is not small, however light the row.
+//! target in it, and the target starts again where both are past. A row of
+//! weight `u` and over is not read twice: the two are one, as they are for a
+//! value past its feature's bound at that share, `ν (x_i − m_i)² > s_i²`. A
+//! row the bound holds never comes here. But a few rows after a gap a scale is
+//! in use that too few rows bear on for a bound, and there a target back after
+//! an absence takes a step of such a value that is not small, however light
+//! the row.
 //!
 //! The spread has to be known to say so (the test above, by Kish's count of
 //! the rows in the moments), and to be more than rounding: `s_y >= √ε |m_y|`.
@@ -1147,12 +1148,15 @@ impl Fm {
         if latents {
             // The latents' lengths are judged, not the row's: in `T` a light
             // row is at one row's weight, as the step divides by it, and a
-            // far one would be nearly all of it. Either reading is enough.
+            // far one would be nearly all of it. Either reading is enough. At
+            // one row's weight and over they are one number summed in two
+            // orders, and `T` alone decides.
             resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.digits)
-                || resolves(
-                    g.pair * self.scaler.span(lam, weight, held, row, &pairs.n),
-                    g.digits,
-                );
+                || weight < self.scaler.one()
+                    && resolves(
+                        g.pair * self.scaler.span(lam, weight, held, row, &pairs.n),
+                        g.digits,
+                    );
             let mut steep = |bound, partners: &mut Vec<f64>| {
                 crate::shrink::dispatch_simd(kernels::Steep {
                     shape,
