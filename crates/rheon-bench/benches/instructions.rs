@@ -95,6 +95,8 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::kmeans(args = ("kmeans"), setup = model_setup)]
 #[bench::micro(args = ("micro"), setup = model_setup)]
 #[bench::kalman(args = ("kalman"), setup = model_setup)]
+#[bench::kalman_unequal_k8(args = ("kalman_unequal_k8"), setup = model_setup)]
+#[bench::kalman_unequal_sqrt_k8(args = ("kalman_unequal_sqrt_k8"), setup = model_setup)]
 #[bench::kalman_smooth_k5(args = ("kalman_smooth_k5"), setup = model_setup)]
 #[bench::kalman_smooth_k20(args = ("kalman_smooth_k20"), setup = model_setup)]
 #[bench::kalman_ekf_k5(args = ("kalman_ekf_k5"), setup = model_setup)]

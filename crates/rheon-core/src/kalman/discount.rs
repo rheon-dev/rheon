@@ -10,9 +10,18 @@
 //! P_FF = Q Λ Qᵀ,   λ_m' = λ_m  if λ_m ≥ cap,  else min(λ_m · f_m², cap)
 //! ```
 //!
-//! with `f_m = 2^(d / (2 h))` for uniform `h` (or directional Rayleigh rate
-//! `2^(d · Σ_p Q_{pm}² / (2 h_p))` when per-slot finite half-lives differ).
-//! Pinned slots (`h_i = inf`) keep their transition factors `phi_i` via the
+//! with `f_m = 2^(d / (2 h))` for uniform `h`. Where the finite half-lives
+//! differ, each slot first forgets by its own `f_i = 2^(d / (2 h_i))` and the
+//! directions are those of the result:
+//!
+//! ```text
+//! F P_FF F = Q Λ Qᵀ,   λ_m' = λ_m  if λ_m ≤ cap,  else min(λ_m, max(cap, q_mᵀ P_FF q_m))
+//! ```
+//!
+//! found by plane rotations that never multiply the factors out
+//! (`kalman/discount/graded.rs`): after a long gap they are too far apart for
+//! an eigensolver, whose error on every eigenvalue is the largest one's
+//! rounding. Pinned slots (`h_i = inf`) keep their transition factors `phi_i` via the
 //! block congruence `T = block_diag(diag(phi_I), Q diag(s_m) Qᵀ)`, which is
 //! positive semi-definite, exact over split gaps, and returns `P_FF` to
 //! `cap · I` with zero stale correlations after long silences.
@@ -21,7 +30,8 @@
 //! no eigenvalue can pass `cap`, discounting reduces to uniform/diagonal
 //! scaling with zero eigendecomposition cost. In `SquareRoot` form
 //! (`FACTOR = true`), the binding branch acts directly on the factor
-//! `C_cur = Mᵀ C` via thin SVD (`Par::Seq`) and Givens re-triangularization
+//! `C_cur = Mᵀ C`, via thin SVD (`Par::Seq`) under one half-life and the same
+//! rotations under several, and Givens re-triangularization
 //! (`forms::factor_add`), never squaring `p0`. Discounting factors use
 //! `libm::exp2` because covariance scaling accumulates recursively across rows
 //! in `P <- S P Sᵀ`.
@@ -32,6 +42,9 @@ use faer::linalg::{evd, svd};
 use faer::{Mat, Par};
 
 use super::{Kalman, forms, nonlinear};
+use graded::Graded;
+
+mod graded;
 
 thread_local! {
     /// Reusable scratch for binding eigen/SVD discount steps so repeated
@@ -65,6 +78,7 @@ struct DiscWork {
     col_buf: Vec<f64>,
     svd_a: Mat<f64>,
     svd_u: Mat<f64>,
+    graded: Graded,
     mem: Option<(MemBuffer, StackReq)>,
 }
 
@@ -95,6 +109,7 @@ impl Default for DiscWork {
             col_buf: Vec::new(),
             svd_a: Mat::new(),
             svd_u: Mat::new(),
+            graded: Graded::default(),
             mem: None,
         }
     }
@@ -187,9 +202,211 @@ fn cap_singular_value(sig: f64, cap_sqrt: f64, f_m: f64) -> (f64, f64) {
     }
 }
 
+/// What a step comes to on slots of different half-lives
+/// ([`DiscWork::by_slot_rates`]).
+enum SlotRates {
+    /// The covariance is not one, or its rows did not settle: the slot-by-slot
+    /// rule.
+    Refused,
+    /// No direction reaches the cap: each slot by its own factor.
+    Uncapped,
+    /// The step is in `p_cur_new`, or on the factor in `c_cur_new`.
+    Capped,
+}
+
+impl DiscWork {
+    /// The step on slots of different half-lives, in current coordinates, from
+    /// `p_cur` or on the factor `c_cur`: the eigenvalues of `F P_FF F` past the
+    /// cap are cut to it, or to `qᵀ P_FF q` where the direction held more than
+    /// the cap already. `kalman/discount/graded.rs` finds them from
+    /// `P_FF = C_F C_Fᵀ` and leaves the turned rows `B̂` of `F C_F`, so with
+    /// the new variances `λ'`
+    ///
+    /// ```text
+    /// N_F = Q diag(sqrt(λ')) B̂     P_FF <- N_F N_Fᵀ = Q diag(λ') Qᵀ
+    /// P_IF <- diag(phi_I) C_I N_Fᵀ     P_II <- diag(phi_I) P_II diag(phi_I)
+    /// ```
+    ///
+    /// in which no slot's factor `f_i` appears.
+    fn by_slot_rates<const FACTOR: bool>(
+        &mut self,
+        cap: f64,
+        d_clock: f64,
+        legacy_revert_rate: f64,
+        phi: &[f64],
+    ) -> SlotRates {
+        let (r, r_f) = (self.active.len(), self.finite_pos.len());
+        let cap = if FACTOR { cap.sqrt() } else { cap };
+        // The factors as numbers serve only where no product of two leaves
+        // the doubles.
+        let in_range = self
+            .f_vec
+            .iter()
+            .all(|&f| if FACTOR { f } else { f * f }.is_finite());
+        if in_range && self.slot_rate_bound::<FACTOR>() <= cap * (1.0 - 2e-12) {
+            return SlotRates::Uncapped;
+        }
+        if !FACTOR
+            && !graded::factor_rows(
+                &self.p_cur,
+                r,
+                &self.finite_pos,
+                &self.pinned_pos,
+                &mut self.c_cur,
+            )
+        {
+            return SlotRates::Refused;
+        }
+        // `C`'s rows: every active slot's in order on the factor, the finite
+        // slots' first from `factor_rows`.
+        let width = if FACTOR { self.c_cur.len() / r } else { r_f };
+        let at = |i: usize, pos: usize| {
+            let row = if FACTOR { pos } else { i };
+            row * width..(row + 1) * width
+        };
+        self.graded.begin(width);
+        for (i, (&pos, &h)) in self.finite_pos.iter().zip(&self.h_vec).enumerate() {
+            let e = d_clock * (1.0 / (2.0 * h) + legacy_revert_rate);
+            self.graded.push(&self.c_cur[at(i, pos)], e);
+        }
+        if !self.graded.orthogonalize(graded::MOST_SWEEPS) {
+            return SlotRates::Refused;
+        }
+        self.lam_new.clear();
+        for m in 0..r_f {
+            self.lam_new.push(if FACTOR {
+                self.graded.deviation(m)
+            } else {
+                self.graded.variance(m)
+            });
+        }
+        if in_range && self.lam_new.iter().all(|&l| l <= cap * (1.0 - 1e-12)) {
+            return SlotRates::Uncapped;
+        }
+        for (m, lam) in self.lam_new.iter_mut().enumerate() {
+            if *lam <= cap {
+                continue;
+            }
+            self.u_row.clear();
+            self.u_row.resize(width, 0.0);
+            for (i, (&pos, q)) in self
+                .finite_pos
+                .iter()
+                .zip(self.graded.vector(m))
+                .enumerate()
+            {
+                for (u, x) in self.u_row.iter_mut().zip(&self.c_cur[at(i, pos)]) {
+                    *u += q * x;
+                }
+            }
+            let held = frob_norm(&self.u_row);
+            *lam = lam.min(cap.max(if FACTOR { held } else { held * held }));
+        }
+        let all_at_cap = self.lam_new.iter().all(|&l| l == cap);
+        if self.pinned_pos.is_empty() {
+            let out = if FACTOR {
+                &mut self.c_cur_new
+            } else {
+                &mut self.p_cur_new
+            };
+            out.clear();
+            out.resize(r * r, 0.0);
+            if all_at_cap {
+                for i in 0..r {
+                    out[i * r + i] = cap;
+                }
+            } else if FACTOR {
+                for (m, &to) in self.lam_new.iter().enumerate() {
+                    for (i, q) in self.graded.vector(m).iter().enumerate() {
+                        out[i * r + m] = q * to;
+                    }
+                }
+            } else {
+                self.graded.product(&self.lam_new, out);
+            }
+            return SlotRates::Capped;
+        }
+        if FACTOR {
+            self.graded.resized(&self.lam_new, &mut self.sf);
+            self.c_cur_new.clear();
+            self.c_cur_new.resize(r * width, 0.0);
+            for (i, &pos) in self.finite_pos.iter().enumerate() {
+                self.c_cur_new[pos * width..(pos + 1) * width]
+                    .copy_from_slice(&self.sf[i * width..(i + 1) * width]);
+            }
+            for &pos in &self.pinned_pos {
+                let ph = phi[self.active[pos]];
+                for col in pos * width..(pos + 1) * width {
+                    self.c_cur_new[col] = ph * self.c_cur[col];
+                }
+            }
+            return SlotRates::Capped;
+        }
+        self.p_ff_new.clear();
+        self.p_ff_new.resize(r_f * r_f, 0.0);
+        if all_at_cap {
+            for i in 0..r_f {
+                self.p_ff_new[i * r_f + i] = cap;
+            }
+        } else {
+            self.graded.product(&self.lam_new, &mut self.p_ff_new);
+        }
+        for lam in &mut self.lam_new {
+            *lam = lam.sqrt();
+        }
+        self.graded.resized(&self.lam_new, &mut self.sf);
+        self.p_cur_new.clear();
+        self.p_cur_new.resize(r * r, 0.0);
+        for (i, &pi) in self.finite_pos.iter().enumerate() {
+            for (j, &pj) in self.finite_pos.iter().enumerate() {
+                self.p_cur_new[pi * r + pj] = self.p_ff_new[i * r_f + j];
+            }
+        }
+        for (i, &pi) in self.pinned_pos.iter().enumerate() {
+            let ph = phi[self.active[pi]];
+            for &pj in &self.pinned_pos[i..] {
+                let val = (ph * phi[self.active[pj]]) * self.p_cur[pi * r + pj];
+                self.p_cur_new[pi * r + pj] = val;
+                self.p_cur_new[pj * r + pi] = val;
+            }
+            let row = &self.c_cur[(r_f + i) * r_f..(r_f + i + 1) * r_f];
+            for (j, &pj) in self.finite_pos.iter().enumerate() {
+                let val = ph * graded::dot(row, &self.sf[j * r_f..(j + 1) * r_f]);
+                self.p_cur_new[pi * r + pj] = val;
+                self.p_cur_new[pj * r + pi] = val;
+            }
+        }
+        SlotRates::Capped
+    }
+
+    /// A bound on the largest eigenvalue of `F P_FF F`, its largest row sum;
+    /// on the factor, on its root, the Frobenius norm of `F C_F`.
+    fn slot_rate_bound<const FACTOR: bool>(&mut self) -> f64 {
+        let r = self.active.len();
+        if FACTOR {
+            let k = self.c_cur.len() / r;
+            self.col_buf.clear();
+            for (&pos, &f) in self.finite_pos.iter().zip(&self.f_vec) {
+                let row = &self.c_cur[pos * k..(pos + 1) * k];
+                self.col_buf.extend(row.iter().map(|c| f * c));
+            }
+            return frob_norm(&self.col_buf);
+        }
+        let mut most = 0.0f64;
+        for (&pi, &fi) in self.finite_pos.iter().zip(&self.f_vec) {
+            let mut sum = 0.0;
+            for (&pj, &fj) in self.finite_pos.iter().zip(&self.f_vec) {
+                sum += fi * fj * self.p_cur[pi * r + pj].abs();
+            }
+            most = most.max(sum);
+        }
+        most
+    }
+}
+
 impl Kalman {
     /// Fallback per-slot diagonal cap (used only if an input covariance holds
-    /// non-finite entries or EVD/SVD fails to converge).
+    /// non-finite entries or is not one, or a decomposition does not converge).
     #[allow(clippy::too_many_arguments)]
     fn apply_discount_per_slot_fallback<const FACTOR: bool>(
         &self,
@@ -373,6 +590,117 @@ impl Kalman {
         false
     }
 
+    /// `p <- M⁻ᵀ P_cur_new M⁻¹`: the covariance of the active slots, as the
+    /// step left it in current coordinates, back in the anchor's.
+    fn cov_from_current(
+        &self,
+        w: &mut DiscWork,
+        p: &mut [f64],
+        a: &[f64],
+        c: &[f64],
+        coupled: bool,
+    ) {
+        let k = self.cfg.k_total();
+        let r = w.active.len();
+        if !self.cfg.standardize {
+            w.p_act.copy_from_slice(&w.p_cur_new);
+        } else if !coupled {
+            // Mirror upper triangle so `P` stays bit-symmetric: any 1-ulp
+            // skew-symmetric residual would otherwise grow as 2^(T/h)
+            // under repeated multiplicative discounting + symmetric updates.
+            for (p_i, &si) in w.active.iter().enumerate() {
+                let inv_ai = 1.0 / a[si];
+                for (q_i, &sj) in w.active.iter().enumerate().skip(p_i) {
+                    let val = w.p_cur_new[p_i * r + q_i] * inv_ai / a[sj];
+                    w.p_act[p_i * r + q_i] = val;
+                    w.p_act[q_i * r + p_i] = val;
+                }
+            }
+        } else {
+            w.alpha.clear();
+            w.inv_a.clear();
+            w.alpha.push(0.0);
+            w.inv_a.push(1.0);
+            for &slot in &w.active[1..] {
+                let ia = 1.0 / a[slot];
+                w.inv_a.push(ia);
+                w.alpha.push(c[slot] * ia);
+            }
+            w.w_mat.clear();
+            w.w_mat.resize(r * r, 0.0);
+            for q_i in 0..r {
+                let mut w0q = w.p_cur_new[q_i];
+                for l in 1..r {
+                    let v_lq = w.p_cur_new[l * r + q_i];
+                    w.w_mat[l * r + q_i] = v_lq * w.inv_a[l];
+                    w0q -= w.alpha[l] * v_lq;
+                }
+                w.w_mat[q_i] = w0q;
+            }
+            for p_i in 0..r {
+                let mut ap0 = w.w_mat[p_i * r];
+                for l in 1..r {
+                    let w_pl = w.w_mat[p_i * r + l];
+                    w.p_act[p_i * r + l] = w_pl * w.inv_a[l];
+                    ap0 -= w.alpha[l] * w_pl;
+                }
+                w.p_act[p_i * r] = ap0;
+            }
+            for p_i in 0..r {
+                for q_i in (p_i + 1)..r {
+                    let avg = 0.5 * (w.p_act[p_i * r + q_i] + w.p_act[q_i * r + p_i]);
+                    w.p_act[p_i * r + q_i] = avg;
+                    w.p_act[q_i * r + p_i] = avg;
+                }
+            }
+        }
+        for (p_i, &si) in w.active.iter().enumerate() {
+            for (q_i, &sj) in w.active.iter().enumerate() {
+                p[si * k + sj] = w.p_act[p_i * r + q_i];
+            }
+        }
+    }
+
+    /// `p`, the factor `L` of `X Xᵀ`, `X = M⁻ᵀ C_cur_new`: the factor of the
+    /// active slots, as the step left it in current coordinates, back in the
+    /// anchor's, a column of `X` at a time by Givens rotations.
+    fn factor_from_current(
+        &self,
+        w: &mut DiscWork,
+        p: &mut [f64],
+        a: &[f64],
+        c: &[f64],
+        coupled: bool,
+    ) {
+        let k = self.cfg.k_total();
+        let r = w.active.len();
+        let n_cols = w.c_cur_new.len() / r;
+        p.fill(0.0);
+        w.col_buf.resize(k, 0.0);
+        for col in 0..n_cols {
+            w.col_buf.fill(0.0);
+            if !self.cfg.standardize {
+                for (pos, &slot) in w.active.iter().enumerate() {
+                    w.col_buf[slot] = w.c_cur_new[pos * n_cols + col];
+                }
+            } else if !coupled {
+                for (pos, &slot) in w.active.iter().enumerate() {
+                    w.col_buf[slot] = w.c_cur_new[pos * n_cols + col] / a[slot];
+                }
+            } else {
+                let mut x0 = w.c_cur_new[col];
+                for pos in 1..r {
+                    let slot = w.active[pos];
+                    let v_p = w.c_cur_new[pos * n_cols + col] / a[slot];
+                    w.col_buf[slot] = v_p;
+                    x0 -= c[slot] * v_p;
+                }
+                w.col_buf[0] = x0;
+            }
+            forms::factor_add(p, &mut w.col_buf);
+        }
+    }
+
     /// Eigen-direction capped discount step on `p` (dense when `FACTOR = false`,
     /// square-root factor `L = Cᵀ` when `FACTOR = true`). Returns `true` if the
     /// applied transition was uniform (`Noop` or scalar `Uniform`).
@@ -507,77 +835,13 @@ impl Kalman {
                     fallback = true;
                     return false;
                 }
-                // Extract C_cur_F (r_f x k) into svd_a and check Frobenius norm.
-                // Extract C_cur_F (uniform h) or F C_cur_F (distinct per-slot h)
-                // into svd_a and check Frobenius norm.
-                if w.svd_a.nrows() != r_f || w.svd_a.ncols() != k {
-                    w.svd_a = Mat::zeros(r_f, k);
-                }
-                if w.svd_u.nrows() != r_f || w.svd_u.ncols() != r_f {
-                    w.svd_u = Mat::zeros(r_f, r_f);
-                }
-                let all_f_exact = if uniform_f.is_some() {
-                    w.col_buf.clear();
-                    for (fp, &pos) in w.finite_pos.iter().enumerate() {
-                        let row_slice = &w.c_cur[pos * k..(pos + 1) * k];
-                        w.col_buf.extend_from_slice(row_slice);
-                        for (col, &val) in row_slice.iter().enumerate() {
-                            w.svd_a[(fp, col)] = val;
+                let Some(f) = uniform_f else {
+                    return match w.by_slot_rates::<true>(cap, d_clock, legacy_revert_rate, phi) {
+                        SlotRates::Refused => {
+                            fallback = true;
+                            false
                         }
-                    }
-                    let frob = frob_norm(&w.col_buf);
-                    let f_max = w.f_vec.iter().copied().fold(0.0f64, f64::max);
-                    if f_max.is_finite() && frob * f_max <= cap_sqrt * (1.0 - 2e-12) {
-                        return self.apply_uncapped_active::<true>(
-                            p,
-                            &w.active,
-                            &w.finite_pos,
-                            &w.pinned_pos,
-                            &w.f_vec,
-                            uniform_f,
-                            open,
-                            c,
-                            phi,
-                            diag,
-                            scale,
-                            g,
-                            v,
-                        );
-                    }
-                    f_max.is_finite()
-                } else {
-                    let mut row_max = 0.0f64;
-                    for &pos in &w.finite_pos {
-                        for &val in &w.c_cur[pos * k..(pos + 1) * k] {
-                            row_max = row_max.max(val.abs());
-                        }
-                    }
-                    let f_lim = if row_max > 0.0 {
-                        (1e280 / row_max).min(1e140)
-                    } else {
-                        1e140
-                    };
-                    // Reuse `h_vec` to hold overflow-safe per-slot `f_safe`.
-                    let mut exact = true;
-                    w.h_vec.clear();
-                    for &f in &w.f_vec {
-                        let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
-                        exact &= f.is_finite() && f == fs;
-                        w.h_vec.push(fs);
-                    }
-                    w.col_buf.clear();
-                    for (fp, &pos) in w.finite_pos.iter().enumerate() {
-                        let fs = w.h_vec[fp];
-                        let row_slice = &w.c_cur[pos * k..(pos + 1) * k];
-                        for (col, &val) in row_slice.iter().enumerate() {
-                            let scaled = fs * val;
-                            w.col_buf.push(scaled);
-                            w.svd_a[(fp, col)] = scaled;
-                        }
-                    }
-                    let frob = frob_norm(&w.col_buf);
-                    if exact && frob <= cap_sqrt * (1.0 - 2e-12) {
-                        return self.apply_uncapped_active::<true>(
+                        SlotRates::Uncapped => self.apply_uncapped_active::<true>(
                             p,
                             &w.active,
                             &w.finite_pos,
@@ -591,11 +855,47 @@ impl Kalman {
                             scale,
                             g,
                             v,
-                        );
-                    }
-                    exact
+                        ),
+                        SlotRates::Capped => {
+                            self.factor_from_current(w, p, a, c, has_coupled_intercept);
+                            false
+                        }
+                    };
                 };
-                // Thin SVD of C_cur_F or C_prop = F C_cur_F (r_f x k): U is r_f x r_f.
+                // Extract C_cur_F (r_f x k) into svd_a and check Frobenius norm.
+                if w.svd_a.nrows() != r_f || w.svd_a.ncols() != k {
+                    w.svd_a = Mat::zeros(r_f, k);
+                }
+                if w.svd_u.nrows() != r_f || w.svd_u.ncols() != r_f {
+                    w.svd_u = Mat::zeros(r_f, r_f);
+                }
+                w.col_buf.clear();
+                for (fp, &pos) in w.finite_pos.iter().enumerate() {
+                    let row_slice = &w.c_cur[pos * k..(pos + 1) * k];
+                    w.col_buf.extend_from_slice(row_slice);
+                    for (col, &val) in row_slice.iter().enumerate() {
+                        w.svd_a[(fp, col)] = val;
+                    }
+                }
+                let frob = frob_norm(&w.col_buf);
+                if f.is_finite() && frob * f <= cap_sqrt * (1.0 - 2e-12) {
+                    return self.apply_uncapped_active::<true>(
+                        p,
+                        &w.active,
+                        &w.finite_pos,
+                        &w.pinned_pos,
+                        &w.f_vec,
+                        uniform_f,
+                        open,
+                        c,
+                        phi,
+                        diag,
+                        scale,
+                        g,
+                        v,
+                    );
+                }
+                // Thin SVD of C_cur_F (r_f x k): U is r_f x r_f.
                 w.evals.clear();
                 w.evals.resize(r_f, 0.0);
                 let req = svd::svd_scratch::<f64>(
@@ -629,52 +929,10 @@ impl Kalman {
                     fallback = true;
                     return false;
                 }
-                if let Some(f) = uniform_f {
-                    if f.is_finite()
-                        && w.evals
-                            .iter()
-                            .all(|&sg| sg >= 0.0 && sg * f <= cap_sqrt * (1.0 - 1e-12))
-                    {
-                        return self.apply_uncapped_active::<true>(
-                            p,
-                            &w.active,
-                            &w.finite_pos,
-                            &w.pinned_pos,
-                            &w.f_vec,
-                            uniform_f,
-                            open,
-                            c,
-                            phi,
-                            diag,
-                            scale,
-                            g,
-                            v,
-                        );
-                    }
-                    if w.evals.iter().all(|&sg| sg <= 0.0 || sg >= cap_sqrt) {
-                        if w.pinned_pos.is_empty() {
-                            return true;
-                        }
-                        return self.apply_uncapped_active::<true>(
-                            p,
-                            &w.active,
-                            &w.finite_pos,
-                            &w.pinned_pos,
-                            &[],
-                            Some(1.0),
-                            open,
-                            c,
-                            phi,
-                            diag,
-                            scale,
-                            g,
-                            v,
-                        );
-                    }
-                } else if all_f_exact
+                if f.is_finite()
                     && w.evals
                         .iter()
-                        .all(|&sg| sg >= 0.0 && sg <= cap_sqrt * (1.0 - 1e-12))
+                        .all(|&sg| sg >= 0.0 && sg * f <= cap_sqrt * (1.0 - 1e-12))
                 {
                     return self.apply_uncapped_active::<true>(
                         p,
@@ -682,7 +940,27 @@ impl Kalman {
                         &w.finite_pos,
                         &w.pinned_pos,
                         &w.f_vec,
-                        None,
+                        uniform_f,
+                        open,
+                        c,
+                        phi,
+                        diag,
+                        scale,
+                        g,
+                        v,
+                    );
+                }
+                if w.evals.iter().all(|&sg| sg <= 0.0 || sg >= cap_sqrt) {
+                    if w.pinned_pos.is_empty() {
+                        return true;
+                    }
+                    return self.apply_uncapped_active::<true>(
+                        p,
+                        &w.active,
+                        &w.finite_pos,
+                        &w.pinned_pos,
+                        &[],
+                        Some(1.0),
                         open,
                         c,
                         phi,
@@ -695,29 +973,7 @@ impl Kalman {
                 w.lam_new.clear();
                 w.s_m.clear();
                 for m in 0..r_f {
-                    let (sn, sm) = if let Some(f) = uniform_f {
-                        cap_singular_value(w.evals[m], cap_sqrt, f)
-                    } else {
-                        let sg = w.evals[m];
-                        if sg <= 0.0 || !sg.is_finite() {
-                            (0.0, 0.0)
-                        } else if sg <= cap_sqrt {
-                            (sg, 1.0)
-                        } else {
-                            w.u_row.clear();
-                            w.u_row.resize(k, 0.0);
-                            for (fp, &pos) in w.finite_pos.iter().enumerate() {
-                                let up = w.svd_u[(fp, m)];
-                                let row = &w.c_cur[pos * k..(pos + 1) * k];
-                                for (dst, &val) in w.u_row.iter_mut().zip(row) {
-                                    *dst += up * val;
-                                }
-                            }
-                            let pre = frob_norm(&w.u_row);
-                            let sn = sg.min(cap_sqrt.max(pre));
-                            (sn, sn / sg)
-                        }
-                    };
+                    let (sn, sm) = cap_singular_value(w.evals[m], cap_sqrt, f);
                     w.lam_new.push(sn);
                     w.s_m.push(sm);
                 }
@@ -765,32 +1021,7 @@ impl Kalman {
                         }
                     }
                 }
-                // Map back X = M_active^{-T} C_cur_new column by column and
-                // accumulate into lower-triangular L = C^T via Givens rotations.
-                p.fill(0.0);
-                w.col_buf.resize(k, 0.0);
-                for col in 0..n_cols {
-                    w.col_buf.fill(0.0);
-                    if !self.cfg.standardize {
-                        for (pos, &slot) in w.active.iter().enumerate() {
-                            w.col_buf[slot] = w.c_cur_new[pos * n_cols + col];
-                        }
-                    } else if !has_coupled_intercept {
-                        for (pos, &slot) in w.active.iter().enumerate() {
-                            w.col_buf[slot] = w.c_cur_new[pos * n_cols + col] / a[slot];
-                        }
-                    } else {
-                        let mut x0 = w.c_cur_new[col];
-                        for pos in 1..r {
-                            let slot = w.active[pos];
-                            let v_p = w.c_cur_new[pos * n_cols + col] / a[slot];
-                            w.col_buf[slot] = v_p;
-                            x0 -= c[slot] * v_p;
-                        }
-                        w.col_buf[0] = x0;
-                    }
-                    forms::factor_add(p, &mut w.col_buf);
-                }
+                self.factor_from_current(w, p, a, c, has_coupled_intercept);
                 return false;
             }
 
@@ -863,52 +1094,13 @@ impl Kalman {
                 fallback = true;
                 return false;
             }
-            // O(k²) Gershgorin / infinity-norm upper bound on λ_max(P_FF).
-            if let Some(f) = uniform_f {
-                let f2 = f * f;
-                if f2.is_finite() && f2 > 0.0 {
-                    let mut inf_norm = 0.0f64;
-                    for &fp in &w.finite_pos {
-                        let mut row_sum = 0.0;
-                        for &fq in &w.finite_pos {
-                            row_sum += w.p_cur[fp * r + fq].abs();
-                        }
-                        if row_sum > inf_norm {
-                            inf_norm = row_sum;
-                        }
+            let Some(f) = uniform_f else {
+                return match w.by_slot_rates::<false>(cap, d_clock, legacy_revert_rate, phi) {
+                    SlotRates::Refused => {
+                        fallback = true;
+                        false
                     }
-                    if inf_norm * f2 <= cap * (1.0 - 2e-12) {
-                        return self.apply_uncapped_active::<false>(
-                            p,
-                            &w.active,
-                            &w.finite_pos,
-                            &w.pinned_pos,
-                            &w.f_vec,
-                            uniform_f,
-                            open,
-                            c,
-                            phi,
-                            diag,
-                            scale,
-                            g,
-                            v,
-                        );
-                    }
-                }
-            } else if w.f_vec.iter().all(|&f| f.is_finite() && f > 0.0) {
-                let mut inf_norm = 0.0f64;
-                for (p_i, &fp) in w.finite_pos.iter().enumerate() {
-                    let f_p = w.f_vec[p_i];
-                    let mut row_sum = 0.0;
-                    for (q_i, &fq) in w.finite_pos.iter().enumerate() {
-                        row_sum += f_p * w.f_vec[q_i] * w.p_cur[fp * r + fq].abs();
-                    }
-                    if row_sum > inf_norm {
-                        inf_norm = row_sum;
-                    }
-                }
-                if inf_norm <= cap * (1.0 - 2e-12) {
-                    return self.apply_uncapped_active::<false>(
+                    SlotRates::Uncapped => self.apply_uncapped_active::<false>(
                         p,
                         &w.active,
                         &w.finite_pos,
@@ -922,56 +1114,57 @@ impl Kalman {
                         scale,
                         g,
                         v,
+                    ),
+                    SlotRates::Capped => {
+                        self.cov_from_current(w, p, a, c, has_coupled_intercept);
+                        false
+                    }
+                };
+            };
+            // O(k²) Gershgorin / infinity-norm upper bound on λ_max(P_FF).
+            let f2 = f * f;
+            if f2.is_finite() && f2 > 0.0 {
+                let mut inf_norm = 0.0f64;
+                for &fp in &w.finite_pos {
+                    let mut row_sum = 0.0;
+                    for &fq in &w.finite_pos {
+                        row_sum += w.p_cur[fp * r + fq].abs();
+                    }
+                    if row_sum > inf_norm {
+                        inf_norm = row_sum;
+                    }
+                }
+                if inf_norm * f2 <= cap * (1.0 - 2e-12) {
+                    return self.apply_uncapped_active::<false>(
+                        p,
+                        &w.active,
+                        &w.finite_pos,
+                        &w.pinned_pos,
+                        &w.f_vec,
+                        uniform_f,
+                        open,
+                        c,
+                        phi,
+                        diag,
+                        scale,
+                        g,
+                        v,
                     );
                 }
             }
 
-            // Symmetric eigendecomposition of P_cur_FF (uniform h) or
-            // P_prop = F P_cur_FF F (distinct per-slot h), r_f x r_f, Par::Seq.
+            // Symmetric eigendecomposition of P_cur_FF, r_f x r_f, Par::Seq.
             if w.evd_a.nrows() != r_f || w.evd_a.ncols() != r_f {
                 w.evd_a = Mat::zeros(r_f, r_f);
                 w.evd_u = Mat::zeros(r_f, r_f);
             }
-            let all_f_exact = if uniform_f.is_some() {
-                for (q_i, &fq) in w.finite_pos.iter().enumerate() {
-                    for (p_i, &fp) in w.finite_pos.iter().enumerate().skip(q_i) {
-                        let val = 0.5 * (w.p_cur[fp * r + fq] + w.p_cur[fq * r + fp]);
-                        w.evd_a[(p_i, q_i)] = val;
-                        w.evd_a[(q_i, p_i)] = val;
-                    }
+            for (q_i, &fq) in w.finite_pos.iter().enumerate() {
+                for (p_i, &fp) in w.finite_pos.iter().enumerate().skip(q_i) {
+                    let val = 0.5 * (w.p_cur[fp * r + fq] + w.p_cur[fq * r + fp]);
+                    w.evd_a[(p_i, q_i)] = val;
+                    w.evd_a[(q_i, p_i)] = val;
                 }
-                uniform_f.is_some_and(f64::is_finite)
-            } else {
-                let diag_max = w
-                    .finite_pos
-                    .iter()
-                    .map(|&fp| w.p_cur[fp * r + fp])
-                    .fold(0.0f64, f64::max);
-                let f_lim = if diag_max > 0.0 {
-                    (1e280 / diag_max).sqrt().min(1e70)
-                } else {
-                    1e70
-                };
-                // Reuse `h_vec` to hold overflow-safe per-slot `f_safe`.
-                let mut exact = true;
-                w.h_vec.clear();
-                for &f in &w.f_vec {
-                    let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
-                    exact &= f.is_finite() && f == fs;
-                    w.h_vec.push(fs);
-                }
-                for (q_i, &fq) in w.finite_pos.iter().enumerate() {
-                    let f_q = w.h_vec[q_i];
-                    for (p_i, &fp) in w.finite_pos.iter().enumerate().skip(q_i) {
-                        let val = (w.h_vec[p_i] * f_q)
-                            * 0.5
-                            * (w.p_cur[fp * r + fq] + w.p_cur[fq * r + fp]);
-                        w.evd_a[(p_i, q_i)] = val;
-                        w.evd_a[(q_i, p_i)] = val;
-                    }
-                }
-                exact
-            };
+            }
             w.evals.clear();
             w.evals.resize(r_f, 0.0);
             let req = evd::self_adjoint_evd_scratch::<f64>(
@@ -1007,54 +1200,11 @@ impl Kalman {
                 fallback = true;
                 return false;
             }
-            if let Some(f) = uniform_f {
-                let f2 = f * f;
-                if f2.is_finite()
-                    && f2 > 0.0
-                    && w.evals
-                        .iter()
-                        .all(|&lam| lam >= 0.0 && lam * f2 <= cap * (1.0 - 1e-12))
-                {
-                    return self.apply_uncapped_active::<false>(
-                        p,
-                        &w.active,
-                        &w.finite_pos,
-                        &w.pinned_pos,
-                        &w.f_vec,
-                        uniform_f,
-                        open,
-                        c,
-                        phi,
-                        diag,
-                        scale,
-                        g,
-                        v,
-                    );
-                }
-                if w.evals.iter().all(|&lam| lam <= 0.0 || lam >= cap) {
-                    if w.pinned_pos.is_empty() {
-                        return true;
-                    }
-                    return self.apply_uncapped_active::<false>(
-                        p,
-                        &w.active,
-                        &w.finite_pos,
-                        &w.pinned_pos,
-                        &[],
-                        Some(1.0),
-                        open,
-                        c,
-                        phi,
-                        diag,
-                        scale,
-                        g,
-                        v,
-                    );
-                }
-            } else if all_f_exact
+            if f2.is_finite()
+                && f2 > 0.0
                 && w.evals
                     .iter()
-                    .all(|&lam| lam >= 0.0 && lam <= cap * (1.0 - 1e-12))
+                    .all(|&lam| lam >= 0.0 && lam * f2 <= cap * (1.0 - 1e-12))
             {
                 return self.apply_uncapped_active::<false>(
                     p,
@@ -1062,7 +1212,27 @@ impl Kalman {
                     &w.finite_pos,
                     &w.pinned_pos,
                     &w.f_vec,
-                    None,
+                    uniform_f,
+                    open,
+                    c,
+                    phi,
+                    diag,
+                    scale,
+                    g,
+                    v,
+                );
+            }
+            if w.evals.iter().all(|&lam| lam <= 0.0 || lam >= cap) {
+                if w.pinned_pos.is_empty() {
+                    return true;
+                }
+                return self.apply_uncapped_active::<false>(
+                    p,
+                    &w.active,
+                    &w.finite_pos,
+                    &w.pinned_pos,
+                    &[],
+                    Some(1.0),
                     open,
                     c,
                     phi,
@@ -1075,34 +1245,7 @@ impl Kalman {
             w.lam_new.clear();
             w.s_m.clear();
             for m in 0..r_f {
-                let (ln, sm) = if let Some(f) = uniform_f {
-                    cap_eigenvalue(w.evals[m], cap, f)
-                } else {
-                    let lam = w.evals[m];
-                    if lam <= 0.0 || !lam.is_finite() {
-                        (0.0, 0.0)
-                    } else if lam <= cap {
-                        (lam, 1.0)
-                    } else {
-                        let mut pre = 0.0;
-                        for (p_i, &fp) in w.finite_pos.iter().enumerate() {
-                            let up = w.evd_u[(p_i, m)];
-                            let mut row_dot = 0.0;
-                            for (q_i, &fq) in w.finite_pos.iter().enumerate() {
-                                row_dot += w.p_cur[fp * r + fq] * w.evd_u[(q_i, m)];
-                            }
-                            pre += up * row_dot;
-                        }
-                        let ln = lam.min(cap.max(pre));
-                        let ratio = ln / lam;
-                        let sm = if ratio.is_normal() {
-                            ratio.sqrt()
-                        } else {
-                            ln.sqrt() / lam.sqrt()
-                        };
-                        (ln, sm)
-                    }
-                };
+                let (ln, sm) = cap_eigenvalue(w.evals[m], cap, f);
                 w.lam_new.push(ln);
                 w.s_m.push(sm);
             }
@@ -1160,12 +1303,7 @@ impl Kalman {
                     for (q_i, &fq) in w.finite_pos.iter().enumerate() {
                         let mut acc = 0.0;
                         for (l_i, &fl) in w.finite_pos.iter().enumerate() {
-                            let fl_mult = if uniform_f.is_some() {
-                                1.0
-                            } else {
-                                w.h_vec[l_i]
-                            };
-                            acc += (w.p_cur[ip * r + fl] * fl_mult) * w.sf[l_i * r_f + q_i];
+                            acc += w.p_cur[ip * r + fl] * w.sf[l_i * r_f + q_i];
                         }
                         let val = ph_p * acc;
                         w.p_cur_new[ip * r + fq] = val;
@@ -1174,64 +1312,7 @@ impl Kalman {
                 }
             }
 
-            // Map back to anchor coordinates: P_act_new = M_active^{-T} P_cur_new M_active^{-1}.
-            if !self.cfg.standardize {
-                w.p_act.copy_from_slice(&w.p_cur_new);
-            } else if !has_coupled_intercept {
-                // Mirror upper triangle so `P` stays bit-symmetric: any 1-ulp
-                // skew-symmetric residual would otherwise grow as 2^(T/h)
-                // under repeated multiplicative discounting + symmetric updates.
-                for (p_i, &si) in w.active.iter().enumerate() {
-                    let inv_ai = 1.0 / a[si];
-                    for (q_i, &sj) in w.active.iter().enumerate().skip(p_i) {
-                        let val = w.p_cur_new[p_i * r + q_i] * inv_ai / a[sj];
-                        w.p_act[p_i * r + q_i] = val;
-                        w.p_act[q_i * r + p_i] = val;
-                    }
-                }
-            } else {
-                w.alpha.clear();
-                w.inv_a.clear();
-                w.alpha.push(0.0);
-                w.inv_a.push(1.0);
-                for &slot in &w.active[1..] {
-                    let ia = 1.0 / a[slot];
-                    w.inv_a.push(ia);
-                    w.alpha.push(c[slot] * ia);
-                }
-                w.w_mat.clear();
-                w.w_mat.resize(r * r, 0.0);
-                for q_i in 0..r {
-                    let mut w0q = w.p_cur_new[q_i];
-                    for l in 1..r {
-                        let v_lq = w.p_cur_new[l * r + q_i];
-                        w.w_mat[l * r + q_i] = v_lq * w.inv_a[l];
-                        w0q -= w.alpha[l] * v_lq;
-                    }
-                    w.w_mat[q_i] = w0q;
-                }
-                for p_i in 0..r {
-                    let mut ap0 = w.w_mat[p_i * r];
-                    for l in 1..r {
-                        let w_pl = w.w_mat[p_i * r + l];
-                        w.p_act[p_i * r + l] = w_pl * w.inv_a[l];
-                        ap0 -= w.alpha[l] * w_pl;
-                    }
-                    w.p_act[p_i * r] = ap0;
-                }
-                for p_i in 0..r {
-                    for q_i in (p_i + 1)..r {
-                        let avg = 0.5 * (w.p_act[p_i * r + q_i] + w.p_act[q_i * r + p_i]);
-                        w.p_act[p_i * r + q_i] = avg;
-                        w.p_act[q_i * r + p_i] = avg;
-                    }
-                }
-            }
-            for (p_i, &si) in w.active.iter().enumerate() {
-                for (q_i, &sj) in w.active.iter().enumerate() {
-                    p[si * k + sj] = w.p_act[p_i * r + q_i];
-                }
-            }
+            self.cov_from_current(w, p, a, c, has_coupled_intercept);
             false
         });
         if fallback {

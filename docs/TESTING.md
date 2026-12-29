@@ -160,6 +160,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | Kalman | `kalman_ref`, across every configuration | ~1e-15 |
 | `kalman` | filterpy's `KalmanFilter`, across a zero-weight row (`TestKalmanZeroWeightRow`) and with a mean-reverting transition (`TestAMeanRevertingKalmanIsFilterpy`) | 1e-9 |
 | `kalman` standardized, the default | filterpy's `KalmanFilter` fed the rows standardized in numpy from the documented pre-row moments (`TestAStandardizedKalmanIsFilterpy`), and `coef[t]·x[t+1] = pred[t+1]` asserted directly | 1e-9; 1e-12 |
+| `kalman` whose `coef_half_life`s differ, across a gap | the discount step from its definition in mpmath, in as many digits as the gap needs (`tests/reference_kalman_discount.py`): in Rust as literals (`kalman/discount/eigen_tests/rates.rs`), and end to end over nights and weekends on a minute clock (`tests/test_kalman_unequal_half_lives.py`). No solver in doubles serves: an eigendecomposition's error is the rounding of the largest eigenvalue, which is what failed | 2e-15 of the two standard deviations; 5e-15 end to end |
 | Kalman(q=0, fixed `obs_var`, `standardize=False`) | `river.linear_model.BayesianLinearRegression` | 3.6e-15 |
 | the lasso | its KKT conditions, rather than a ported solver; and `lasso_ref`, a coordinate descent from zero on the documented schedule, for every row's *pred* | the conditions hold; pred ~1e-14 |
 | the lasso's targets, `target_gaps`, window, selection, no intercept | `reference_paths.lasso_paths_ref` (`tests/test_oracles_lasso_paths.py`): every statistic recomputed from the raw rows at each solve, so independent of the core's recursions; `penalty_selected` under a window and with a `min_weight` list, and a window down to one row of a target | pred 4.5e-14 |
@@ -1894,7 +1895,7 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent/` does not list. Those files hold 2600
+`scripts/mutants_equivalent/` does not list. Those files hold 2596
 entries (2026-12-29), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
@@ -1911,7 +1912,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated/`, a file a module, names 1001, in 955 entries, each
+`scripts/mutants_tolerated/`, a file a module, names 993, in 947 entries, each
 with its kind and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 

@@ -18,6 +18,9 @@
 use super::*;
 use crate::kalman::{CovarianceForm, Decay, KalmanCfg, KalmanObs};
 
+mod rates;
+mod reference;
+
 struct Rng(u64);
 
 impl Rng {
@@ -866,8 +869,7 @@ fn a_negative_eigenvalue_past_rounding_forgets_slot_by_slot() {
     }
 }
 
-/// The dense form's factor clamp leaves a tiny variance's whole factor of
-/// `2^200` in place.
+/// The dense form takes a tiny variance's whole factor of `2^200`.
 #[test]
 fn a_tiny_variance_forgets_by_its_whole_factor_on_the_covariance() {
     let case = plain(vec![1.0, 2.0], diagonal(&[1e-300, 1e-300]), 400.0, 1e4);
@@ -882,15 +884,19 @@ fn a_tiny_variance_forgets_by_its_whole_factor_on_the_covariance() {
     }
 }
 
-/// With the cap below what a tiny variance forgets to, it is cut to the cap:
-/// the clamp leaves both factors whole. The other variance, 1e-40 of it, is
-/// held to the decomposition's own error.
+/// With the cap below what a tiny variance forgets to, it is cut to the cap,
+/// and the other, under it, forgets by its own factor.
 #[test]
 fn a_tiny_variance_past_a_tiny_cap_is_cut_to_it() {
     let case = plain(vec![1.0, 2.0], diagonal(&[1e-300, 1e-300]), 400.0, 1e-200);
     let (_, got) = run::<false>(&case, None);
     assert!((got[0][0] - 1e-200).abs() <= 1e-209, "{:e}", got[0][0]);
-    assert!(got[1][1] <= 1e-215, "{:e}", got[1][1]);
+    let want = 2f64.powf(200.0) * 1e-300;
+    assert!(
+        (got[1][1] - want).abs() <= 1e-14 * want,
+        "{:e} {want:e}",
+        got[1][1]
+    );
 }
 
 /// An eigenvalue negative by more than rounding, under a cap the row sums
@@ -912,7 +918,8 @@ fn a_negative_eigenvalue_under_distinct_half_lives() {
             );
         }
     }
-    // `F P F = R diag(10, -1e-9) Rᵀ`, cap 5: `R diag(5, 0) Rᵀ`.
+    // `F P F = R diag(10, -1e-9) Rᵀ`, cap 5: `R diag(5, 0) Rᵀ`, to the size
+    // of what was dropped.
     let (d, half) = (6.0_f64, [3.0, 6.0]);
     let f: Vec<f64> = half.iter().map(|h| (d / (2.0 * h)).exp2()).collect();
     let mu = rotated(&[10.0, -1e-9]);
@@ -925,7 +932,7 @@ fn a_negative_eigenvalue_under_distinct_half_lives() {
     for i in 0..2 {
         for j in 0..2 {
             assert!(
-                (got[i][j] - want[i][j]).abs() <= 1e-11,
+                (got[i][j] - want[i][j]).abs() <= 1e-9,
                 "rounding [{i}][{j}] {} {}",
                 got[i][j],
                 want[i][j]
@@ -971,8 +978,7 @@ fn an_infinite_factor_fills_the_covariance_to_the_cap() {
 }
 
 /// Variances of 1e200, as targets of 1e70 and more with an absolute noise
-/// give them: a long gap fills every direction to the cap, whatever the size
-/// of the clamp that keeps the product finite.
+/// give them: a long gap fills every direction to the cap.
 #[test]
 fn huge_variances_are_filled_to_the_cap_over_a_long_gap() {
     let p = vec![vec![1e200, 0.5e200], vec![0.5e200, 1e200]];
@@ -988,43 +994,24 @@ fn huge_variances_are_filled_to_the_cap_over_a_long_gap() {
             );
         }
     }
-    // The second slot's variance 1e60 times the first's: the clamp is set by
-    // the largest, wherever it sits. The first direction is under the
-    // decomposition's own error, so only the second slot and the
-    // off-diagonal are held.
+    // The second slot's variance 1e60 times the first's.
     let p = vec![vec![1e140, 0.5e170], vec![0.5e170, 1e200]];
     let case = plain(vec![1.0, 2.0], p, 800.0, 4e200);
     let (_, got) = run::<false>(&case, None);
-    assert!((got[1][1] - 4e200).abs() <= 4e189, "{:e}", got[1][1]);
-    assert!(got[0][1].abs() <= 4e189, "{:e}", got[0][1]);
+    assert_eq!(flat(&got), flat(&diagonal(&[4e200, 4e200])));
 }
 
-/// A variance far under the cap after a gap past the clamp stays finite and
-/// no greater than the cap, on the covariance and on its factor. (Its value
-/// is not held here: it should be the cap.)
+/// A variance far under the cap is filled to it by a gap past every factor's
+/// range, and by one whose factors are finite where a gap has filled it.
 #[test]
-fn a_tiny_variance_after_a_very_long_gap_stays_within_the_cap() {
-    // At `d = 3000` the first factor is infinite; at the shorter gap both are
-    // finite and past the clamp.
-    for (what, factor, v, d) in [
-        ("dense", false, 1e-150, 3000.0),
-        ("dense", false, 1e-150, 1000.0),
-        ("factor", true, 1e-300, 3000.0),
-        ("factor", true, 1e-300, 2000.0),
-    ] {
+fn a_tiny_variance_after_a_very_long_gap_is_the_cap() {
+    for (v, d) in [(1e-150, 3000.0), (1e-300, 3000.0), (1e-300, 2010.0)] {
         let case = plain(vec![1.0, 2.0], diagonal(&[v, v]), d, 4.0);
-        let (_, got) = if factor {
-            run::<true>(&case, None)
-        } else {
-            run::<false>(&case, None)
-        };
-        for row in &got {
-            for &x in row {
-                assert!(
-                    x.is_finite() && x.abs() <= 4.0 * (1.0 + 1e-12),
-                    "{what} {got:?}"
-                );
-            }
+        for (what, (_, got)) in [
+            ("dense", run::<false>(&case, None)),
+            ("factor", run::<true>(&case, None)),
+        ] {
+            assert_eq!(flat(&got), flat(&diagonal(&[4.0, 4.0])), "{what} {v:e} {d}");
         }
     }
 }

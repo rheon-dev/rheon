@@ -169,6 +169,12 @@ budget = 2041171
 what = "kalman, 20 features, coef half-life 2000: AnyModel::step_into, into one kept Step"
 budget = 9451569
 
+[instructions.kalman_unequal_k8]
+what = "kalman, 8 features, coef half-lives 0.5 to 4000, the cap binding on every row: AnyModel::step_into, into one kept Step; its budget is CI's first count"
+
+[instructions.kalman_unequal_sqrt_k8]
+what = "kalman, 8 features, coef half-lives 0.5 to 4000, the cap binding on every row, covariance_form square_root: AnyModel::step_into, into one kept Step; its budget is CI's first count"
+
 [instructions.kalman_smooth_k5]
 what = "kalman, 5 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
 budget = 44844580

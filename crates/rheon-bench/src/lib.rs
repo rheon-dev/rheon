@@ -92,6 +92,11 @@ pub const MODEL_CASES: &[&str] = &[
     "kmeans",
     "micro",
     "kalman",
+    // Coefficients of unequal half-lives, one of 0.5 rows, so its prior's cap
+    // binds on every row and the step is the plane rotations of the factor's
+    // rows: 9 coefficients, on the covariance and on its square root.
+    "kalman_unequal_k8",
+    "kalman_unequal_sqrt_k8",
     // The fixed-lag smoother on top of the filter: a lag of 10 observations
     // with its standard errors, one target, 6 and 21 coefficients. A row's
     // gain (a Cholesky of the next prior and two triangular solves a row of
@@ -837,6 +842,20 @@ fn case_spec(id: &str) -> (Value, Shape) {
         ),
         "kalman" => (
             fit(json!({"type": "kalman", "coef_half_life": 2000.0}), 20),
+            Shape::Linear,
+        ),
+        "kalman_unequal_k8" | "kalman_unequal_sqrt_k8" => (
+            fit(
+                json!({"type": "kalman",
+                "coef_half_life": [50.0, 0.5, 150.0, 260.0, 450.0, 780.0, 1340.0, 2320.0,
+                                   4000.0],
+                "covariance_form": if id == "kalman_unequal_k8" {
+                    "covariance"
+                } else {
+                    "square_root"
+                }}),
+                8,
+            ),
             Shape::Linear,
         ),
         "kalman_smooth_k5" | "kalman_smooth_k20" => (
