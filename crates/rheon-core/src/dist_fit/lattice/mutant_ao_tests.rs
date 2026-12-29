@@ -117,6 +117,51 @@ fn the_line_sum_is_the_bins_sum() {
     }
 }
 
+/// The normal's information is of the step over the scale alone, so it is one
+/// at every location: to the bit once the location's last place is over
+/// `10⁻⁸` of the shorter of the step and the scale, and nearer in within the
+/// rounding of the bins' edges about it. Read about the location throughout,
+/// it was 0 for a location `10¹⁷` steps from 0.
+#[test]
+fn the_normals_information_is_the_same_however_far_the_location_is() {
+    let mut apart = 0;
+    for (h, s) in [
+        (0.5, 1.0),
+        (1.0, 1.0),
+        (3.0, 1.0),
+        (0.01, 0.02),
+        (40.0, 9.0),
+    ] {
+        let m = NormalLattice { h };
+        let ln_s = libm::log(s);
+        let s = libm::exp(ln_s);
+        let want = m.info(&[0.0, ln_s]).expect("information");
+        // Where the location's last place is `10⁻⁸` of the shorter length.
+        let turn = 1e-8 * h.min(s) / f64::EPSILON;
+        for loc in [1.0001, 10.0, 1e4, 1e9, 1e250].map(|by| by * turn) {
+            for loc in [loc, -loc] {
+                assert_eq!(m.info(&[loc, ln_s]), Some(want), "{h} {s} {loc:e}");
+            }
+        }
+        for loc in [0.9999, 0.77, 0.31, 1e-3, 1e-6].map(|by| by * turn) {
+            for loc in [loc, -loc] {
+                let got = m.info(&[loc, ln_s]).expect("information");
+                for (g, w, size) in [
+                    (got[0], want[0], want[0]),
+                    (got[1], want[1], libm::sqrt(want[0] * want[2])),
+                    (got[2], want[2], want[2]),
+                ] {
+                    assert!((g - w).abs() <= 1e-6 * size, "{h} {s} {loc:e}: {g} {w}");
+                }
+                apart += usize::from(got != want);
+            }
+        }
+    }
+    // Nearer in the bins stay about the location, as saved fits have them; at
+    // a step of a power of 2 their edges are exact there, and the sums one.
+    assert!(apart > 0);
+}
+
 /// A law of scale 1 whose density falls from `floc`.
 const FALLING: Shape = Shape {
     mode: 0.0,

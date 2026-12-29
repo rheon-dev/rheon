@@ -703,18 +703,24 @@ impl Family2 for NormalLattice {
             return None;
         }
         let cont = [1.0 / (s * s), 0.0, 2.0];
+        // The information is of `(y − loc)/s` alone, so any centre gives it.
+        // About `loc` the bins' edges round to its last place; where that is
+        // over the share of the law the walk itself leaves out, beside the
+        // shorter of the step and the scale, they are laid about 0.
+        let coarse = loc.abs() * f64::EPSILON > 1e-8 * self.h.min(s);
+        let at = if coarse { 0.0 } else { loc };
         phase_avg_info(
-            loc,
+            at,
             s,
             self.h,
             cont,
-            |y| self.eval(y, theta),
+            |y| self.eval(y, &[at, ln_s]),
             |x| {
-                let z = (x - loc) / s;
+                let z = (x - at) / s;
                 (norm_cdf(z), norm_cdf(-z))
             },
             |x| {
-                let z = (x - loc) / s;
+                let z = (x - at) / s;
                 Some([z / s, z * z - 1.0])
             },
         )

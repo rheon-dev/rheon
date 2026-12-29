@@ -74,6 +74,15 @@ functions or window operators, outside the `Moves:` grammar.
   by up to 1e-7 of themselves (of 1, for a smaller one), about a millionth of
   their standard errors, a saved fit goes on within the same, and a row takes 3%
   longer. Moves: `dist_fit.*`.
+- **`dist_fit(family="normal", resolution=...)` has its information at any
+  distance from 0** (PLAN 1066). The expected information of a lattice row was
+  summed over cells laid about the fitted location, whose edges round to the
+  location's last place: past 1e16 steps from 0 it was wrong (0 for the
+  location's, where the right value is 0.92 at a step of one standard
+  deviation). It depends on the step over the scale alone, and where that
+  rounding is over 1e-8 of the shorter of the two, some 4.5e7 of them from 0,
+  the cells are now laid about 0. A fit nearer in is unchanged to the bit.
+  Moves: `dist_fit.*`.
 
 ## [2.3.0] — 2026-12-29
 
