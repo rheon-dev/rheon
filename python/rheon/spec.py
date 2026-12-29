@@ -208,10 +208,12 @@ for guided examples.
     a finite number above ``1``. Defaults to ``None``, learning every row at
     its own weight. A target's distance is its residual from the model's own
     prediction, made before the row is learned, over the decayed root mean
-    square of the residuals before it. A feature's distance is from the decayed
-    mean of its values, over their decayed standard deviation. Each value enters
-    those sums no farther out than its own limit, so one wild value does not
-    widen the range it was judged by.
+    square of the residuals before it, each counted at its row's weight times
+    the decayed weight of the rows before that one, since the first residuals of
+    a fit measure how little it has learned. A feature's distance is from the
+    decayed mean of its values, over their decayed standard deviation. Each
+    value enters those sums no farther out than its own limit, so one wild value
+    does not widen the range it was judged by.
 
     .. code-block:: text
 
