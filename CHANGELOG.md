@@ -51,8 +51,10 @@ functions or window operators, outside the `Moves:` grammar.
   is exact to about 1e-14 there. On ordinary values, where the old form lost few
   digits, the fitted scale and shape move by up to 6e-8 of themselves, about a
   millionth of their standard errors: each row's step stops within that of its
-  maximum, and rounding decides where. A saved fit loads as before and goes on
-  within the same 1e-7. Moves: `dist_fit.*`.
+  maximum, and rounding decides where. A row's `log_score` moves by up to 3e-7
+  of itself, the most on an outlier at a fine step. A saved fit loads as before
+  and goes on with its parameters within 1e-7 of themselves and a `log_score`
+  within 1e-6. Moves: `dist_fit.*`.
 - **`dist_fit(family="nig")` reads a far tail in full** (PLAN 1052). Past the
   range a tail's integral is usually taken over, the distribution function
   used one panel of ten points for an integrand that falls by `e^50` across
@@ -72,8 +74,10 @@ functions or window operators, outside the `Moves:` grammar.
   location's, where the right value is 0.92 at a step of one standard
   deviation). It depends on the step over the scale alone, and where that
   rounding is over 1e-8 of the shorter of the two, some 4.5e7 of them from 0,
-  the cells are now laid about 0. A fit nearer in is unchanged to the bit.
-  Moves: `dist_fit.*`.
+  the cells are now laid about 0. A fit nearer in is unchanged to the bit. A
+  saved fit farther out loads as before and goes on within 1e-7: its scale of
+  itself, its location (of 1, or of its distance from the level where that is
+  more), its `pit` and its `log_score`. Moves: `dist_fit.*`.
 
 ## [2.3.0] — 2026-12-29
 

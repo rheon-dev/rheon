@@ -3728,3 +3728,86 @@ def test_a_later_targets_diagnostics_start_over_where_a_release_misread_it(kind,
     assert again.fit_predict(rest)["m"].struct.unnest().equals(got, null_equal=True)
     bank = rp.ModelBank.load_bytes(banks["spans"].save_bytes(), specs=[specs["spans"]])
     assert bank.last_row()["sigma_y1"][0] is not None
+
+
+#: What a `dist_fit` with a `resolution` moved after 2.3.0, a case each: its
+#: spec, whether its rows are heavy-tailed, and the level they stand at. The
+#: width of a `weibull` cell and the far tails of an `nig` are read with less
+#: rounding, and a `normal` fit past 4.5e7 steps from 0 sums its information
+#: over cells laid about 0. From 2**44 on, 2.3.0 starts no fit here.
+LATTICE_FITS: dict[str, tuple[dict, bool, float]] = {
+    "weibull": ({"family": "weibull", "floc": -40.0, "resolution": 0.25}, False, 0.0),
+    "weibull_fine": ({"family": "weibull", "floc": -40.0, "resolution": 2.0**-6}, False, 0.0),
+    "nig": ({"family": "nig", "resolution": 0.25}, True, 0.0),
+    "normal_far": ({"family": "normal", "resolution": 0.25}, False, 2.0**26),
+    "normal_farther": ({"family": "normal", "resolution": 0.25}, False, 2.0**40),
+}
+
+#: Run under the release: each case fitted on its rows up to the save, saved,
+#: and fitted on the rest.
+LATTICE_PROBE = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+
+folder, saved_at = sys.argv[1], int(sys.argv[2])
+for name, spec in json.load(open(f"{folder}/specs.json")).items():
+    rows = pl.read_parquet(f"{folder}/{name}.rows.parquet")
+    bank = rp.ModelBank([rp.spec.dist_fit("m", **spec)])
+    bank.fit_predict(rows.head(saved_at))
+    bank.save(f"{folder}/{name}.state")
+    bank.fit_predict(rows.slice(saved_at)).write_parquet(f"{folder}/{name}.out.parquet")
+"""
+
+
+def _lattice_rows(heavy: bool, level: float, step: float) -> list[float]:
+    """1,200 rows on ``step`` about ``level``, by a congruential generator and
+    the four operations, which every platform rounds alike: a sum of twelve
+    uniforms, over a uniform where ``heavy``."""
+    x = 12345
+    rows = []
+    for _ in range(1200):
+        total = 0.0
+        for _ in range(12):
+            x = (x * 1103515245 + 12345) % 2**31
+            total += x / 2**31
+        x = (x * 1103515245 + 12345) % 2**31
+        z = (total - 6.0) * 1.3
+        rows.append(level + round((z / (0.6 + x / 2**31) if heavy else z) / step) * step)
+    return rows
+
+
+def test_a_2_3_0_lattice_fit_goes_on_within_its_bound(tmp_path):
+    """A `dist_fit` with a `resolution` saved by 2.3.0 goes on as 2.3.0 did,
+    within the bounds the CHANGELOG states: 1e-7 of each number, or of 1
+    where it is smaller, and 1e-6 for a row's log score."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    saved_at = 900
+    specs = {
+        name: {"targets": ["y"], "half_life": 120.0, **kw}
+        for name, (kw, _, _) in LATTICE_FITS.items()
+    }
+    (tmp_path / "specs.json").write_text(json.dumps(specs), encoding="utf-8")
+    for name, (kw, heavy, level) in LATTICE_FITS.items():
+        rows = pl.DataFrame({"y": _lattice_rows(heavy, level, kw["resolution"])})
+        rows.write_parquet(tmp_path / f"{name}.rows.parquet")
+    python = str(compare.released_python("2.3.0"))
+    subprocess.run([python, "-I", "-c", LATTICE_PROBE, str(tmp_path), str(saved_at)], check=True)
+    wrong = {}
+    for name, (_, _, level) in LATTICE_FITS.items():
+        rows = pl.read_parquet(tmp_path / f"{name}.rows.parquet").slice(saved_at)
+        got = rp.ModelBank.load(tmp_path / f"{name}.state").fit_predict(rows).unnest("m")
+        want = pl.read_parquet(tmp_path / f"{name}.out.parquet").unnest("m")
+        checked = 0
+        for field, theirs in _floats(want).items():
+            mine = _floats(got)[field]
+            assert (np.isnan(mine) == np.isnan(theirs)).all(), (name, field)
+            # A location is read from its level, or 1e-7 of it says nothing.
+            size = np.maximum(1.0, np.abs(theirs - (level if field == "loc_y" else 0.0)))
+            gap = np.nanmax(np.abs(mine - theirs) / size, initial=0.0)
+            checked += np.isfinite(theirs).sum()
+            if not gap <= (1e-6 if field.startswith("log_score") else 1e-7):
+                wrong[name, field] = f"{gap:.1e}"
+        assert checked > 1000, name
+    assert not wrong, wrong
