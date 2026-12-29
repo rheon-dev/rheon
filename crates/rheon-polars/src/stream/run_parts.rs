@@ -16,7 +16,7 @@ pub(super) fn build_instances<'a>(
     mut rings: impl Iterator<Item = Option<SpreadRef<'a>>>,
     decays: &[Decay],
     check_cfgs: &'a [CheckCfg],
-    diag: Diagnostics<'a>,
+    mut diag: Diagnostics<'a>,
     out: &'a mut ChunkOut,
     n_rows: usize,
     rows_before: u64,
@@ -102,6 +102,7 @@ pub(super) fn build_instances<'a>(
                 bound_warmup: diag.bound_warmup,
                 selection: diag.selection.first_mut(),
                 selection_decay: diag.selection_decay,
+                outliers: diag.outliers.next(),
                 o_sel_score: out.sel_score.as_mut_slice(),
                 o_sel_rows: out.sel_rows.as_mut_slice(),
                 pending_clock: diag.pending_clock.first_mut(),
@@ -208,6 +209,7 @@ pub(super) fn build_instances<'a>(
     let mut pending_clock = diag.pending_clock.iter_mut();
     let mut notified = diag.notified.iter_mut();
     let mut selection = diag.selection.iter_mut();
+    let mut outliers = diag.outliers;
 
     // Pulled in lockstep: each iterator yields disjoint `&mut`s, so every
     // Instance owns its own piece of everything.
@@ -287,6 +289,7 @@ pub(super) fn build_instances<'a>(
             bound_warmup: diag.bound_warmup,
             selection: selection.next(),
             selection_decay: diag.selection_decay,
+            outliers: outliers.next(),
             o_sel_score: o_sel_score.next().unwrap_or_default(),
             o_sel_rows: o_sel_rows.next().unwrap_or_default(),
             // None without an embargo, which keeps no held rows' clock.

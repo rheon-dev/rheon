@@ -1529,7 +1529,15 @@ pub use window::{
 ///   they are not the mean Hessian to the bit; a state without them loads
 ///   with both equal to it. The form with them is frozen in
 ///   `sgt_classifier_softmax`.
-pub const SCHEMA_VERSION: u32 = 76;
+/// - 77 (2026-12-29, PLAN 976): a bank's stream under `outlier_threshold`
+///   keeps, for each model instance, the ranges its rows are judged by, one
+///   [`outlier::FeatureRange`] a feature and one [`outlier::TargetScale`] a
+///   target, and the count of the rows each part gave less weight and the
+///   weight it took (`outliers`), written only with the option on. No model's
+///   state moved. A state of 76 or earlier has none, its spec being one
+///   without the option, and goes on to the bit. The forms are the bank case `bank_outliers`; 76's fixtures are kept
+///   (`tests/state_fixtures/v76/`).
+pub const SCHEMA_VERSION: u32 = 77;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

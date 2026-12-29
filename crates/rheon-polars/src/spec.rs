@@ -84,6 +84,7 @@ mod krls;
 mod moments;
 mod multinomial;
 mod ordinal;
+mod outliers;
 mod sgt;
 mod spectral_spec;
 mod tobit;
@@ -113,6 +114,7 @@ pub(crate) use moments::moment_leg_column;
 pub use moments::{MOMENT_KINDS, MomentKinds, MomentLegs, MomentTerms, ewm_moments_cfg};
 pub use multinomial::{MultinomialSpec, multinomial_cfg};
 pub use ordinal::{OrdinalSpec, ordinal_cfg};
+pub use outliers::{OutlierRule, RangeDecay};
 pub use sgt::{SgtClassifierSpec, SgtRegressorSpec, sgt_classifier_cfg, sgt_regressor_cfg};
 pub use spectral_spec::{PvSpecTerm, SpectralSpec};
 pub use tobit::{TobitSpec, tobit_cfg};
@@ -2813,6 +2815,19 @@ pub struct Spec {
     /// Skipped when off, so a spec written before it serializes as it did.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub emit_target_weight: bool,
+    /// The distance, in scales, past which a row is learned at less than its
+    /// weight: its residual in its target's scales, or a feature's distance
+    /// from its centre in the feature's ([`rheon_core::outlier`]). A finite
+    /// number above 1; `None` learns every row at its weight. Refused on a
+    /// kind with no part of it ([`ModelKind::outlier_parts`]). Skipped when
+    /// absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlier_threshold: Option<f64>,
+    /// Whether `outlier_threshold` judges the features; `false` judges the
+    /// target alone, and is refused on a kind that has only the feature
+    /// part. Skipped when true, the default.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub outlier_features: bool,
     /// When the `coef` field is filled, as `solve_every` schedules a solve
     /// (docs/PLAN.md task 178): a `coef` row once the clock has moved this
     /// far since the group's last one -- a number of the clock column's
@@ -4680,6 +4695,7 @@ impl Spec {
             no.refuse(needs("average_eta", "emit_averaged"));
         }
         self.check_warmup_rules(no);
+        self.check_outliers(no);
         if self.resid_autocorr_lag.is_some() && !self.emit_autocorr {
             no.refuse(needs("resid_autocorr_lag", "emit_autocorr"));
         }

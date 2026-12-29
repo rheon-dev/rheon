@@ -1,0 +1,130 @@
+//! What a stream's outlier ranges are held to as its state is loaded, and
+//! the counts they keep.
+
+use super::*;
+use serde_json::{Value, json};
+
+fn spec(more: Value) -> Spec {
+    let mut v = json!({
+        "name": "m", "model": {"type": "ewridge"}, "targets": ["y", "z"],
+        "features": ["a", "b", "c"], "half_life": [20.0, 60.0], "outlier_threshold": 5.0,
+    });
+    v.as_object_mut()
+        .unwrap()
+        .extend(more.as_object().unwrap().clone());
+    serde_json::from_value(v).unwrap()
+}
+
+/// `ranges` with the number at `path` of its JSON set to `to`.
+fn with(ranges: &Ranges, path: &str, to: Value) -> Ranges {
+    let mut v = serde_json::to_value(ranges).unwrap();
+    *v.pointer_mut(path).unwrap_or_else(|| panic!("no {path}")) = to;
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn a_new_stream_keeps_ranges_for_each_part_and_instance() {
+    let shape = |more: Value| {
+        let s = Stream::new(&spec(more)).unwrap();
+        let r = s.persisted.outliers.expect("ranges");
+        (r.len(), r[0].features.features(), r[0].targets.len())
+    };
+    assert_eq!(shape(json!({})), (2, 3, 2));
+    assert_eq!(shape(json!({"outlier_features": false})), (2, 0, 2));
+    let huber = json!({"model": {"type": "huber"}, "half_life": 20.0});
+    assert_eq!(shape(huber), (1, 3, 0));
+    let off = Stream::new(&spec(json!({"outlier_threshold": null}))).unwrap();
+    assert!(off.persisted.outliers.is_none());
+}
+
+/// A state goes on with its own ranges, and one written under the other
+/// setting of the option starts on new ones, or none.
+#[test]
+fn a_state_is_restored_with_its_ranges() {
+    let (on, off) = (spec(json!({})), spec(json!({"outlier_threshold": null})));
+    let mut state = Stream::new(&on).unwrap().save();
+    let kept = state.persisted.outliers.as_mut().unwrap();
+    kept[1].by_target = Reduced {
+        rows: 7,
+        weight: 6.5,
+    };
+    let again = Stream::restore(&on, &state).unwrap();
+    assert_eq!(again.save(), state);
+    assert_eq!(
+        again.outliers_reduced(),
+        (
+            Some(Reduced::default()),
+            Some(Reduced {
+                rows: 7,
+                weight: 6.5
+            })
+        )
+    );
+    let without = Stream::restore(&off, &state).unwrap();
+    assert!(without.persisted.outliers.is_none());
+    assert_eq!(without.outliers_reduced(), (None, None));
+    let begun = Stream::restore(&on, &without.save()).unwrap();
+    assert_eq!(begun.save(), Stream::new(&on).unwrap().save());
+}
+
+#[test]
+fn a_state_whose_ranges_are_not_the_specs_is_damaged() {
+    let on = spec(json!({}));
+    let good = Stream::new(&on).unwrap().save();
+    let refused = |change: &dyn Fn(&mut Vec<Ranges>), why: &str| {
+        let mut state = good.clone();
+        change(state.persisted.outliers.as_mut().unwrap());
+        let e = Stream::restore(&on, &state).err().expect(why);
+        assert!(
+            e.starts_with("it is damaged, since ") && e.contains(why),
+            "{e}"
+        );
+    };
+    let shape = "are not of this spec's features and targets";
+    refused(&|r| r.truncate(1), shape);
+    refused(&|r| r[1].features = FeatureRanges::new(2), shape);
+    refused(&|r| r[0].targets.truncate(1), shape);
+    let number = "hold a number no range can have";
+    for path in [
+        "/features/weight",
+        "/features/weight_sq",
+        "/features/columns/2/variance",
+        "/features/columns/0/majority_net",
+        "/targets/1/weight",
+        "/targets/0/weight_sq",
+        "/targets/0/scale_sq",
+        "/targets/1/majority_net",
+        "/by_feature/weight",
+        "/by_target/weight",
+    ] {
+        refused(&|r| r[1] = with(&r[1], path, json!(-1.0)), number);
+    }
+    // A centre and a candidate may be below 0.
+    let mut state = good.clone();
+    let ranges = state.persisted.outliers.as_mut().unwrap();
+    for path in [
+        "/features/columns/1/center",
+        "/features/columns/1/majority",
+        "/targets/0/majority",
+    ] {
+        ranges[0] = with(&ranges[0], path, json!(-1.0));
+    }
+    assert_eq!(Stream::restore(&on, &state).unwrap().save(), state);
+}
+
+/// Counts at the largest number stay there.
+#[test]
+fn the_counts_saturate() {
+    let mut most = Reduced {
+        rows: u64::MAX,
+        weight: f64::MAX,
+    };
+    most.add(1e300, 0.0);
+    assert_eq!((most.rows, most.weight), (u64::MAX, f64::MAX));
+    assert_eq!(most.plus(most), most);
+    let mut one = Reduced::default();
+    one.add(4.0, 1.0);
+    assert_eq!(one, Reduced::default());
+    one.add(4.0, 0.25);
+    assert_eq!((one.rows, one.weight), (1, 3.0));
+}

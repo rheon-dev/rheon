@@ -39,6 +39,7 @@ import pytest
 from conftest import _toml_value, spec_toml
 from data import one_factor
 from rheon import polars as rp
+from test_outliers import BOTH, FEATURES, TARGET
 
 TIER = "mixed"
 
@@ -3752,6 +3753,24 @@ def check_the_cli_writes_what_the_bank_does(case: Case, index: int, exe: Path, t
         assert closed_got.columns == closed_want.columns and not bad, "\n".join(bad)
 
 
+#: Each kind with a part ``outlier_threshold`` judges, its first case with the
+#: option on. A kind outside the three lists refuses it.
+JUDGED = BOTH | FEATURES | TARGET
+CASES += [
+    Case(
+        f"{kind}_outliers",
+        kind,
+        {**first.kw, "outlier_threshold": 3.0, "outlier_features": kind not in TARGET},
+        first.reads,
+    )
+    for kind in sorted(JUDGED)
+    for first in [
+        next(
+            c for c in CASES if c.builder == kind and (kind, c.kw.get("loss")) != ("fm", "logistic")
+        )
+    ]
+]
+
 #: The essential case: the workhorse at its fullest.
 ESSENTIAL = {"ewridge"}
 
@@ -3848,6 +3867,7 @@ NEEDS: dict[str, list[str]] = {
     "influence_half_life": ["emit_influence"],
     "ljung_box_lags": ["emit_specification"],
     "metric_quantiles": ["emit_metrics"],
+    "outlier_features": ["outlier_threshold"],
     "resid_autocorr_lag": ["emit_autocorr"],
     "robust_se_half_life": ["emit_robust_se"],
     "robust_se_lags": ["emit_robust_se"],
@@ -3865,6 +3885,8 @@ SAMPLE: dict[str, Any] = {
     "conformal_symmetric": False,
     "conformal_p_window_size": 40.0,
     "metric_quantiles": [0.2, 0.8],
+    "outlier_threshold": 3.0,
+    "outlier_features": False,
     "drift_action": "reset",
     "embargo": 3.0,
     "lam": 0.97,

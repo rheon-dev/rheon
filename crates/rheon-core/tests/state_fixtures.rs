@@ -1461,6 +1461,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (67, 84),
     (72, 321),
     (75, 394),
+    (76, 518),
 ];
 
 /// The names one set holds that the next does not, each set given as a

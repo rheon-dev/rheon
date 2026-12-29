@@ -86,6 +86,7 @@ impl Scratch {
             gram_diag,
             z,
             step,
+            ahead,
             ungated,
             r_spread,
             target_kish,
@@ -115,21 +116,8 @@ impl Scratch {
         ] {
             v.clear();
         }
-        let rheon_core::Step {
-            pred,
-            n_eff,
-            extra,
-            withheld,
-            target_n_eff,
-            target_kish: step_kish,
-        } = step;
-        let fresh = rheon_core::Step::default();
-        pred.clear();
-        target_n_eff.clear();
-        step_kish.clear();
-        *n_eff = fresh.n_eff;
-        *extra = fresh.extra;
-        *withheld = fresh.withheld;
+        clear_step(step);
+        clear_step(ahead);
         let rheon_core::Smoothed {
             emitted,
             label,
@@ -144,6 +132,25 @@ impl Scratch {
         var.clear();
         span_closed.clear();
     }
+}
+
+/// `step` as [`rheon_core::Step::default`] has it, its buffers' room kept.
+fn clear_step(step: &mut rheon_core::Step) {
+    let rheon_core::Step {
+        pred,
+        n_eff,
+        extra,
+        withheld,
+        target_n_eff,
+        target_kish,
+    } = step;
+    let fresh = rheon_core::Step::default();
+    pred.clear();
+    target_n_eff.clear();
+    target_kish.clear();
+    *n_eff = fresh.n_eff;
+    *extra = fresh.extra;
+    *withheld = fresh.withheld;
 }
 
 #[cfg(test)]
@@ -164,6 +171,8 @@ mod tests {
             s.step.n_eff = 5.0;
             s.step.target_n_eff.push(6.0);
             s.smoothed.coef.push(7.0);
+            s.ahead.pred.push(8.0);
+            s.ahead.n_eff = 9.0;
         }
         drop(lease);
         let mut again = Lease::take(3, &mut copies);
@@ -175,6 +184,7 @@ mod tests {
                 rheon_core::Step::default().n_eff.to_bits()
             );
             assert!(s.smoothed.coef.is_empty());
+            assert!(s.ahead.pred.is_empty() && s.ahead.n_eff.to_bits() == s.step.n_eff.to_bits());
         }
         assert!(again.sets()[0].r.capacity() >= 1, "the room is kept");
         again.give_back(&mut copies);

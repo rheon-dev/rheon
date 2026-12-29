@@ -2398,6 +2398,7 @@ impl Bank {
                     .chain(s.robust_se_cap_notices())
                     .chain(s.bin_warm_notices())
                     .chain(s.count_cap_notices())
+                    .chain(s.outlier_notices())
                     .chain(crate::stream::unreachable_gate_notices(s))
                     .chain(crate::stream::unreachable_quantile_notices(s))
                     .map(move |n| format!("spec {:?}: {n}", s.name))
@@ -3071,6 +3072,7 @@ impl Bank {
                     closes: self.summary_closes(spec),
                     drift_changes: stream.drift_changes(),
                     passed_over: stream.rows_passed_over(),
+                    outliers: stream.outliers_reduced(),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }

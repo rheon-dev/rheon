@@ -16,8 +16,8 @@
 
 use super::*;
 
-pub(crate) fn kept(_schema: u32, name: &str) -> bool {
-    name == "bank_parent_prior"
+pub(crate) fn kept(schema: u32, name: &str) -> bool {
+    schema < 76 && name == "bank_parent_prior"
 }
 
 pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, what: &str) {

@@ -148,6 +148,8 @@ Each column of `summary()` (all integer counts are `Int64`):
 | `n_replaced` | trees or subtrees replaced on drift since the model began (`arf_classifier`, `arf_regressor`, `online_bagging_classifier`, `online_bagging_regressor`, `online_boosting_classifier`, `hat_classifier`, `hat_regressor`, and `hoeffding_tree_classifier` / `hoeffding_tree_regressor` with alternates enabled); null on other specs |
 | `n_dropped` | rules dropped on drift since the model began (`amrules`); null on other specs |
 | `n_passed_over` | rows an `fm` predicted and did not learn, because a feature was past its bound or a target went on a run past its own; null on other specs |
+| `outlier_rows_feature`, `outlier_weight_feature` | under `outlier_threshold`, rows learned at less than their weight because a feature was far out, and the weight taken from them; null where the features are not judged |
+| `outlier_rows_target`, `outlier_weight_target` | the same for a target far from its prediction; null where the targets are not judged |
 | `settled_frac`, `weight_sum_settled`, `error_inflation`, `support_coef_min` and its feature, `n_coef` | warm-up readings after the last row; `weight_sum_settled` is the steady-state ceiling of `weight_sum`, showing whether `min_weight` is reachable |
 
 ## Check memory usage and broken-bank state

@@ -465,6 +465,23 @@ fails on a builder missing from its `DIAGNOSTIC_READS` table. It fails
 when a model accepts a reading absent from the table, or refuses one the
 table grants.
 
+#### What `outlier_threshold` judges
+
+Give the model an arm in **`ModelKind::outlier_parts`**
+(`crates/rheon-polars/src/spec/outliers.rs`): its features, its targets,
+both, or neither with the reason a user reads in the refusal. Judge a
+target only where the model predicts its value and a far one would move the
+fit in proportion to its distance. A loss that bounds a far residual, a
+class and a count have their features judged alone. A model that measures
+or looks for far values takes neither. A model that takes a part must learn
+a row in proportion to its weight, since a far row is learned at a small
+one.
+
+**Check:** the match is exhaustive. `tests/test_outliers.py` holds each
+builder to one of its four lists, and runs the contracts (one chunk or
+many, a saved bank, a delay, a row of weight 0) on every model that takes a
+part.
+
 #### Three arms nothing is exhaustive over
 
 Three more arms in the same file are easy to miss, because nothing is

@@ -27,16 +27,18 @@ fn spec(extra: serde_json::Value) -> Spec {
 /// shared since. A group's stream sits in the bank's map, which holds room
 /// for about one more in seven, so every byte here is paid about 1.15 times
 /// a group. 2,376 since its clock keeps the last row's clock where a
-/// `drain_to` moved the clock past it, boxed (8 bytes; 16 inline).
+/// `drain_to` moved the clock past it, boxed (8 bytes; 16 inline). 2,352
+/// since the served stamp of an inherited label window is boxed, which more
+/// than pays for the pointer to the ranges `outlier_threshold` keeps.
 #[test]
 fn a_stream_keeps_its_cold_parts_out_of_line() {
     assert!(
-        size_of::<Stream>() <= 2376,
+        size_of::<Stream>() <= 2352,
         "Stream: {} B",
         size_of::<Stream>()
     );
     assert!(
-        size_of::<Persisted>() <= 2144,
+        size_of::<Persisted>() <= 2128,
         "Persisted: {} B",
         size_of::<Persisted>()
     );

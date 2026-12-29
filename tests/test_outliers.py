@@ -1,0 +1,725 @@
+"""``outlier_threshold`` and ``outlier_features`` on a bank.
+
+A row far from the rows before it is learned at a share of its weight:
+``min(1, L²/e²)`` for its residual from the model's own prediction, and the
+same for each feature's distance from its usual value
+(``crates/rheon-core/src/outlier.rs`` has the equations, held to exact
+rationals by ``test_second_opinion_outlier.py``). Here the bank's use of it:
+
+- an oracle: the factors taken in plain Python from the definition, and a bank
+  **without** the option fed the reduced weights one row a call, against one
+  bank with the option fed one chunk;
+- the contracts every option is held to, on every kind that takes a part:
+  no prediction uses a target early, any chunks give the same output, and a
+  delay, a group, a session, a reset, a copy and a saved state change nothing
+  they should not;
+- which kind takes which part, each in one list, and why the others do not.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import pickle
+import re
+from typing import Any
+
+import numpy as np
+import polars as pl
+import pytest
+
+from rheon import polars as rp
+from test_times_contract import (
+    GAP_CAP,
+    KINDS,
+    NO_DELAY,
+    NO_LABEL_CLOCK,
+    D,
+    delayed,
+    fit,
+    frame,
+    full,
+    t1,
+    unnest,
+)
+
+TIER = "mixed"
+
+#: The kinds that take each part, in their plain form. ``sgd`` and ``ftrl``
+#: with their losses, ``kalman`` and ``glm`` with their families, and the
+#: wrappers with their bases move between them (``FORMS``).
+BOTH = {
+    "ewridge", "rls", "lasso", "kalman", "sgd", "pa", "krls", "knn_regressor", "isotonic",
+    "hoeffding_tree_regressor", "hat_regressor", "sgt_regressor", "amrules", "amf_regressor",
+    "arf_regressor", "expectile", "tobit", "holt", "ar", "sarima", "vector_ar", "dynamic_factor",
+}  # fmt: skip
+FEATURES = {
+    "huber", "quantile", "ftrl", "glm", "ew_class", "multinomial", "ordinal", "knn_classifier",
+    "hoeffding_tree_classifier", "hat_classifier", "sgt_classifier", "amf_classifier",
+    "arf_classifier",
+}  # fmt: skip
+TARGET = {"fm"}
+NEITHER = {
+    "ew_cov",
+    "ewm_moments",
+    "pca",
+    "corrchange",
+    "dependence",
+    "spectral",
+    "marginal",
+    "dist_fit",
+    "tdigest",
+    "ddsketch",
+    "garch",
+    "dcc",
+    "deco",
+    "realized",
+    "power_variation",
+    "rcov",
+    "kmeans",
+    "micro",
+    "gmm",
+    "half_space_trees",
+    "random_cut_forest",
+    "bocpd",
+    "seqtest",
+    "hmm",
+    "hawkes",
+    "bandit",
+    "audit",
+}
+#: The wrappers take their base's parts; the registry's bases are trees.
+FEATURES |= {"online_bagging_classifier", "online_boosting_classifier"}
+BOTH |= {"online_bagging_regressor"}  # fmt: skip
+#: Kinds that take the features' part and are fitted to none here.
+NO_FEATURES = {"holt", "ar", "sarima", "vector_ar", "dynamic_factor"}
+
+ESSENTIAL = ("ewridge", "kalman")
+
+
+def on(spec: dict, c: float = 5.0, **more: Any) -> dict:
+    """``spec`` with the option, the target alone for ``fm``."""
+    alone = {"outlier_features": False} if spec["model"]["type"] in TARGET else {}
+    return {**spec, "outlier_threshold": c, **alone, **more}
+
+
+def one_slot(spec: dict) -> dict:
+    """``spec`` with one prediction a target, so that its targets are judged."""
+    model = {k: v for k, v in spec["model"].items() if k != "feature_sets"}
+    for key in ("penalties", "ridge"):
+        if isinstance(model.get(key), list):
+            model[key] = model[key][:1]
+    out = {k: v for k, v in spec.items() if k not in ("feature_sets", "ridge_grid")}
+    return {**out, "model": model}
+
+
+def _param(kind: str):
+    if kind in ESSENTIAL:
+        return kind
+    return pytest.param(kind, marks=pytest.mark.extended(reason="the contracts past two kinds"))
+
+
+TAKES = sorted(BOTH | FEATURES | TARGET)
+EVERY = [_param(k) for k in TAKES]
+
+
+def wild(df: pl.DataFrame, kind: str) -> pl.DataFrame:
+    """``df`` with a wild value every 23 rows, by turns a target and a
+    feature, from row 30 on; a kind whose targets are classes or counts keeps
+    those."""
+    i = pl.int_range(pl.len())
+    far = (i >= 30) & (i % 23 == 7)
+    size = pl.when(i % 2 == 0).then(1e4).otherwise(-1e4)
+    first = far & (i % 46 < 23)
+    cols = [pl.when(first).then(pl.col("x0") + size).otherwise(pl.col("x0")).alias("x0")]
+    if kind not in FEATURES:
+        cols += [
+            pl.when(far & ~first).then(pl.col(y) + size).otherwise(pl.col(y)).alias(y)
+            for y in ("y", "z")
+        ]
+    return df.with_columns(cols)
+
+
+def summary(bank: rp.ModelBank) -> dict[str, Any]:
+    """The option's four counts, over the bank's groups."""
+    s = bank.summary().select(pl.col("^outlier_.*$").sum())
+    null = bank.summary().select(pl.col("^outlier_.*$").is_null().all())
+    return {c: None if null[c][0] else s[c][0] for c in s.columns}
+
+
+def quiet_bank(specs: list[dict], **kw: Any) -> rp.ModelBank:
+    return rp.ModelBank(specs, threads=1, **kw)
+
+
+# ---------------------------------------------------------------------------
+# Which kind takes which part
+
+
+def test_every_kind_is_in_one_list():
+    lists = [BOTH, FEATURES, TARGET, NEITHER]
+    assert sum(map(len, lists)) == len(set().union(*lists)), "a kind in two lists"
+    assert set().union(*lists) == set(KINDS)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_kind_takes_the_parts_of_its_list(kind):
+    """The parts a kind applies are the ones ``summary()`` counts; a part it
+    does not take is refused with its reason, once it alone is asked for."""
+    spec = one_slot(full(kind))
+    if kind in NEITHER:
+        with pytest.raises(ValueError, match=rf"outlier_threshold does not apply to {kind}, since"):
+            quiet_bank([{**spec, "outlier_threshold": 5.0}])
+        return
+    bank = quiet_bank([on(spec)])
+    fit_warned(bank, wild(frame(kind), kind))
+    got = summary(bank)
+    has_features = bool(spec.get("features"))
+    assert (got["outlier_rows_feature"] is not None) == (kind not in TARGET and has_features)
+    assert (got["outlier_rows_target"] is not None) == (kind not in FEATURES)
+    alone = {**spec, "outlier_threshold": 5.0, "outlier_features": False}
+    if kind in FEATURES:
+        with pytest.raises(
+            ValueError, match="outlier_features=False leaves outlier_threshold only"
+        ):
+            quiet_bank([alone])
+    else:
+        quiet_bank([alone])
+    if kind in TARGET:
+        with pytest.raises(ValueError, match="does not cover the features of fm, since"):
+            quiet_bank([{**spec, "outlier_threshold": 5.0}])
+
+
+def fit_warned(bank: rp.ModelBank, df: pl.DataFrame) -> pl.DataFrame:
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return bank.fit_predict(df)
+
+
+#: Forms of a kind that take other parts than its plain one, and why.
+FORMS = {
+    "sgd huber": (rp.spec.sgd, {"learning_rate": 0.01, "loss": "huber"}, "loss already bounds"),
+    "sgd logistic": (rp.spec.sgd, {"learning_rate": 0.01, "loss": "logistic"}, "a class has no"),
+    "sgd poisson": (rp.spec.sgd, {"learning_rate": 0.01, "loss": "poisson"}, "with their mean"),
+    "kalman poisson": (
+        rp.spec.kalman,
+        {"q": [1e-4, 1e-4], "family": "poisson", "filter": "ekf"},
+        "with their mean",
+    ),
+    "glm binomial": (rp.spec.glm, {"family": "binomial"}, "a class has no"),
+}
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_loss_or_a_family_decides_the_target(form):
+    builder, kw, why = FORMS[form]
+    common = {"targets": ["y"], "features": ["x0"], "half_life": 50.0, "outlier_threshold": 5.0}
+    builder("m", **common, **kw)
+    with pytest.raises(ValueError, match=re.escape(why)):
+        builder("m", **common, **kw, outlier_features=False)
+
+
+def test_a_wrapper_takes_its_bases_parts():
+    base = rp.spec.ewridge("m", targets=["y"], features=["x0", "x1"], half_life=50.0)
+    bag = {**rp.spec.online_bagging(base), "outlier_threshold": 5.0}
+    df = wild(frame("ewridge"), "ewridge")
+    bank = quiet_bank([bag])
+    fit_warned(bank, df)
+    got = summary(bank)
+    assert got["outlier_rows_feature"] > 0 and got["outlier_rows_target"] > 0
+
+
+@pytest.mark.parametrize("bad", [1.0, 0.0, -3.0, math.inf, math.nan])
+def test_a_threshold_is_finite_and_above_one(bad):
+    with pytest.raises(ValueError, match="outlier_threshold"):
+        rp.spec.ewridge("m", targets=["y"], features=["x0"], half_life=9.0, outlier_threshold=bad)
+
+
+def test_the_switch_needs_the_threshold():
+    with pytest.raises(ValueError, match="outlier_features applies only when outlier_threshold"):
+        rp.spec.ewridge("m", targets=["y"], features=["x0"], outlier_features=False)
+
+
+# ---------------------------------------------------------------------------
+# The oracle: the factors from the definition, and a bank without the option
+
+
+def cut2(c: float, nu: float) -> float:
+    a = (c * (8 * nu + 3) / (8 * nu + 1)) ** 2 / nu
+    return nu * math.expm1(a) if a < 700 else math.inf
+
+
+def near(a: float, b: float) -> bool:
+    return abs(a - b) <= 8 * np.finfo(float).eps * max(abs(a), abs(b))
+
+
+class Column:
+    """The rows one column has been taught, each at its weight now: every sum
+    is taken again over all of them on every row."""
+
+    def __init__(self) -> None:
+        self.w = np.empty(0)
+        self.taken = np.empty(0)
+        self.value = 0.0
+        self.net = 0.0
+
+    def age(self, lam: float) -> None:
+        self.w = self.w * lam
+        self.net *= lam
+
+    def count(self) -> float:
+        return self.w.sum() ** 2 / (self.w**2).sum() if self.w.size else 0.0
+
+    def still(self) -> bool:
+        return self.net > self.w.sum() / 2
+
+    def add(self, w: float, taken: float, x: float) -> None:
+        self.w, self.taken = np.append(self.w, w), np.append(self.taken, taken)
+        if near(x, self.value):
+            self.net += w
+        elif self.net > w:
+            self.net -= w
+        else:
+            self.value, self.net = x, w - self.net
+
+    def residual(self, c: float, y: float, p: float, w: float) -> float:
+        if not (math.isfinite(y) and math.isfinite(p)):
+            return 1.0
+        e2, limit = (y - p) ** 2, math.inf
+        scale = np.average(self.taken, weights=self.w) if self.w.size else 0.0
+        if scale > 0 and not self.still():
+            limit = cut2(c, self.count()) * scale
+        far = e2 > limit and not near(y, p)
+        self.add(w, limit if far else e2, y)
+        return limit / e2 if far else 1.0
+
+    def distance(self, c: float, x: float, w: float) -> float:
+        m = np.average(self.taken, weights=self.w) if self.w.size else 0.0
+        v = np.average((self.taken - m) ** 2, weights=self.w) if self.w.size else 0.0
+        n, d, limit = self.count(), x - m, math.inf
+        if v > 0 and n > 1 and not self.still():
+            limit = cut2(c, n - 1) * v * (n + 1) / (n - 1)
+        far = d * d > limit and not near(x, m)
+        self.add(w, m + math.copysign(math.sqrt(limit), d) if far else x, x)
+        return limit / d**2 if far else 1.0
+
+
+CLOCK = {"clock": "t", "gap_cap": GAP_CAP}
+
+ORACLE = {
+    "ewridge": lambda **k: rp.spec.ewridge("m", ridge=1e-3, **k),
+    "ewridge standardized": lambda **k: rp.spec.ewridge("m", standardize=True, **k),
+    "rls": lambda **k: rp.spec.rls("m", **k),
+    "kalman": lambda **k: rp.spec.kalman("m", coef_half_life=80.0, **k),
+    "sgd": lambda **k: rp.spec.sgd("m", learning_rate=0.05, **k),
+    "huber": lambda **k: rp.spec.huber("m", **k),
+}
+
+
+# The option judges a row by the prediction the gates would withhold; without
+# them every prediction there is is written, and both sides read the same.
+def by_hand(
+    spec: dict, df: pl.DataFrame, c: float, half_life: float
+) -> tuple[pl.DataFrame, np.ndarray]:
+    """What a bank of ``spec`` without the option writes when each row is
+    handed to it at the weight the definition gives, and those factors."""
+    bank = quiet_bank([spec])
+    kind = spec["model"]["type"]
+    targets, features = spec["targets"], spec["features"]
+    ranges = {name: Column() for name in [*targets, *features]}
+    out, factors, last = [], [], None
+    for i in range(df.height):
+        row = df[i]
+        w, now = row["w"][0], row["t"][0]
+        f = 1.0
+        if w > 0:
+            # A copy's read of the row: before the first row too, where a bank
+            # that has learned nothing predicts nothing.
+            p = fields(copy.deepcopy(bank).fit_predict(row))
+            lam = 1.0 if last is None else 0.5 ** (min(now - last, GAP_CAP) / half_life)
+            last = now
+            for col in ranges.values():
+                col.age(lam)
+            g = min(ranges[x].distance(c, row[x][0], w) for x in features)
+            if kind not in FEATURES:
+                at = [
+                    ranges[y].residual(
+                        c,
+                        math.nan if row[y][0] is None else row[y][0],
+                        math.nan
+                        if (v := p[f"pred_{y}" if len(targets) > 1 else "pred_y"]) is None
+                        else v,
+                        w,
+                    )
+                    for y in targets
+                ]
+                f = min(at)
+            f *= g
+        out.append(bank.fit_predict(row.with_columns(w=pl.lit(w * f))))
+        factors.append(f)
+    return pl.concat(out), np.array(factors)
+
+
+def fields(out: pl.DataFrame) -> dict[str, Any]:
+    return out.select("m").unnest("m").row(0, named=True)
+
+
+def oracle_frame(n: int = 260) -> pl.DataFrame:
+    r = np.random.default_rng(976)
+    df = wild(frame("ewridge", n), "ewridge")
+    weights = np.where(r.random(n) < 0.08, 0.0, r.choice([0.25, 1.0, 1.0, 3.0], n))
+    gone = pl.Series(r.random(n) < 0.06)
+    return df.with_columns(w=pl.Series(weights), y=pl.when(gone).then(None).otherwise(pl.col("y")))
+
+
+@pytest.mark.parametrize("c", [2.0, 5.0])
+@pytest.mark.parametrize("model", ORACLE)
+def test_the_fit_is_the_fit_at_the_weights_of_the_definition(model, c):
+    """One chunk with the option against one row a call without it, at the
+    weights the definition gives: every prediction, and the weight they are
+    read from. The factors are good to some hundred roundings, and a wild row
+    takes a prediction's digits with it, so the bound is on each field against
+    the clean stream's spread of 1."""
+    half_life = 40.0
+    df = oracle_frame()
+    common = {
+        "targets": ["y", "z"], "features": ["x0", "x1"], "half_life": half_life,
+        "clock": "t", "gap_cap": GAP_CAP, "weight": "w", "min_weight": 0.0,
+    }  # fmt: skip
+    if model not in ("sgd", "huber"):
+        common["max_error_inflation"] = math.inf
+    spec = ORACLE[model](**common)
+    want, factors = by_hand(spec, df, c, half_life)
+    bank = quiet_bank([{**spec, "outlier_threshold": c}])
+    got, want = unnest(bank.fit_predict(df)), unnest(want)
+    assert (factors < 1e-3).sum() >= 4 and (factors == 1).sum() > 100
+    for name in ("pred_y", "pred_z", "weight_sum"):
+        assert got[name].is_null().equals(want[name].is_null()), name
+        gap = (got[name] - want[name]).abs().fill_null(0.0)
+        assert (gap <= 1e-8 * (1.0 + want[name].abs().fill_null(0.0))).all(), (name, gap.max())
+    counted = summary(bank)
+    assert counted["outlier_rows_feature"] >= 5
+    given = df["w"].to_numpy()
+    lost = counted["outlier_weight_feature"] + (counted["outlier_weight_target"] or 0.0)
+    assert lost == pytest.approx((given * (1 - factors)).sum(), rel=1e-9)
+
+
+@pytest.mark.parametrize("model", ["ewridge", "rls", "kalman"])
+def test_a_withheld_prediction_still_judges_its_row(model):
+    """A row is judged by the prediction the model makes of it, whether or not
+    a gate withholds it: closing the gates moves no factor."""
+    df = oracle_frame()
+    common = {"targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "weight": "w", **CLOCK}
+    counts = []
+    for gates in ({"min_weight": 0.0, "max_error_inflation": math.inf}, {}, {"min_weight": 1e9}):
+        bank = quiet_bank([{**ORACLE[model](**common, **gates), "outlier_threshold": 3.0}])
+        out = unnest(fit_warned(bank, df))
+        counts.append(summary(bank))
+    assert out["pred_y"].null_count() == df.height
+    assert counts[0]["outlier_rows_target"] >= 4
+    for other in counts[1:]:
+        assert other == pytest.approx(counts[0], rel=1e-9)
+
+
+def test_each_half_life_judges_by_its_own_ranges():
+    """A grid of half-lives is a fit each, so its instances are the specs
+    fitted alone."""
+    df = wild(frame("ewridge"), "ewridge")
+    common = {"targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": GAP_CAP}
+    grid = on(rp.spec.ewridge("m", half_life=[10.0, 80.0], **common), 3.0)
+    both = unnest(fit([grid], df))
+    for h in (10.0, 80.0):
+        alone = unnest(fit([on(rp.spec.ewridge("m", half_life=h, **common), 3.0)], df))
+        name = next(c for c in both.columns if c.startswith("pred_y") and f"{h:g}" in c)
+        assert both[name].equals(alone["pred_y"], null_equal=True, check_names=False), h
+
+
+# ---------------------------------------------------------------------------
+# The contracts, on every kind that takes a part
+
+
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
+@pytest.mark.parametrize("kind", EVERY)
+def test_no_field_uses_an_unknown_target(kind, delay):
+    """T1 of the times contract with rows being capped: a target that is not
+    known by a cut moves nothing at or before it."""
+    if kind in (NO_LABEL_CLOCK if delay == "label_clock" else NO_DELAY) and delay != "none":
+        return
+    spec = on(delayed(one_slot(full(kind)), delay), 1.5)
+    assert t1(spec, wild(frame(kind), kind), delay) == {}
+
+
+@pytest.mark.parametrize("delay", ["none", "embargo", "label_clock"])
+@pytest.mark.parametrize("kind", EVERY)
+def test_any_chunks_give_the_same_output(kind, delay):
+    if kind in (NO_LABEL_CLOCK if delay == "label_clock" else NO_DELAY) and delay != "none":
+        return
+    df = wild(frame(kind), kind)
+    spec = on(delayed(one_slot(full(kind)), delay), 1.5, group="g")
+    if rp.spec.coef_fields(spec).height:
+        # At a cadence: by default they are written at a chunk's end.
+        spec["coef_every"] = 5
+    whole = quiet_bank([spec])
+    want = fit_warned(whole, df)
+    assert sum(v or 0 for k, v in summary(whole).items() if "rows" in k) > 0, "nothing was capped"
+    for size in (1, 7):
+        bank = quiet_bank([spec])
+        got = pl.concat([fit_warned(bank, part) for part in df.iter_slices(size)])
+        assert got.equals(want), size
+        assert summary(bank) == summary(whole), size
+
+
+@pytest.mark.parametrize("kind", EVERY)
+def test_a_saved_bank_a_copy_and_a_pickle_go_on_as_one(kind):
+    df = wild(frame(kind), kind)
+    spec = on(one_slot(full(kind)), 2.0)
+    bank = quiet_bank([spec])
+    fit_warned(bank, df[:150])
+    twins = [
+        rp.ModelBank.load_bytes(bank.save_bytes(), specs=[spec]),
+        rp.ModelBank.load_bytes(bank.save_bytes()),
+        copy.deepcopy(bank),
+        pickle.loads(pickle.dumps(bank)),
+    ]
+    want = fit_warned(bank, df[150:])
+    for i, twin in enumerate(twins):
+        assert fit_warned(twin, df[150:]).equals(want), i
+        assert summary(twin) == summary(bank), i
+
+
+# ---------------------------------------------------------------------------
+# What the option does beside the rest of a spec
+
+
+def line(name: str = "m", **kw: Any) -> dict:
+    common: dict[str, Any] = {"targets": ["y"], "features": ["x0", "x1"], "half_life": 60.0}
+    return rp.spec.ewridge(name, **{**common, "outlier_threshold": 5.0, **kw})
+
+
+def test_the_option_off_is_the_library_without_it():
+    df = wild(frame("ewridge"), "ewridge")
+    plain = rp.spec.ewridge("m", targets=["y"], features=["x0", "x1"], half_life=60.0)
+    off = line(outlier_threshold=None)
+    assert plain == off
+    bank = quiet_bank([off])
+    bank.fit_predict(df)
+    assert set(summary(bank).values()) == {None}
+    assert "outlier" not in str(bank.specs)
+
+
+def test_a_wild_row_leaves_the_fit_and_its_own_prediction_stands():
+    """The wild value is still predicted from, as it is given; the rows after
+    it are predicted as without it."""
+    df = frame("ewridge")
+    far = df.with_columns(
+        x0=pl.when(pl.int_range(pl.len()) == 100).then(1e6).otherwise(pl.col("x0")),
+        y=pl.when(pl.int_range(pl.len()) == 150).then(-1e6).otherwise(pl.col("y")),
+    )
+    clean, got = unnest(fit([line()], df)), unnest(fit([line()], far))
+    without = unnest(fit([line(outlier_threshold=None)], far))
+    assert abs(got["pred_y"][100]) > 1e5
+    after = np.r_[101:150, 151:240]
+    gap = (got["pred_y"] - clean["pred_y"]).abs().to_numpy()[after]
+    assert gap.max() < 0.15
+    assert (without["pred_y"] - clean["pred_y"]).abs().to_numpy()[after].max() > 1e3
+
+
+@pytest.mark.parametrize("model", ["ewridge", "rls", "kalman"])
+def test_an_embargo_judges_a_row_when_it_is_learned(model):
+    """A held row is judged by the model as it stands when the row is
+    released, which under one delay is the model that has learned every row
+    before it: so the factors are those without the delay, and a row's
+    prediction is that of a bank fed the rows known by then."""
+    df = wild(frame("ewridge"), "ewridge").sort("t")
+    kw = {"coef_half_life": 80.0} if model == "kalman" else {}
+    build = getattr(rp.spec, model)
+
+    def spec(**more):
+        common = {"targets": ["y"], "features": ["x0", "x1"], "half_life": 60.0, "min_weight": 0.0}
+        return build("m", **common, **CLOCK, **kw, outlier_threshold=3.0, **more)
+
+    held = unnest(fit([spec(embargo=D)], df))["pred_y"]
+    for s in (60, 111, 200, 239):
+        bank = quiet_bank([spec()])
+        bank.fit_predict(df.filter(pl.col("t") + D <= df["t"][s]))
+        want = fields(bank.predict(df[s]))["pred_y"]
+        assert held[s] == pytest.approx(want, rel=1e-9, abs=1e-9), s
+
+
+def test_a_wild_label_that_comes_late_is_capped():
+    """Out of order, long after its row: at its own weight it would move the
+    fit; judged when it is learned it does not."""
+    df = frame("ewridge")
+    late = df.with_columns(
+        lt=pl.when(pl.int_range(pl.len()) == 100).then(pl.col("t") + 60.0).otherwise(pl.col("lt")),
+    )
+    wild_late = late.with_columns(
+        y=pl.when(pl.int_range(pl.len()) == 100).then(1e6).otherwise(pl.col("y"))
+    )
+    specs = [line(label_clock="lt", **CLOCK, outlier_threshold=c) for c in (5.0, None)]
+    (clean, got), (_, bare) = (
+        [unnest(fit([s], d))["pred_y"].to_numpy() for d in (late, wild_late)] for s in specs
+    )
+    came = late["t"].to_numpy() >= late["lt"][100]
+    assert came.sum() > 50
+    assert np.array_equal(got[~came], clean[~came], equal_nan=True)
+    assert np.abs(got - clean)[came].max() < 0.1
+    assert np.abs(bare - clean)[came].max() > 1e3
+
+
+def test_a_group_has_its_own_ranges():
+    """A group's rows are judged by its own: each is the bank fed it alone,
+    and a group of a scale a thousand times another's caps nothing."""
+    df = frame("ewridge").with_columns(
+        y=pl.when(pl.col("g") == "a").then(pl.col("y") * 1e3).otherwise(pl.col("y")),
+        x0=pl.when(pl.col("g") == "a").then(pl.col("x0") * 1e3).otherwise(pl.col("x0")),
+    )
+    spec = line(group="g")
+    bank = quiet_bank([spec])
+    out = bank.fit_predict(df)
+    assert summary(bank)["outlier_rows_feature"] == summary(bank)["outlier_rows_target"] == 0
+    for g in ("a", "b"):
+        mine = df["g"] == g
+        assert out.filter(mine).equals(fit([spec], df.filter(mine)))
+
+
+@pytest.mark.parametrize("model", ["ewridge", "rls"])
+def test_a_reset_starts_the_ranges_again(model):
+    """After a drift resets the fit, its ranges are a new stream's too, and
+    the counts go on: the rows past the reset are read as a new bank reads
+    them."""
+    r = np.random.default_rng(1)
+    n = 600
+    x = r.normal(size=n)
+    y = np.where(np.arange(n) < 300, 2.0 * x, 500.0 - 40.0 * x) + 0.1 * r.normal(size=n)
+    y[100] = 1e7
+    df = pl.DataFrame({"x0": x, "y": y})
+    spec = getattr(rp.spec, model)(
+        "m", targets=["y"], features=["x0"], half_life=200.0, emit_drift=True,
+        drift_threshold=20.0, drift_action="reset", outlier_threshold=5.0,
+    )  # fmt: skip
+    bank = quiet_bank([spec])
+    out = unnest(fit_warned(bank, df))
+    resets = np.flatnonzero(out["drift_y"].fill_null(False).to_numpy())
+    resets = resets[resets >= 300]
+    assert resets.size, "the shift was not detected"
+    last = resets[-1]
+    fresh = unnest(fit_warned(quiet_bank([spec]), df[last + 1 :]))
+    tail = out[last + 40 :]
+    # The fit that started again on the row of the reset has one row more.
+    gap = (tail["pred_y"] - fresh["pred_y"][39:]).abs().max()
+    assert gap < 0.5, gap
+    assert (tail["pred_y"] - pl.Series(y[last + 40 :])).abs().median() < 0.2
+    assert summary(bank)["outlier_rows_target"] >= 1
+
+
+def test_a_session_keeps_the_ranges_as_the_fit_is_kept():
+    """A break in the clock ages a fit by ``gap_cap`` and keeps it, and the
+    ranges it is judged by with it: one wild row just after is capped."""
+    df = frame("ewridge").with_columns(day=(pl.int_range(pl.len()) // 60).cast(pl.String))
+    wild_open = df.with_columns(
+        y=pl.when(pl.int_range(pl.len()) % 60 == 0).then(1e6).otherwise(pl.col("y"))
+    ).with_columns(y=pl.when(pl.int_range(pl.len()) == 0).then(0.0).otherwise(pl.col("y")))
+    spec = line(session="day", session_gap=20.0, **CLOCK)
+    clean, got = (unnest(fit([spec], d))["pred_y"].to_numpy() for d in (df, wild_open))
+    inside = np.arange(df.height) > 70
+    assert np.abs(got - clean)[inside].max() < 0.5
+
+
+def test_prior_from_reads_a_parent_with_the_option():
+    """A child shrunk to a parent, both with the option: a wild row reaches
+    neither, whichever of them learns it first."""
+    df = frame("ewridge")
+    far = df.with_columns(y=pl.when(pl.int_range(pl.len()) == 120).then(1e6).otherwise(pl.col("y")))
+    specs = [line("all"), line("m", group="g", prior_from="all", prior_weight=20.0)]
+    clean, got = (unnest(fit(specs, d))["pred_y"].to_numpy() for d in (df, far))
+    assert np.abs(got - clean)[121:].max() < 0.3
+    bare = [{k: v for k, v in s.items() if k != "outlier_threshold"} for s in specs]
+    assert np.abs(unnest(fit(bare, far))["pred_y"].to_numpy() - clean)[121:].max() > 100
+    specs = [{**s, "coef_every": 5} for s in specs]
+    one = fit(specs, far)
+    bank = quiet_bank(specs)
+    assert pl.concat([fit_warned(bank, p) for p in far.iter_slices(7)]).equals(one)
+
+
+@pytest.mark.parametrize("window", [{"window_size": 50.0}, {"window_size": 50.0, "embargo": D}])
+def test_a_windows_fit_is_a_fit_of_its_rows_at_their_reduced_weights(window):
+    """Rows leave a window at the weight they came in with: a fit under a
+    window is a new fit of the rows inside at those weights. On an even clock
+    a row releases one held row, so each weight is read off the counts."""
+    delay = int(window.get("embargo", 0.0))
+    df = wild(frame("ewridge"), "ewridge").with_columns(
+        w=pl.lit(1.0), t=pl.int_range(pl.len()).cast(pl.Float64)
+    )
+    kw = {"half_life": math.inf, "min_weight": 0.0, "weight": "w", **CLOCK}
+    spec = rp.spec.ewridge("m", targets=["y"], features=["x0", "x1"], ridge=1e-6, **window, **kw)
+    bank, lost, out = quiet_bank([{**spec, "outlier_threshold": 3.0}]), [0.0], []
+    for row in df.iter_slices(1):
+        out.append(bank.fit_predict(row))
+        c = summary(bank)
+        lost.append(c["outlier_weight_feature"] + c["outlier_weight_target"])
+    got = unnest(pl.concat(out))["pred_y"]
+    weights = np.ones(df.height)
+    weights[: df.height - delay] = 1.0 - np.diff(lost)[delay:]
+    assert (weights < 1e-3).sum() >= 6
+    df = df.with_columns(w=pl.Series(weights).clip(1e-12, 1.0))
+    # A row is learned before the row that releases it, and a row without a
+    # delay after its own.
+    learned = delay or 1
+    for s in (90, 141, 200, 238):
+        plain = rp.spec.ewridge("m", targets=["y"], features=["x0", "x1"], ridge=1e-6, **kw)
+        fresh = quiet_bank([plain])
+        fresh.fit_predict(df[max(0, s - 49) : s - learned + 1])
+        want = fields(fresh.predict(df[s]))["pred_y"]
+        assert got[s] == pytest.approx(want, rel=1e-6, abs=1e-6), s
+
+
+def test_check_lookahead_finds_nothing():
+    df = wild(frame("ewridge"), "ewridge")
+    bank = quiet_bank([line(embargo=D, **CLOCK), line("late", label_clock="lt", **CLOCK)])
+    report = bank.check_lookahead(df, n=12)
+    assert not report["early"].any() if "early" in report.columns else report.height
+
+
+def test_the_weight_sum_is_of_the_reduced_weights():
+    """``weight_sum`` is the weight the fit holds, so a capped row adds what
+    it was learned at."""
+    df = frame("ewridge").with_columns(
+        y=pl.when(pl.int_range(pl.len()) == 100).then(1e8).otherwise(pl.col("y"))
+    )
+    out = unnest(fit([line(half_life=math.inf)], df))["weight_sum"]
+    assert out[100] == pytest.approx(100.0)
+    assert out[101] == pytest.approx(100.0, abs=1e-6)
+    assert out[110] == pytest.approx(109.0, abs=0.5)
+
+
+def test_a_grid_judges_its_features_and_says_so():
+    """Several predictions a target and one weight a row: the targets are not
+    judged, and a notice says what to do for them."""
+    spec = rp.spec.ewridge(
+        "m", targets=["y"], features=["x0", "x1"], half_life=60.0, ridge=[1e-3, 1.0]
+    )
+    bank = None
+    with pytest.warns(UserWarning, match="outlier_threshold judges the features alone here"):
+        bank = quiet_bank([on(spec)])
+        bank.fit_predict(wild(frame("ewridge"), "ewridge"))
+    got = summary(bank)
+    assert got["outlier_rows_feature"] > 0
+    assert got["outlier_rows_target"] is None
+    with pytest.raises(ValueError, match="outlier_features=False leaves outlier_threshold only"):
+        quiet_bank([on(spec, outlier_features=False)])
+
+
+@pytest.mark.extended(reason="the command line builds the binary")
+def test_the_command_line_takes_it(rheon_cli, tmp_path):
+    from conftest import run_online
+
+    df = wild(frame("ewridge"), "ewridge")
+    df.write_parquet(tmp_path / "in.parquet")
+    run_online(
+        rheon_cli, tmp_path, [line()], input=tmp_path / "in.parquet",
+        output=tmp_path / "out.parquet", chunk_size=50,
+    )  # fmt: skip
+    got = pl.read_parquet(tmp_path / "out.parquet").select("m").unnest("m")
+    assert got["pred_y"].equals(unnest(fit([line()], df))["pred_y"], null_equal=True)

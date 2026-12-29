@@ -36,8 +36,7 @@ use super::*;
 use crate::cases::Run;
 
 pub(super) fn kept(schema: u32, name: &str) -> bool {
-    let _ = schema;
-    model(name).is_some()
+    schema < 76 && model(name).is_some()
 }
 
 /// The model a kept case is of, by its name.

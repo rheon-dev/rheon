@@ -25,8 +25,8 @@
 use super::*;
 use crate::cases::Run;
 
-pub(super) fn kept(_schema: u32, name: &str) -> bool {
-    matches!(name, "ewridge_parent_prior" | "bandit_scale_free")
+pub(super) fn kept(schema: u32, name: &str) -> bool {
+    schema < 76 && matches!(name, "ewridge_parent_prior" | "bandit_scale_free")
 }
 
 /// The fields a kept state's history leaves the current fixture's to the

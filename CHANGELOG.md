@@ -32,6 +32,25 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`outlier_threshold` and `outlier_features` on every builder that can
+  judge a row.** With `outlier_threshold` set, a row whose target or feature
+  is farther than that many scales from what the rows before it say is
+  learned at less than its weight, `(limit / distance)^2` of it. One wild
+  value then no longer takes over a fit. No value is changed, the prediction
+  is made from the row as given, and `weight_sum` follows the weight learned.
+  `outlier_features=False` judges the targets alone. The default, `None`,
+  learns every row at its own weight, as before. `summary()` gains
+  `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`
+  and `outlier_weight_target`, null without the option.
+
+### Changed
+
+- **State files are schema 77**, which holds the ranges of
+  `outlier_threshold`. Files of every released schema load and go on to the
+  bit. An earlier version refuses a schema 77 file by its number.
+
 ### Removed
 
 - **A release carries no compiled `rheon` command line.** The GitHub release

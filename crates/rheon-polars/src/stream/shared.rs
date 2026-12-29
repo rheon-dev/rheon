@@ -6,6 +6,7 @@
 //! group. A spec's [`crate::Bank`] builds it once (`SpecDerived`); a stream
 //! built on its own builds its own.
 
+use super::outliers::OutlierCfg;
 use super::*;
 use std::sync::{Arc, OnceLock};
 
@@ -32,6 +33,8 @@ pub struct StreamShared {
     /// The memory `emit_selected` and `emit_averaged` rank the slots on
     /// (`Spec::selection_decay`); `None` where they rank on `sigma`.
     pub(super) selection_decay: Option<Decay>,
+    /// What `outlier_threshold` judges a row by; `None` with the option off.
+    pub(super) outliers: Option<OutlierCfg>,
     /// Each instance's `ewridge` configuration, as the first stream built
     /// on this part holds it: a later stream's model whose own is the same
     /// to the bit holds this one in its place ([`Self::share_model_cfgs`]).
@@ -52,6 +55,7 @@ impl StreamShared {
                 .ranks_on_score()
                 .then(|| spec.selection_decay())
                 .flatten(),
+            outliers: OutlierCfg::of(spec, &decays),
             decays,
             model_cfgs: OnceLock::new(),
         }))

@@ -2530,6 +2530,15 @@ class ModelBank:
             began, a feature being past its bound or a target going on a run
             of rows past its own (:func:`rheon.spec.fm`).
             Null on other specs.
+        ``outlier_rows_feature``, ``outlier_weight_feature``
+            Under ``outlier_threshold``: the rows learned at less than their
+            weight because a feature was far out, and the weight taken from
+            them, since the group began, over the spec's instances. Null where
+            the features are not judged.
+        ``outlier_rows_target``, ``outlier_weight_target``
+            The same for a target far from its prediction; the weight is what
+            is taken after the features' share. Null where the targets are not
+            judged.
         ``label_max_age``
             Maximum clock age (seconds on temporal clocks) at which a delayed
             row was learned since bank creation or load (not persisted in

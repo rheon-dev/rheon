@@ -789,6 +789,9 @@ _ORDER_FREE_ONLY_WHEN: dict[str, tuple[Any, ...]] = {
     "average_eta": (None,),
     "selection_half_life": (None,),
     "error_inflation_form": (None,),
+    # Each row is judged by the rows learned before it.
+    "outlier_threshold": (None,),
+    "outlier_features": (True,),
     "emit_averaged": (False,),
     "group_close": (None,),
     "group_idle": (None,),

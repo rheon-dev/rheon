@@ -52,6 +52,11 @@ impl BaseTable {
         &self.table
     }
 
+    /// The model the table reads as, where it reads as one.
+    pub(super) fn model(&self) -> Option<&ModelKind> {
+        self.model.as_deref().ok()
+    }
+
     /// `rls`'s `delta` given in the table, which the model is read from; any
     /// other base is left as it is.
     pub(super) fn put_rls_delta(&mut self, v: f64) {
@@ -586,6 +591,9 @@ impl Spec {
         let mut spec = self.clone();
         spec.model = base;
         spec.min_weight = Some(FloatOrList::Float(Num(0.0)));
+        // The stream judges a row before the wrapper is handed it.
+        spec.outlier_threshold = None;
+        spec.outlier_features = true;
         // `krls` holds its own settings to a cap, which here is the whole
         // group's and not the member's: the wrapper counts each member at
         // its full dictionary against its share, and refuses by both.

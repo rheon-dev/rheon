@@ -193,6 +193,7 @@ pub(super) struct KeptFresh {
     conformal_p: Option<Vec<ConformalPRing>>,
     checks: Option<Checks>,
     selection: Option<Vec<selection::Score>>,
+    outliers: Option<outliers::Ranges>,
     /// Taken, not copied: a fresh stream has no row held, and a `bandit`
     /// draws past those that are.
     score_pred: HeldPreds,
@@ -231,6 +232,7 @@ impl Instance<'_> {
             conformal_p,
             checks,
             selection,
+            outliers,
             score_pred,
             pending_clock,
             // The run's own: its spec, its counts, its buffers. The model a
@@ -313,6 +315,7 @@ impl Instance<'_> {
             conformal_p: conformal_p.as_deref().cloned(),
             checks: checks.as_deref().cloned(),
             selection: selection.as_deref().cloned(),
+            outliers: outliers.as_ref().map(|o| o.ranges().clone()),
             score_pred: std::mem::take(*score_pred),
             pending_clock: pending_clock.as_deref().copied(),
         };
@@ -366,6 +369,9 @@ impl Instance<'_> {
         }
         if let (Some(d), Some(k)) = (self.selection.as_deref_mut(), kept.selection) {
             *d = k;
+        }
+        if let (Some(d), Some(k)) = (self.outliers.as_mut(), kept.outliers) {
+            d.put_back(k);
         }
         *self.score_pred = kept.score_pred;
         if let (Some(d), Some(k)) = (self.pending_clock.as_deref_mut(), kept.pending_clock) {
@@ -447,6 +453,9 @@ impl Instance<'_> {
         let spec = self.spec;
         if let Some(scores) = self.selection.as_deref_mut() {
             scores.fill(selection::Score::default());
+        }
+        if let Some(o) = self.outliers.as_mut() {
+            o.restart();
         }
         self.resid_var.iter_mut().for_each(|v| *v = 0.0);
         self.resid_w.iter_mut().for_each(|v| *v = 0.0);

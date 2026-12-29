@@ -19,7 +19,7 @@ use super::*;
 const KEPT: &[&str] = &["bank_label_clock", "bank_conformal_auto"];
 
 pub(crate) fn kept(schema: u32, name: &str) -> bool {
-    schema >= 72 && KEPT.contains(&name)
+    (72..76).contains(&schema) && KEPT.contains(&name)
 }
 
 /// Whether a leaf of the kept state may differ from the current fixture's:

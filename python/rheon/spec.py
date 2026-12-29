@@ -203,6 +203,47 @@ for guided examples.
     shared ``weight_sum`` exceeds ``min_weight``. Equals ``weight_sum`` in
     ``seqtest``, ``hawkes``, and ``dcc``. Refused on models with no target and
     on ``marginal``.
+``outlier_threshold``
+    Distance, in scales, past which a row is learned at less than its weight;
+    a finite number above ``1``. Defaults to ``None``, learning every row at
+    its own weight. A target's distance is its residual from the model's own
+    prediction, made before the row is learned, over the decayed root mean
+    square of the residuals before it. A feature's distance is from the decayed
+    mean of its values, over their decayed standard deviation. Each value enters
+    those sums no farther out than its own limit, so one wild value does not
+    widen the range it was judged by.
+
+    .. code-block:: text
+
+        weight learned at = weight * least of min(1, (limit / distance)^2)
+                                     over the row's features and targets
+
+    While few rows are in the range, the limit is wider than
+    ``outlier_threshold`` scales, as Student's t is wider than a normal, so no
+    count of rows is waited for. No value is changed, and each prediction is
+    made from its row as given. ``weight_sum``, ``min_weight``, and the residual
+    diagnostics follow the weight a row was learned at.
+
+    ``5`` is a guard against wild values: it touches 1 normal value in 1.7
+    million, and caps at most 4% of the memory, since values that far out in
+    more of it widen the range until they are inside. ``3`` touches 0.27% of
+    normal values and caps at most 11%; a level a million scales away then
+    takes three memories to be believed. The ranges age at the model's own
+    ``half_life``, or with its window. A new group, a reset and a new session
+    under ``session_gap="reset"`` start with none.
+
+    Models whose loss already bounds a far target (``huber``, ``quantile``),
+    classifiers, and models of counts judge the features alone, as does a grid
+    of penalties or feature sets, whose rows have one weight for several
+    predictions. Refused with the reason on models where a far value is what
+    they measure or look for (volatility, covariance, quantile sketches,
+    clustering, anomaly scores, change points).
+    :meth:`~rheon.polars.ModelBank.summary` counts the rows learned at less than
+    their weight, and the weight taken from them.
+``outlier_features``
+    Whether ``outlier_threshold`` judges the features as well as the targets.
+    Defaults to ``True``. ``False`` judges the targets alone, and is refused
+    where the features are all a model has to judge.
 ``min_settled_frac``
     Minimum ``settled_frac`` required before emitting predictions, in
     ``[0, 1)``. Defaults to ``0`` (off), because weighted-mean fits are already
