@@ -848,21 +848,6 @@ output moves)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/weibull.rs"
-function = "lattice_cell"
-mutation = "replace > with >="
-line_has = "if ax > 0.0 {"
-why = "at `ax = 0` the cell is `[0, h]` in both: `y + h/2 - floc` is `h` there, to rounding"
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/weibull.rs"
-function = "eval_interval"
-mutation = "replace < with <="
-line_has = "let (cwb, ub, du) = if c * ratio < std::f64::consts::LN_2 {"
-why = """the two part only at a cell of length `ln 2` to the bit, where both forms \
-of the difference are `u_a` to rounding"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/weibull.rs"
 function = "eval_interval"
 mutation = "replace && with ||"
 line_has = "if !(width > 0.0 && ax >= 0.0) {"
