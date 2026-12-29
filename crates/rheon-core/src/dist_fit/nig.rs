@@ -101,7 +101,7 @@ const CUT: f64 = 50.0;
 /// follow it: their error on `∫ e⁻ᵘ du` over `[0, 10]` is `5·10⁻¹²` of it, over
 /// `[0, 20]` `2·10⁻⁷`, and over `[0, 51]` `2·10⁻³`. Read outright a tail takes
 /// up to four times as long, so the panels are kept to where a tail is past
-/// about `10⁻⁶`, further out than nearly every row.
+/// `10⁻⁵` (`ζ = 4`) to `10⁻⁸` (`ζ = 0.05`), further out than nearly every row.
 const FOLLOWED: f64 = 20.0;
 
 /// The shape `(a, b, ζ, τ₀)` of `θ`.
