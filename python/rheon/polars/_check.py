@@ -10,7 +10,9 @@ banks. Thresholds and severity rules are documented in
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+import sys
+import typing
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -53,6 +55,7 @@ CODES = frozenset(
         "past_limit",
         "crossed_bracket",
         "row_kinds",
+        "dominant_value",
         # read from an audit (task 223 (b))
         "sentinel",
         "frozen",
@@ -135,6 +138,38 @@ CONFORMAL_DELAY_GAIN = 1.0
 #: The loop-gain ceiling ``conformal_rate="auto"`` holds the tracker under,
 #: used to compute the suggested fixed rate in ``conformal_delay``.
 _CONFORMAL_AUTO_BOUND = 0.5
+
+# -- ``dominant_value``: one value that holds most of a column's spread -------
+
+#: ``R``, the share of a column's squared deviation from its mean that goes
+#: when its farthest value is taken out, past which ``dominant_value`` is
+#: reported: one row then holds more than all the others together. Two rows
+#: at opposite ends can each reach ``n / (2 (n - 1))``, just over one half,
+#: so it is not always one row alone; the Bonferroni ``p`` is a bound either way.
+DOMINANT_SHARE = 0.5
+#: ``R`` at or past which it is a ``warning``: the row holds nine times what
+#: all the others hold together.
+DOMINANT_WARNING = 0.9
+#: The kinds whose fit forgets a row as their ``half_life`` (or ``lam``) says,
+#: so ``dominant_value`` may offer one; ``kalman``'s coefficients forget by
+#: ``coef_half_life``. Each was measured on a stream with a wild value 100
+#: half-lives before its end; a kind not listed is not told it forgets.
+_FORGETS = frozenset(
+    [
+        "ewridge",
+        "lasso",
+        "huber",
+        "quantile",
+        "expectile",
+        "rls",
+        "sgd",
+        "pa",
+        "ftrl",
+        "glm",
+        "ew_cov",
+        "marginal",
+    ]
+)
 
 # -- the thresholds of the checks that read an ``audit`` (task 223 (b)) -------
 
@@ -562,6 +597,287 @@ def _who(group: str | None) -> str:
     return f"group {group!r}"
 
 
+@dataclass(frozen=True)
+class _Dominant:
+    #: The farthest value from the mean, and the extreme at the other end.
+    value: float
+    other: float
+    #: ``R``.
+    share: float
+    #: The farthest value's distance from the mean of the others in their
+    #: standard deviations; where the moments cannot resolve it, a bound it is
+    #: over (``resolved`` false).
+    distance: float
+    resolved: bool
+    #: Every other value is ``other``.
+    lone: bool
+
+
+def _dominant(n: int, mean: float, std: float, lo: float, hi: float) -> _Dominant | None:
+    """Whether one value of a column holds most of its spread, from the count,
+    mean, standard deviation and range a bank keeps of it, or ``None``.
+
+    With ``x`` the end of the range farther from the mean, ``d = |x - mean|``
+    and ``m2 = std^2 (n - 1)`` the squared deviations,
+
+        R   = d^2 n / ((n - 1) m2)   the share of m2 that goes with x
+        t^2 = (n - 2) R / (1 - R)    x's externally studentized residual
+        p   = min(1, n P(|T_{n-2}| > t))
+
+    reported where ``R > 1/2`` and ``p < GRAM_LEVEL``. This is Grubbs' test
+    in full: the greatest term is already kept beside the sum. ``p`` is read
+    at the lowest ``R`` the rounding allows, below, so no figure that is
+    rounding decides it.
+
+    **Rounding.** The moments are Welford's in doubles. An error of one unit
+    in the mean, at a level ``X = max(|lo|, |hi|)`` above a range ``D = hi -
+    lo``, moves ``R`` by about ``u X / D``, and the sums gather ``n`` units,
+    so ``R`` is known to ``r = eps (n + 8) (1 + X / D)``. ``R`` must pass one
+    half by more than ``r``: a column of two values, the rarer on two rows,
+    has ``R = (n - 2) / (2 (n - 1))``, just under one half, and is never
+    reported. The distance is given where ``1 - R`` is at least ten times
+    ``r`` (within a few percent), and as a bound it is over where not.
+
+    **Every other value the same** (an indicator seen once, or a constant with
+    one glitch): then ``R = 1`` and ``mean - other = (x - other) / n``. Both
+    are asked, each to its rounding. Welford's mean of ``n - 1`` values ``c``
+    and one ``v``, in any order, is within ``u (|c| (n + 1) / 2 + 6 |v - c|)``
+    of the true one, ``u = eps / 2``; past that, some other value differs.
+    It is said only where ``D >= sqrt(eps) X``, the range keeping half a
+    double's digits at its level, and where no value reaches ``2^53``, past
+    which a double no longer holds every integer and a placeholder for a
+    missing value often lies (the largest 64-bit integer, the largest
+    float32): a value there hides any spread of the others, which the
+    finding's other message is true of either way. Such a column has no spread
+    of others to test against, so no ``p``."""
+    # Below three values there are no degrees of freedom, and no majority.
+    if n < 3 or not std > 0.0 or not hi > lo:
+        return None
+    far, near = (hi, lo) if hi - mean >= mean - lo else (lo, hi)
+    span = abs(far - near)
+    ratio = abs(far - mean) / std
+    share = min(1.0, ratio * ratio * n / (n - 1) ** 2)
+    eps = sys.float_info.epsilon
+    rounding = eps * (n + 8) * (1.0 + max(abs(lo), abs(hi)) / span)
+    if not share - DOMINANT_SHARE > rounding:
+        return None
+    others = abs(mean - near) - span / n
+    mean_rounding = 0.5 * eps * (abs(near) * (n + 1) / 2 + 6.0 * span)
+    # Every other value the same is said only where the range keeps half a
+    # double's digits at its level, or a spread of the others could hide.
+    level = max(abs(lo), abs(hi))
+    lone = (
+        level < 2.0**53
+        and math.sqrt(eps) * level <= span
+        and 1.0 - share <= rounding
+        and abs(others) <= mean_rounding
+    )
+    # t sqrt(n / (n - 1)) is the distance from the others' mean in their sd.
+    scale = (n - 2) * n / (n - 1)
+    resolved = 1.0 - share >= 10.0 * rounding
+    if resolved:
+        distance = math.sqrt(scale * share / (1.0 - share))
+    else:
+        distance = math.sqrt(scale / (11.0 * rounding))
+    if not lone:
+        from rheon import _rheon as _native
+
+        rest = max(1.0 - share, rounding)
+        t = math.sqrt((n - 2) * (1.0 - rest) / rest)
+        if not n * 2.0 * float(_native.special_student_t_sf(t, n - 2.0)) < GRAM_LEVEL:
+            return None
+    return _Dominant(far, near, share, distance, resolved, lone)
+
+
+def _rounded_down(v: float) -> str:
+    """``v`` to one significant digit, never above it."""
+    unit = 10.0 ** math.floor(math.log10(v))
+    return f"{math.floor(v / unit) * unit:g}"
+
+
+def _finite(v: Any) -> bool:
+    """Whether a half-life as a spec holds it (a number, ``"inf"``, a
+    duration's text, or a grid of them) forgets in every slot."""
+    values = v if isinstance(v, list) else [v]
+    return all(x is not None and x not in ("inf", math.inf) for x in values)
+
+
+def _kept_advice(spec: dict[str, Any]) -> str:
+    """What to do with a value that is real."""
+    kind = spec["model"]["type"]
+    transform = "transform the column before the bank (a log or a clip) and fit again"
+    if kind == "audit":
+        return transform
+    stays = "(this finding reads every row ever fed, so it stays)"
+    if spec["model"].get("window_size") is not None:
+        return f"the spec's window_size already drops its row once it is that old {stays}"
+    lam = spec.get("lam")
+    half = lam < 1.0 if lam is not None else _finite(spec.get("half_life"))
+    if kind == "kalman":
+        # The scaler and the noise estimate forget by half_life, the
+        # coefficients by coef_half_life, and a wild value can sit in either.
+        # A drift given as `q` is per coefficient, so nothing is said of it.
+        if spec["model"].get("q") is not None:
+            return transform
+        forgets = half and _finite(spec["model"].get("coef_half_life"))
+        names, verb = "half_life and coef_half_life", "fade"
+    elif kind in _FORGETS:
+        forgets, names, verb = half, "half_life", "fades"
+    else:
+        return transform
+    if forgets:
+        return f"the spec's {names} already {verb} it {stays}, or {transform}"
+    if kind == "kalman":
+        names = "half_life and a finite coef_half_life"
+    return f"give the spec a finite {names}, so that it fades as rows arrive, or {transform}"
+
+
+def _learned_clause(spec: dict[str, Any], row: dict[str, Any]) -> str:
+    """Whether the model learned the value's row, as far as the counts tell:
+    the bank keeps no row number."""
+    if spec["model"]["type"] == "audit":
+        return "an audit fits nothing, but a model that reads this column learns from such a row"
+    fed, learned = row["rows_fed"], row["rows_learned"]
+    formula = any(isinstance(t, dict) and "formula" in t for t in spec.get("targets") or [])
+    delayed = formula or spec.get("embargo") is not None or spec.get("label_clock") is not None
+    late = " (or will, once its label is known)" if delayed else ""
+    if learned == 0:
+        return "the model has learned from no row yet"
+    if learned == fed:
+        said = f"the model has learned from it{late}"
+    else:
+        why = "skipped, of weight 0 or with no target"
+        if delayed:
+            why += ", or still waiting for its label"
+        said = (
+            f"{fed - learned} of the {fed} rows fed taught nothing ({why}), and unless its "
+            f"row is one of those, the model has learned from it{late}"
+        )
+    if row["resets"]:
+        said += (
+            f"; the state has restarted {row['resets']} times, and each restart forgot "
+            "the rows before it"
+        )
+    return said
+
+
+def _find_clause(spec: dict[str, Any], g: str | None, column: str, role: str, value: float) -> str:
+    """How to find the value's row with Polars, in the columns the bank was
+    fed: a renamed target by its own column, a formula target by the
+    formula's."""
+    from rheon._spec import target_columns, target_name
+
+    source = column
+    if role == "target":
+        for t in spec.get("targets") or []:
+            if target_name(t) != column:
+                continue
+            if isinstance(t, dict) and "formula" in t:
+                cols = ", ".join(repr(c) for c in target_columns(typing.cast(Any, t)))
+                return f"look in {cols}, from which the spec's formula builds it"
+            source = target_columns(typing.cast(Any, t))[0]
+    found = f"pl.col({source!r}) == {value!r}"
+    by = spec.get("group")
+    if by is not None:
+        key = (
+            f"pl.col({by!r}).is_null()" if g is None else f"pl.col({by!r}).cast(pl.String) == {g!r}"
+        )
+        found = f"({found}) & ({key})"
+    return f"filter the input on {found}"
+
+
+def _ordinary_ranges(describe: pl.DataFrame) -> dict[tuple[str, str], tuple[float, float]]:
+    """Per ``(role, column)``, the range the column takes over the groups that
+    show what is ordinary for it: those of :meth:`~rheon.polars.ModelBank.describe`
+    where it varies and no one value holds it.
+
+    Left out are a group where it is constant, one with fewer than three values
+    (two that differ are one value but one), and one ``dominant_value`` has
+    something to say of: a single value once in an otherwise constant group, or
+    a wild value that would stretch the range over every other group's."""
+    varying = describe.filter(pl.col("count") >= 3, pl.col("max") > pl.col("min"))
+    # `_dominant` can only name a group whose farthest value holds over half
+    # the spread: ask that of them all at once, and it of those alone, since a
+    # bank may hold thousands of groups.
+    n = pl.col("count").cast(pl.Float64)
+    far = pl.max_horizontal(pl.col("max") - pl.col("mean"), pl.col("mean") - pl.col("min"))
+    over = (far / pl.col("std")) ** 2 * n / (n - 1) ** 2 > DOMINANT_SHARE
+    asked = varying.filter(over)
+    free = [
+        _dominant(*r) is None
+        for r in asked.select("count", "mean", "std", "min", "max").iter_rows()
+    ]
+    spans = (
+        pl.concat([varying.filter(~over), asked.filter(pl.Series(free, dtype=pl.Boolean))])
+        .group_by("role", "column")
+        .agg(pl.col("min").min(), pl.col("max").max())
+    )
+    return {(role, column): (lo, hi) for role, column, lo, hi in spans.iter_rows()}
+
+
+def _dominant_finding(
+    spec: dict[str, Any],
+    column: dict[str, Any],
+    row: dict[str, Any],
+    ordinary: Callable[[str, str, float], bool],
+    add: Any,
+) -> None:
+    """``dominant_value`` for one feature or target of one group, from its
+    :meth:`~rheon.polars.ModelBank.describe` row and the group's
+    :meth:`~rheon.polars.ModelBank.summary` row. ``ordinary(role, column,
+    value)``: whether the spec's groups show the value is one the column takes,
+    which holds back the "one value but one" line, never the other."""
+    n, mean, std = column["count"], column["mean"], column["std"]
+    found = _dominant(n, mean, std, column["min"], column["max"])
+    if found is None:
+        return
+    g, name, role = column["group"], column["column"], column["role"]
+    # Small groups of discrete data are one value but one by chance.
+    if found.lone and ordinary(role, name, found.value):
+        return
+    learned = _learned_clause(spec, row)
+    find = _find_clause(spec, g, name, role, found.value)
+    bad = "correct or null it where the column is built, and fit a new bank"
+    if found.lone:
+        add(
+            "info",
+            "dominant_value",
+            g,
+            name,
+            found.share,
+            DOMINANT_SHARE,
+            f"{role} {name!r} took one value ({found.other!r}) on every one of its {n} "
+            f"usable values in {_who(g)} but one, as near as its running moments tell. "
+            f"That one is {found.value!r}; {learned}. "
+            "An indicator seen once reads the same, and needs nothing. If "
+            f"{found.value!r} is a bad value, {find} to find the row, {bad}",
+        )
+        return
+    warns = found.share >= DOMINANT_WARNING
+    share = "over 99.99%" if found.share > 0.9999 else f"{found.share:.1%}"
+    far = (
+        f"about {_fmt(found.distance)}"
+        if found.resolved
+        else f"over {_rounded_down(found.distance)}"
+    )
+    add(
+        "warning" if warns else "info",
+        "dominant_value",
+        g,
+        name,
+        found.share,
+        DOMINANT_WARNING if warns else DOMINANT_SHARE,
+        f"{role} {name!r} took the value {found.value!r} once in {_who(g)}, {far} of "
+        "the other values' standard deviations from their mean. That one value holds "
+        f"{share} of the column's squared deviation from its mean, so a fit that squares "
+        f"these values is mostly a fit of its row; {learned}. To find the row, {find}. "
+        f"If it is a bad value, {bad}; if it is real, {_kept_advice(spec)}. Only the one "
+        "farthest value is read here: several far values on one side, a level shift or "
+        "a sentinel on many rows go unreported, and an rp.spec.audit spec looks for "
+        "those",
+    )
+
+
 def check(
     bank: ModelBank, spec: str | int | None, group: str | Iterable[str | None] | None
 ) -> pl.DataFrame:
@@ -657,12 +973,33 @@ def _spec_findings(
     wanted = set(groups)
     place = {g: j for j, g in enumerate(groups)}
     flagged: set[tuple[str | None, str]] = set()
+    rows_by_group = {row["group"]: row for row in summary.iter_rows(named=True)}
+    ranges: dict[tuple[str, str], tuple[float, float]] | None = None
+
+    def ordinary(role: str, column: str, value: float) -> bool:
+        nonlocal ranges
+        if spec.get("group") is None:
+            return False
+        if ranges is None:
+            # Every group of the spec, whatever `group` asked for: the answer
+            # for one group does not depend on the filter.
+            every = describe if keys is None else bank._native.describe(i, None)
+            ranges = _ordinary_ranges(every)
+        span = ranges.get((role, column))
+        return span is not None and span[0] <= value <= span[1]
+
     if kind == "audit":
         _audit_findings(bank, i, spec, keys, add)
         # The summary's clock counts, as a model's spec reads them (review
         # 6, F-6: an audit-only bank said nothing of a step back).
         for row in summary.iter_rows(named=True):
             _clock_findings(spec, row, add)
+        # ``heavy_tails`` already says a column holds a far value.
+        heavy = {(f.group, f.column) for f in out if f.code == "heavy_tails"}
+        for r in describe.iter_rows(named=True):
+            told = (r["group"], r["column"]) in heavy
+            if r["role"] == "feature" and r["std"] is not None and not told:
+                _dominant_finding(spec, r, rows_by_group[r["group"]], ordinary, add)
         return out
 
     # (1), (3), (6), (7): per input column, from describe.
@@ -765,6 +1102,10 @@ def _spec_findings(
                         + ": drop it, or check the feed it comes from",
                     )
                 continue
+            # ``seqtest`` reads only a value's sign, so none can dominate it,
+            # and a comparison's target is no column of the input.
+            if kind != "seqtest":
+                _dominant_finding(spec, r, rows_by_group[g], ordinary, add)
             if role != "feature":
                 continue
             feats.append(r)
