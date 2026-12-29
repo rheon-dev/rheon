@@ -63,12 +63,16 @@
 //! `v n/(n − 1)` times the `1 + 1/n` of a new value about an estimated centre:
 //!
 //! ```text
-//! d  = x − m                    the first value sets m = x, v = 0
+//! d  = x − m,  read as 0 where |d| ≤ 8ε max(|x|, |m|)
+//!                               the first value sets m = x, v = 0
 //! L² = q(c, n − 1)² v (n + 1)/(n − 1)     none while v = 0, n ≤ 1 or still
 //! g  = 1 if d² ≤ L², else L²/d²
 //! d* = d clamped to ±L,  a = w/(W + w)
 //! m ← m + a d*,  v ← (1 − a)(v + a d*²)
 //! ```
+//!
+//! Two doubles that close are one value to its last bits, so a column that
+//! moves by rounding alone keeps `v = 0`, and has no limit.
 //!
 //! # A still column
 //!
@@ -249,7 +253,7 @@ impl FeatureRange {
         if !x.is_finite() {
             return 1.0;
         }
-        let d = difference(x, self.m);
+        let d = resolved(difference(x, self.m), x, self.m);
         let d2 = square(d);
         let l2 = self.limit_squared(c);
         let far = d2 > l2;

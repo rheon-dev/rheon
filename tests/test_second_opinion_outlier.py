@@ -156,6 +156,8 @@ def feature_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[tuple
         if w > 0 and math.isfinite(x):
             m = memory.mean
             v, n, d = memory.about(m, 2), memory.count, Fraction(x) - m
+            if abs(d) <= 8 * EPS * max(abs(Fraction(x)), abs(m)):
+                d = Fraction(0)
             cut = cut_squared(c, n - 1) if v > 0 and n > 1 and not memory.still else None
             if cut is not None and d * d > (limit := cut * v * (n + 1) / (n - 1)):
                 f = limit / (d * d)
@@ -289,6 +291,29 @@ def test_a_feature_is_the_definition(outlier_rule, shape):
     assert capped >= 5
     for k, v in worst.items():
         assert v <= BOUND[k], (k, v)
+
+
+@pytest.mark.parametrize("level", [1.0, -3.0e9])
+def test_rounding_alone_is_no_spread(outlier_rule, level):
+    """A column that moves by a few rounding steps, then by a thousandth of
+    itself. The first part is one value, so the second is judged by its own
+    rows: some are capped while the range opens on them, and then none, where
+    a range read off the rounding capped every one. The values are a thousand
+    times their spread, so a rounding of one is a thousand of its distance's."""
+    bound = {k: 1000 * v if k in ("factor", "v") else v for k, v in BOUND.items()}
+    rng = random.Random(976)
+    steps = [level * (1 + rng.randrange(4) * float(EPS)) for _ in range(100)]
+    rows = [(x, 1.0, 1.0) for x in steps]
+    rows += [(level * (1 + 1e-3 * rng.gauss(0.0, 1.0)), 1.0, 1.0) for _ in range(200)]
+    got = run(outlier_rule, ["new 5.0"] + [f"feature {x!r} {w!r} {lam!r}" for x, w, lam in rows])
+    want = feature_by_definition(5.0, rows)
+    assert len(got) == len(want)
+    for i, (line, exact) in enumerate(zip(got, want, strict=True)):
+        _, off = errors(line, exact)
+        assert all(v <= bound[k] for k, v in off.items()), (i, off)
+    assert [w[4] for w in want[:100]] == [0] * 100
+    assert want[100][0] == 1
+    assert all(w[0] == 1 for w in want[200:])
 
 
 NUS = np.unique(np.concatenate([np.arange(1.0, 31.0), np.geomspace(1.0, 1000.0, 200)]))

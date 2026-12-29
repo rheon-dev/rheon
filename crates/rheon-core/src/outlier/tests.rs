@@ -231,6 +231,42 @@ fn a_residual_within_the_rounding_is_none() {
     }
 }
 
+/// And so is a value that far from its centre.
+#[test]
+fn a_distance_within_the_rounding_is_none() {
+    for (x, m, rounding) in [
+        (1.0, 1.0 + 7.0 * f64::EPSILON, true),
+        (1.0 - 8.0 * f64::EPSILON, 1.0, true),
+        (-1.0, -1.0 + 8.0 * f64::EPSILON, true),
+        (1.0 + 8.0 * f64::EPSILON, 1.0, true),
+        (1.0, 1.0 + 9.0 * f64::EPSILON, false),
+        (1.0 - 9.0 * f64::EPSILON, 1.0, false),
+    ] {
+        // A spread so small that any distance but 0 is far.
+        let mut r = range_of(50.0, m, 1e-60);
+        let g = r.learn(c(5.0), x, 1.0, 1.0);
+        assert_eq!(g == 1.0, rounding, "{x:e} {m:e}: {g:e}");
+        assert_eq!(r.v < 1e-60, rounding, "{x:e} {m:e}");
+        assert!(!rounding || r.m == m, "{x:e} {m:e}: {:e}", r.m);
+    }
+}
+
+/// A column that moved by rounding alone has no spread, so the ordinary
+/// values after it open its range as a column's first values do.
+#[test]
+fn a_column_of_rounding_alone_has_no_scale() {
+    let mut r = FeatureRange::default();
+    for i in 0..100 {
+        let x = 1.0 + ((i * 7) % 4) as f64 * f64::EPSILON;
+        assert_eq!(r.learn(c(5.0), x, 1.0, 1.0), 1.0, "row {i}");
+        assert_eq!((r.m, r.v), (1.0, 0.0), "row {i}");
+    }
+    let capped = (0..300)
+        .filter(|&i| r.learn(c(5.0), 1.0 + 1e-3 * quiet(i), 1.0, 1.0) < 1.0)
+        .count();
+    assert!(capped <= 3, "{capped}");
+}
+
 #[test]
 fn a_row_of_weight_zero_changes_no_bit() {
     let (mut t, mut r) = (TargetScale::default(), FeatureRange::default());
