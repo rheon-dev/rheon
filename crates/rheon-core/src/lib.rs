@@ -158,6 +158,7 @@ pub(crate) use once_cache::OnceCache;
 mod oracle;
 mod ordinal;
 mod outgrown;
+pub mod outlier;
 mod pa;
 pub mod philox;
 mod pieces;
