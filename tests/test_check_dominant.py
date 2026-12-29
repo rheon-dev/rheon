@@ -306,6 +306,97 @@ def test_a_constant_column_is_the_constant_findings():
     assert "dominant_value" not in found["code"].to_list()
 
 
+# -- one value but one, beside the spec's other groups --------------------------
+
+
+def _by_group(columns: dict[str, list[float]], *specs, **kwargs) -> pl.DataFrame:
+    """The ``dominant_value`` findings on ``x``, one group each column."""
+    x = np.concatenate([np.asarray(c, dtype=float) for c in columns.values()])
+    g = [name for name, c in columns.items() for _ in c]
+    bank = rp.ModelBank(list(specs) or [_spec(group="g")])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        bank.fit_predict(_frame(x, g=g))
+    return bank.check(**kwargs).filter(code="dominant_value", column="x")
+
+
+def _said(columns: dict[str, list[float]]) -> list[str]:
+    return sorted(_by_group(columns)["group"].to_list())
+
+
+VARYING = [1.0, 2.0, 4.0, 7.0, 3.0, 5.0]
+
+
+def test_a_value_the_other_groups_take_is_ordinary():
+    # [2, 2, 5] is one value but one by chance: 5 lies in another group's range.
+    assert _said({"small": [2.0, 2.0, 5.0], "other": VARYING}) == []
+    # The range is inclusive, and a value past it is said.
+    assert _said({"small": [2.0, 2.0, 7.0], "other": VARYING}) == []
+    assert _said({"small": [2.0, 2.0, 1.0], "other": VARYING}) == []
+    assert _said({"small": [2.0, 2.0, 7.5], "other": VARYING}) == ["small"]
+    assert _said({"small": [2.0, 2.0, 0.5], "other": VARYING}) == ["small"]
+    # An indicator seen once, beside groups that show it twice.
+    once = [0.0] * 5 + [1.0]
+    assert _said({"once": once, "often": [0.0, 1.0, 0.0, 1.0, 0.0, 0.0]}) == []
+
+
+def test_a_glitch_in_an_otherwise_constant_group_is_said():
+    glitch = [5.0] * 6 + [1e6]
+    assert _said({"glitch": glitch, "other": VARYING}) == ["glitch"]
+    # A group held by a wilder value does not stretch the range over it: it is
+    # reported itself, and shows nothing ordinary.
+    wild = list(np.random.default_rng(20).standard_normal(200)) + [1e7]
+    assert _said({"glitch": glitch, "wild": wild, "other": VARYING}) == ["glitch", "wild"]
+
+
+def test_a_placeholder_once_in_several_constant_groups_is_said_in_each():
+    columns = {name: [3.0] * 8 + [-999999.0] for name in ("a", "b", "c")}
+    columns["d"] = VARYING
+    assert _said(columns) == ["a", "b", "c"]
+    # Twice in one group, among values that vary, it is in that group's range,
+    # and the others go quiet: an `audit` spec's `sentinel` is for that.
+    columns["e"] = [*VARYING, -999999.0, -999999.0]
+    assert _said(columns) == []
+
+
+def test_a_group_with_no_varying_group_beside_it_is_said():
+    # Constant groups, groups of one value but one, and groups of one or two
+    # rows show nothing ordinary.
+    assert _said({"a": [1.0, 1.0, 9.0], "b": [4.0] * 5, "c": [2.0, 2.0, 8.0]}) == ["a", "c"]
+    assert _said({"a": [1.0, 1.0, 9.0], "b": [0.0, 20.0], "c": [30.0]}) == ["a"]
+
+
+def test_a_glitch_inside_other_groups_range_goes_quiet():
+    # A tick size held per group, and one row of it wrong: it reads as a value
+    # the column takes elsewhere, where a group varies over it.
+    ticks = {"cheap": [0.01] * 6, "dear": [0.25] * 5 + [1.0]}
+    assert _said(ticks) == ["dear"]
+    assert _said({**ticks, "mixed": [0.01, 0.05, 0.25, 1.0, 5.0]}) == []
+
+
+def test_the_answer_for_a_group_does_not_depend_on_the_filter():
+    columns = {"small": [2.0, 2.0, 5.0], "apart": [2.0, 2.0, 50.0], "other": VARYING}
+    assert _said(columns) == ["apart"]
+    for name in columns:
+        asked = _by_group(columns, group=name)["group"].to_list()
+        assert asked == (["apart"] if name == "apart" else []), name
+
+
+def test_an_audits_groups_are_read_the_same_way():
+    # An audit's own column, where `heavy_tails` did not fire: said alone, and
+    # quiet beside a group that takes the value.
+    audit = rp.spec.audit("a", columns=["x", "y"], group="g")
+    small = {"small": [2.0, 2.0, 5.0]}
+    assert _by_group(small, audit)["group"].to_list() == ["small"]
+    assert _by_group({**small, "other": VARYING}, audit).height == 0
+
+
+def test_counts_in_many_small_groups_raise_nothing():
+    rng = np.random.default_rng(21)
+    for rows in (3, 4, 5, 10):
+        assert _columns_of(rng.poisson(5.0, (2000, rows)).astype(float)) == [], rows
+
+
 # -- which columns, and what the message says of them --------------------------
 
 

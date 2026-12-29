@@ -42,7 +42,7 @@ functions or window operators, outside the `Moves:` grammar.
   share of the squared deviation the one value holds, and `info` from
   `R > 0.5`, both only past the level a column of normal data reaches once in
   3.5 million. A column with one value on every row but one gets an `info` line
-  of its own. It reads the one farthest value: several far values on one side,
+  of its own, unless the spec's other groups show that value to be ordinary. It reads the one farthest value: several far values on one side,
   a level shift or a sentinel on many rows go unreported
   ([data quality](docs/DATA-QUALITY.md#dominant_value)). It is heard only in
   `check()`: no warning is raised and no output field is added.

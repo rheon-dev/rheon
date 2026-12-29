@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import sys
 import typing
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -786,20 +786,55 @@ def _find_clause(spec: dict[str, Any], g: str | None, column: str, role: str, va
     return f"filter the input on {found}"
 
 
+def _ordinary_ranges(describe: pl.DataFrame) -> dict[tuple[str, str], tuple[float, float]]:
+    """Per ``(role, column)``, the range the column takes over the groups that
+    show what is ordinary for it: those of :meth:`~rheon.polars.ModelBank.describe`
+    where it varies and no one value holds it.
+
+    Left out are a group where it is constant, one with fewer than three values
+    (two that differ are one value but one), and one ``dominant_value`` has
+    something to say of: a single value once in an otherwise constant group, or
+    a wild value that would stretch the range over every other group's."""
+    varying = describe.filter(pl.col("count") >= 3, pl.col("max") > pl.col("min"))
+    # `_dominant` can only name a group whose farthest value holds over half
+    # the spread: ask that of them all at once, and it of those alone, since a
+    # bank may hold thousands of groups.
+    n = pl.col("count").cast(pl.Float64)
+    far = pl.max_horizontal(pl.col("max") - pl.col("mean"), pl.col("mean") - pl.col("min"))
+    over = (far / pl.col("std")) ** 2 * n / (n - 1) ** 2 > DOMINANT_SHARE
+    asked = varying.filter(over)
+    free = [
+        _dominant(*r) is None
+        for r in asked.select("count", "mean", "std", "min", "max").iter_rows()
+    ]
+    spans = (
+        pl.concat([varying.filter(~over), asked.filter(pl.Series(free, dtype=pl.Boolean))])
+        .group_by("role", "column")
+        .agg(pl.col("min").min(), pl.col("max").max())
+    )
+    return {(role, column): (lo, hi) for role, column, lo, hi in spans.iter_rows()}
+
+
 def _dominant_finding(
     spec: dict[str, Any],
     column: dict[str, Any],
     row: dict[str, Any],
+    ordinary: Callable[[str, str, float], bool],
     add: Any,
 ) -> None:
     """``dominant_value`` for one feature or target of one group, from its
     :meth:`~rheon.polars.ModelBank.describe` row and the group's
-    :meth:`~rheon.polars.ModelBank.summary` row."""
+    :meth:`~rheon.polars.ModelBank.summary` row. ``ordinary(role, column,
+    value)``: whether the spec's groups show the value is one the column takes,
+    which holds back the "one value but one" line, never the other."""
     n, mean, std = column["count"], column["mean"], column["std"]
     found = _dominant(n, mean, std, column["min"], column["max"])
     if found is None:
         return
     g, name, role = column["group"], column["column"], column["role"]
+    # Small groups of discrete data are one value but one by chance.
+    if found.lone and ordinary(role, name, found.value):
+        return
     learned = _learned_clause(spec, row)
     find = _find_clause(spec, g, name, role, found.value)
     bad = "correct or null it where the column is built, and fit a new bank"
@@ -939,6 +974,20 @@ def _spec_findings(
     place = {g: j for j, g in enumerate(groups)}
     flagged: set[tuple[str | None, str]] = set()
     rows_by_group = {row["group"]: row for row in summary.iter_rows(named=True)}
+    ranges: dict[tuple[str, str], tuple[float, float]] | None = None
+
+    def ordinary(role: str, column: str, value: float) -> bool:
+        nonlocal ranges
+        if spec.get("group") is None:
+            return False
+        if ranges is None:
+            # Every group of the spec, whatever `group` asked for: the answer
+            # for one group does not depend on the filter.
+            every = describe if keys is None else bank._native.describe(i, None)
+            ranges = _ordinary_ranges(every)
+        span = ranges.get((role, column))
+        return span is not None and span[0] <= value <= span[1]
+
     if kind == "audit":
         _audit_findings(bank, i, spec, keys, add)
         # The summary's clock counts, as a model's spec reads them (review
@@ -950,7 +999,7 @@ def _spec_findings(
         for r in describe.iter_rows(named=True):
             told = (r["group"], r["column"]) in heavy
             if r["role"] == "feature" and r["std"] is not None and not told:
-                _dominant_finding(spec, r, rows_by_group[r["group"]], add)
+                _dominant_finding(spec, r, rows_by_group[r["group"]], ordinary, add)
         return out
 
     # (1), (3), (6), (7): per input column, from describe.
@@ -1056,7 +1105,7 @@ def _spec_findings(
             # ``seqtest`` reads only a value's sign, so none can dominate it,
             # and a comparison's target is no column of the input.
             if kind != "seqtest":
-                _dominant_finding(spec, r, rows_by_group[g], add)
+                _dominant_finding(spec, r, rows_by_group[g], ordinary, add)
             if role != "feature":
                 continue
             feats.append(r)

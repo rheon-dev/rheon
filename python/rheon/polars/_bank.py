@@ -3759,7 +3759,9 @@ class ModelBank:
                / ((n - 1) m2)`` exceeds ``0.5`` and Grubbs' p, ``n P(|T_{n-2}| >
                t)`` at ``t^2 = (n - 2) R / (1 - R)``, is under the normal tail
                at 5 (``warning`` from ``R >= 0.9``); ``info`` also where every
-               value but one is the same
+               value but one is the same and that one lies outside the range
+               the column takes over the spec's other groups, or there is none
+               to read
            * - ``solve_failures``
              - warning, info
              - :meth:`solve_failures` ``> 0`` (``warning``), or ``lasso`` cap
