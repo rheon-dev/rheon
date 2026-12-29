@@ -90,6 +90,7 @@ fn a_state_whose_ranges_are_not_the_specs_is_damaged() {
         "/features/weight_sq",
         "/features/columns/2/variance",
         "/features/columns/0/majority_net",
+        "/targets/0/given",
         "/targets/1/weight",
         "/targets/0/weight_sq",
         "/targets/0/scale_sq",

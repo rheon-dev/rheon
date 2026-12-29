@@ -5492,7 +5492,7 @@ fn run_instance(
         if began {
             inst.started_again();
             if let Some(o) = inst.outliers.as_mut() {
-                o.first(inst.spec.features_of(xs), w_own);
+                o.first(inst.spec.features_of(xs), &inst.scratch.ys, w_own);
             }
         }
         if reset_on_drift && row_drift {

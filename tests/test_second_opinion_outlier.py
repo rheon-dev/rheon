@@ -32,6 +32,7 @@ from cargo_build import built_executable
 TIER = "essential"
 
 MIN_NORMAL = Fraction(float(np.finfo(float).tiny))
+MAX = Fraction(float(np.finfo(float).max))
 EPS = Fraction(float(np.finfo(float).eps))
 WILD = (1e6, -1e6, 40.0, -15.0, 1e150)
 
@@ -113,8 +114,8 @@ class Memory:
 
     @property
     def count(self) -> Fraction:
-        """Kish's count; 0 where the squares are too small for a double."""
-        if self.squares < MIN_NORMAL:
+        """Kish's count; 0 where the squares are out of the doubles."""
+        if self.squares < MIN_NORMAL or self.total**2 > MAX:
             return Fraction(0)
         return held(self.total**2 / self.squares)
 
@@ -132,7 +133,7 @@ class Memory:
     def still(self) -> bool:
         return self.net > self.total / 2
 
-    def add(self, w: float, taken: Fraction, value: float) -> None:
+    def add(self, w: float | Fraction, taken: Fraction, value: float) -> None:
         self.weights.append(Fraction(w))
         self.taken.append(held(taken))
         x, weight = Fraction(value), Fraction(w)
@@ -145,12 +146,17 @@ class Memory:
 
 
 def target_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[dict[str, Fraction]]:
-    """Each row's factor and the scale after it."""
-    memory, out = Memory(), []
+    """Each row's factor and the scale after it. A row counts for its weight
+    times the weight, as given, of the rows with the target before it."""
+    memory, given, out = Memory(), [], []
     for y, p, w, lam in rows:
         f = Fraction(1)
         if w > 0:
             memory.age(lam)
+            given = [held(g * Fraction(lam)) for g in given]
+        omega = held(Fraction(w) * sum(given, Fraction(0)))
+        if w > 0 and math.isfinite(y):
+            given.append(Fraction(w))
         if w > 0 and math.isfinite(y) and math.isfinite(p):
             scale, square = memory.mean, (Fraction(y) - Fraction(p)) ** 2
             n = memory.count
@@ -159,10 +165,12 @@ def target_by_definition(c: float, rows: list[tuple[float, ...]]) -> list[dict[s
             if cut is not None and not near and square > cut * scale:
                 f = cut * scale / square
                 square = cut * scale
-            memory.add(w, square, y)
+            if omega > 0:
+                memory.add(omega, square, y)
         out.append(
             {
                 "factor": f,
+                "given": sum(given, Fraction(0)),
                 "weight": memory.total,
                 "weight_sq": memory.squares,
                 "scale_sq": memory.mean,
@@ -270,8 +278,8 @@ def errors(line: str, want: dict[str, Fraction]) -> dict[str, float]:
     for name, exact in want.items():
         if name == "majority" and want["majority_net"] <= 8 * EPS * want["weight"]:
             continue
-        # A sum under the least normal double has lost its digits.
-        if name == "weight_sq" and exact < MIN_NORMAL:
+        # A sum out of the normal doubles has lost its digits.
+        if name == "weight_sq" and not MIN_NORMAL <= exact <= MAX:
             continue
         unit = abs(exact)
         if name == "majority_net":
@@ -294,8 +302,9 @@ BOUND = {
     "scale_sq": 400,
     "variance": 400,
     "center": 64,
+    "given": 8,
     "weight": 8,
-    "weight_sq": 8,
+    "weight_sq": 16,
     "majority_net": 4,
     "majority": 0,
 }
@@ -340,6 +349,10 @@ def test_a_target_is_the_definition(outlier_rule, name):
                     p = shape.level + shape.spread * rng.gauss(0.0, 1.0)
                 if rng.random() < 0.05:
                     p = value * (1 + 2 * float(EPS))
+                # A row's count is a weight squared, and its square is summed: at
+                # the bounds of a weight that is past the doubles.
+                if name == "the ends of the weights":
+                    w = w**0.7
                 rows.append((value, p, w, lam))
             lines = [f"{y!r} {p!r} {w!r} {lam!r}" for y, p, w, lam in rows]
             want = target_by_definition(c, rows)

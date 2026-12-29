@@ -323,9 +323,13 @@ impl Judge<'_> {
 
     /// The row the fit started again on, as a new stream's first: it teaches
     /// the ranges it cannot be judged by, and has no prediction.
-    pub(super) fn first(&mut self, xs: &[f64], w: f64) {
+    pub(super) fn first(&mut self, xs: &[f64], ys: &[Option<f64>], w: f64) {
+        let c = self.rule.threshold;
         if self.rule.features {
-            self.ranges.features.learn(self.rule.threshold, xs, w, 1.0);
+            self.ranges.features.learn(c, xs, w, 1.0);
+        }
+        for (r, y) in self.ranges.targets.iter_mut().zip(ys) {
+            r.learn(c, y.unwrap_or(f64::NAN), f64::NAN, w, 1.0);
         }
     }
 

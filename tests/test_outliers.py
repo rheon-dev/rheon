@@ -19,6 +19,7 @@ rationals by ``test_second_opinion_outlier.py``). Here the bank's use of it:
 from __future__ import annotations
 
 import copy
+import json
 import math
 import pickle
 import re
@@ -263,9 +264,11 @@ class Column:
         self.taken = np.empty(0)
         self.value = 0.0
         self.net = 0.0
+        #: A target's: the weight, as given, of each row that had it.
+        self.given = np.empty(0)
 
     def age(self, lam: float) -> None:
-        self.w = self.w * lam
+        self.w, self.given = self.w * lam, self.given * lam
         self.net *= lam
 
     def count(self) -> float:
@@ -284,14 +287,20 @@ class Column:
             self.value, self.net = x, w - self.net
 
     def residual(self, c: float, y: float, p: float, w: float) -> float:
-        if not (math.isfinite(y) and math.isfinite(p)):
+        if not math.isfinite(y):
+            return 1.0
+        # The row counts for its weight times that of the rows before it.
+        counts = w * self.given.sum()
+        self.given = np.append(self.given, w)
+        if not math.isfinite(p):
             return 1.0
         e2, limit = (y - p) ** 2, math.inf
         scale = np.average(self.taken, weights=self.w) if self.w.size else 0.0
         if scale > 0 and not self.still():
             limit = cut2(c, self.count()) * scale
         far = e2 > limit and not near(y, p)
-        self.add(w, limit if far else e2, y)
+        if counts > 0:
+            self.add(counts, limit if far else e2, y)
         return limit / e2 if far else 1.0
 
     def distance(self, c: float, x: float, w: float) -> float:
@@ -486,6 +495,140 @@ def test_a_saved_bank_a_copy_and_a_pickle_go_on_as_one(kind):
     for i, twin in enumerate(twins):
         assert fit_warned(twin, df[150:]).equals(want), i
         assert summary(twin) == summary(bank), i
+
+
+# ---------------------------------------------------------------------------
+# The scale against the residuals the fit makes
+
+
+def linear(n: int, k: int, level: float, seed: int) -> pl.DataFrame:
+    """A line in ``k`` features at a level, its noise of spread 1."""
+    r = np.random.default_rng(seed)
+    x = r.normal(size=(n, k))
+    y = level + x @ (r.normal(size=k) / math.sqrt(k)) + r.normal(size=n)
+    return pl.DataFrame({f"x{i}": x[:, i] for i in range(k)} | {"y": y})
+
+
+def on_target(kind: str, k: int, c: float, half_life: float, **kw: Any) -> dict:
+    """The kind with its target judged and its features not."""
+    common: dict[str, Any] = {"targets": ["y"], "features": [f"x{i}" for i in range(k)]}
+    return getattr(rp.spec, kind)(
+        "m",
+        half_life=half_life,
+        outlier_threshold=c,
+        outlier_features=False,
+        min_weight=0.0,
+        **common,
+        **kw,
+    )
+
+
+def target_limit(bank: rp.ModelBank, c: float) -> float:
+    """The limit the next residual meets, from the saved state."""
+
+    def found(at: Any) -> Any:
+        if isinstance(at, dict) and at.get("outliers"):
+            return at["outliers"][0]["targets"][0]
+        inner = at.values() if isinstance(at, dict) else at if isinstance(at, list) else ()
+        return next((f for f in map(found, inner) if f), None)
+
+    t = found(json.loads(bank.write_json()))
+    if not t["weight_sq"] or t["majority_net"] > t["weight"] / 2:
+        return math.inf
+    return math.sqrt(cut2(c, t["weight"] ** 2 / t["weight_sq"]) * t["scale_sq"])
+
+
+#: The limit over the spread of the residuals of the last half of the rows, at
+#: rows 100, 1000 and 3000: 3 where the scale is of the fit as it now is. With
+#: every residual at its row's own weight ``sgd``'s were 27, 9.9 and 6.1 at a
+#: level of 100 and 2,600, 940 and 530 at 1e4, and ``rls``'s 18, 8.0 and 5.2.
+WARM_UP = {
+    "sgd at a level of 100": ("sgd", 10, 100.0, (4.0, 3.2, 3.1)),
+    "sgd at a level of 1e4": ("sgd", 10, 1e4, (4.0, 3.2, 3.1)),
+    "rls of 30 features": ("rls", 30, 0.0, (25.0, 4.5, 3.3)),
+}
+
+
+@pytest.mark.parametrize("case", WARM_UP)
+def test_the_residuals_of_a_fit_that_has_not_arrived_leave_the_scale(case):
+    """The first residuals measure how far the fit still is from the data. No
+    half-life ages them here, and the limit follows the fit all the same."""
+    kind, k, level, bounds = WARM_UP[case]
+    ratios = []
+    for seed in range(5):
+        df, bank = linear(3000, k, level, seed), quiet_bank([on_target(kind, k, 3.0, math.inf)])
+        resid, at, row = np.empty(0), 0, []
+        for n in (100, 1000, 3000):
+            out = unnest(bank.fit_predict(df[at:n]))
+            resid, at = np.append(resid, out["resid_y"].to_numpy()), n
+            recent = resid[n // 2 :]
+            row.append(target_limit(bank, 3.0) / math.sqrt(np.nanmean(recent**2)))
+        ratios.append(row)
+    for ratio, bound in zip(np.median(ratios, axis=0), bounds, strict=True):
+        assert 2.8 < ratio < bound
+
+
+SETTLED = {
+    "ewridge": {},
+    "rls": {},
+    "kalman": {"coef_half_life": 1000.0},
+    "sgd": {},
+}
+
+
+@pytest.mark.parametrize("half_life", [math.inf, 100.0])
+@pytest.mark.parametrize("kind", SETTLED)
+def test_clean_rows_are_capped_as_often_as_three_spreads_are_passed(kind, half_life):
+    """A normal passes 3 spreads on 2.7e-3 of the rows: over 36,000 rows, with
+    four standard errors either side."""
+    capped = 0
+    for seed in range(12):
+        df = linear(3300, 5, 0.0, seed)
+        bank = quiet_bank([on_target(kind, 5, 3.0, half_life, **SETTLED[kind])])
+        bank.fit_predict(df[:300])
+        before = summary(bank)["outlier_rows_target"]
+        bank.fit_predict(df[300:])
+        capped += summary(bank)["outlier_rows_target"] - before
+    assert 1.6e-3 < capped / 36_000 < 3.9e-3
+
+
+@pytest.mark.parametrize("half_life", [math.inf, 100.0])
+@pytest.mark.parametrize("kind", SETTLED)
+def test_a_wild_target_late_in_a_stream_moves_nothing(kind, half_life):
+    df = linear(1100, 5, 0.0, 1)
+    far = df.with_columns(
+        y=pl.col("y") + pl.when(pl.int_range(pl.len()) == 800).then(1e6).otherwise(0)
+    )
+    spec = on_target(kind, 5, 5.0, half_life, **SETTLED[kind])
+    a, b = (unnest(fit([spec], d))["pred_y"].to_numpy()[801:] for d in (df, far))
+    assert math.sqrt(np.mean((a - b) ** 2)) < 0.03
+
+
+#: Memories (``half_life / ln 2`` rows) until the predictions are within a
+#: tenth of a new level, 1e4 and 1e6 spreads away.
+BELIEVED = {2.0: (5.0, 7.6), 3.0: (3.0, 3.7), 5.0: (2.6, 2.7)}
+
+
+@pytest.mark.parametrize("size", [0, 1], ids=["1e4", "1e6"])
+@pytest.mark.parametrize("c", BELIEVED)
+@pytest.mark.parametrize("kind", ["ewridge", "rls", "sgd"])
+def test_a_new_level_is_believed_within_a_few_memories(kind, c, size):
+    """The rows of a new level are capped at first and still teach the scale,
+    at their weight as given: counted by the weight they were learned at,
+    a shift of 1e6 took 17 memories at ``c = 2`` and 8 at ``c = 3``."""
+    memory = 50.0 / math.log(2.0)
+    warm, shift = int(8 * memory), (1e4, 1e6)[size]
+    waits = []
+    for seed in range(3):
+        df = linear(warm + int(10 * memory), 3, 0.0, seed)
+        df = df.with_columns(
+            y=pl.col("y") + pl.when(pl.int_range(pl.len()) >= warm).then(shift).otherwise(0)
+        )
+        pred = unnest(fit([on_target(kind, 3, c, 50.0)], df))["pred_y"].to_numpy()[warm:]
+        there = np.abs(pred - shift) < 0.1 * shift
+        assert there.any()
+        waits.append(np.argmax(there) / memory)
+    assert np.median(waits) < BELIEVED[c][size]
 
 
 # ---------------------------------------------------------------------------

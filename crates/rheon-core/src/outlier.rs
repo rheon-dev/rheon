@@ -20,16 +20,19 @@
 //!
 //! Each target keeps its own, since a target can be absent from a row; the
 //! features of a row are all there or the row teaches none of them, so they
-//! share theirs. With `w` a row's weight as given, never the reduced one, and
-//! `λ` the decay over the clock step before it,
+//! share theirs. With `ω` what a row counts for in the range and `λ` the decay
+//! over the clock step before it,
 //!
 //! ```text
-//! W ← λ W,  Q ← λ² Q            then, the row judged,  W ← W + w,  Q ← Q + w²
+//! W ← λ W,  Q ← λ² Q            then, the row judged,  W ← W + ω,  Q ← Q + ω²
 //! n = W² / Q                    Kish's count of the rows in the scale
 //! ```
 //!
 //! `n` is read before the row is added, and no decay changes it: both of its
-//! squares age alike.
+//! squares age alike. A feature's value says as much of its range on every
+//! row, so there `ω = w`, the row's weight as given and never the reduced one.
+//! What a residual says of the noise depends on what the fit knew
+//! (*A target*).
 //!
 //! # The cut
 //!
@@ -53,11 +56,27 @@
 //!
 //! ```text
 //! e   = y − p
+//! G   ← λ G,  ω = w G
 //! L²  = q(c, n)² S              none while S = 0, n = 0 or the column is still
 //! far = e² > L²  and  |e| > 8ε max(|y|, |p|)
 //! f   = L²/e² if far, else 1;   e*² = L² if far, else e²
-//! S ← (W S + w e*²) / (W + w)
+//! S ← (W S + ω e*²) / (W + ω),  then  G ← G + w
 //! ```
+//!
+//! `G` is the decayed weight, as given, of the rows before this one that had
+//! the target, those the model had no prediction for among them: what the fit
+//! had to go on. A residual measures the noise only as far as the fit knew
+//! something. The first of a model that starts from 0 is the target's whole
+//! level, and at `ω = w` one such row holds the limit too wide for as long as
+//! it stays in the memory, which without a decay is the stream. At `ω = w G`
+//! it counts for nothing, and the residuals of a fit of few rows count for
+//! little.
+//!
+//! `G` counts the weight given and not the weight learned. Every row after a
+//! far shift of level is capped, and the weight learned fades with the rows
+//! before the shift. The rows that say where the level is now would then
+//! count for less and less, and a shift of a million scales would take two to
+//! three times as long to be believed (8 memories against 3.4 at `c = 3`).
 //!
 //! # The features ([`FeatureRanges`])
 //!
@@ -101,11 +120,12 @@
 //! weight, so while `g > W/2` they hold over half, and the column has no
 //! limit. A value that holds over three quarters always qualifies. So a column
 //! that was constant, or constant to its rounding, and starts to move has no
-//! limit until the values that moved have a scale of their own.
+//! limit until the values that moved have a scale of their own. A target's
+//! vote takes the row's `ω` for `w`, as its other sums do.
 //!
 //! # What it guarantees
 //!
-//! `W S` is the memory's sum of `w min(e², L²)`. The rows capped at a limit
+//! `W S` is the memory's sum of `ω min(e², L²)`. The rows capped at a limit
 //! no smaller than today's hold a share `P` of the weight with `P L² ≤ S`, so
 //! `P ≤ 1/q² ≤ 1/c²`: far values that recur in more of the memory than that
 //! widen the range until they are inside it.
@@ -116,13 +136,16 @@
 //! is measured from the row before it. A target that is not finite, or has no
 //! prediction, has the factor 1, and so does a row with a feature that is not
 //! finite, for all its features; the sums age over its step and take nothing
-//! else, so a later row's share of the memory is right.
+//! else, so a later row's share of the memory is right. A target that is there
+//! and has no prediction adds its weight to `G`, since the model learns it.
 //!
 //! # A gap
 //!
 //! A decay moves no count and no scale, so the first row after a gap is judged
-//! by the limit the last row before it was. The rows after it meet a wider
-//! one, since the row that came back then holds much of the memory.
+//! by the limit the last row before it was. A feature's later rows meet a
+//! wider one, since the row that came back then holds much of the memory. A
+//! target's do from the third row on: `G` has aged with the rest, so the first
+//! row back counts for little and the second for the first.
 //!
 //! # The ends of the doubles
 //!
@@ -135,7 +158,10 @@
 //! a capped row is never a row of weight 0. Once a decay takes `Q` below the
 //! least normal double `n` cannot be read, and there is no limit until the
 //! next rows give one. That takes a gap of about 510 half-lives after rows of
-//! weight 1, 180 after rows of weight 1e-100 and 840 after rows of 1e100.
+//! weight 1. A target's `ω` is of the size of a weight squared, and `Q` sums
+//! its squares, so there `n` cannot be read either from rows whose weights are
+//! all under about 1e-77, nor once one is above about 1e75, where `Q` stays at
+//! the largest double: such a target has no limit.
 //!
 //! `expm1` is the platform's: the factor is continuous in the cut and the
 //! sums are contracting means, so a last-bit difference stays one.
@@ -182,12 +208,14 @@ pub fn reduced_weight(w: f64, feature: f64, target: f64) -> f64 {
 }
 
 /// A target's scale: the decayed mean square of its residuals, each cut at
-/// the limit it was judged by. Five numbers.
+/// the limit it was judged by. Six numbers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct TargetScale {
-    /// `W`, the decayed weight.
+    /// `G`, the decayed weight, as given, of the rows that had the target.
+    given: f64,
+    /// `W`, the decayed sum of what each row counts for, `ω`.
     weight: f64,
-    /// `Q`, the decayed sum of the squared weights.
+    /// `Q`, the decayed sum of the squares of `ω`.
     weight_sq: f64,
     /// `S`, the scale squared.
     scale_sq: f64,
@@ -202,6 +230,7 @@ impl TargetScale {
     /// the vote's candidate below 0. What a loaded state is held to.
     pub fn is_valid(&self) -> bool {
         let sums = [
+            self.given,
             self.weight,
             self.weight_sq,
             self.scale_sq,
@@ -230,21 +259,29 @@ impl TargetScale {
         if !teaches(w) {
             return 1.0;
         }
+        self.given *= lam;
+        let omega = w * self.given;
         age(&mut self.weight, &mut self.weight_sq, lam);
         self.majority_net *= lam;
-        if !(y.is_finite() && p.is_finite()) {
+        if !y.is_finite() {
+            return 1.0;
+        }
+        self.given = (self.given + w).min(f64::MAX);
+        if !p.is_finite() {
             return 1.0;
         }
         let e = difference(y, p);
         let (e2, l2) = (square(e), self.limit_squared(c));
         let far = e2 > l2 && !one_value(e, y, p);
-        let total = self.weight + w;
-        let (kept, taken) = (self.weight / total, w / total);
-        let within = if far { l2 } else { e2 };
-        self.scale_sq = (kept * self.scale_sq + taken * within).min(f64::MAX);
-        self.weight = total;
-        self.weight_sq += w * w;
-        vote(&mut self.majority, &mut self.majority_net, y, w);
+        if teaches(omega) {
+            let total = self.weight + omega;
+            let (kept, taken) = (self.weight / total, omega / total);
+            let within = if far { l2 } else { e2 };
+            self.scale_sq = (kept * self.scale_sq + taken * within).min(f64::MAX);
+            self.weight = total;
+            self.weight_sq = (self.weight_sq + square(omega)).min(f64::MAX);
+            vote(&mut self.majority, &mut self.majority_net, y, omega);
+        }
         if far { factor(e, e2, l2) } else { 1.0 }
     }
 }
@@ -411,14 +448,15 @@ fn teaches(w: f64) -> bool {
     w > 0.0 && w.is_finite()
 }
 
-/// Kish's count `W²/Q`; 0 where nothing is held, or where the decay has taken
-/// `Q` below the least normal double and with it the count's digits.
+/// Kish's count `W²/Q`; 0 where nothing is held, or where `Q` or `W²` is out of
+/// the normal doubles and with it the count's digits.
 #[inline]
 fn kish(w: f64, q: f64) -> f64 {
-    if q < f64::MIN_POSITIVE {
+    let w2 = w * w;
+    if q < f64::MIN_POSITIVE || w2 > f64::MAX {
         return 0.0;
     }
-    w * w / q
+    w2 / q
 }
 
 /// Whether the majority vote's candidate, of net weight `g`, holds over half

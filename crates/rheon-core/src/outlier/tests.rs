@@ -10,9 +10,11 @@ fn c(scales: f64) -> Threshold {
     Threshold::new(scales).unwrap()
 }
 
-/// `n` equal rows' scale of mean square `s`, with no majority.
+/// `n` equal rows' scale of mean square `s`, with no majority, a weight of 1
+/// before the next row, which then counts for its own.
 fn scale_of(n: f64, s: f64) -> TargetScale {
     TargetScale {
+        given: 1.0,
         weight: n,
         weight_sq: n,
         scale_sq: s,
@@ -108,10 +110,10 @@ fn capped(factors: &[f64]) -> (f64, f64) {
     (n as f64 / factors.len() as f64, least)
 }
 
-/// 40 bytes a target; 16 a row's features and 32 for each, beside the list.
+/// 48 bytes a target; 16 a row's features and 32 for each, beside the list.
 #[test]
-fn the_state_is_five_numbers_a_target_and_four_a_feature() {
-    assert_eq!(size_of::<TargetScale>(), 40);
+fn the_state_is_six_numbers_a_target_and_four_a_feature() {
+    assert_eq!(size_of::<TargetScale>(), 48);
     assert_eq!(size_of::<FeatureRange>(), 32);
     assert_eq!(size_of::<FeatureRanges>(), 16 + size_of::<Vec<u8>>());
 }
@@ -172,29 +174,53 @@ fn the_cut_at_one_degree_of_freedom_and_at_both_ends() {
     assert_eq!(c(1e200).cut_squared(10.0), f64::INFINITY);
 }
 
-/// Residuals 1 and 2 of weights 1 and 3 with no decay: `S = (1 + 12)/4`.
-/// Then a halving and a residual of 4: `W = 2`, `S = (2·13/4 + 16)/3`.
+/// Rows of weights 1, 3 and 2 and residuals 1, 2 and 4, with no decay and
+/// then a halving. The first counts for nothing, the second for `3·1`, the
+/// third for `2·(4/2)`: `S = (1.5·4 + 4·16)/5.5`.
 #[test]
 fn a_targets_first_rows_by_hand() {
     let mut t = TargetScale::default();
     assert_eq!(t.learn(c(5.0), 1.0, 0.0, 1.0, 1.0), 1.0);
+    let first = TargetScale {
+        given: 1.0,
+        ..TargetScale::default()
+    };
+    assert_eq!(t, first);
     assert_eq!(t.learn(c(5.0), 5.0, 3.0, 3.0, 1.0), 1.0);
-    assert_eq!(
-        (
-            t.weight,
-            t.weight_sq,
-            t.scale_sq,
-            t.majority,
-            t.majority_net
-        ),
-        (4.0, 10.0, 3.25, 5.0, 2.0)
-    );
-    assert_eq!(t.learn(c(5.0), 7.0, 3.0, 1.0, 0.5), 1.0);
-    assert_eq!(
-        (t.weight, t.weight_sq, t.majority, t.majority_net),
-        (3.0, 3.5, 7.0, 0.0)
-    );
-    assert!((t.scale_sq - 7.5).abs() < 1e-14);
+    let second = TargetScale {
+        given: 4.0,
+        weight: 3.0,
+        weight_sq: 9.0,
+        scale_sq: 4.0,
+        majority: 5.0,
+        majority_net: 3.0,
+    };
+    assert_eq!(t, second);
+    assert_eq!(t.learn(c(5.0), 7.0, 3.0, 2.0, 0.5), 1.0);
+    let third = TargetScale {
+        given: 4.0,
+        weight: 5.5,
+        weight_sq: 18.25,
+        scale_sq: t.scale_sq,
+        majority: 7.0,
+        majority_net: 2.5,
+    };
+    assert_eq!(t, third);
+    assert!((t.scale_sq - 70.0 / 5.5).abs() < 1e-14 * t.scale_sq);
+}
+
+/// A row the model learned without a prediction of it is one the next
+/// residual rests on; a row without the target is not.
+#[test]
+fn the_rows_before_the_first_prediction_count() {
+    let mut t = TargetScale::default();
+    for i in 0..4 {
+        assert_eq!(t.learn(c(3.0), quiet(i), f64::NAN, 2.0, 0.5), 1.0);
+        assert_eq!(t.learn(c(3.0), f64::NAN, 0.0, 9.0, 1.0), 1.0);
+    }
+    assert_eq!((t.given, t.weight), (3.75, 0.0));
+    t.learn(c(3.0), 1.0, 0.0, 3.0, 0.5);
+    assert_eq!((t.given, t.weight), (4.875, 3.0 * 1.875));
 }
 
 /// Values 1 and 5 of weights 1 and 3: mean 4, variance 3. Then a halving and
@@ -534,6 +560,9 @@ fn a_missing_value_only_ages_the_sums() {
         assert_eq!(t1.learn(c(3.0), missing, 0.0, 1.0, 0.5), 1.0);
         assert_eq!(t2.learn(c(3.0), 0.3, missing, 1.0, 0.5), 1.0);
         assert_eq!(r1.learn(c(3.0), missing, 1.0, 0.5), 1.0);
+        // A target that is there is learned, with a prediction or without.
+        assert_eq!((t1.given, t2.given), (10.0, 11.0));
+        t2.given = t1.given;
         assert_eq!(t1, t2);
         assert_eq!(
             (t1.weight, t1.weight_sq, t1.scale_sq),
@@ -553,31 +582,39 @@ fn a_missing_value_only_ages_the_sums() {
 }
 
 /// Weights at both ends of their range: the rows' own unit moves no factor,
-/// and a light row after heavy ones is judged by them.
+/// and a light row after heavy ones is judged by them. A target's sums hold
+/// the squares of a weight squared, so its own ends are nearer.
 #[test]
 fn weights_from_the_floor_to_the_bound() {
-    let run = |unit: f64| -> Vec<f64> {
-        let (mut t, mut r) = (TargetScale::default(), One::default());
+    let wild = |i: usize| if i % 20 == 19 { 1e3 } else { quiet(i) };
+    let target = |unit: f64| -> Vec<f64> {
+        let mut t = TargetScale::default();
         (0..60)
-            .flat_map(|i| {
-                let x = if i % 20 == 19 { 1e3 } else { quiet(i) };
-                [
-                    t.learn(c(3.0), x, 0.0, unit, 0.9),
-                    r.learn(c(3.0), x, unit, 0.9),
-                ]
-            })
+            .map(|i| t.learn(c(3.0), wild(i), 0.0, unit, 0.9))
             .collect()
     };
-    let ones = run(1.0);
-    assert!(ones.iter().filter(|&&f| f < 1.0).count() >= 6);
-    for unit in [1e-100, 1e100] {
-        for (a, b) in run(unit).iter().zip(&ones) {
-            assert!((a / b - 1.0).abs() < 1e-12, "{unit:e}: {a:e} {b:e}");
+    let feature = |unit: f64| -> Vec<f64> {
+        let mut r = One::default();
+        (0..60)
+            .map(|i| r.learn(c(3.0), wild(i), unit, 0.9))
+            .collect()
+    };
+    let same = |a: Vec<f64>, b: Vec<f64>| {
+        assert!(b.iter().filter(|&&f| f < 1.0).count() >= 3);
+        for (a, b) in a.iter().zip(&b) {
+            assert!((a / b - 1.0).abs() < 1e-12, "{a:e} {b:e}");
         }
+    };
+    for unit in [1e-100, 1e100] {
+        same(feature(unit), feature(1.0));
+        assert!(target(unit).iter().all(|&f| f == 1.0));
+    }
+    for unit in [1e-76, 1e75] {
+        same(target(unit), target(1.0));
     }
     let (mut t, mut r) = (TargetScale::default(), One::default());
     for i in 0..20 {
-        t.learn(c(3.0), quiet(i), 0.0, 1e100, 1.0);
+        t.learn(c(3.0), quiet(i), 0.0, 1e70, 1.0);
         r.learn(c(3.0), quiet(i), 1e100, 1.0);
     }
     let (t0, r0) = (t, r);
@@ -590,10 +627,10 @@ fn weights_from_the_floor_to_the_bound() {
 }
 
 /// A decay that takes `W` to 0, `Q` alone to 0 (`λ² = 1e-400`), or `Q` into
-/// the subnormals: no limit on the row back, and its own values from there.
+/// the subnormals: no limit on the row back, and the rows' own from there.
 #[test]
 fn a_gap_past_the_doubles_leaves_an_open_column() {
-    for lam in [0.0, 1e-320, 1e-200, 1e-155] {
+    for lam in [0.0, 1e-320, 1e-200, 1e-157] {
         let (mut t, mut r) = (TargetScale::default(), One::default());
         for i in 0..20 {
             t.learn(c(3.0), quiet(i), 0.0, 1.0, 1.0);
@@ -601,6 +638,11 @@ fn a_gap_past_the_doubles_leaves_an_open_column() {
         }
         assert_eq!(t.learn(c(3.0), 1e6, 0.0, 1.0, lam), 1.0, "{lam:e}");
         assert_eq!(r.learn(c(3.0), 7.0, 1.0, lam), 1.0, "{lam:e}");
+        assert_eq!(t.limit_squared(c(3.0)), f64::INFINITY, "{lam:e}");
+        assert!((t.given - 1.0).abs() < 1e-100);
+        assert_eq!((r.w, r.q, r.m, r.u, r.g), (1.0, 1.0, 7.0, 7.0, 1.0));
+        assert!(r.v < 1e-100, "{lam:e}");
+        assert_eq!(t.learn(c(3.0), 1e6, 0.0, 1.0, 1.0), 1.0, "{lam:e}");
         assert_eq!(
             (
                 t.weight,
@@ -611,8 +653,6 @@ fn a_gap_past_the_doubles_leaves_an_open_column() {
             ),
             (1.0, 1.0, 1e12, 1e6, 1.0)
         );
-        assert_eq!((r.w, r.q, r.m, r.u, r.g), (1.0, 1.0, 7.0, 7.0, 1.0));
-        assert!(r.v < 1e-100, "{lam:e}");
         for i in 0..40 {
             t.learn(c(3.0), quiet(i), 0.0, 1.0, 0.5);
             r.learn(c(3.0), 7.0 + quiet(i), 1.0, 0.5);
@@ -623,7 +663,8 @@ fn a_gap_past_the_doubles_leaves_an_open_column() {
 }
 
 /// A decay changes no count, so a gap short of that leaves the limit where it
-/// was: the first row back is judged by the rows before the gap.
+/// was: the first row back is judged by the rows before the gap. A target's
+/// adds its share to their scale and a feature's replaces their range.
 #[test]
 fn a_gap_within_the_doubles_keeps_the_limit() {
     let (mut t, mut r) = (scale_of(100.0, 1.0), range_of(100.0, 0.0, 1.0));
@@ -631,9 +672,26 @@ fn a_gap_within_the_doubles_keeps_the_limit() {
     let ft = t.learn(c(5.0), 1e3, 0.0, 1.0, 2.0_f64.powi(-100));
     let fr = r.learn(c(5.0), 1e3, 1.0, 2.0_f64.powi(-100));
     assert_eq!((ft, fr), (lt / 1e6, lr / 1e6));
-    // The history is forgotten: the scale is that row's, at its limit.
-    assert!((t.scale_sq / lt - 1.0).abs() < 1e-14);
+    assert!((t.scale_sq / ((100.0 + lt) / 101.0) - 1.0).abs() < 1e-14);
     assert!((r.m / lr.sqrt() - 1.0).abs() < 1e-14);
+}
+
+/// One step of the clock and the same step in two, a row without the target
+/// between them, leave one state.
+#[test]
+fn a_step_in_parts_is_the_step() {
+    let mut whole = TargetScale::default();
+    for i in 0..30 {
+        whole.learn(c(3.0), quiet(i), 0.0, 1.0, 0.5);
+    }
+    let mut parts = whole;
+    parts.learn(c(3.0), f64::NAN, 0.0, 1.0, 2.0_f64.powi(-20));
+    let (a, b) = (0.7, 0.1);
+    assert_eq!(
+        parts.learn(c(3.0), a, b, 1.0, 2.0_f64.powi(-9)),
+        whole.learn(c(3.0), a, b, 1.0, 2.0_f64.powi(-29))
+    );
+    assert_eq!(parts, whole);
 }
 
 /// `Q λ²` of heavy rows is an ordinary double where `λ²` alone is not: the
@@ -648,10 +706,10 @@ fn a_decay_whose_square_is_under_the_doubles_keeps_the_count() {
     }
 }
 
-/// After a gap that leaves a thousandth of the memory the first row back
-/// meets the whole of the old limit, neither wider nor narrower, whatever the
-/// gap; the next meets none, as the row that came back holds the memory, and
-/// the ones after it a limit that narrows as they fill it.
+/// After a gap that leaves a millionth of the memory the first row back meets
+/// the whole of the old limit, neither wider nor narrower, whatever the gap;
+/// the next meets nearly that, the one after it none, as the row before holds
+/// the memory, and the ones after it a limit that narrows as they fill it.
 #[test]
 fn the_first_row_after_a_gap_is_judged_as_the_last_before_it() {
     let mut old = TargetScale::default();
@@ -667,7 +725,9 @@ fn the_first_row_after_a_gap_is_judged_as_the_last_before_it() {
         }
     }
     let mut back = old;
-    back.learn(c(5.0), 1.0, 0.0, 1.0, 1e-3);
+    back.learn(c(5.0), 1.0, 0.0, 1.0, 1e-6);
+    assert!((back.limit_squared(c(5.0)) / l2 - 1.0).abs() < 0.05);
+    back.learn(c(5.0), 1.1, 0.0, 1.0, 0.99);
     assert_eq!(back.limit_squared(c(5.0)), f64::INFINITY);
     let mut limits = Vec::new();
     for _ in 0..200 {
@@ -843,14 +903,16 @@ proptest! {
     fn the_capped_share_of_the_memory_is_bounded(rows in rows(), scales in 1.2..6.0_f64) {
         let c = c(scales);
         let mut t = TargetScale::default();
-        let mut held: Vec<(f64, f64)> = Vec::new(); // (weight at its age, L²; 0 where whole)
+        let mut held: Vec<(f64, f64)> = Vec::new(); // (ω at its age, L²; 0 where whole)
+        let mut given = 0.0;
         for (e, w, lam) in rows {
             let mut before = t;
             (before.weight, before.weight_sq, before.majority_net) = (t.weight * lam, t.weight_sq * lam * lam, t.majority_net * lam);
             let l2 = before.limit_squared(c);
             let f = t.learn(c, e, 0.0, w, lam);
             held.iter_mut().for_each(|h| h.0 *= lam);
-            held.push((w, if f < 1.0 { l2 } else { 0.0 }));
+            held.push((w * given * lam, if f < 1.0 { l2 } else { 0.0 }));
+            given = given * lam + w;
             let now = t.limit_squared(c);
             if now.is_finite() && now > 0.0 {
                 let share = held.iter().filter(|h| h.1 >= now).map(|h| h.0).sum::<f64>() / t.weight;
