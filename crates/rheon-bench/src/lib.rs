@@ -256,13 +256,18 @@ pub const CLOCK_CASES: &[&str] = &["clock_float", "clock_temporal"];
 /// of the count (docs/PLAN.md task 270, G-1); and a regression whose target
 /// is a window expression looking 1,000 rows ahead under an embargo of the
 /// same span, so each row waits behind about a thousand held rows
-/// (docs/PLAN.md task 270, M-3).
+/// (docs/PLAN.md task 270, M-3); and three regressions of 10 features whose
+/// rows `outlier_threshold` judges (PLAN 976): a prediction to judge the
+/// target by, and each feature's range read and moved, a row.
 pub const BANK_CASES: &[&str] = &[
     "bank_seqtest",
     "bank_ewridge_k5",
     "bank_seqtest_groups",
     "bank_ewridge_k5_groups",
     "formula_target_held1k",
+    "bank_ewridge_k10_outliers",
+    "bank_rls_k10_outliers",
+    "bank_kalman_k10_outliers",
 ];
 
 /// Groups in a grouped bank case: its block is one row of each.
@@ -683,6 +688,16 @@ fn case_spec(id: &str) -> (Value, Shape) {
             let mut s = fit(json!({"type": "ewridge", "solve_every": 5.0}), 5);
             s["max_error_inflation"] = json!("inf");
             s["group"] = json!("g");
+            (s, Shape::Linear)
+        }
+        "bank_ewridge_k10_outliers" | "bank_rls_k10_outliers" | "bank_kalman_k10_outliers" => {
+            let model = match id {
+                "bank_rls_k10_outliers" => json!({"type": "rls", "delta": 1.0}),
+                "bank_kalman_k10_outliers" => json!({"type": "kalman", "coef_half_life": 2000.0}),
+                _ => json!({"type": "ewridge"}),
+            };
+            let mut s = fit(model, 10);
+            s["outlier_threshold"] = json!(5.0);
             (s, Shape::Linear)
         }
         "ewridge_k20" => (fit(json!({"type": "ewridge"}), 20), Shape::Linear),

@@ -254,6 +254,9 @@ fn every_bank_case_learns_its_block_below_the_parallel_threshold() {
         ("bank_seqtest_groups", "log_e_pos_y0"),
         ("bank_ewridge_k5_groups", "pred_y0"),
         ("formula_target_held1k", "pred_fwd"),
+        ("bank_ewridge_k10_outliers", "pred_y0"),
+        ("bank_rls_k10_outliers", "pred_y0"),
+        ("bank_kalman_k10_outliers", "pred_y0"),
     ] {
         assert!(BANK_CASES.contains(&id), "{id}");
         let mut run = bank_setup(id);
@@ -287,7 +290,7 @@ fn every_bank_case_learns_its_block_below_the_parallel_threshold() {
             "{id}: {field}"
         );
     }
-    assert_eq!(BANK_CASES.len(), 5);
+    assert_eq!(BANK_CASES.len(), 8);
 }
 
 /// The formula-target case holds about a thousand rows behind each one: its

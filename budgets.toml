@@ -446,6 +446,16 @@ budget = 17395272
 what = "Bank::fit_predict of one frame, ewridge with 5 features, its target the mean of y0 over the next 1,250 clock units (about 1,000 rows) and an embargo of the same span: about a thousand rows held behind each"
 budget = 13432093
 
+# No budget until CI's first count (`scripts/budgets.py apply`).
+[instructions.bank_ewridge_k10_outliers]
+what = "Bank::fit_predict of one frame, ewridge with 10 features and outlier_threshold 5: a prediction to judge the target by and each feature's range, a row"
+
+[instructions.bank_rls_k10_outliers]
+what = "Bank::fit_predict of one frame, rls with 10 features and outlier_threshold 5: a prediction to judge the target by and each feature's range, a row"
+
+[instructions.bank_kalman_k10_outliers]
+what = "Bank::fit_predict of one frame, kalman with 10 features and outlier_threshold 5: a prediction to judge the target by and each feature's range, a row"
+
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.bank_clock_embargo_breaks_spec_40k]
 what = "Bank::fit_predict of one 40,000-row frame, ewridge with 5 features, clocked embargo 10, emit_breaks and emit_specification at the default 256 KiB cap: the clock-stamp shadow skips the cap pre-pass; its budget is CI's first count (locally 4,223,913,599)"
