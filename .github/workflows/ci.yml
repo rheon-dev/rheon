@@ -8,12 +8,14 @@ name: CI
 # request, public repository or not: its runners are scarce (jobs sat queued
 # for hours) and bill at 10x the list price, and every push to main has
 # already passed the full gate (`scripts/gate.sh --extended`) on macOS arm64 on
-# the exact sha before it goes up. macOS stays in the weekly run and in a
-# manual dispatch, so a drift is caught within a week, and release.yml's own
-# macOS jobs are unchanged. Windows, the platform that cannot be checked
+# the exact sha before it goes up. macOS stays in the weekly run, in a
+# manual dispatch and in a release's push (one whose version has no tag yet,
+# `release-push` below), whose run the release then takes in place of its own
+# (scripts/accepted_run.py). Windows, the platform that cannot be checked
 # locally, stays on every push.
 #
 #   push / pull_request, public   ->  ubuntu + windows (both images)
+#   a release's push, public      ->  ubuntu + macos + windows (both images)
 #   push / pull_request, private  ->  ubuntu only
 #   weekly schedule, public       ->  ubuntu + macos + windows (both images)
 #   weekly schedule, private      ->  ubuntu + windows
@@ -25,7 +27,7 @@ name: CI
 # Windows is two images wherever it runs, Server 2025 and Server 2022 (see
 # the matrix), so a public push is seven legs and the full set is nine. Each
 # leg runs in parts (PARTS, in the test job): a public push is 21 test jobs
-# and the full set 30, spread over three jobs of this file (ONE BUILD, below).
+# and the full set 30, spread over four jobs of this file (ONE BUILD, below).
 #
 # The switch is `github.event.repository.private`, tested with `== false` so a
 # missing field -- an event whose payload has no repository -- falls to the
@@ -89,6 +91,30 @@ env:
 # project's venv on VIRTUAL_ENV, which is what pyo3's build script picks up; in
 # the test job, that venv is the leg's `UV_PYTHON`.
 jobs:
+  # Whether this is the push a release will be dispatched on: one to `main`
+  # whose version has no tag yet (scripts/release_version.py, `--push`). Its
+  # run is then the full one, macOS included, and the release takes it
+  # (scripts/accepted_run.py). It says `false` on any other event and wherever
+  # the tags cannot be read, and only the macOS jobs wait for it. Each names
+  # `!cancelled()`, and so do the jobs after it: without a status function
+  # GitHub skips a job if any job before it failed, was cancelled or lost its
+  # runner, and a dispatch or a release's call would then pass with no macOS.
+  release-push:
+    name: whether this push is a release's
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    # A gate that could not run is an ordinary push's.
+    continue-on-error: true
+    outputs:
+      release: ${{ steps.push.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: a push to main of a version with no tag yet
+        id: push
+        run: python3 scripts/release_version.py --push
+
   # Linux only, public or not. `cargo fmt`, `clippy` and `ruff` inspect source,
   # not platform behaviour, so the other two runners were re-checking a result
   # that cannot differ -- 35 minutes a run on Windows (70 billed) for nothing.
@@ -177,13 +203,15 @@ jobs:
   #
   # Two jobs, not one matrix: `needs` waits for a whole matrix, and the
   # Windows shards would wait for the macOS build. The conditions are the
-  # test matrix's (COST POLICY). Their shards have none of their own: a job
-  # whose `needs` was skipped is skipped.
+  # test matrix's (COST POLICY). Their shards ask that the build
+  # succeeded: where it was skipped, so are they.
   extension-macos:
     name: extension (${{ matrix.os }})
+    needs: release-push
     if: >-
-      github.event_name == 'workflow_dispatch'
-      || github.event_name == 'schedule' && github.event.repository.private == false
+      !cancelled() && (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'schedule' || needs.release-push.outputs.release == 'true')
+      && github.event.repository.private == false)
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
     permissions:
@@ -293,10 +321,11 @@ jobs:
   # build and they run once per OS, at the floor Python; the Python tests run
   # on every OS and Python the matrix names, as before.
   #
-  # Three jobs hold the parts, with the same steps (a YAML anchor): `test`
-  # has the Rust tests of every OS and Linux's shards, and waits for
-  # nothing; `test-macos` and `test-windows` have those shards, and wait for
-  # their build (ONE BUILD, above).
+  # Four jobs hold the parts, with the same steps (a YAML anchor): `test`
+  # has Linux's and Windows' Rust tests and Linux's shards, and waits for
+  # nothing; `test-macos-rust` has macOS's Rust tests, apart because they
+  # wait for `release-push`; `test-macos` and `test-windows` have those
+  # shards, and wait for their build (ONE BUILD, above).
   test:
     name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.part == 'rust' && 'Rust' || format('pytest {0}', matrix.part) }})
     runs-on: ${{ matrix.os }}
@@ -317,10 +346,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # See COST POLICY at the top. Reads: manual dispatch -> all three;
-        # else weekly on a public repository -> all three; else weekly ->
+        # See COST POLICY at the top. Reads: manual dispatch or weekly ->
         # Linux and Windows; else (push, pull_request) on a public repository
-        # -> Linux and Windows, never macOS; else Linux only.
+        # -> Linux and Windows; else Linux only. macOS is `test-macos-rust`'s.
         #
         # Windows twice, wherever it runs: `windows-latest` (Server 2025)
         # and `windows-2022` (Server 2022). On Windows `exp`, `log`, `pow`
@@ -331,11 +359,7 @@ jobs:
         # gave 0.9). Two builds test the bounds against two of those
         # libraries; glibc and Apple's library are fixed per image.
         os: >-
-          ${{ github.event_name == 'workflow_dispatch'
-              && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest", "windows-2022"]')
-           || github.event_name == 'schedule' && github.event.repository.private == false
-              && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest", "windows-2022"]')
-           || github.event_name == 'schedule'
+          ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
               && fromJSON('["ubuntu-latest", "windows-latest", "windows-2022"]')
            || (github.event_name == 'push' || github.event_name == 'pull_request')
               && github.event.repository.private == false
@@ -353,10 +377,6 @@ jobs:
         exclude:
           - python: "3.14"
             part: rust
-          - os: macos-latest
-            part: 1
-          - os: macos-latest
-            part: 2
           - os: windows-latest
             part: 1
           - os: windows-latest
@@ -673,11 +693,31 @@ jobs:
         with:
           path: docs/_build/html
 
+  # macOS's Rust tests: `test`'s steps, where the COST POLICY has macOS.
+  test-macos-rust:
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }}, Rust)
+    needs: release-push
+    if: >-
+      !cancelled() && (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'schedule' || needs.release-push.outputs.release == 'true')
+      && github.event.repository.private == false)
+    runs-on: ${{ matrix.os }}
+    permissions: *test-permissions
+    timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
+    strategy:
+      matrix:
+        os: [macos-latest]
+        python: ["3.12"]
+        part: [rust]
+    env: *test-env
+    steps: *test-steps
+
   # pytest's shards on macOS and on Windows: `test`'s steps, on the build of
   # their image's `extension` job.
   test-macos:
     name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ format('pytest {0}', matrix.part) }})
     needs: extension-macos
+    if: ${{ !cancelled() && needs.extension-macos.result == 'success' }}
     runs-on: ${{ matrix.os }}
     permissions: *test-permissions
     timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
@@ -762,9 +802,8 @@ jobs:
   # spec on four streams, with a count of each hard path it reaches) runs
   # under both, about 2 seconds a build on an M-series Mac.
   #
-  # The matrix follows the test job's COST POLICY: all three when
-  # dispatched or weekly while public, Windows beside Linux on a public push
-  # or pull request (never macOS), Linux alone otherwise.
+  # The matrix follows the test job's COST POLICY, and `bits-macos` runs
+  # where its build does.
   bits:
     name: outputs against the newest release, bit for bit (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -831,6 +870,7 @@ jobs:
   bits-macos:
     name: outputs against the newest release, bit for bit (${{ matrix.os }})
     needs: extension-macos
+    if: ${{ !cancelled() && needs.extension-macos.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:

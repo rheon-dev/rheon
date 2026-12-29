@@ -10,7 +10,7 @@ Prepare your saved state file and the rows that follow it:
 - rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The Python examples read `df` (400 initial rows) and `today` (the next 400 rows on clock `t`), plus `lf` and `later` (lazy queries over `ticks.parquet` and `today.parquet`).
 - A [saved state](../GLOSSARY.md#saving-and-serving) written by `bank.save`, a query's `save_state=`, or the command line's `--save-state` ([One state file, however the bank is run](../explanation/state-and-resuming.md#one-state-file-however-the-bank-is-run)).
 - Continuation rows whose [clock](../GLOSSARY.md#time) values come strictly after each [group](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s last learned clock. For files that overlap already-learned rows, see [Resume on input that overlaps the state](#resume-on-input-that-overlaps-the-state).
-- For command-line examples: the `rheon` binary from the matching GitHub release and `job.toml` from [Run a bank over a file](run-a-bank-from-the-command-line.md#run-a-bank-over-a-file).
+- For command-line examples: the `rheon` binary, [built from the source](../RUNNER.md#building-it-from-source), and `job.toml` from [Run a bank over a file](run-a-bank-from-the-command-line.md#run-a-bank-over-a-file).
 
 ## Resume a bank object
 

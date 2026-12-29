@@ -119,7 +119,6 @@ INTRODUCED = {
     "gmm": "2.1.0",
     "amf_classifier": "2.2.0",
     "amf_regressor": "2.2.0",
-    # Unreleased: the next minor release is the first that builds them.
     "hat_classifier": "2.3.0",
     "hat_regressor": "2.3.0",
     "sgt_classifier": "2.3.0",
@@ -668,6 +667,20 @@ PINS_HELD = "2.2.0"
 def _holds_its_pins(version: str) -> bool:
     """Whether `version`'s file holds its own pins (`PINS_HELD`)."""
     return version == THIS_BUILD or _version(version) >= _version(PINS_HELD)
+
+
+#: The first release whose file holds the noise gate's form for `rls` and a
+#: linear-Gaussian `kalman` (schema 76, `GATE_FORM_PINNED_FROM_SCHEMA` in
+#: `crates/rheon-polars/src/spec/pinned.rs`), so it loads with no pin of it,
+#: as this build's own does. A file of an earlier release loads with the
+#: released form pinned (`_gate_released`).
+GATE_FORM_HELD = "2.3.0"
+
+
+def _holds_its_gate_form(version: str) -> bool:
+    """Whether `version`'s file holds its noise gate's form
+    (`GATE_FORM_HELD`)."""
+    return version == THIS_BUILD or _version(version) >= _version(GATE_FORM_HELD)
 
 
 #: Offline, the 1.x releases cannot be listed: one parameter stands for
@@ -1664,7 +1677,7 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
         file_bank = rp.ModelBank.load(states / f"{name}.state", specs=specs)
         # A released file before `PINS_HELD` keeps the in-sample warm-up
         # (review 1211, EWR-01), so this build's own is under it too.
-        if version == THIS_BUILD:
+        if _holds_its_gate_form(version):
             own = rp.ModelBank(specs)
         elif _holds_its_pins(version):
             # A file of 2.2.0 holds its pins, but not the noise gate's form

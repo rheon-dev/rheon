@@ -1,9 +1,8 @@
 """T-W5: the release workflow's artifact-collection step, run for real.
 
-`release.yml` renames each CLI binary to `rheon-<target>` and has to keep the
-`.exe` suffix on the Windows one. That step is bash, it runs only on the ubuntu
-job, and it has never processed a real `rheon.exe` -- the Windows build has
-never run, because nothing has ever been pushed.
+`release.yml` gathers the wheels, the sdists and the budgets baseline from one
+directory a job into the release's assets, and splits the packages by project
+for PyPI. Those steps are bash, and run only on the release's ubuntu jobs.
 
 The shell is extracted from the workflow rather than copied here, so editing
 the workflow changes what this test runs. That is the whole point: a copy would
@@ -16,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -37,11 +37,6 @@ pytestmark = pytest.mark.skipif(
 REPO = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 
-TARGETS = {
-    "x86_64-pc-windows-msvc": "rheon.exe",
-    "aarch64-apple-darwin": "rheon",
-    "x86_64-unknown-linux-gnu": "rheon",
-}
 WHEEL = "rheon-0.1.0-cp312-abi3-macosx_11_0_arm64.whl"
 #: The same platform's wheel of the other PyPI project, and its sdist.
 COMPAT_WHEEL = "rheon_compat-0.1.0-cp312-abi3-macosx_11_0_arm64.whl"
@@ -63,11 +58,7 @@ def _step_script(name: str) -> str:
 
 @pytest.fixture
 def staged(tmp_path):
-    """What `download-artifact` leaves behind: one directory per matrix job."""
-    for target, binary in TARGETS.items():
-        d = tmp_path / "artifacts" / f"cli-{target}"
-        d.mkdir(parents=True)
-        (d / binary).write_bytes(b"\x7fELF fake binary")
+    """What `download-artifact` leaves behind: one directory an artifact."""
     wheels = tmp_path / "artifacts" / "wheels"
     wheels.mkdir(parents=True)
     (wheels / WHEEL).write_bytes(b"PK fake wheel")
@@ -75,14 +66,10 @@ def staged(tmp_path):
     for name in (SDIST, COMPAT_SDIST):
         (tmp_path / "artifacts" / f"sdist-{name}").mkdir(parents=True)
         (tmp_path / "artifacts" / f"sdist-{name}" / name).write_bytes(b"fake sdist")
-    # The budgets baseline is a release asset too; the wheels' sizes go
-    # into the notes, not the assets.
+    # The budgets baseline is a release asset too.
     baseline = tmp_path / "artifacts" / "budgets-baseline"
     baseline.mkdir(parents=True)
     (baseline / "budgets-baseline.json").write_text("{}", encoding="utf-8")
-    sizes = tmp_path / "artifacts" / "wheel-sizes"
-    sizes.mkdir(parents=True)
-    (sizes / "sizes.md").write_text("### Wheel sizes\n", encoding="utf-8")
     return tmp_path
 
 
@@ -99,45 +86,13 @@ def _collect(cwd) -> list[str]:
     return sorted(p.name for p in (Path(cwd) / "release").iterdir())
 
 
-def test_every_artifact_is_collected_and_named_by_target(staged):
+def test_every_package_is_collected_and_the_baseline_with_them(staged):
+    """The assets are the packages of both projects and the baseline, and
+    nothing else a job left behind: a file that is none of them stays out."""
+    (staged / "artifacts" / "notes").mkdir()
+    (staged / "artifacts" / "notes" / "notes.md").write_text("x", encoding="utf-8")
     assert _collect(staged) == sorted(
-        [
-            "budgets-baseline.json",
-            "rheon-aarch64-apple-darwin",
-            "rheon-x86_64-pc-windows-msvc.exe",
-            "rheon-x86_64-unknown-linux-gnu",
-            WHEEL,
-            SDIST,
-            COMPAT_WHEEL,
-            COMPAT_SDIST,
-        ]
-    )
-
-
-def test_the_windows_binary_keeps_its_suffix_and_the_others_gain_none(staged):
-    names = _collect(staged)
-    exes = [n for n in names if n.endswith(".exe")]
-    assert exes == ["rheon-x86_64-pc-windows-msvc.exe"], (
-        "exactly the Windows artifact keeps .exe; a rename that drops it "
-        "produces a file Windows will not execute, and one that adds it "
-        "everywhere breaks the unix downloads"
-    )
-
-
-def test_the_binaries_are_copied_not_just_renamed(staged):
-    names = _collect(staged)
-    for name in ["rheon-aarch64-apple-darwin", "rheon-x86_64-pc-windows-msvc.exe"]:
-        assert name in names, f"{name} was not produced; got {names}"
-        assert (staged / "release" / name).read_bytes() == b"\x7fELF fake binary"
-
-
-def test_it_does_not_collapse_two_targets_onto_one_name(staged):
-    """Both unix binaries are called `rheon` in their own directories, so a
-    rename that forgot the target would silently ship one of them twice."""
-    names = _collect(staged)
-    assert len(names) == len(set(names))
-    assert len([n for n in names if n.startswith("rheon-") and n not in (WHEEL, SDIST)]) == len(
-        TARGETS
+        ["budgets-baseline.json", WHEEL, SDIST, COMPAT_WHEEL, COMPAT_SDIST]
     )
 
 
@@ -152,8 +107,8 @@ def test_the_publish_job_collects_only_wheels_and_sdists_each_project_in_its_own
     )
     assert res.returncode == 0, res.stderr
     assert sorted(p.name for p in (staged / "dist").iterdir()) == [WHEEL, SDIST], (
-        "the PyPI job must upload wheels and sdists only -- a CLI binary in dist/ would "
-        "be rejected by the index -- and rheon's folder holds none of the compat package's"
+        "the PyPI job must upload wheels and sdists only, "
+        "and rheon's folder holds none of the compat package's"
     )
     assert sorted(p.name for p in (staged / "dist-compat").iterdir()) == [
         COMPAT_WHEEL,
@@ -334,12 +289,20 @@ def test_a_re_run_finds_the_release_and_finishes_it(tmp_path):
     assert [c.split()[1] for c in calls] == ["view", "upload", "edit"]
 
 
+def _wheel(path: Path, download: int, installed: int) -> Path:
+    """A wheel that unpacks to ``installed`` bytes, ``download`` of them
+    stored and the rest a deflated run of zeros."""
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(zipfile.ZipInfo("a.bin"), os.urandom(download))
+        z.writestr("b.bin", b"\0" * (installed - download), compress_type=zipfile.ZIP_DEFLATED)
+    return path
+
+
 def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(staged):
     """The release's body is the version's section where it fits in what
-    GitHub shows (scripts/release_notes.py), then the wheels' sizes."""
-    import os
-    import shutil
-
+    GitHub shows, then each wheel's exact sizes, of both projects: its file's
+    bytes and the sum of its members' unpacked bytes
+    (scripts/release_notes.py). The wheels are the ones the job collected."""
     repo = staged / "repo"
     (repo / "scripts").mkdir(parents=True)
     shutil.copy(REPO / "scripts" / "release_notes.py", repo / "scripts" / "release_notes.py")
@@ -347,6 +310,10 @@ def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(stage
         "# Changelog\n\n## [9.9.9] — 2099-01-01\n\n### Added\n\n- **a**\n\n## [9.9.8] — x\n",
         encoding="utf-8",
     )
+    wheels = staged / "artifacts" / "wheels"
+    default = _wheel(wheels / WHEEL, 1_260_000, 5_440_000).stat().st_size
+    compat = _wheel(wheels / COMPAT_WHEEL, 2_000_000, 7_000_000).stat().st_size
+    _collect(staged)
     res = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", _run("release", "the notes")],
         cwd=staged,
@@ -358,4 +325,21 @@ def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(stage
     )
     assert res.returncode == 0, res.stderr
     notes = (staged / "release-notes.md").read_text(encoding="utf-8")
-    assert notes == "rheon 9.9.9\n### Added\n\n- **a**\n\n### Wheel sizes\n"
+    head, table = notes.split("### Wheel sizes\n")
+    assert head == "rheon 9.9.9\n### Added\n\n- **a**\n\n"
+    assert table.splitlines()[-2:] == [
+        f"| `{WHEEL}` | {default:,} bytes (1.3 MB) | 5,440,000 bytes (5.4 MB) |",
+        f"| `{COMPAT_WHEEL}` | {compat:,} bytes (2.0 MB) | 7,000,000 bytes (7.0 MB) |",
+    ]
+
+
+def test_the_notes_of_no_wheel_have_no_table():
+    """`release_notes.py VERSION`, without the option."""
+    res = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "release_notes.py"), "2.3.0"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert res.stdout and "Wheel sizes" not in res.stdout

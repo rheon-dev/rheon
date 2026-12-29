@@ -1,6 +1,7 @@
 """The version a release would publish, checked before anything is built.
 
 Usage: uv run --no-project --python 3.12 python scripts/release_version.py [--publish]
+       python3 scripts/release_version.py --push
 
 The version lives in six places (docs/contributing/cut-a-release.md, step
 5): pyproject.toml, the workspace Cargo.toml's version and its two
@@ -36,15 +37,26 @@ schema the build writes (``SCHEMA_VERSION`` in ``crates/rheon-core``),
 which the release's ``verify`` job holds the installed package to: the
 lines ``release.yml`` appends to ``$GITHUB_OUTPUT``; exits 1 naming every disagreement. Standard
 library only, so it runs before any environment is built.
+
+With ``--push``, says instead whether the run it is in is a release's push: a
+push to ``main`` whose version has no tag yet, so the commit a release will be
+dispatched on. It writes ``release=true`` or ``release=false`` to
+``$GITHUB_OUTPUT``, which ``ci.yml`` and ``suites.yml`` read to run in full,
+so that the release can take their runs (``scripts/accepted_run.py``), and
+``mutants.yml`` and ``benchmark.yml`` to start nothing, so that those have the
+machines. Whatever cannot be read is ``false``, with a warning, and exit 0:
+the push is then an ordinary one, and the release runs its checks itself.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -280,10 +292,69 @@ def _remote_tag_exists(tag: str) -> bool:
     return bool(out.strip())
 
 
-def main() -> int:
+def release_push(
+    event: str, ref: str, root: Path = REPO, *, tag_exists=None, pause: float = 3
+) -> tuple[bool, str]:
+    """Whether a run is of a release's push, and why. A question that could
+    not be answered raises."""
+    if event != "push" or ref != "refs/heads/main":
+        return False, f"a {event} on {ref} is no push to main"
+    found = versions(root)
+    distinct = set(found.values())
+    if len(distinct) != 1 or None in distinct:
+        raise ValueError(f"the version disagrees across its places: {found}")
+    tag = f"v{found['pyproject.toml']}"
+    exists = tag_exists if tag_exists is not None else _remote_tag_exists
+    for attempt in range(3):
+        try:
+            tagged = exists(tag)
+            break
+        except (OSError, subprocess.CalledProcessError):
+            if attempt == 2:
+                raise
+            time.sleep(pause * (attempt + 1))
+    return not tagged, f"{tag} {'exists' if tagged else 'has no tag yet'}"
+
+
+#: What a release's push says in each run's summary.
+RELEASE_PUSH = """### A release's push: {why}
+
+CI runs macOS too and the suites on other versions run, so that the release can
+take this push's runs of CI, Suites, Budgets and Oracles. Mutants and Benchmark
+start nothing. Once those four are green, run both by hand, and read the
+mutants' report before the release is dispatched:
+
+    gh workflow run mutants.yml --ref main -f continue=true
+    gh workflow run benchmark.yml --ref main
+"""
+
+
+def _push() -> int:
+    try:
+        release, why = release_push(
+            os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_REF", "")
+        )
+    except Exception as error:  # whatever went wrong, the push is an ordinary one
+        release, why = False, f"{type(error).__name__}: {error}"
+        print(f"::warning::whether this is a release's push could not be read: {why}")
+    for variable, text in (
+        ("GITHUB_OUTPUT", f"release={str(release).lower()}\n"),
+        ("GITHUB_STEP_SUMMARY", RELEASE_PUSH.format(why=why) if release else ""),
+    ):
+        if path := os.environ.get(variable):
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text)
+    print(f"release={str(release).lower()}: {why}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--publish", action="store_true", help="also require a new tag")
-    args = parser.parse_args()
+    parser.add_argument("--push", action="store_true", help="whether this run is a release's push")
+    args = parser.parse_args(argv)
+    if args.push:
+        return _push()
     bad = problems(publish=args.publish)
     if bad:
         for b in bad:
