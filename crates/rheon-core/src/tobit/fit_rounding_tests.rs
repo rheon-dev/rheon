@@ -314,7 +314,7 @@ fn least_squares(rows: &[f64]) -> Vec<f64> {
 #[test]
 fn rows_with_no_maximum_are_not_fitted_at_any_last_bits() {
     let mut wk = Work::default();
-    for level in [0.0, 100.0, 3_000.0] {
+    for level in [0.0, 100.0, 3_000.0, 2e4, 1e5, 1e6] {
         for seed in 0..20 {
             let mut s = 700 + seed;
             let xs: Vec<f64> = (0..30).map(|_| normal(&mut s)).collect();
@@ -543,4 +543,178 @@ fn a_fit_whose_decrement_is_all_rounding_is_at_its_maximum() {
         }
     }
     assert!(above > 0);
+}
+
+/// The rows of [`data`] at a level of 0, their values rounded to `2^-20`, so
+/// that adding a whole `far` to the target, or `off` to the feature, moves
+/// every row exactly.
+fn moved(seen: Seen, n: usize, seed: u64, far: f64, off: f64) -> Vec<f64> {
+    let grid = |v: f64| (v * 1_048_576.0).round() / 1_048_576.0;
+    let mut rows = data(seen, n, 0.0, seed);
+    for r in rows.as_chunks_mut::<5>().0 {
+        r[0] = grid(r[0]) + off;
+        let width = r[2] - r[1];
+        r[1] = grid(r[1]) + far;
+        r[2] = r[1] + width;
+    }
+    rows
+}
+
+/// A fit of the same rows is taken however far the target or the feature is
+/// from 0, and is the same fit: a shift moves the intercept alone. With each
+/// pivot read against the diagonal of the rows seen exactly, which the
+/// intercept explains nearly all of far from 0, every one of these was refused
+/// past 11,600 residual spreads of the target, or 8,200 of the feature.
+#[test]
+fn a_fit_is_the_same_however_far_from_zero_its_rows_are() {
+    let mut wk = Work::default();
+    let n = 40;
+    for seen in [Seen::Exactly, Seen::Censored, Seen::Within(0.25)] {
+        for seed in 0..10 {
+            let near = moved(seen, n, seed, 0.0, 0.0);
+            let want = converged(&fit(&ONE, &near, 1.0, None, n as f64, &mut wk));
+            for (far, off) in [
+                (1e4, 0.0),
+                (1.3e4, 0.0),
+                (1e5, 0.0),
+                (3e5, 0.0),
+                (0.0, 7e3),
+                (0.0, 1e4),
+                (0.0, 1e5),
+                (3e4, 3e4),
+            ] {
+                let what = format!("{seen:?} {seed} {far:e} {off:e}");
+                let rows = moved(seen, n, seed, far, off);
+                let whole = fit(&ONE, &rows, 1.0, None, n as f64, &mut wk);
+                let whole = match whole {
+                    Fit::Converged { psi, .. } => psi,
+                    failed => panic!("{what}: {failed:?}"),
+                };
+                let (old, held) = rows.split_at(rows.len() / 2);
+                let (gram, score, exact) = frozen_at(old, &whole);
+                let fz = Frozen {
+                    gram: &gram,
+                    score: &score,
+                    exact,
+                };
+                let beside = converged(&fit(&ONE, held, 1.0, Some(fz), n as f64, &mut wk));
+                // The spread's pivot keeps `ε r²` of itself.
+                let r = far.max(off);
+                let slack = 1e-7 + 40.0 * f64::EPSILON * r * r;
+                for psi in [&whole, &beside] {
+                    let off_by = (psi[2] / want[2] - 1.0).abs();
+                    assert!(off_by < slack, "{what}: {off_by:e} {slack:e}");
+                    for x in [-1.0, 1.0] {
+                        let line = (psi[0] + psi[1] * (x + off)) / psi[2] - far;
+                        let want = (want[0] + want[1] * x) / want[2];
+                        assert!((line - want).abs() < slack, "{what}: {line} {want}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A fit is refused where the sums it would hand the one-pass steps have no
+/// factor. Of exact rows those hold `1/r²` of the noise's diagonal in its
+/// pivot, `r` the target's distance from 0 in residual spreads, and the
+/// batch fit's information, with the rows' own `n/θ²`, twice that: against a
+/// floor of `10⁻¹²` the steps end at `r = 10⁶` and the fit at `1.4·10⁶`.
+#[test]
+fn a_fit_the_one_pass_steps_cannot_solve_is_refused() {
+    let mut wk = Work::default();
+    let n = 40;
+    for seed in 0..10 {
+        let near = moved(Seen::Exactly, n, seed, 0.0, 0.0);
+        let want = converged(&fit(&ONE, &near, 1.0, None, n as f64, &mut wk));
+        for (r, solves) in [(0.9e6, true), (1.15e6, false)] {
+            let far = (r / want[2]).round();
+            let rows = moved(Seen::Exactly, n, seed, far, 0.0);
+            let psi = [want[0] + far * want[2], want[1], want[2]];
+            let mut l = Vec::new();
+            evaluate(&ONE, &rows, 1.0, None, &psi, true, &mut wk).unwrap();
+            assert!(factor(&wk.info, 3, &mut l), "{seed} {r:e}");
+            assert_eq!(
+                recursion_solves(&ONE, &rows, 1.0, None, &psi),
+                solves,
+                "{seed} {r:e}"
+            );
+            let got = fit(&ONE, &rows, 1.0, None, n as f64, &mut wk);
+            assert_eq!(
+                matches!(got, Fit::Converged { .. }),
+                solves,
+                "{seed} {r:e}: {got:?}"
+            );
+            assert_eq!(got == Fit::NotIdentified, !solves, "{seed} {r:e}: {got:?}");
+        }
+    }
+}
+
+/// Rows past their limits by about `depth` of their spreads carry information
+/// on every coefficient while the least share of a pivot, theirs against that
+/// of the same rows seen exactly, is at least `2^-26`, and the decision is the
+/// same `far` from 0, where a pivot against the diagonal of the rows seen
+/// exactly is under it at every depth. The shares are by another library's
+/// inverse, of the rows at 0.
+#[test]
+fn the_information_a_censored_row_keeps_is_judged_alike_far_from_zero() {
+    let d = Design { two: false, ..ONE };
+    let mut wk = Work::default();
+    let mut sides = [0; 2];
+    for seed in 0..5 {
+        for tenths in 45..70 {
+            let depth = 0.1 * f64::from(tenths);
+            let mut s = 40 + seed;
+            let grid = |v: f64| (v * 1_048_576.0).round() / 1_048_576.0;
+            let near: Vec<[f64; 4]> = (0..30)
+                .map(|_| {
+                    let x = grid(normal(&mut s));
+                    [x, grid(0.5 * x + depth + 0.3 * normal(&mut s)), LEFT, 1.0]
+                })
+                .collect();
+            // Of the rows at 0, at `ψ = (0, 0.5, 1)`.
+            let (mut own, mut seen) = ([[0.0; 3]; 3], [[0.0; 3]; 3]);
+            for [x, t, ..] in &near {
+                let (w, c) = ([1.0, *x, -t], ln_cdf_at(t - 0.5 * x).curv);
+                for i in 0..3 {
+                    for m in 0..3 {
+                        own[i][m] += c * w[i] * w[m];
+                        seen[i][m] += w[i] * w[m];
+                    }
+                }
+                seen[2][2] += 1.0;
+            }
+            // Pivot `i` is `1/[(A_{≤i})⁻¹]_ii`.
+            let pivot = |a: &[[f64; 3]; 3], i: usize| {
+                let lead: Vec<f64> = (0..=i).flat_map(|r| a[r][..=i].to_vec()).collect();
+                1.0 / oracle::inverse(&lead)[(i + 1) * (i + 1) - 1]
+            };
+            let share = (0..3)
+                .map(|i| pivot(&own, i) / pivot(&seen, i))
+                .fold(f64::INFINITY, f64::min);
+            if (share / 2.0_f64.powi(-26) - 1.0).abs() < 1e-3 {
+                continue;
+            }
+            let want = share > 2.0_f64.powi(-26);
+            sides[usize::from(want)] += 1;
+            for far in [0.0, 3e4] {
+                let rows: Vec<f64> = near
+                    .iter()
+                    .flat_map(|[x, t, kind, w]| [*x, t + far, *kind, *w])
+                    .collect();
+                let psi = [far, 0.5, 1.0];
+                evaluate(&d, &rows, 1.0, None, &psi, true, &mut wk).unwrap();
+                let mut l = Vec::new();
+                assert!(factor(&wk.info, 3, &mut l));
+                let on_diagonal = informed(&l, &wk.yard, 3);
+                assert!(far == 0.0 || !on_diagonal, "{seed} {depth}");
+                let mut piv = Vec::new();
+                let got = on_diagonal
+                    || (pivots_seen_exactly(&d, &rows, 1.0, None, 1.0, &mut piv)
+                        && informed(&l, &piv, 3));
+                assert_eq!(got, want, "{seed} {depth} {far}: {share:e}");
+            }
+        }
+    }
+    assert!(sides.iter().all(|&n| n > 20), "{sides:?}");
 }
