@@ -126,14 +126,18 @@ section it belongs to, in the same session.
   release"): each one caught by a test, or on a list with a reason a second reader has checked, in
   code no run had tested before as well.
 - **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
-  its tag. After the push, dispatch `ci.yml` and `suites.yml` on `main` and wait for both: the
-  release accepts a full run that passed on its own sha instead of running them again
-  (PLAN 1119; its `accepted` job's summary says which). Before the release's own dispatch,
-  cancel every run still in flight that the release
-  repeats (CI, Oracles, Mutants, Budgets, Benchmark; CodeQL stays), from every push and
-  manual dispatch, not only the last push's: on 2026-12-15 a manual CI run and an older
-  push's Mutants held the runners and the release sat queued for an hour. Every case slower than the last release gets a named cause before it ships,
-  found by profiling both builds and diffing their hot paths, never by bisecting releases
+  its tag. The push of a version with no tag runs CI with macOS, Suites, Budgets and Oracles,
+  and the release accepts those four runs instead of its own (its `accepted` job's summary
+  says which): wait for all four. Mutants and Benchmark do not start on that push: dispatch
+  `mutants.yml` with `continue=true`, and Benchmark, once the four are green, and read the
+  mutants before the release: nothing in the release checks that they ran.
+  Before that push and before the release's dispatch, cancel older runs still in flight
+  (CodeQL stays): on 2026-12-15 a manual CI run and an older push's Mutants held the runners
+  and the release sat queued for an hour. Before the release commit is pushed: a last-minute
+  fix gets a local `cargo mutants --in-diff`, alone; the suite passes locally on the oldest
+  supported Polars; test tools the workflows install are pinned (the user, 2026-12-29).
+  Every case slower than the last release gets a named cause before it ships, found by
+  profiling both builds and diffing their hot paths, never by bisecting releases
   (the user, 2026-12-14).
 - **Bring the user only real trade-offs**: fix obvious defects without asking; a worker
   whose fix needs the user stops and says so. Anything filed upstream is the user's to file.
@@ -167,9 +171,10 @@ section it belongs to, in the same session.
 - **Every brief carries AGENT-WORKFLOW's "Worker brief"** (`docs/records/AGENT-WORKFLOW.md`):
   scratch in `.claude/coord/<task>/`, no build commands outside a slot, the final
   `quick.sh --extended` on the final commit, the load rule for a third builder.
-- **Know which CI run measures what**: macOS legs run only on a manual CI dispatch, the
-  weekly schedule and a release; a push's CI has none (an hour was spent waiting on one,
-  2026-12-15).
+- **Know which CI run measures what**: macOS legs run on a manual CI dispatch, the weekly
+  schedule and the push of a version with no tag yet; an ordinary push's CI has none (an
+  hour was spent waiting on one, 2026-12-15), and a release runs its own only where it
+  accepted no run.
 
 ## Hard rules
 
