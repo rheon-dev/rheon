@@ -352,7 +352,7 @@ class TestTheWorkflow:
         jobs = self.WF["jobs"]
         assert set(jobs) == {"rust", "python", "map"}
         assert "strategy" not in jobs["map"]
-        for key, n_shards in (("rust", 4), ("python", 6)):
+        for key, n_shards in (("rust", 6), ("python", 6)):
             strat = jobs[key]["strategy"]
             assert strat["fail-fast"] is False
             assert strat["matrix"]["shard"] == list(range(1, n_shards + 1))
@@ -370,8 +370,9 @@ class TestTheWorkflow:
         merge_run = next(
             str(s.get("run", "")) for s in jobs["map"]["steps"] if "merge" in str(s.get("run", ""))
         )
-        assert "part-rust-{1..4}.json.gz" in merge_run
-        assert "part-python-{1..6}.json.gz" in merge_run
+        for key in ("rust", "python"):
+            last = jobs[key]["strategy"]["matrix"]["shard"][-1]
+            assert f"part-{key}-{{1..{last}}}.json.gz" in merge_run
 
 
 class TestSharding:
