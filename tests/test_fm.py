@@ -200,7 +200,7 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
               l2=0.0, l2v=0.0, intercept=True, logistic=False, clock=None):  # fmt: skip
     """``fm``'s predictions, by its docstring's equations with every pair a
     term of its own. ``v`` is the draws, ``[feature, field, factor]``, and
-    ``clock`` the rows' times, one apart without it."""
+    ``clock`` the rows' times, one apart without it. A NaN in ``y`` is a null."""
     p, f, v = x.shape[1], fields, v.copy()
     lams = 0.5 ** (np.diff(np.arange(len(x)) if clock is None else clock, prepend=0) / half_life)
     b0, b = 0.0, np.zeros(p)
@@ -242,7 +242,8 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
         bar = bar if lam * big >= one else np.zeros(p)
         # Its share of the features' memory or the target's, the larger, and
         # at most an ordinary row's of the first.
-        share = max(wt / (old + wt), wt / (lam * tw + wt))
+        given = not math.isnan(yt)
+        share = max(wt / (old + wt), wt / (lam * tw + wt) if given else 0.0)
         square = min(share, one / (old + one)) * (xt - m) ** 2
         bore = kn**2 / kd if kd else 1.0
         past = (known > 0) & (square > s2)
@@ -256,16 +257,18 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
         r = b0 + b @ a + sum(g[i, j] * a[i] * a[j] for i in range(p) for j in range(i + 1, p))
         out.append(float(expit(r)) if logistic else r)
 
-        before, was = lam * tw, tw
+        before, had = lam * tw, level
         one = tw / tn if tn else wt  # one row's weight before this one
-        tw, tn = before + wt, lam * tn + 1.0
+        tw, tn = before + wt * given, lam * tn + given
         u = tw / tn
         gain = lr if constant else lr / (1.0 + before / u) ** power
         h, curve, omega = (4.0 * gain, 0.25, wt / u) if logistic else (gain, 1.0, wt / u)
-        first, level, held = level == 0.0, level + wt, False
-        s0, sy, base = 1.0, 1.0, h * omega
-        if not logistic:
-            hist = max(before, min(u, was))
+        first, level, held = level == 0.0, level + wt * given, not given
+        s0, sy, base, borne = 1.0, 1.0, h * omega, False
+        learned = learned if given else [lam * q for q in learned]
+        if not logistic and given:
+            # One row's weight, or all there has been.
+            hist = max(before, min(u, had))
             square = (yt - ym) ** 2 * min(wt, one) / (hist + min(wt, one))
             heard = sum(learned) ** 2 / sum(q * q for q in learned) if learned else 0.0
             learned = [lam * q for q in learned] + [wt]
@@ -456,11 +459,34 @@ def test_a_far_light_row_after_a_gap_is_its_equations(kw):
     assert passed == [0, 1, 1, 1, 1, 1]
 
 
+@pytest.mark.parametrize("kw", [{}, {"fields": ["a", "b", "a", "c"]}])
+def test_a_returning_target_is_its_equations(kw):
+    """The target null for 5, 15 and 1 half-lives, and a gap of 40 before a row
+    of next to no weight at an ordinary value: on the row after each the
+    target's spread is still half of what came before."""
+    n, half_life = 1_200, 30.0
+    x = _dense(n, 9).select("x0", "x1", "x2", "x3").to_numpy()
+    w, t, y = np.ones(n), np.arange(n, dtype=float), _dense(n, 9)["y"].to_numpy().copy()
+    for start, stop in [(200, 350), (450, 900), (950, 980)]:
+        y[start:stop] = np.nan
+    w[1_050], t[1_050:] = 1e-12, t[1_050:] + 40 * half_life
+    df = pl.DataFrame({**{f"x{j}": x[:, j] for j in range(4)}, "y": y, "w": w, "t": t})
+    df = df.with_columns(pl.col("y").fill_nan(None))
+    spec = _dense_fm(half_life=half_life, weight="w", clock="t", gap_cap=1e9, **kw)
+    bank = rp.ModelBank([spec])
+    bank.fit_predict(df[:1])
+    fields = [0, 1, 0, 2] if "fields" in kw else [0] * 4
+    v = np.array(_state(bank)["latent"][0]).reshape(4, max(fields) + 1, 3)
+    want, _, _ = _longhand(x, y, w, v, half_life=half_life, fields=fields, clock=t)
+    np.testing.assert_allclose(_pred(spec, df), want, rtol=1e-8, atol=1e-8)
+
+
 @pytest.mark.parametrize(
     ("kw", "gap_cap"),
     [
         ({}, 1e9),
         ({}, 300.0),
+        ({"fields": ["a", "b", "b", "a"]}, 1e9),
         ({"fields": ["a", "b", "b", "a"]}, 300.0),
         ({"loss": "logistic"}, 1e9),
         ({"loss": "logistic"}, 300.0),
@@ -469,10 +495,8 @@ def test_a_far_light_row_after_a_gap_is_its_equations(kw):
 def test_a_wild_light_row_after_a_gap_leaves_the_later_rows_near(kw, gap_cap):
     """Next to no weight on a value far out, first after 40 half-lives, with
     the gap taken whole or capped at 10: the next 300 rows are predicted about
-    as they are where it weighs nothing. Uncapped, the plain form's error was
-    hundreds of times that one's. The field-aware form is not held to it
-    uncapped: a light row at an ordinary value runs it away there as well, as
-    the target's spread keeps no row's weight past it."""
+    as they are where it weighs nothing. Uncapped, the first two forms' errors
+    were up to hundreds of times that one's."""
     n, at, half_life = 1_500, 800, 30.0
     df = _dense(n, 13).with_columns(
         t=pl.int_range(pl.len()) + 40.0 * half_life * (pl.int_range(pl.len()) >= at)

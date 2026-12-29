@@ -733,6 +733,83 @@ fn a_wild_row_teaches_nothing_as_its_weight_goes_to_nothing() {
     }
 }
 
+/// A target's mean and spread are of its own rows and their times: a stretch
+/// without it leaves them as it does where rows that carry another target come
+/// between, to the rounding of one decay a row for one decay in all. Back
+/// after 15 half-lives, one that rows had come between kept 0.3% of its
+/// variance.
+#[test]
+fn a_targets_spread_does_not_depend_on_the_rows_without_it() {
+    let (data, _) = line(1700, 11);
+    let c = FmCfg {
+        n_targets: 2,
+        ..at(40.0)
+    };
+    let mut m = Fm::new(c).unwrap();
+    for (x, y) in &data[..600] {
+        m.step(x, &[Some(*y), Some(-y)], 1.0, 1.0);
+    }
+    for absent in [80, 200, 600, 1000] {
+        let (mut gap, mut between) = (m.clone(), m.clone());
+        for (x, y) in &data[600..600 + absent] {
+            between.step(x, &[Some(*y), None], 1.0, 1.0);
+        }
+        let mut clock = 1.0 + absent as f64;
+        for (x, y) in &data[1690..1692] {
+            gap.step(x, &[Some(*y), Some(-y)], clock, 1.0);
+            between.step(x, &[Some(*y), Some(-y)], 1.0, 1.0);
+            clock = 1.0;
+            let (a, b) = (&gap.target[1], &between.target[1]);
+            for (a, b) in [(a.mean, b.mean), (a.var, b.var), (a.mad, b.mad)] {
+                close(b, a, absent as f64 * f64::EPSILON, &format!("{absent}"));
+            }
+        }
+    }
+}
+
+/// A gap, a row of next to no weight at an ordinary value, and a row: the
+/// target's variance is `old (s² + new d²)` with `old = u/(u + 1)`, `u` the
+/// rows' mean weight with the row in it. It kept 1e-10 of `s²`, the light
+/// row's weight and what the gap left being all the history there was.
+#[test]
+fn the_row_after_a_gap_and_a_light_row_keeps_the_targets_spread() {
+    let (data, _) = line(900, 11);
+    let (_, before) = run(&at(60.0), &data, |_| 1.0);
+    let decay = |clock: f64| 0.5f64.powf(clock / 60.0);
+    for light in [1e-12, 1e-100] {
+        let mut m = before.clone();
+        m.step(&data[0].0, &[Some(data[0].1)], 40.0 * 60.0, light);
+        let (mean, var) = (m.target[0].mean, m.target[0].var);
+        let left = decay(40.0 * 60.0) * before.w_target[0];
+        let (weight, rows) = (left + light, left + 1.0);
+        let unit = (decay(1.0) * weight + 1.0) / (decay(1.0) * rows + 1.0);
+        let d = 0.5 * var.sqrt();
+        m.step(&data[1].0, &[Some(mean + d)], 1.0, 1.0);
+        let (old, new) = (unit / (unit + 1.0), 1.0 / (unit + 1.0));
+        let want = old * (var + new * d * d);
+        close(m.target[0].var / want, 1.0, 1e-12, &format!("{light:e}"));
+    }
+}
+
+/// The first rows are weighed as they are: a history lighter than one row of
+/// the stream has all the weight there has been, and no floor.
+#[test]
+fn a_history_lighter_than_one_row_is_weighed_as_it_is() {
+    let decay = 0.5f64.powf(1.0 / 60.0);
+    for (first, second) in [(1e-6, 1.0), (1.0, 1e-6)] {
+        let mut m = Fm::new(at(60.0)).unwrap();
+        m.step(&[0.1, 0.2, 0.3], &[Some(2.0)], 0.0, first);
+        m.step(&[0.3, -0.2, 0.1], &[Some(5.0)], 1.0, second);
+        // The history counts for all it weighed where that is under the
+        // rows' mean weight, a half here.
+        let held = f64::max(decay * first, f64::min(first, 0.5));
+        let new = second / (held + second);
+        let (mean, var) = (m.target[0].mean, m.target[0].var);
+        close((mean - 2.0) / (3.0 * new), 1.0, 1e-9, "the mean");
+        close(var / (9.0 * new * (1.0 - new)), 1.0, 1e-9, "the variance");
+    }
+}
+
 /// The rows of [`after_light_rows`], and where its light ones begin.
 const GAP_ROWS: usize = 1600;
 const GAP_AT: usize = 1300;

@@ -62,6 +62,40 @@ functions or window operators, outside the `Moves:` grammar.
   away on every stream tried.
   Moves: `fm.pred_*`, `fm.resid_*`, `fm.log_loss_*`, `fm.coef*`.
 
+- **`fm`: a target keeps its spread over an absence.** The spread's history is
+  weighed at one row's weight at least, so that a row after a gap is read
+  against what came before it and not against itself alone. The floor was the
+  lesser of one row's weight and the target's stored weight. That weight decays
+  while the target is null, and a light row after a gap leaves it at next to
+  nothing. A target back after 15 half-lives kept 0.3% of its variance on its
+  first row, and the row after a gap of 40 half-lives and a row of weight 1e-12
+  kept none of it. With `fields`, whose latents step in units of that spread,
+  19 of 40 such streams ran away, the worst to an error of 3,400 against 0.4;
+  now none does. The floor is the lesser of one row's weight and all the weight
+  the target has had.
+
+  Against the truth, the error of a target back after an absence fell by 9% in
+  the mean over 36 streams. It was level, within 0.01% in the mean, on 405
+  streams with no gap and no null target, 32 of which moved, and on 432 streams
+  with a second target null on half the rows.
+
+  It costs accuracy in one case, without `fields`. From the 2nd to about the
+  10th row after a gap of 4 half-lives or more, no bound holds a far value of a
+  feature. On a target's first row back there, such a value is now learned as a
+  steady target learns it. The spread that was lost had shielded the target by
+  accident: more of the step went to the far feature's latents, and less to the
+  weights. Over 40 seeds, 21 of 2,520 combinations of gap, row, far value and
+  target were 4% to 14% worse than 2.3.0 in the mean, on rows of weight 1 or 10
+  with a feature 30 or 1,000 standard deviations off, and 983 were better. A
+  `gap_cap` of 3 half-lives avoids it.
+
+  The logistic loss keeps no spread and does not move. A saved state loads as
+  it is and goes on under the new floor. The diagnostics read from the
+  residuals move with them, and so can `summary()`'s `n_passed_over`.
+  Moves: `fm.pred_*`, `fm.resid_*`, `fm.coef*`, `fm.sigma_*`, `fm.zscore_*`,
+  `fm.lo_*`, `fm.hi_*`, `fm.coverage_*`, `fm.ic_*`, `fm.r2_*`,
+  `fm.hit_rate_*`, `fm.abs_resid_*`, `fm.autocorr_*`.
+
 ### Removed
 
 - **A release carries no compiled `rheon` command line.** The GitHub release

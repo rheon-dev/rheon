@@ -64,40 +64,40 @@ fn the_rate_at_power_one_is_taken_without_powf() {
 }
 
 /// After a gap that forgets every row, a heavy row is one row's weight: the
-/// target's bound holds it at the variance it would double, not at the
-/// weight the rows before it had.
+/// target's bound holds it at the variance it would double, against a history
+/// of one such row, or of all the target has had where that is less.
 #[test]
 fn after_a_gap_that_forgets_the_bound_reads_the_rows_own_weight() {
-    let mut m = Fm::new(FmCfg {
-        n_features: 2,
-        n_factors: 2,
-        decay: Decay::Halflife(10.0),
-        ..FmCfg::default()
-    })
-    .unwrap();
-    for i in 0..300 {
-        let t = f64::from(i);
-        let y = if i % 2 == 0 { 1.0 } else { -1.0 };
-        m.step(&[t.sin(), t.cos()], &[Some(y)], 1.0, 1.0);
+    for (rows, held) in [(300, 100.0_f64), (20, 20.0)] {
+        let mut m = Fm::new(FmCfg {
+            n_features: 2,
+            n_factors: 2,
+            decay: Decay::Halflife(10.0),
+            ..FmCfg::default()
+        })
+        .unwrap();
+        for i in 0..rows {
+            let t = f64::from(i);
+            let y = if i % 2 == 0 { 1.0 } else { -1.0 };
+            m.step(&[t.sin(), t.cos()], &[Some(y)], 1.0, 1.0);
+        }
+        let t = m.target[0].clone();
+        assert!(t.known());
+        let sd = t.var.sqrt();
+        // The gap's factor is 0; the row weighs 100, and is 2 spreads out.
+        let y = t.mean + 2.0 * sd;
+        m.step(&[0.5, -0.5], &[Some(y)], 1e6, 100.0);
+        let new = 100.0 / (held + 100.0);
+        // `ν d² > s²` with `ν = new`: read at `m + s/√ν`, the mean moving by
+        // `ν` of that.
+        assert!(new * 4.0 > 1.0, "past the bound");
+        let want = t.mean + new.sqrt() * sd;
+        assert!(
+            (m.target[0].mean - want).abs() < 1e-12,
+            "{rows} rows: {} against {want}",
+            m.target[0].mean
+        );
     }
-    let t = m.target[0].clone();
-    assert!(t.known());
-    let (before, sd) = (m.w_target[0], t.var.sqrt());
-    // The gap's factor is 0; the row weighs 100, and is 2 spreads out.
-    let y = t.mean + 2.0 * sd;
-    m.step(&[0.5, -0.5], &[Some(y)], 1e6, 100.0);
-    // The history keeps one row's weight: what the rows had, under 100.
-    let held = before.min(100.0);
-    let new = 100.0 / (held + 100.0);
-    // `ν d² > s²` with `ν = new`: read at `m + s/√ν`, the mean moving by
-    // `ν` of that.
-    assert!(new * 4.0 > 1.0, "past the bound");
-    let want = t.mean + new.sqrt() * sd;
-    assert!(
-        (m.target[0].mean - want).abs() < 1e-12,
-        "{} against {want}",
-        m.target[0].mean
-    );
 }
 
 /// A fitted model whose target has a level of 0, the variance `var` and, after

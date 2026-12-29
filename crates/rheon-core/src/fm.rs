@@ -137,7 +137,10 @@
 //!
 //! **The target's bound**, under the squared loss. With `m_y`, `s_y²` and
 //! `mad_y` the target's moments before the row, `h` their history's weight
-//! and `u` one row's, `ν = w'/(h + w')` and `w' = min(w, u)`: a target with
+//! and `u` one row's, `ν = w'/(h + w')` and `w' = min(w, u)`. `h` is never
+//! under `u`, or under all the weight the target has had where that is less,
+//! so that a row after a gap or an absence is read against half of what came
+//! before it. A target with
 //! `ν (y − m_y)² > s_y²` alone would more than double the variance, and is
 //! read, in the moments and the step alike, at
 //!
@@ -1038,10 +1041,13 @@ impl Fm {
         let t = &mut self.target[j];
         let own = crate::own_size::own(weight, late);
         let first = t.level == 0.0;
+        let had = t.level;
         t.level += own;
-        // The spread's history keeps one row's weight, as the features'.
+        // The spread's history keeps one row's weight, as the features', or
+        // all the target has had where that is less: not what is left of it,
+        // which an absence, or a light row after a gap, takes to nothing.
         let aged = held;
-        let held = aged.max(unit.min(self.w_target[j]));
+        let held = aged.max(unit.min(had));
         let (old, new) = (held / (held + weight), weight / (held + weight));
         let (mut y, mut d) = (y, y - t.mean);
         let mut spread = crate::comp::resolved(d, y, t.mean);
@@ -1049,8 +1055,10 @@ impl Fm {
         let square = share * spread * spread;
         // A gap that leaves its history under one row's weight ends a run.
         let bar = std::mem::take(&mut t.run) * f64::from(aged >= unit);
-        // The count of the rows in the moments, decayed as they are: `σ_0`'s
-        // below runs without decay, as it is taken once.
+        // The count of the rows in the moments, decayed without their floor:
+        // after a gap it says one row where the spread is still half of what
+        // came before, so the target's bound waits for new rows to bear on
+        // it. `σ_0`'s below runs without decay, as it is taken once.
         let (past, now) = (aged / (aged + weight), weight / (aged + weight));
         let crowd = past * past * t.crowd + now * now;
         let was = (t.var, t.mad / t.crowd.sqrt());
