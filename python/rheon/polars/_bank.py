@@ -3645,11 +3645,12 @@ class ModelBank:
         """Return data-quality and readiness findings across the bank, worst severity first.
 
         Use this method after a first pass over your data (or on a loaded
-        bank) to catch missing columns, constant or collinear features,
-        leakage, step backs, unready models, and delayed conformal
-        instability. Add an :func:`rheon.spec.audit` spec to also check for
-        sentinels, frozen feeds, unit roots, heavy tails, duplicate columns,
-        and clock irregularities.
+        bank) to catch missing columns, constant or collinear features, one
+        value that holds most of a column's spread, leakage, step backs,
+        unready models, and delayed conformal instability. Add an
+        :func:`rheon.spec.audit` spec to also check for sentinels, frozen
+        feeds, unit roots, heavy tails, duplicate columns, and clock
+        irregularities.
 
         .. rubric:: Parameters
 
@@ -3751,6 +3752,14 @@ class ModelBank:
              - warning
              - minimum coefficient data share ``< 0.5`` on a feature not
                already flagged constant, collinear, or ridge-shrunk
+           * - ``dominant_value``
+             - warning, info
+             - with ``x`` the value farthest from the mean of a column's ``n``
+               values and ``m2`` their squared deviations, ``R = (x - mean)^2 n
+               / ((n - 1) m2)`` exceeds ``0.5`` and Grubbs' p, ``n P(|T_{n-2}| >
+               t)`` at ``t^2 = (n - 2) R / (1 - R)``, is under the normal tail
+               at 5 (``warning`` from ``R >= 0.9``); ``info`` also where every
+               value but one is the same
            * - ``solve_failures``
              - warning, info
              - :meth:`solve_failures` ``> 0`` (``warning``), or ``lasso`` cap

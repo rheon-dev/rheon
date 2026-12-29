@@ -36,6 +36,7 @@ Use this index to look up any finding code or see whether detecting a problem re
 | [Categories stored as numbers](#categories-stored-as-numbers) | [`few_values`](#few_values) | yes |
 | [Random walks](#random-walks) | [`random_walk`](#random_walk) | yes |
 | [Heavy tails](#heavy-tails) | [`heavy_tails`](#heavy_tails) | yes |
+| [One value that holds most of the spread](#one-value-that-holds-most-of-the-spread) | [`dominant_value`](#dominant_value) | no |
 | [Leakage](#leakage) | [`leakage`](#leakage) | no |
 | [The clock](#the-clock) | [`step_back`](#step_back), [`resets`](#resets), [`duplicate_stamps`](#duplicate_stamps), [`gaps`](#gaps), [`irregular_clock`](#irregular_clock) | `duplicate_stamps`, `gaps`, `irregular_clock` |
 | [Too little data for the fit](#too-little-data-for-the-fit) | [`few_rows`](#few_rows), [`group_sizes`](#group_sizes), [`never_settled`](#never_settled), [`below_min_weight`](#below_min_weight), [`withheld`](#withheld) | no |
@@ -795,6 +796,90 @@ huber    slope: 99% of rows within 0.045 of 0.5
 The audit flags `y` for a value `175` robust standard deviations from the median. Over the final 40,000 rows, the Gaussian 90% interval built from `sigma` over-covers at `95.2%` because spikes whip `sigma` between `0.52` and `6.99`, while `conformal` hits `89.9%`. Capped Page-Hinkley (`cap=4.0`) absorbs single-row outlier spikes so `drift` triggers 0 false alarms at `drift_threshold=20` while the true slope stays constant. Meanwhile `huber` keeps its slope within `0.045` of `0.5` on 99% of rows — five times tighter than `ewridge`'s `0.224`.
 
 **What to do.** Switch to `huber` or `quantile` when coefficient stability matters, and use `conformal` for distribution-free prediction intervals. Increase `drift_threshold` until a known stable period triggers zero false alarms. You can clip extreme feature values at physical bounds via `pl.col("x").clip(lo, hi)` before the bank; clip targets only when extremes are known data errors, because clipping true target tails biases predictions toward the center.
+
+## One value that holds most of the spread
+
+<a id="dominant_value"></a>
+
+**One bad value can decide a squared-loss fit, whatever row it comes on.** A feature of ordinary numbers with one `1e6` in it has a slope that is mostly a fit of that row, and with no `half_life` it stays that way. `check()` finds this from what every bank already keeps of a column (its count, mean, spread and range), so no `audit` spec is needed.
+
+The test reads the value farthest from the mean. With `d` its distance from the mean, `n` the column's usable values and `m2` their squared deviations from the mean:
+
+```
+R = d² n / ((n − 1) m2)    the share of m2 that goes if the value goes
+t² = (n − 2) R / (1 − R)   its externally studentized residual, t on n − 2 degrees of freedom
+p = min(1, n · P(|T| > t))
+```
+
+It is Grubbs' test, with the share of the spread read beside it.
+
+| code | severity | fires when |
+|---|---|---|
+| `dominant_value` | warning | one value holds `R ≥ 0.9` of a column's squared deviation from its mean, and `p` is under the one-sided normal tail at 5 standard errors (2.87e-7) |
+| `dominant_value` | info | the same with `0.5 < R < 0.9` |
+| `dominant_value` | info | every usable value but one is the same, as near as the running moments tell (an indicator seen once reads this way too) |
+
+**Which columns.** Each spec's features and targets, per group, and an `audit` spec's columns where it did not already report `heavy_tails`. Weights, bracket ends, class labels and a `seqtest`'s target are not read. Every row fed counts, a skipped row and a row of weight 0 among them, so the message says when some rows taught nothing. A value past `1e100` is [missing](#the-range-of-numbers), so it is never the value reported.
+
+**The distance in the message** is from the mean of the other values, in their standard deviations. Past about 1e7 of those a double's squared deviations no longer hold the others' share, and the message says "over" a figure it is sure of. A value past `2^53` (the extreme 64-bit integers, the largest 32-bit float) hides the others' spread altogether, so it is never read as an indicator.
+
+**False alarms.** On normal data at most one column in 3.5 million is reported, per group and per call of `check()`. Seeded runs of 2,000 columns each of 3, 4, 5, 10, 30 and 100 values reported none. Neither did GARCH-like columns, or indicators seen more than once. Data with truly heavy tails do get the finding, and truthfully: of 2,000 log-normal columns, 2% held most of their spread in one value at 10 values and 15% at 30. Short discrete columns get the `info` line by their ties. Of 2,000 Poisson columns of mean 5, a third at 3 values held one value on every row but one, 6% at 4, 1% at 5 and none from 10.
+
+**What it does not see.** Only the one farthest value is read. Two or three wild values on the same side hide each other, and so do a level shift and a sentinel on many rows. An [`audit` spec](how-to/check-data-quality.md) sees more of these, as [`heavy_tails`](#heavy_tails) and [`sentinel`](#sentinel). A value 1,000 standard deviations off among 3 or 4 values is under the level and goes unreported, and among 5 it is found.
+
+This recipe puts one `1e6` on the second row of `x1`:
+
+```python
+import numpy as np
+import polars as pl
+
+from rheon import polars as rp
+
+# Simulate y = 1.0 * x0 + 0.5 * x1 + noise, with one bad x1 on the second row.
+rng = np.random.default_rng(13)
+n = 20_000
+x0 = rng.standard_normal(n)
+x1 = rng.standard_normal(n)
+y = 1.0 * x0 + 0.5 * x1 + rng.standard_normal(n)
+x1[1] = 1e6
+pl.DataFrame({"x0": x0, "x1": x1, "y": y}).write_parquet("glitch.parquet")
+lf = pl.scan_parquet("glitch.parquet")
+
+
+# Helper: fit an un-decayed ridge; return the bank, its coefficients and R².
+def run(query):
+    """Fit a ridge regression; return the bank, the final coefficients and R²."""
+    model = rp.spec.ewridge("ridge", targets=["y"], features=["x0", "x1"], half_life=float("inf"))
+    bank = rp.ModelBank([model])
+    out = pl.concat(bank.fit_predict_batches(query, chunk_size=5_000)).unnest("ridge").tail(10_000)
+    r2 = out.select(1 - (pl.col("y") - pl.col("pred_y")).pow(2).mean() / pl.col("y").var()).item()
+    return bank, dict(bank.coef().select("term", "coef").iter_rows()), r2
+
+
+# 1. Fit on the raw feed.
+bank, coef, r2 = run(lf)
+found = bank.check().filter(code="dominant_value")
+for row in found.select("severity", "code", "column", pl.col("value").round_sig_figs(3)).iter_rows():
+    print(*row)
+print(f"left alone:     x0 {coef['x0']:.2f}, x1 {coef['x1']:.3f}, R² {r2:.3f}")
+
+# 2. Null the one bad value and fit a new bank.
+fixed = lf.with_columns(pl.when(pl.col("x1") != 1e6).then(pl.col("x1")).alias("x1"))
+bank, coef, r2 = run(fixed)
+print(f"value made null: x0 {coef['x0']:.2f}, x1 {coef['x1']:.3f}, R² {r2:.3f}")
+print(f"findings after the fix: {bank.check().height}")
+```
+
+```text
+warning dominant_value x1 1.0
+left alone:     x0 1.01, x1 0.000, R² 0.446
+value made null: x0 1.01, x1 0.508, R² 0.561
+findings after the fix: 0
+```
+
+The one value holds all but a rounding of `x1`'s spread, and the fit reads nothing else from `x1`: its slope is `0.000` against a true `0.5`. Null it and fit a new bank, and the slope returns.
+
+**What to do.** The finding cannot say whether the value is wrong. If it is (a unit slip, a placeholder, a bad print), correct or null it where the column is built and fit again; the message gives the Polars expression that finds its row. If it is real, a finite `half_life` makes the fit forget it, slowly for a large value. With a squared loss, a value `z` standard deviations off takes up to about `2 log2(z)` half-lives. On `ewridge` that measured about 10, 20 and 35 half-lives at `z` of 100, 10,000 and 1,000,000. `kalman` needs both its `half_life` and its `coef_half_life` finite. Or transform the column before the bank, with a log or a [clip](#heavy-tails) at physical bounds. The finding reads every row ever fed, so a half-life does not clear it.
 
 ## Leakage
 
