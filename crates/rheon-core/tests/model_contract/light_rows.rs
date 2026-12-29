@@ -60,50 +60,62 @@ enum Read<'a, M> {
     Loss(&'a dyn Fn(&Step, &[Option<f64>]) -> f64),
 }
 
-/// The rows, their light one at `(weight, spreads out, where)`.
+/// A light row, at `(weight, spreads out, where)`.
 type Light = (f64, f64, Far);
 
-/// What the light row moves of the fit after it, against the stream where it
-/// weighs 0: the worst output's root mean square move over its spread, or the
-/// mean loss's over itself; infinite where one of the two has no number and
-/// the other has.
-fn light_moves<M: OnlineModel>(
+/// What one kind's light rows move of the fit after them.
+#[derive(Debug, Clone, Copy)]
+struct Moved {
+    kind: &'static str,
+    /// The most a far value moves it, against the same row at an ordinary
+    /// value and the same weight, and the row that does.
+    far: (f64, Light),
+    /// The most the row moves it at an ordinary value, against its weight 0:
+    /// what its presence does.
+    present: (f64, f64),
+}
+
+/// The fit read at each row after the `run` light ones.
+fn light_fit<M: OnlineModel>(
     build: &dyn Fn() -> M,
     read: &Read<'_, M>,
     rows: &[(Vec<f64>, Vec<Option<f64>>)],
     (w, by, far): Light,
     run: usize,
-) -> f64 {
-    let run = |w: f64| -> Vec<Vec<f64>> {
-        let mut m = build();
-        let mut out = Vec::new();
-        for (i, (x, y)) in rows.iter().enumerate() {
-            let (mut x, mut y, mut weight) = (x.clone(), y.clone(), 1.0);
-            if (LIGHT_AT + 1 - run..=LIGHT_AT).contains(&i) {
-                weight = w;
-                match far {
-                    Far::Feature => x[0] += by,
-                    Far::Target => y.iter_mut().flatten().for_each(|y| *y += by),
-                }
-            }
-            let step = m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, weight);
-            if i > LIGHT_AT {
-                out.push(match read {
-                    Read::Outputs(f) => f(&m, &step),
-                    Read::Loss(f) => vec![f(&step, &y)],
-                });
+) -> Vec<Vec<f64>> {
+    let mut m = build();
+    let mut out = Vec::new();
+    for (i, (x, y)) in rows.iter().enumerate() {
+        let (mut x, mut y, mut weight) = (x.clone(), y.clone(), 1.0);
+        if (LIGHT_AT + 1 - run..=LIGHT_AT).contains(&i) {
+            weight = w;
+            match far {
+                Far::Feature => x[0] += by,
+                Far::Target => y.iter_mut().flatten().for_each(|y| *y += by),
             }
         }
-        out
-    };
-    let (with, without) = (run(w), run(0.0));
+        let step = m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, weight);
+        if i > LIGHT_AT {
+            out.push(match read {
+                Read::Outputs(f) => f(&m, &step),
+                Read::Loss(f) => vec![f(&step, &y)],
+            });
+        }
+    }
+    out
+}
+
+/// How far apart two fits are: the worst output's root mean square distance
+/// over its spread in `without`, or the mean losses' over the loss; infinite
+/// where one of the two has no number and the other has.
+fn light_apart<M>(read: &Read<'_, M>, with: &[Vec<f64>], without: &[Vec<f64>]) -> f64 {
     let slots = without[0].len();
     assert!(slots > 0, "no output to read");
     let mut worst = 0.0f64;
     let mut read_any = false;
     for slot in 0..slots {
         let mut pairs = Vec::new();
-        for (a, b) in with.iter().zip(&without) {
+        for (a, b) in with.iter().zip(without) {
             match (a[slot].is_finite(), b[slot].is_finite()) {
                 (true, true) => pairs.push((a[slot], b[slot])),
                 (false, false) => {}
@@ -129,33 +141,43 @@ fn light_moves<M: OnlineModel>(
     worst
 }
 
-/// One kind's worst move over the light rows, and which row made it. `order`
-/// is the highest moment it reads, 2 for most: far out is `w d^order =
-/// 1/100`.
+/// One kind's [`Moved`] over the light rows. `order` is the highest moment it
+/// reads, 2 for most: far out is `w d^order = 1/100`.
 fn light<M: OnlineModel>(
     kind: &'static str,
     (targets, binary, order, run): (usize, bool, i32, usize),
     build: impl Fn() -> M,
     read: Read<'_, M>,
-) -> (&'static str, f64, Light) {
+) -> Moved {
     let rows = light_stream(kind, targets, binary);
-    let mut worst = (kind, -1.0, (0.0, 0.0, Far::Feature));
-    for far in [Far::Feature, Far::Target] {
-        // A label is a class, and no class is far out.
-        if far == Far::Target && (targets == 0 || binary) {
-            continue;
+    let fit = |row: Light| light_fit(&build, &read, &rows, row, run);
+    let mut all = Moved {
+        kind,
+        far: (-1.0, (0.0, 0.0, Far::Feature)),
+        present: (-1.0, 0.0),
+    };
+    let without = fit((0.0, 0.0, Far::Feature));
+    for w in [1e-6f64, 1e-12, 1e-100] {
+        let plain = fit((w, 0.0, Far::Feature));
+        let present = light_apart(&read, &plain, &without);
+        if present > all.present.0 {
+            all.present = (present, w);
         }
-        for w in [1e-6f64, 1e-12, 1e-100] {
+        for far in [Far::Feature, Far::Target] {
+            // A label is a class, and no class is far out.
+            if far == Far::Target && (targets == 0 || binary) {
+                continue;
+            }
             let by = (0.01 / w).powf(1.0 / f64::from(order)).min(1e6);
             for by in [by, -by] {
-                let moved = light_moves(&build, &read, &rows, (w, by, far), run);
-                if moved > worst.1 {
-                    worst = (kind, moved, (w, by, far));
+                let moved = light_apart(&read, &fit((w, by, far)), &plain);
+                if moved > all.far.0 {
+                    all.far = (moved, (w, by, far));
                 }
             }
         }
     }
-    worst
+    all
 }
 
 /// The step's predictions.
@@ -182,7 +204,7 @@ macro_rules! light_cases {
 
 /// The worst move of each kind of tree or rule, whose counts do not decay, by
 /// `run` light rows one after another.
-fn light_trees(run: usize) -> Vec<(&'static str, f64, Light)> {
+fn light_trees(run: usize) -> Vec<Moved> {
     light_cases! { run;
         "hoeffding_tree_classifier", 1, true, 2, Read::Outputs(&pred), HoeffdingTreeClassifier::new(hoeffding_tree_classifier_cfg()).unwrap();
         "hoeffding_tree_regressor", 2, false, 2, Read::Outputs(&pred), HoeffdingTreeRegressor::new(hoeffding_tree_regressor_cfg()).unwrap();
@@ -203,7 +225,7 @@ fn light_trees(run: usize) -> Vec<(&'static str, f64, Light)> {
 }
 
 /// Every kind's worst move by one light row.
-fn light_all() -> Vec<(&'static str, f64, Light)> {
+fn light_all() -> Vec<Moved> {
     let mut all = light_cases! { 1;
         "ewridge", 2, false, 2, Read::Outputs(&pred), EwRidge::new(ewridge_cfg()).unwrap();
         "rls", 2, false, 2, Read::Outputs(&pred), Rls::new(rls_cfg()).unwrap();
@@ -290,10 +312,19 @@ fn light_all() -> Vec<(&'static str, f64, Light)> {
     all
 }
 
-/// How far a light row may move the fit after it: 3% of an output's spread, or
-/// a tenth of a mean loss that also moves with the draws the row took.
-const LIGHT_MOVES: f64 = 0.03;
-const LIGHT_LOSS: f64 = 0.1;
+/// How far a far value on a light row may move an output, over its spread: the
+/// row's worth, `w d^order = 1/100` of a row's, where one ordinary row that
+/// taught a fit all it knows would move it by about 1. An exactly weighted
+/// fit moves by about 1e-4, that worth over the 29 rows its memory holds; the
+/// most of the kinds not named is `bocpd`'s, 1.2e-3, and the least of the named
+/// ones 0.24.
+const LIGHT_MOVES: f64 = 0.01;
+
+/// The same of a mean loss, over how far the row moves it at an ordinary
+/// value. A row takes its draws, its slot or its place in a count whatever it
+/// weighs, so two streams that differ in what is on it are two such draws,
+/// each that far from the stream without it, and at most twice that apart.
+const LIGHT_LOSS: f64 = 2.0;
 
 /// The kinds that read a row whole whatever it weighs, each by its own
 /// definition, which says what the weight is for. A kind listed here that no
@@ -313,6 +344,13 @@ const READS_ANY_WEIGHT: &[(&str, &str)] = &[
     ("corrchange", "a span is of rows, each counted whole"),
 ];
 
+/// The kinds outside [`READS_ANY_WEIGHT`] whose outputs a light row moves by
+/// more than [`LIGHT_MOVES`] at an ordinary value, by its place alone.
+const COUNTS_ANY_ROW: &[(&str, &str)] = &[(
+    "bocpd",
+    "the recursion takes a step a row, and with it the hazard's chance of a break",
+)];
+
 /// The kinds that a run of light rows moves, faults not yet mended, each with
 /// what 200 of them do to its mean loss over the 99 rows after. The first two
 /// are PLAN 1150's; the cause in the others is not traced.
@@ -324,20 +362,30 @@ const FORGETS_BY_LIGHT_ROWS: &[(&str, &str)] = &[
     ("amf_regressor", "predicts the wild targets on some rows"),
 ];
 
-/// Every kind outside `named` within the bound, and every one in it past.
-fn light_rows_teach_nothing(
-    all: &[(&'static str, f64, Light)],
-    named: &[(&str, &str)],
-    loss: impl Fn(&str) -> bool,
-) {
+/// Every kind outside `named` within the bound, and every one in it past; and
+/// so by [`COUNTS_ANY_ROW`] at an ordinary value.
+fn light_rows_teach_nothing(all: &[Moved], named: &[(&str, &str)]) {
     let mut wrong = Vec::new();
-    for (kind, moved, row) in all {
-        let most = if loss(kind) { LIGHT_LOSS } else { LIGHT_MOVES };
-        let reads = named.iter().any(|(n, _)| n == kind);
-        eprintln!("{kind:28} {moved:.3e} at {row:?}");
-        if (*moved > most) != reads {
-            let is = if reads { "is named and does not move" } else { "moves" };
-            wrong.push(format!("{kind} {is}: {moved:.3e} at (weight, spreads, in) {row:?}"));
+    let mut hold = |m: &Moved, what: &str, past: bool, listed: bool, by: String| {
+        if past != listed {
+            let is = if listed { "is named and does not move" } else { "moves" };
+            wrong.push(format!("{} {is} by {what}: {by}", m.kind));
+        }
+    };
+    for m in all {
+        let (far, present) = (m.far.0, m.present.0);
+        eprintln!("{:28} {far:.3e} at {:?}, {present:.3e} by its place", m.kind, m.far.1);
+        let listed = |l: &[(&str, &str)]| l.iter().any(|(n, _)| *n == m.kind);
+        let most = if read_by_loss(m.kind) {
+            LIGHT_MOVES.max(LIGHT_LOSS * present)
+        } else {
+            LIGHT_MOVES
+        };
+        let by = format!("{far:.3e} at (weight, spreads, in) {:?}, past {most:.3e}", m.far.1);
+        hold(m, "a far value", far > most, listed(named), by);
+        if !read_by_loss(m.kind) && !listed(named) {
+            let by = format!("{present:.3e} at weight {:e}", m.present.1);
+            hold(m, "its place", present > LIGHT_MOVES, listed(COUNTS_ANY_ROW), by);
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -351,18 +399,20 @@ fn read_by_loss(kind: &str) -> bool {
 
 /// **What one row teaches goes to nothing with its weight**: far out in a
 /// feature or a target at a weight of 1e-6, 1e-12 or 1e-100, it leaves every
-/// kind's fit within [`LIGHT_MOVES`] (or [`LIGHT_LOSS`]) of the stream
-/// without it. `fm` failed at 0.47 to 0.64: it started its targets again.
+/// kind's fit within [`LIGHT_MOVES`] (or [`LIGHT_LOSS`]) of the same row's at
+/// an ordinary value, and that row the outputs within [`LIGHT_MOVES`] of the
+/// stream without it. `fm` failed at 0.47 to 0.64: it started its targets
+/// again.
 #[test]
-#[ignore = "extended: a second or more: thirteen streams of 600 rows for each of 65 kinds"]
+#[ignore = "extended: a second or more: sixteen streams of 600 rows for each of 65 kinds"]
 fn a_far_row_of_next_to_no_weight_teaches_next_to_nothing() {
     let all = light_all();
-    light_rows_teach_nothing(&all, READS_ANY_WEIGHT, read_by_loss);
+    light_rows_teach_nothing(&all, READS_ANY_WEIGHT);
     // Every kind there is, but the bare accumulator, which is no model, and
     // `audit`, a record of the rows with no fit.
     for (variant, kind) in PROBED {
         assert!(
-            ["ew_cov_accumulator", "audit"].contains(kind) || all.iter().any(|a| a.0 == *kind),
+            ["ew_cov_accumulator", "audit"].contains(kind) || all.iter().any(|a| a.kind == *kind),
             "{variant}: add `{kind}` to `light_all` or `light_trees`"
         );
     }
@@ -371,7 +421,7 @@ fn a_far_row_of_next_to_no_weight_teaches_next_to_nothing() {
 /// The same of 200 such rows one after another on the kinds whose counts do
 /// not decay, so that the rows before them still hold the memory.
 #[test]
-#[ignore = "extended: a second or more: thirteen streams of 600 rows for each tree"]
+#[ignore = "extended: a second or more: sixteen streams of 600 rows for each tree"]
 fn a_run_of_far_rows_of_next_to_no_weight_teaches_trees_next_to_nothing() {
-    light_rows_teach_nothing(&light_trees(200), FORGETS_BY_LIGHT_ROWS, read_by_loss);
+    light_rows_teach_nothing(&light_trees(200), FORGETS_BY_LIGHT_ROWS);
 }

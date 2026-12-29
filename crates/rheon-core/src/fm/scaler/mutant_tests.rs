@@ -474,7 +474,7 @@ fn a_run_ends_at_its_bar_and_is_held_past_it() {
         s.run = run;
         let (mut row, mut held) = (Row::default(), Held::default());
         s.read(&[x], 1.0, &mut row);
-        let any = s.bound(&[x], 1.0, 1.0, &mut row, &mut held);
+        let any = s.bound(&[x], 1.0, 1.0, f64::INFINITY, &mut row, &mut held);
         (any, s.run, held)
     };
     let (any, run, held) = bound(1.0, vec![2.0], 2.0);
@@ -518,7 +518,10 @@ fn a_row_past_a_bound_says_nothing_of_how_well_the_spread_is_known() {
         let x = [1e3 * unit, 0.2];
         let mut held = Held::default();
         scaler.read(&x, 0.97, &mut row);
-        assert!(scaler.bound(&x, 0.97, 1.0, &mut row, &mut held), "{unit}");
+        assert!(
+            scaler.bound(&x, 0.97, 1.0, f64::INFINITY, &mut row, &mut held),
+            "{unit}"
+        );
         scaler.learn(&x, &row, 0.97, 1.0, None, Some(&held), &mut moves);
         assert!(
             scaler.var[0] > 1.5 * var && scaler.var[0] < 2.0 * var,
@@ -580,7 +583,7 @@ fn a_heavy_row_past_a_bound_leaves_the_scale_known_at_the_new_variance() {
     assert!(scaler.is_known(0));
     let mut held = Held::default();
     scaler.read(&[1e7], 1.0, &mut row);
-    assert!(scaler.bound(&[1e7], 1.0, 60.0, &mut row, &mut held));
+    assert!(scaler.bound(&[1e7], 1.0, 60.0, f64::INFINITY, &mut row, &mut held));
     scaler.learn(&[1e7], &row, 1.0, 60.0, None, Some(&held), &mut moves);
     let rows = scaler.sum * scaler.sum / scaler.sum_sq;
     assert!(rows > 1.0 / 0.09 && rows < 13.0, "{rows}");
@@ -618,7 +621,7 @@ fn a_late_first_row_with_underflowing_sum_sq_keeps_finite_state() {
     probe.known = vec![1.0, 1.0];
     let mut held = Held::default();
     probe.read(&[1e6, 2.0], 1.0, &mut row);
-    let any = probe.bound(&[1e6, 2.0], 1.0, 1e-100, &mut row, &mut held);
+    let any = probe.bound(&[1e6, 2.0], 1.0, 1e-100, f64::INFINITY, &mut row, &mut held);
     assert!(!any, "at 1 effective row, borne(1 * mad^2, var) is false");
     // Now feed a normal row (`own = 1e80`) and verify full recovery.
     s.read(&[3.0, 4.0], 1.0, &mut row);

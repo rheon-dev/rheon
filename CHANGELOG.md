@@ -34,20 +34,33 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **A far feature value on a row of next to no weight no longer makes `fm`
-  start again.** A target starts again once its latents are so long that their
-  products keep under half a double's digits. That test had the row in the
-  features' variances at one ordinary row's weight, whatever its own. So one
-  row of weight 1e-12 with a feature 1e6 standard deviations off, which adds no
-  more to a sum of squares than an ordinary row, was read as latents about
-  60,000 times too long, and the target went back to its first draws: an error
-  of 1.44 against 0.031 over the next 300 rows at a `half_life` of 200. A row lighter than the
-  stream's mean weight is now in the test at its own weight, and leaves the fit
-  of the stream without it. From weight 1 to 1e-100 the move is in proportion to
-  the weight times the distance squared, until the feature's bound holds the
-  row back. Rows of the mean weight or more, and lighter ones where the test
-  did not fail, give the same bits, and a saved state loads as it is and goes
-  on under the new test. Moves: `fm.pred_*`, `fm.resid_*`, `fm.coef*`.
+- **`fm`: a far feature value on a light row no longer throws the fit away.**
+  Two rules read such a row at a weight that its step did not have.
+  - A target starts again once its latents are so long that their products
+    keep under half a double's digits. That test had the row in the features'
+    variances at one ordinary row's weight, whatever its own. One row of
+    weight 1e-12 with a feature 1e6 standard deviations off was read as
+    latents about 60,000 times too long, and the target went back to its
+    first draws: an error of 1.44 against 0.031 over the next 300 rows at a
+    `half_life` of 200. Such a row no longer starts the target again.
+  - A row with a feature past its bound teaches no coefficient. The bound
+    weighed a light row against the features' memory, which a gap leaves at
+    one row's weight or more, and the row's step is a share of the target's
+    memory, which a gap or an absence takes to nothing. So the first row after
+    a gap of 30 half-lives, or a target's first row back, took a whole step at
+    a weight of 1e-6, and one 1,000 standard deviations off left an error of
+    250 against 0.23. The bound now takes the larger of the two shares, and at
+    most an ordinary row's.
+
+  Rows of the mean weight or more give the same bits, and so do lighter ones
+  on a stream with no gap whose targets are never null, where the first test
+  did not fail. A saved state loads as it is and goes on under the new rules.
+  Two cases stay as they were, after a gap of some 4 half-lives or more. With
+  `fields`, a light row right after it can throw the fit away at an ordinary
+  value too. And within some 15 rows of it, so can a far value on a target's
+  first row back, whatever its weight. A `gap_cap` of 3 half-lives kept both
+  away on every stream tried.
+  Moves: `fm.pred_*`, `fm.resid_*`, `fm.log_loss_*`, `fm.coef*`.
 
 ### Removed
 
