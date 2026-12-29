@@ -652,6 +652,11 @@ def test_every_wheel_is_installed_and_run_where_it_belongs():
     cannot load."""
     steps = JOBS["build"]["steps"]
     runs = [s for s in steps if "scripts/wheel_smoke.py" in str(s.get("run", ""))]
+    # The ARM legs' second wheel, made from the first, has one step for both
+    # (tests/test_compat_package.py).
+    (second,) = [s for s in runs if s["if"] == "matrix.arm && !matrix.cross"]
+    assert steps.index(second) > steps.index(runs[0])
+    runs.remove(second)
     smoke = [s for s in runs if "--bare" not in s["run"]]
     bare = [s for s in runs if "--bare" in s["run"]]
     # The Apple-silicon wheel is cross-built on an Intel runner, which cannot

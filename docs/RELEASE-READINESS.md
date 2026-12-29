@@ -58,7 +58,7 @@ page, and GitHub emails when one is waiting.
 | `sign-off` | what those two measured, read from this run's files or the accepted run's and held to the budgets and the ledger again: each instruction count's drift since the last release, and each ledger number worse than the last release's, must be within a tenth or signed off for this version | yes |
 | `baseline` | the run's instruction counts and each OS's floor-Python memory, merged into `budgets-baseline.json` for the release's assets; refused if a budgeted quantity is missing or two legs disagree ([The budgets baseline](#the-budgets-baseline)) | yes |
 | `sdist` | the source distribution of `rheon`, installed and run, and the same source's distribution under the name `rheon-compat`, built | yes |
-| `build` | the six wheels of each of the two projects, `rheon` and `rheon-compat`, twelve in all, each installed and run; the x86-64 wheels of `rheon` are built for AVX2 and FMA and the rest are not ([Two projects, one source](#two-projects-one-source)) | yes |
+| `build` | the six wheels of each of the two projects, `rheon` and `rheon-compat`, twelve in all from ten builds, each installed and run; the x86-64 wheels of `rheon` are built for AVX2 and FMA and the rest are not ([Two projects, one source](#two-projects-one-source)) | yes |
 | `write-state`, then `read-state` | the cross-OS state hand-off: a state written on macOS is loaded, and its stream continued, on Windows and Linux | yes |
 | `ready` | that every job above succeeded, or, for `ci`, `suites`, `budgets` and `oracles` alone, was skipped for a run that `accepted` names | yes: `publish` waits for it and for `version` |
 | `publish to PyPI` | the upload of `rheon-compat`, then of `rheon` | it is the gate |
@@ -369,8 +369,8 @@ with `-C target-feature=<the 14 features of Polars' default runtime>` from
 the workflow's `X86_FEATURES`. `RUSTFLAGS` passes those flags into
 `maturin-action`'s manylinux and musllinux containers. `rheon-compat`
 builds without those flags for baseline x86-64, matching the original
-pre-split target. The ARM wheels (macOS arm64, Linux aarch64) are built
-alike under both names, matching Polars' `polars-runtime-compat` so either
+pre-split target. The ARM wheels (macOS arm64, Linux aarch64) ship under
+both names as well, as Polars' `polars-runtime-compat` does, so either
 package installs anywhere the other does. [What the x86-64 wheels
 need](VERSIONS.md#what-the-x86-64-wheels-need) lists the features, the
 rationale, and user guidance.
@@ -381,6 +381,19 @@ Before building the compat wheels and sdist, it runs
 `pyproject.toml` (the sole place maturin reads the distribution name),
 updates the description, and adds a notice to the top of the README. The
 Python module and all other files stay unchanged.
+
+**An ARM wheel is built once, and the job makes `rheon-compat`'s from
+`rheon`'s.** Its build has no CPU flag to differ by. Two cold builds of the
+macOS arm64 wheel of 2.3.0, one under each name, gave the same extension
+byte for byte. `scripts/compat_package.py --wheel` renames the file and
+its `.dist-info` folder, changes the name, summary and notice in
+`METADATA`, and writes the lines of `RECORD` those reach. Every other
+member is copied as it is. Against the second of those builds, member by
+member, one file differed beside `RECORD`'s line for it: the software bill
+of materials, which gives each build a serial number and a time, so the
+two ARM wheels of a release carry one. The script refuses an x86-64 wheel,
+one that is not `rheon`'s, and one that does not hold what its `RECORD`
+lists.
 
 **The features a wheel requires are recorded directly from the compiler
 flags.** `crates/rheon-py/build.rs` reads cargo's `target-feature` flags
@@ -459,7 +472,7 @@ release:
 | `tests/test_release_workflow.py` | a dispatch is the only trigger, with `publish` off unless asked; the version is checked before the wheels and the sdist are built; CI runs inside the release on every OS, and its Pages grant is inert; the upload waits for every job, and the tag for the upload, on the tested sha; the NumPy legs; the floor leg, read from `pyproject.toml`, and the canary's monthly run of it; the floor Python in every leg that moves a dependency; no command-line binary built or attached; the sign-off and the baseline each read the run that made the measurements, this one or the accepted one, and run on nothing else; which push is a release's; the budgets baseline merged and attached; the tag and the release each tried three times; the `verify` job's install from PyPI on every OS; only the release jobs write; `scripts/release_version.py`'s rules, its refusal of a version older than an `INTRODUCED` or `PARAMETER_INTRODUCED` entry among them; and the throughput table's date, no older than the previous release |
 | `tests/test_release_packaging.py` | the release job's steps run for real: the files it collects for the release page, and each project's packages in its own folder for PyPI; the tag's push against a local remote, which lands once, succeeds when the tag is there on the tested sha, fails when it is on another and gives up after three tries; the release's creation against a stand-in for `gh`, finished rather than repeated when an attempt landed; and its notes |
 | `tests/test_accepted_run.py` | each condition a run is taken on, met and broken, against a stand-in for GitHub's API; the jobs a run is held to, equal to the ones a dispatch and a release's push run; and what `ready` lets through |
-| `tests/test_compat_package.py` | the rename to `rheon-compat` and its refusal of a tree it already changed; every target built under both names, the `RUSTFLAGS` expression giving the feature list to the default x86-64 legs and to no other, the compat project renamed after the README's links and before the build, the smoke test's arguments, the compat sdist, both projects uploaded from folders of their own, compat first, and both verified from PyPI; the smoke test's refusals of the other project, another feature record and a runner without a feature; and the package running its CPU check before any other import |
+| `tests/test_compat_package.py` | the rename to `rheon-compat` and its refusal of a tree it already changed; an ARM wheel renamed, equal to the renamed tree's own in every member, and an x86-64 one refused; every target shipped under both names, each ARM one built once; the `RUSTFLAGS` expression giving the feature list to the default x86-64 legs and to no other, the compat project renamed after the README's links and before the build, the smoke test's arguments, the compat sdist, both projects uploaded from folders of their own, compat first, and both verified from PyPI; the smoke test's refusals of the other project, another feature record and a runner without a feature; and the package running its CPU check before any other import |
 | `tests/test_cpu_check.py` | `build.rs`, compiled and run for real, recording exactly the `target-feature` flags in every spelling cargo passes them, and nothing off x86; the CPU check's comparison, its warning and `RHEON_SKIP_CPU_CHECK` against a faked CPU; the real reader against `/proc/cpuinfo` on an x86-64 Linux host; and, in a fresh interpreter, the order in which the package's modules are asked for |
 | `tests/test_ci_cost_policy.py` | every workflow bounded by timeouts and a concurrency group, releases queueing rather than canceling, and the rest of the CI policy ([The policy, as the test holds it](TESTING.md#the-policy-as-the-test-holds-it)) |
 

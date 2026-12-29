@@ -344,13 +344,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every target is built twice: `default` is `rheon`, whose
-        # x86-64 wheels need AVX2 and FMA (`X86_FEATURES`), and `compat` is
+        # Every x86-64 target is built twice: `default` is `rheon`, whose
+        # wheels need AVX2 and FMA (`X86_FEATURES`), and `compat` is
         # `rheon-compat`, the same source under that name, built for
-        # every x86-64 CPU. The ARM targets build alike under both names
-        # (RUSTFLAGS is empty for them), as Polars' own
-        # `polars-runtime-compat` ships ARM wheels too, so that either
-        # package installs wherever the other does.
+        # every x86-64 CPU. An ARM target is built once: its build has no
+        # flag to differ by, and two cold builds under the two names gave the
+        # same extension byte for byte. The job makes the compat wheel from
+        # the default one, below. Polars' own `polars-runtime-compat` ships
+        # ARM wheels too, so that either package installs wherever the other
+        # does.
         target:
           - aarch64-apple-darwin
           - x86_64-apple-darwin
@@ -359,6 +361,11 @@ jobs:
           - aarch64-unknown-linux-gnu
           - x86_64-unknown-linux-musl
         variant: [default, compat]
+        exclude:
+          - target: aarch64-apple-darwin
+            variant: compat
+          - target: aarch64-unknown-linux-gnu
+            variant: compat
         include:
           # Apple silicon is cross-compiled on the Intel runner, which has
           # about 14 GB where `macos-latest`'s arm64 runner has 7: with every
@@ -368,6 +375,7 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-15-intel
             cross: true
+            arm: true
           # Intel: `macos-13` was retired from the hosted pool; `macos-15-intel`
           # is the label GitHub lists for x64 macOS now (actions/runner-images).
           - target: x86_64-apple-darwin
@@ -390,6 +398,7 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
             manylinux: auto
+            arm: true
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             manylinux: musllinux_1_2
@@ -507,6 +516,20 @@ jobs:
           name: wheel-${{ matrix.target }}-${{ matrix.variant }}
           path: dist/*.whl
 
+      # The ARM wheel again as `rheon-compat`'s: the file's name, its
+      # `.dist-info` folder, the name, summary and notice in its metadata and
+      # its RECORD, and no other byte (scripts/compat_package.py, which
+      # refuses an x86-64 wheel).
+      - name: the ARM wheel of rheon-compat, from this one
+        if: matrix.arm
+        run: uv run --no-project --python 3.12 python scripts/compat_package.py --wheel dist/*.whl --out dist-compat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arm
+        with:
+          name: wheel-${{ matrix.target }}-compat
+          path: dist-compat/*.whl
+          if-no-files-found: error
+
       # The wheel this job built, installed into a fresh environment with its
       # dependencies from PyPI, as `pip install` gives them to a user, and
       # run: the version, the native module, a state round trip and the
@@ -547,6 +570,19 @@ jobs:
           uv venv --python 3.12 bare
           uv pip install --python bare dist/*.whl
           uv run --no-project --python bare python scripts/wheel_smoke.py --bare --version "$VERSION"
+      # The Apple-silicon one is run by `smoke-arm64`.
+      - name: install the ARM wheel of rheon-compat and run it
+        if: matrix.arm && !matrix.cross
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          uv venv --python 3.12 smoke-compat
+          wheel=$(ls dist-compat/*.whl)
+          uv pip install --python smoke-compat "$wheel[polars]"
+          uv run --no-project --python smoke-compat python scripts/wheel_smoke.py --version "$VERSION" --distribution rheon-compat --features ""
+          uv venv --python 3.12 bare-compat
+          uv pip install --python bare-compat dist-compat/*.whl
+          uv run --no-project --python bare-compat python scripts/wheel_smoke.py --bare --version "$VERSION"
       - name: install the wheel and run it (musl, in Alpine)
         if: matrix.manylinux == 'musllinux_1_2'
         env:
