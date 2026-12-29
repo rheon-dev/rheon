@@ -228,8 +228,8 @@ Nothing leaves your checkout before step 12.
 The release is done when these hold:
 
 - The six `verify` legs are green.
-- The GitHub release carries the wheels and the sdist of both projects, the
-  binaries and `budgets-baseline.json`, with the wheels' exact sizes under the
+- The GitHub release carries the wheels and the sdist of both projects and
+  `budgets-baseline.json`, with the wheels' exact sizes under the
   CHANGELOG's section in its notes.
 - Both `rheon` and `rheon-compat` show the version on
   PyPI.
@@ -266,11 +266,8 @@ the same reason the job's is refused.
    the tag.
 4. **Create the GitHub release** with
    `gh release create v<version> <files> --verify-tag --title v<version> --notes-file <notes>`.
-   Include the run's wheels, sdist,
-   `artifacts/budgets-baseline/budgets-baseline.json`, and each
-   command-line binary renamed `<name>-<target>` (preserving `.exe`), as
-   the `release` job names them. The `<target>` is the suffix of the
-   binary's directory, `artifacts/cli-<target>`. The notes are what
+   Include the run's wheels, its sdists and
+   `artifacts/budgets-baseline/budgets-baseline.json`. The notes are what
    `python3 scripts/release_notes.py <version> --wheels <wheels>` prints:
    the version's section and the wheels' exact sizes.
 

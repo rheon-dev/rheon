@@ -114,7 +114,6 @@ class TestEveryJobIsBounded:
         ("ci.yml", "extension-macos"): 240,
         ("ci.yml", "extension-windows"): 240,
         ("release.yml", "build"): 240,
-        ("release.yml", "cli"): 240,
         ("suites.yml", "next-polars"): 240,
         ("suites.yml", "floor-polars"): 240,
         ("suites.yml", "next-numpy"): 240,
@@ -412,7 +411,6 @@ class TestWindowsIsTwoImagesAndEveryJobNamesItsMachine:
             "cpu-paths.yml:oracles",
             "cpu-paths.yml:sde",
             "release.yml:build",
-            "release.yml:cli",
             "release.yml:read-state",
             "release.yml:verify",
         ], found

@@ -32,6 +32,14 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Removed
+
+- **A release carries no compiled `rheon` command line.** The GitHub release
+  held one binary for each of five platforms. The program itself stays, with
+  the same flags, configuration and state files: build it from the source with
+  `cargo install --locked --path crates/rheon-cli`
+  (`docs/RUNNER.md`, "Building it from source").
+
 ## [2.3.0] — 2026-12-29
 
 **Upgrading from 2.2.0.** A saved bank keeps the settings it was built with,

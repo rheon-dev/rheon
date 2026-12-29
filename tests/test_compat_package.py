@@ -211,21 +211,6 @@ def test_the_compat_project_is_renamed_after_the_readme_and_before_the_build():
     assert "scripts/compat_package.py" in step["run"]
 
 
-def test_only_the_default_variant_builds_the_command_line_binary():
-    """One binary a target, from the `cli` job, which renames nothing and
-    sets no CPU feature; the wheels' job builds none."""
-    (wheel,) = [s for s in BUILD["steps"] if "upload-artifact" in str(s.get("uses", ""))]
-    assert wheel["with"]["name"] == "wheel-${{ matrix.target }}-${{ matrix.variant }}"
-    assert not any("rheon-cli" in str(s.get("run", "")) for s in BUILD["steps"])
-    cli = RELEASE["jobs"]["cli"]
-    _step(cli, "build the CLI (Linux, in the manylinux2014 image)")
-    _step(cli, "build the CLI")
-    targets = [leg["target"] for leg in cli["strategy"]["matrix"]["include"]]
-    assert len(targets) == len(set(targets)) == 5
-    text = str(cli)
-    assert "compat" not in text and "RUSTFLAGS" not in text and "X86_FEATURES" not in text
-
-
 def test_each_wheel_is_smoke_tested_as_its_project_with_its_features():
     """The wheel's distribution and recorded features are asked for, from the
     variant and target, in the runner's smoke test and in Alpine's."""

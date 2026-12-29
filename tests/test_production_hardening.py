@@ -736,8 +736,12 @@ def _example_data_block() -> str:
 
 #: The runner guide's shell blocks, run against the built `rheon` binary.
 #: Only this document's: the README's ```sh blocks are `pip install`, `uv sync`
-#: and the development commands, which must never run from a test.
-SHELL_BLOCKS = _doc_blocks("docs/RUNNER.md", "sh")
+#: and the development commands, which must never run from a test. Nor may the
+#: guide's own block that clones the repository and compiles `rheon`.
+RUNNER_BUILD, SHELL_BLOCKS = (
+    [b for b in _doc_blocks("docs/RUNNER.md", "sh") if ("cargo install" in b[2]) is build]
+    for build in (True, False)
+)
 
 
 def _rst_python_blocks(where: str, doc: str) -> list[tuple[str, int, str]]:
@@ -1301,6 +1305,12 @@ class TestReadmeExamples:
         # saving, resuming and `--skip-learned` are the how-tos', whose shell
         # recipes `tests/test_kind_pages.py` runs.
         assert len(SHELL_BLOCKS) >= 3, SHELL_BLOCKS
+
+    def test_the_build_block_names_the_crate_and_the_lock(self):
+        """The one block no test runs: it clones and compiles for minutes."""
+        ((_, _, code),) = RUNNER_BUILD
+        assert code.splitlines()[-1] == "cargo install --locked --path crates/rheon-cli"
+        assert (REPO / "crates/rheon-cli/Cargo.toml").is_file()
 
     @pytest.mark.parametrize(
         ("path", "line", "code"),

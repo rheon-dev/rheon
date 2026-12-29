@@ -58,7 +58,7 @@ def test_a_release_is_dispatched_never_tagged_by_hand():
 
 
 def test_the_version_is_checked_before_anything_is_built():
-    for job in ("sdist", "build", "cli"):
+    for job in ("sdist", "build"):
         assert "version" in _needs(job), job
     steps = " ".join(str(s.get("run", "")) for s in JOBS["version"]["steps"])
     assert "scripts/release_version.py" in steps
@@ -501,16 +501,12 @@ def test_the_numpy_floor_installs_on_the_oldest_python():
 def test_every_build_uses_the_lock_as_committed():
     """Without ``--locked`` cargo re-resolves a ``Cargo.lock`` that no longer
     matches the manifests, silently, and the build ships crates nobody
-    committed; only the Linux CLI build passed it (review 2026-10-06, CI12).
-    The wheel, every CLI build and CI's own cargo steps pass it now."""
+    committed (review 2026-10-06, CI12). The wheel and CI's own cargo steps
+    pass it."""
     steps = JOBS["build"]["steps"]
     wheel = next(s for s in steps if s.get("name") == "build the wheel")
     assert "--locked" in wheel["with"]["args"].split()
     assert not any("cargo build" in str(s.get("run", "")) for s in steps)
-    builds = [s for s in JOBS["cli"]["steps"] if "cargo build" in str(s.get("run", ""))]
-    assert len(builds) == 2, [s.get("name") for s in builds]
-    for step in builds:
-        assert "--locked" in step["run"].split(), step.get("name")
     cargo = [
         (job, step)
         for job in ("lint", "test")
@@ -626,20 +622,6 @@ def test_the_apple_silicon_wheels_are_cross_built_on_intel_and_run_on_arm64():
     steps = JOBS["build"]["steps"]
     toolchain = next(s for s in steps if "rust-toolchain" in str(s.get("uses", "")))
     assert toolchain["with"]["targets"] == "${{ matrix.cross && matrix.target || '' }}"
-    # The CLI is built on the same runners, for the target, and its artifact
-    # is read from there.
-    clis = {leg["target"]: leg for leg in JOBS["cli"]["strategy"]["matrix"]["include"]}
-    assert clis["aarch64-apple-darwin"]["os"] == clis["x86_64-apple-darwin"]["os"] == arm["os"]
-    assert clis["aarch64-apple-darwin"]["cross"] is True
-    assert "cross" not in clis["x86_64-apple-darwin"]
-    steps = JOBS["cli"]["steps"]
-    toolchain = next(s for s in steps if "rust-toolchain" in str(s.get("uses", "")))
-    assert toolchain["with"]["targets"] == "${{ matrix.cross && matrix.target || '' }}"
-    cli = next(s for s in steps if s.get("name") == "build the CLI")
-    assert '--target "$CROSS_TARGET"' in cli["run"]
-    assert cli["env"]["CROSS_TARGET"] == "${{ matrix.cross && matrix.target || '' }}"
-    upload = next(s for s in steps if "cli-" in str(s.get("with", {}).get("name", "")))
-    assert "matrix.cross && format('{0}/', matrix.target)" in upload["with"]["path"]
     # The smoke on arm64, per variant, from the artifact the build uploaded.
     job = JOBS["smoke-arm64"]
     assert job["runs-on"] == "macos-latest"
@@ -654,7 +636,7 @@ def test_the_apple_silicon_wheels_are_cross_built_on_intel_and_run_on_arm64():
 
 
 def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memory():
-    """The macOS wheel and CLI jobs run every compile under
+    """The macOS wheel jobs run every compile under
     ``scripts/rustc_peak.sh`` and end with the table and a failure when one came within 2 GiB of the
     runner's memory (``scripts/rustc_peak_report.py``)."""
     steps = JOBS["build"]["steps"]
@@ -667,15 +649,10 @@ def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memor
     other = next(s for s in steps if s.get("name") == "build the wheel")
     assert other["if"] == "runner.os != 'macOS'"
     assert other["with"]["sccache"] == "true"
-    cli = next(s for s in JOBS["cli"]["steps"] if s.get("name") == "build the CLI")
-    assert "rustc_peak.sh" in cli["env"]["RUSTC_WRAPPER"] and "macOS" in cli["env"]["RUSTC_WRAPPER"]
-    assert cli["env"]["RUSTC_PEAK_LOG"] == wheel["env"]["RUSTC_PEAK_LOG"]
-    assert "CARGO_BUILD_JOBS=3" in cli["run"]
-    for all_steps, build in ((steps, wheel), (JOBS["cli"]["steps"], cli)):
-        report = next(s for s in all_steps if "peak memory" in s.get("name", ""))
-        assert report["if"] == "always() && runner.os == 'macOS'"
-        assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
-        assert all_steps.index(report) > all_steps.index(build)
+    report = next(s for s in steps if "peak memory" in s.get("name", ""))
+    assert report["if"] == "always() && runner.os == 'macOS'"
+    assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
+    assert steps.index(report) > steps.index(wheel)
     # The executable bit as git records it: a Windows checkout's stat() never
     # shows one, and the bit the Mac runner gets is the one in the index.
     for name in ("rustc_peak.sh", "rustc_peak_report.py"):
@@ -798,101 +775,16 @@ def test_the_tags_annotation_keeps_the_changelogs_headings(tmp_path):
     assert "### Added" in annotation, annotation
 
 
-def _cli_steps() -> list[dict]:
-    return JOBS["cli"]["steps"]
-
-
-def _step(name_part: str) -> tuple[int, dict]:
-    return next((i, s) for i, s in enumerate(_cli_steps()) if name_part in s.get("name", ""))
-
-
-def test_the_command_line_is_built_beside_the_wheels_and_its_files_are_the_same():
-    """The binary of every target but musl, on the runner its wheel has, in a
-    job that waits for no wheel; the release page still collects
-    ``cli-<target>``, and the upload waits for every one of them."""
-    assert _needs("cli") == {"version"}
-    built = {leg["target"]: leg for leg in JOBS["cli"]["strategy"]["matrix"]["include"]}
-    wheels = {leg["target"]: leg for leg in JOBS["build"]["strategy"]["matrix"]["include"]}
-    assert set(wheels) - set(built) == {"x86_64-unknown-linux-musl"} and set(built) <= set(wheels)
-    for target, leg in built.items():
-        assert leg["os"] == wheels[target]["os"], target
-        assert leg["bin"] == ("rheon.exe" if "windows" in target else "rheon"), target
-    assert JOBS["cli"]["strategy"]["fail-fast"] is False
-    (upload,) = [s for s in _cli_steps() if "upload-artifact" in str(s.get("uses", ""))]
-    assert "if" not in upload
-    assert upload["with"]["name"] == "cli-${{ matrix.target }}"
-    assert upload["with"]["if-no-files-found"] == "error"
+def test_a_release_builds_and_attaches_no_command_line_binary():
+    """The command line is built from the source. No job compiles it, and
+    the release page collects the wheels, the sdists and the baseline."""
+    text = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "rheon-cli" not in text
     collect = next(s for s in JOBS["release"]["steps"] if s.get("name") == "collect the files")
-    assert "for d in artifacts/cli-*; do" in collect["run"]
-    assert "cli" in _needs("ready")
-
-
-def test_the_linux_cli_is_built_in_the_wheels_manylinux2014_image():
-    """docs/PLAN.md task 115 (i): built on the runner, 0.11.1's Linux CLI took
-    the runner's glibc, 2.39. In the image the wheels come from, it is 2.17;
-    the image is chosen by the runner's architecture, so arm64 stays native."""
-    _, linux = _step("build the CLI (Linux")
-    assert linux["if"] == "runner.os == 'Linux'"
-    run = linux["run"]
-    assert '"quay.io/pypa/manylinux2014_$(uname -m)"' in run
-    assert "cargo build --release --locked -p rheon-cli" in run
-    assert "CARGO_TARGET_DIR=/io/target-cli" in run
-    # The runner's own build is for macOS and Windows alone.
-    host = next(s for s in _cli_steps() if s.get("name") == "build the CLI")
-    assert host["if"] == "runner.os != 'Linux'"
-
-
-def test_the_linux_cli_is_held_to_glibc_2_17_before_it_is_uploaded():
-    """The floor is read from the binary and refused above 2.17 in the build
-    job, which the publish job needs: a regression stops the release before
-    anything reaches PyPI."""
-    at_build, _ = _step("build the CLI (Linux")
-    at_check, check = _step("needs glibc 2.17")
-    at_upload = next(
-        i for i, s in enumerate(_cli_steps()) if "cli-" in str(s.get("with", {}).get("name", ""))
-    )
-    assert at_build < at_check < at_upload
-    assert check["run"].split() == [
-        "python3",
-        "scripts/glibc_floor.py",
-        "target-cli/release/${{",
-        "matrix.bin",
-        "}}",
-        "--max",
-        "2.17",
+    assert "-name '*.whl' -o -name '*.tar.gz'" in collect["run"]
+    assert re.findall(r"^cp (\S+)", collect["run"], re.M) == [
+        "artifacts/budgets-baseline/budgets-baseline.json"
     ]
-    assert check["if"] == "runner.os == 'Linux'" and "continue-on-error" not in check
-    upload = _cli_steps()[at_upload]
-    assert (
-        "target-cli" in upload["with"]["path"] and "runner.os == 'Linux'" in upload["with"]["path"]
-    )
-    assert "cli" in _needs("ready")
-
-
-_glibc = importlib.util.spec_from_file_location("glibc_floor", REPO / "scripts" / "glibc_floor.py")
-assert _glibc and _glibc.loader
-glibc_floor = importlib.util.module_from_spec(_glibc)
-_glibc.loader.exec_module(glibc_floor)
-
-
-def test_glibc_versions_are_ordered_as_numbers():
-    """2.9 is older than 2.17, and 2.2.5 older than both: a sort of the
-    strings says otherwise. The text is `objdump -p`'s, as 0.11.1's x86_64
-    CLI printed it, trimmed."""
-    text = """Version References:
-  required from libgcc_s.so.1:
-    0x0b792650 0x00 05 GCC_3.0
-  required from libc.so.6:
-    0x06969195 0x00 04 GLIBC_2.17
-    0x06969199 0x00 03 GLIBC_2.9
-    0x09691a75 0x00 02 GLIBC_2.2.5
-    0x069691b9 0x02 09 GLIBC_2.39
-    0x069691b9 0x00 07 GLIBC_PRIVATE
-"""
-    got = glibc_floor.versions(text)
-    assert got == [(2, 2, 5), (2, 9), (2, 17), (2, 39)]
-    assert glibc_floor.dotted(got[-1]) == "2.39"
-    assert glibc_floor.versions("GCC_3.0 only") == []
 
 
 def test_only_the_release_jobs_write():

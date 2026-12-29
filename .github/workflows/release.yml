@@ -258,9 +258,8 @@ jobs:
           uv pip install --python smoke "$sdist[polars]"
           uv run --no-project --python smoke python scripts/wheel_smoke.py --version "$VERSION"
 
-  # The wheels (docs/PLAN.md §10). The command-line binaries are `cli`'s,
-  # below: built after the wheel in this job, the Apple-silicon one ended the
-  # longest job of 2.2.0's release 67 minutes later than its wheel.
+  # The wheels (docs/PLAN.md §10). A release carries no command-line binary:
+  # it is built from the source, by whoever runs it (docs/RUNNER.md).
   #
   # The matrix is about what a user gets from `pip install`. A platform missing
   # here falls back to the sdist, which means the user needs a Rust toolchain --
@@ -276,8 +275,7 @@ jobs:
     needs: version
     runs-on: ${{ matrix.os }}
     # Cold, the slowest runner (Intel macOS) needed 60 to 78 minutes for the
-    # wheel in 2.2.0's release and 1h43m in 2.1.0's (run 47128644124), which
-    # the old 120 cut short with the CLI behind it.
+    # wheel in 2.2.0's release and 1h43m in 2.1.0's (run 47128644124).
     timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
     permissions:
       contents: read
@@ -510,144 +508,6 @@ jobs:
             /bare/bin/python scripts/wheel_smoke.py --bare --version "$VERSION"
           '
 
-  # The command-line binary of each target the runners build natively, and
-  # Apple silicon's: beside the wheels rather than after each, on the runners
-  # and with the commands `build` had for them. The musl target ships without
-  # one; `cargo build --release -p rheon-cli` from a checkout covers it, and
-  # the wheel is the artifact that matters for `pip install`. No Python: the
-  # CLI has no pyo3 in its tree (`cargo tree -p rheon-cli` finds none).
-  cli:
-    name: command line (${{ matrix.target }})
-    needs: version
-    runs-on: ${{ matrix.os }}
-    # 29 minutes on Windows and 45 to 67 on Intel macOS in 2.2.0's release,
-    # with some of its crates compiled by the wheel's build before it.
-    timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Cross-compiled on the Intel runner for its memory, as the wheel is.
-          - target: aarch64-apple-darwin
-            os: macos-15-intel
-            bin: rheon
-            cross: true
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
-            bin: rheon
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            bin: rheon.exe
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
-            bin: rheon
-          - target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
-            bin: rheon
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # First, so a failure names its machine (ci.yml's test job says why).
-      - name: the machine this job ran on
-        uses: ./.github/actions/machine-report
-      # On Linux both are the container's own business (below).
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-        if: runner.os != 'Linux'
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-        with:
-          # The standard library of the cross target (empty for a native one).
-          targets: ${{ matrix.cross && matrix.target || '' }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.os != 'Linux'
-        with:
-          cache-on-failure: true
-          # Two targets share the Intel runner, each with a cache of its own.
-          key: ${{ matrix.target }}
-
-      # On Linux the CLI is built in the manylinux2014 image the wheel comes
-      # from (docs/PLAN.md task 115 (i)). Built on the runner, it took the
-      # runner's glibc: 0.11.1's binaries needed 2.39, so they did not start
-      # on Ubuntu 22.04, Debian 12 or RHEL 9, and the floor would have risen
-      # with `ubuntu-latest`. In the image it is 2.17, the wheels' own
-      # `manylinux_2_17`. A `docker run` step, not a job `container:`: the
-      # image's glibc is too old for the actions' own JavaScript. Rust is
-      # installed inside it as maturin-action installs it there. The image
-      # is `manylinux2014_<arch>` for the runner's own architecture, so the
-      # arm64 build stays native (`build`'s matrix says why). As root, into the
-      # bind-mounted workspace; the ownership step below takes it back.
-      #
-      # The binary's allocator is jemalloc, which fixes its page size when it
-      # is built: built on this 4 KiB-page runner, it refuses to start under
-      # an arm64 kernel with 64 KiB pages (some RHEL and Oracle Linux
-      # images), so the arm64 build takes 64 KiB, which runs under 4 KiB and
-      # 16 KiB pages too, as polars' own arm64 builds do. x86-64 kernels use
-      # 4 KiB pages alone.
-      - name: build the CLI (Linux, in the manylinux2014 image)
-        if: runner.os == 'Linux'
-        run: |
-          lg_page=()
-          if [ "$(uname -m)" = aarch64 ]; then lg_page=(-e JEMALLOC_SYS_WITH_LG_PAGE=16); fi
-          docker run --rm -v "$PWD":/io -w /io \
-            -e CARGO_TARGET_DIR=/io/target-cli "${lg_page[@]}" \
-            "quay.io/pypa/manylinux2014_$(uname -m)" bash -euxc '
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
-                | sh -s -- -y --profile minimal --default-toolchain stable
-              . "$HOME/.cargo/env"
-              cargo build --release --locked -p rheon-cli
-            '
-
-      # The container builds as root, so `target-cli/` comes back root-owned.
-      # Passwordless sudo is a given on the hosted Ubuntu images.
-      - name: take back ownership of the build tree
-        if: runner.os == 'Linux'
-        run: sudo chown -R "$(id -u):$(id -g)" target-cli
-
-      # The binary's floor, read from its version requirements, refused above
-      # the wheels' 2.17: a weak symbol under a requirement that is not weak
-      # still stops the loader, which is how 0.11.1's `pidfd_*` set 2.39.
-      # Before any upload: the publish job waits for this one.
-      - name: the Linux CLI needs glibc 2.17 at most
-        if: runner.os == 'Linux'
-        run: python3 scripts/glibc_floor.py target-cli/release/${{ matrix.bin }} --max 2.17
-
-      # macOS and Windows build the CLI on the runner, which is what their
-      # binaries are for.
-      #
-      # On macOS the compiles are recorded as the wheel's are, and the
-      # cross-compiled Apple-silicon binary is built `--target`, with the
-      # page size jemalloc cannot detect when it does not run its own
-      # configure tests on the machine it will run on: 16 KiB, Apple
-      # silicon's, which also runs under a 4 KiB kernel's.
-      - name: build the CLI
-        if: runner.os != 'Linux'
-        shell: bash
-        env:
-          RUSTC_WRAPPER: ${{ runner.os == 'macOS' && format('{0}/scripts/rustc_peak.sh', github.workspace) || '' }}
-          RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
-          CROSS_TARGET: ${{ matrix.cross && matrix.target || '' }}
-        run: |
-          # As the wheel's build (`build`): three jobs keep the peak down.
-          if [ "$RUNNER_OS" = macOS ]; then export CARGO_BUILD_JOBS=3; fi
-          target=()
-          if [ -n "$CROSS_TARGET" ]; then
-            export JEMALLOC_SYS_WITH_LG_PAGE=14
-            target=(--target "$CROSS_TARGET")
-          fi
-          cargo build --release --locked "${target[@]}" -p rheon-cli
-
-      # As in `build`: each rustc's peak, refused within 2 GiB of the
-      # runner's memory.
-      - name: each rustc's peak memory against the runner's
-        if: always() && runner.os == 'macOS'
-        run: python3 scripts/rustc_peak_report.py rustc-peaks.log --margin-gb 2
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cli-${{ matrix.target }}
-          path: ${{ runner.os == 'Linux' && 'target-cli' || 'target' }}/${{ matrix.cross && format('{0}/', matrix.target) || '' }}release/${{ matrix.bin }}
-          if-no-files-found: error
-
   # The Apple-silicon wheels, which `build` cross-compiles on an Intel runner
   # that cannot run them: installed into a fresh environment on an arm64
   # runner and run, as `build`'s own smoke steps do for every other wheel
@@ -833,7 +693,6 @@ jobs:
       - baseline
       - sdist
       - build
-      - cli
       - smoke-arm64
       - write-state
       - read-state
@@ -976,8 +835,8 @@ jobs:
           name: notes
           path: notes.md
 
-  # The GitHub release: the wheels, the sdist, the command-line binaries
-  # and the budgets baseline as its assets, and as its notes the CHANGELOG's
+  # The GitHub release: the wheels, the sdists and the budgets baseline as
+  # its assets, and as its notes the CHANGELOG's
   # section and the wheels' exact sizes. Created with `gh` so it can be
   # tried three times, as the tag is: a creation whose answer was lost
   # leaves the release there, so a retry that finds it uploads the assets
@@ -999,12 +858,6 @@ jobs:
         run: |
           mkdir -p release
           find artifacts \( -name '*.whl' -o -name '*.tar.gz' \) -exec cp {} release/ \;
-          for d in artifacts/cli-*; do
-            target="${d#artifacts/cli-}"
-            for f in "$d"/*; do
-              cp "$f" "release/$(basename "$f" .exe)-$target$([ "${f##*.}" = exe ] && echo .exe)"
-            done
-          done
           cp artifacts/budgets-baseline/budgets-baseline.json release/
           ls -la release
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

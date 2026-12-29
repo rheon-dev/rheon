@@ -1,9 +1,8 @@
 """T-W5: the release workflow's artifact-collection step, run for real.
 
-`release.yml` renames each CLI binary to `rheon-<target>` and has to keep the
-`.exe` suffix on the Windows one. That step is bash, it runs only on the ubuntu
-job, and it has never processed a real `rheon.exe` -- the Windows build has
-never run, because nothing has ever been pushed.
+`release.yml` gathers the wheels, the sdists and the budgets baseline from one
+directory a job into the release's assets, and splits the packages by project
+for PyPI. Those steps are bash, and run only on the release's ubuntu jobs.
 
 The shell is extracted from the workflow rather than copied here, so editing
 the workflow changes what this test runs. That is the whole point: a copy would
@@ -38,11 +37,6 @@ pytestmark = pytest.mark.skipif(
 REPO = Path(__file__).resolve().parent.parent
 WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 
-TARGETS = {
-    "x86_64-pc-windows-msvc": "rheon.exe",
-    "aarch64-apple-darwin": "rheon",
-    "x86_64-unknown-linux-gnu": "rheon",
-}
 WHEEL = "rheon-0.1.0-cp312-abi3-macosx_11_0_arm64.whl"
 #: The same platform's wheel of the other PyPI project, and its sdist.
 COMPAT_WHEEL = "rheon_compat-0.1.0-cp312-abi3-macosx_11_0_arm64.whl"
@@ -64,11 +58,7 @@ def _step_script(name: str) -> str:
 
 @pytest.fixture
 def staged(tmp_path):
-    """What `download-artifact` leaves behind: one directory per matrix job."""
-    for target, binary in TARGETS.items():
-        d = tmp_path / "artifacts" / f"cli-{target}"
-        d.mkdir(parents=True)
-        (d / binary).write_bytes(b"\x7fELF fake binary")
+    """What `download-artifact` leaves behind: one directory an artifact."""
     wheels = tmp_path / "artifacts" / "wheels"
     wheels.mkdir(parents=True)
     (wheels / WHEEL).write_bytes(b"PK fake wheel")
@@ -96,45 +86,13 @@ def _collect(cwd) -> list[str]:
     return sorted(p.name for p in (Path(cwd) / "release").iterdir())
 
 
-def test_every_artifact_is_collected_and_named_by_target(staged):
+def test_every_package_is_collected_and_the_baseline_with_them(staged):
+    """The assets are the packages of both projects and the baseline, and
+    nothing else a job left behind: a file that is none of them stays out."""
+    (staged / "artifacts" / "notes").mkdir()
+    (staged / "artifacts" / "notes" / "notes.md").write_text("x", encoding="utf-8")
     assert _collect(staged) == sorted(
-        [
-            "budgets-baseline.json",
-            "rheon-aarch64-apple-darwin",
-            "rheon-x86_64-pc-windows-msvc.exe",
-            "rheon-x86_64-unknown-linux-gnu",
-            WHEEL,
-            SDIST,
-            COMPAT_WHEEL,
-            COMPAT_SDIST,
-        ]
-    )
-
-
-def test_the_windows_binary_keeps_its_suffix_and_the_others_gain_none(staged):
-    names = _collect(staged)
-    exes = [n for n in names if n.endswith(".exe")]
-    assert exes == ["rheon-x86_64-pc-windows-msvc.exe"], (
-        "exactly the Windows artifact keeps .exe; a rename that drops it "
-        "produces a file Windows will not execute, and one that adds it "
-        "everywhere breaks the unix downloads"
-    )
-
-
-def test_the_binaries_are_copied_not_just_renamed(staged):
-    names = _collect(staged)
-    for name in ["rheon-aarch64-apple-darwin", "rheon-x86_64-pc-windows-msvc.exe"]:
-        assert name in names, f"{name} was not produced; got {names}"
-        assert (staged / "release" / name).read_bytes() == b"\x7fELF fake binary"
-
-
-def test_it_does_not_collapse_two_targets_onto_one_name(staged):
-    """Both unix binaries are called `rheon` in their own directories, so a
-    rename that forgot the target would silently ship one of them twice."""
-    names = _collect(staged)
-    assert len(names) == len(set(names))
-    assert len([n for n in names if n.startswith("rheon-") and n not in (WHEEL, SDIST)]) == len(
-        TARGETS
+        ["budgets-baseline.json", WHEEL, SDIST, COMPAT_WHEEL, COMPAT_SDIST]
     )
 
 
@@ -149,8 +107,8 @@ def test_the_publish_job_collects_only_wheels_and_sdists_each_project_in_its_own
     )
     assert res.returncode == 0, res.stderr
     assert sorted(p.name for p in (staged / "dist").iterdir()) == [WHEEL, SDIST], (
-        "the PyPI job must upload wheels and sdists only -- a CLI binary in dist/ would "
-        "be rejected by the index -- and rheon's folder holds none of the compat package's"
+        "the PyPI job must upload wheels and sdists only, "
+        "and rheon's folder holds none of the compat package's"
     )
     assert sorted(p.name for p in (staged / "dist-compat").iterdir()) == [
         COMPAT_WHEEL,
