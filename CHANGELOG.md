@@ -119,7 +119,8 @@ functions or window operators, outside the `Moves:` grammar.
   one's variance can still come out smaller than it should, after a gap and over
   ordinary rows, and its `se_coef` with it. At half-lives of 60 and 1,440 rows,
   simulated errors of the slower coefficient were twice their `se_coef` at a
-  feature correlation of 0.9. One half-life for all such coefficients avoids it.
+  feature correlation of 0.9. One finite half-life for all such coefficients
+  avoids it; `inf` beside a finite one is the worst case.
   **A bank saved after such a gap keeps the variance it saved**, since nothing in
   the file says what the right one was: refit that stream. Under
   `emit_se_coef=True` such a coefficient shows as a `se_coef` many orders of
