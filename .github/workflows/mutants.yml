@@ -300,7 +300,7 @@ jobs:
   memory-cap:
     name: mutants, the memory scope kills a runaway alone
     needs: release-push
-    if: needs.release-push.outputs.release != 'true'
+    if: ${{ !cancelled() && needs.release-push.outputs.release != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -324,9 +324,9 @@ jobs:
     name: mutants on the changed lines, the listing
     needs: release-push
     if: >-
-      github.event_name == 'push' && needs.release-push.outputs.release != 'true'
+      !cancelled() && (github.event_name == 'push' && needs.release-push.outputs.release != 'true'
       || github.event_name == 'pull_request'
-      || (github.event_name == 'workflow_dispatch' && (inputs.base != '' || inputs.continue))
+      || (github.event_name == 'workflow_dispatch' && (inputs.base != '' || inputs.continue)))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -391,6 +391,9 @@ jobs:
   baseline:
     name: mutants on the changed lines, the unmutated tree
     needs: changed-list
+    # Named, as `changed`'s: with no status function a `release-push` that
+    # failed would skip this one too.
+    if: ${{ !cancelled() && needs.changed-list.result == 'success' }}
     runs-on: ubuntu-latest
     # An estimated 60 to 90 minutes: two cold builds, then 7,550 s of tests
     # on four cores.
@@ -451,9 +454,9 @@ jobs:
 
   changed:
     name: mutants on the changed lines, shard ${{ matrix.shard }} of ${{ needs.changed-list.outputs.shards }}
-    # Only on a baseline that succeeded: a job whose needs failed, or were
-    # cancelled or skipped, is skipped.
+    # Only on a baseline that succeeded.
     needs: [changed-list, baseline]
+    if: ${{ !cancelled() && needs.changed-list.result == 'success' && needs.baseline.result == 'success' }}
     runs-on: ubuntu-latest
     # The stop below is 300 minutes inside this 350 (GitHub's own limit is
     # 360): the push of 5cb8f7e's slowest shard of thirty took 98 minutes,

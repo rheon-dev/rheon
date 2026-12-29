@@ -26,16 +26,16 @@ For end-to-end walkthroughs of common workflows, start with the task how-tos. [R
 
 ### Building it from source
 
-**`rheon` is built from the source with the stable Rust toolchain ([rustup](https://rustup.rs)).** No release carries a compiled binary. `cargo install` compiles the program and puts `rheon` in Cargo's `bin` directory, which rustup adds to your `PATH`:
+**`rheon` is built from the source with the stable Rust toolchain ([rustup](https://rustup.rs)).** A release after 2.3.0 carries no compiled binary. `cargo install` compiles the program and puts `rheon` in Cargo's `bin` directory, which rustup adds to your `PATH`:
 
 ```sh
 git clone https://github.com/rheon-dev/rheon
 cd rheon
-git checkout v2.3.0
+git checkout vX.Y.Z
 cargo install --locked --path crates/rheon-cli
 ```
 
-Check out the version of the Python package whose [state files](GLOSSARY.md#saving-and-serving) the program will share, because a program older than a state file may refuse it. `--locked` builds against the dependency versions the release was tested with. A Linux binary needs a glibc at least as new as the one on the machine that built it, so build on the oldest system you deploy to.
+For `X.Y.Z`, give the version of the Python package whose [state files](GLOSSARY.md#saving-and-serving) the program will share, because a program older than a state file may refuse it. `--locked` builds against the dependency versions the release was tested with. A Linux binary needs a glibc at least as new as the one on the machine that built it, so build on the oldest system you deploy to.
 
 ### Closed groups to a sidecar file
 

@@ -95,7 +95,10 @@ jobs:
   # whose version has no tag yet (scripts/release_version.py, `--push`). Its
   # run is then the full one, macOS included, and the release takes it
   # (scripts/accepted_run.py). It says `false` on any other event and wherever
-  # the tags cannot be read, and only the macOS jobs wait for it.
+  # the tags cannot be read, and only the macOS jobs wait for it. Each names
+  # `!cancelled()`, and so do the jobs after it: without a status function
+  # GitHub skips a job if any job before it failed, was cancelled or lost its
+  # runner, and a dispatch or a release's call would then pass with no macOS.
   release-push:
     name: whether this push is a release's
     runs-on: ubuntu-latest
@@ -200,15 +203,15 @@ jobs:
   #
   # Two jobs, not one matrix: `needs` waits for a whole matrix, and the
   # Windows shards would wait for the macOS build. The conditions are the
-  # test matrix's (COST POLICY). Their shards have none of their own: a job
-  # whose `needs` was skipped is skipped.
+  # test matrix's (COST POLICY). Their shards ask that the build
+  # succeeded: where it was skipped, so are they.
   extension-macos:
     name: extension (${{ matrix.os }})
     needs: release-push
     if: >-
-      github.event_name == 'workflow_dispatch'
+      !cancelled() && (github.event_name == 'workflow_dispatch'
       || (github.event_name == 'schedule' || needs.release-push.outputs.release == 'true')
-      && github.event.repository.private == false
+      && github.event.repository.private == false)
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
     permissions:
@@ -695,9 +698,9 @@ jobs:
     name: test (${{ matrix.os }}, Python ${{ matrix.python }}, Rust)
     needs: release-push
     if: >-
-      github.event_name == 'workflow_dispatch'
+      !cancelled() && (github.event_name == 'workflow_dispatch'
       || (github.event_name == 'schedule' || needs.release-push.outputs.release == 'true')
-      && github.event.repository.private == false
+      && github.event.repository.private == false)
     runs-on: ${{ matrix.os }}
     permissions: *test-permissions
     timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
@@ -714,6 +717,7 @@ jobs:
   test-macos:
     name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ format('pytest {0}', matrix.part) }})
     needs: extension-macos
+    if: ${{ !cancelled() && needs.extension-macos.result == 'success' }}
     runs-on: ${{ matrix.os }}
     permissions: *test-permissions
     timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
@@ -866,6 +870,7 @@ jobs:
   bits-macos:
     name: outputs against the newest release, bit for bit (${{ matrix.os }})
     needs: extension-macos
+    if: ${{ !cancelled() && needs.extension-macos.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:

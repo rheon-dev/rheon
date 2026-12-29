@@ -175,14 +175,18 @@ CALLS = {j: f"{j}_run" for j in ("ci", "suites", "budgets", "oracles")}
 @pytest.mark.parametrize(("job", "output"), sorted(CALLS.items()))
 def test_the_tests_are_skipped_only_for_a_run_that_was_named(job, output):
     """``accepted`` passed and names a run: skipped. It found none, failed,
-    was cancelled or never got a runner: the release runs them itself."""
-    assert _needs(job) == {"accepted"}
+    was cancelled or never got a runner: the release runs them itself. The
+    budgets and the oracles wait for the version as well: a dispatch refused
+    for it starts neither."""
+    waits = job in ("budgets", "oracles")
+    assert _needs(job) == ({"version", "accepted"} if waits else {"accepted"})
     # Nothing is said to a call that the same run on a push was not told.
     assert JOBS[job]["uses"] == f"./.github/workflows/{job}.yml" and "with" not in JOBS[job]
 
-    def runs(result, run, cancelled=False):
+    def runs(result, run, cancelled=False, version="success"):
         context = {
             "cancelled": cancelled,
+            "needs.version.result": version,
             "needs.accepted.result": result,
             f"needs.accepted.outputs.{output}": run,
         }
@@ -193,6 +197,9 @@ def test_the_tests_are_skipped_only_for_a_run_that_was_named(job, output):
     for result in ("failure", "cancelled", "skipped"):
         assert runs(result, "") and runs(result, "123"), result
     assert not runs("success", "", cancelled=True)
+    for version in ("failure", "cancelled", "skipped"):
+        assert runs("success", "", version=version) is not waits, version
+        assert not runs("success", "123", version=version)
 
 
 def test_the_lookup_reads_and_asks_nothing_of_the_runs_input():

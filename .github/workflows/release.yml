@@ -155,16 +155,18 @@ jobs:
     permissions:
       contents: read
 
-  # The instruction-count budgets (budgets.yml), under the same condition.
+  # The instruction-count budgets (budgets.yml), under the same condition and
+  # once the version is good: a dispatch refused for its version starts
+  # neither these nor the oracles.
   budgets:
     name: budgets
-    needs: accepted
-    if: ${{ !cancelled() && (needs.accepted.result != 'success' || needs.accepted.outputs.budgets_run == '') }}
+    needs: [version, accepted]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.accepted.result != 'success' || needs.accepted.outputs.budgets_run == '') }}
     uses: ./.github/workflows/budgets.yml
     permissions:
       contents: read
 
-  # The oracle grids and their ledger (oracles.yml), under the same condition:
+  # The oracle grids and their ledger (oracles.yml), as `budgets`:
   # every case's error against its third-party oracle held to oracles.toml,
   # which only tightens. The gate leaves the grids out for their length, so
   # without this a release would rest on someone having read the Oracles run
@@ -173,8 +175,8 @@ jobs:
   # release: its report is read before the dispatch.
   oracles:
     name: oracles
-    needs: accepted
-    if: ${{ !cancelled() && (needs.accepted.result != 'success' || needs.accepted.outputs.oracles_run == '') }}
+    needs: [version, accepted]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.accepted.result != 'success' || needs.accepted.outputs.oracles_run == '') }}
     uses: ./.github/workflows/oracles.yml
     permissions:
       contents: read

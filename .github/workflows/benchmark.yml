@@ -59,7 +59,7 @@ jobs:
 
   throughput:
     needs: release-push
-    if: needs.release-push.outputs.release != 'true'
+    if: ${{ !cancelled() && needs.release-push.outputs.release != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

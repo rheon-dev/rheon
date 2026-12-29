@@ -111,14 +111,21 @@ Nothing leaves your checkout before step 14.
 
    A test holds the table's date to no older than the previous release,
    and the date and commit to that row.
-4. **Sign off each instruction count that moved more than 10%.** The
+4. **Sign off each instruction count that moved more than 10%, and each
+   oracle's error that grew by more than 10%.** The
    `Budgets` run of the last push reports each count's drift since the
    last release, read from that release's measurements. Add a
    `[[signoff]]` to `budgets.toml` for each case that moved more than 10%
    either way, or the release's `sign-off` job fails ([Budgets that only
    tighten](../TESTING.md#budgets-that-only-tighten)). Each gives the
    case's `key` as the report names it, this release's `version` and a
-   `reason`.
+   `reason`. For the oracles, run
+   `uv run --no-project --python 3.12 python scripts/oracles.py
+   release-check X.Y.Z` with this release's version. It names each number of
+   `oracles.toml` past that share with no `[[signoff]]` there, and exits 0
+   when there is none ([The oracle
+   ledger](../TESTING.md#the-oracle-ledger)). The same job fails on a missing
+   one, after every run of the push has been waited for.
 5. **Set the version in its six places:** `pyproject.toml`, `Cargo.toml`
    three times, `python/rheon/__init__.py`, and
    `docs/VALIDATION.md`, regenerated with
@@ -199,8 +206,8 @@ Nothing leaves your checkout before step 14.
        two start nothing on this push, but an earlier pass holds up to
        fourteen of the machines for hours.
     2. Wait until every job of `CI`, `Suites on other versions`, `Budgets`
-       and `Oracles` is green on the pushed sha. A release takes the four runs in place of
-       its own ([A run that already
+       and `Oracles` is green on the pushed sha. A release takes the four
+       runs in place of its own ([A run that already
        passed](../RELEASE-READINESS.md#a-run-that-already-passed)). A run
        that is missing or refused is run again inside the release, which
        only takes longer.

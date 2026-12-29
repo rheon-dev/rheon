@@ -101,16 +101,25 @@ def combinations(matrix: Mapping[str, Any], context: Mapping[str, Any]) -> list[
 
 
 def jobs(
-    workflow: Mapping[str, Any], event: str, private: bool | None = False, release: str = "false"
+    workflow: Mapping[str, Any],
+    event: str,
+    private: bool | None = False,
+    release: str = "false",
+    ended: Mapping[str, str] | None = None,
+    given: Mapping[str, Any] | None = None,
 ) -> list[Job]:
-    """Every job an event runs on `main`, as if each one that ran passed.
-    ``release`` is what the `release-push` job says of the push."""
+    """Every job an event runs on `main`, as if each one that ran passed, but
+    for those ``ended`` names, by key, as ``failure`` or ``cancelled``.
+    ``release`` is what the `release-push` job says of the push, which is
+    nothing where it did not pass. ``given`` adds contexts: inputs, outputs."""
+    ended = ended or {}
     base = {
         "cancelled": False,
         "github.event_name": event,
         "github.event.repository.private": private,
         "github.ref": "refs/heads/main",
-        "needs.release-push.outputs.release": release,
+        "needs.release-push.outputs.release": "" if "release-push" in ended else release,
+        **(given or {}),
     }
     specs = workflow["jobs"]
     result: dict[str, str] = {}
@@ -134,7 +143,7 @@ def jobs(
         # every job before this one and not only of those it names.
         if not re.search(r"\b(cancelled|always|failure)\(\)", condition):
             runs = runs and all(result[n] == "success" for n in ancestors(key))
-        result[key] = "success" if runs else "skipped"
+        result[key] = ended.get(key, "success") if runs else "skipped"
         if runs:
             matrix = spec.get("strategy", {}).get("matrix")
             for combo in combinations(matrix, base) if matrix else [{}]:

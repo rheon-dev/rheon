@@ -30,6 +30,7 @@ import re
 import subprocess
 import tomllib
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 import yaml
@@ -252,6 +253,7 @@ class TestTheMatrixDefaultsToCheap:
             for release in ("true", "false", ""):
                 for event in ("push", "pull_request", "schedule", "workflow_dispatch", "release"):
                     context = {
+                        "cancelled": False,
                         "github.event_name": event,
                         "github.event.repository.private": private,
                         "needs.release-push.outputs.release": release,
@@ -382,7 +384,11 @@ class TestAReleasesPush:
         assert first
         for job in first:
             for said, want in (("true", False), ("false", True), ("", True)):
-                context = {"github.event_name": event, "needs.release-push.outputs.release": said}
+                context = {
+                    "cancelled": False,
+                    "github.event_name": event,
+                    "needs.release-push.outputs.release": said,
+                }
                 if event == "pull_request" and said == "true":
                     continue  # a pull request is never told so
                 assert bool(workflow_model.evaluate(jobs[job]["if"], context)) is want, (job, said)
@@ -393,6 +399,7 @@ class TestAReleasesPush:
         condition = ALL["mutants.yml"]["jobs"]["changed-list"]["if"]
         for proceed in (True, False):
             context = {
+                "cancelled": False,
                 "github.event_name": "workflow_dispatch",
                 "needs.release-push.outputs.release": "false",
                 "inputs.base": "",
@@ -410,6 +417,69 @@ class TestAReleasesPush:
             ran = {j.name for j in workflow_model.jobs(suites, "push", private, release=said)}
             assert ran == want, said
         assert {j.name for j in workflow_model.jobs(suites, "push", private, release="")} == gate
+
+    #: What the mutation jobs read of an input and of the listing.
+    LISTED: ClassVar = {
+        "inputs.base": "",
+        "inputs.continue": True,
+        "needs.changed-list.outputs.matrix": "[1, 2]",
+        "needs.changed-list.outputs.shards": "2",
+        "needs.weekly-list.outputs.matrix": "[1]",
+        "needs.weekly-list.outputs.shards": "1",
+        "needs.weekly-list.outputs.tests": "full",
+        "needs.record.outputs.again": "false",
+    }
+
+    @pytest.mark.parametrize("result", ["failure", "cancelled"])
+    @pytest.mark.parametrize("name", ASKS)
+    def test_a_question_that_got_no_answer_skips_nothing(self, name, result):
+        """`release-push` timed out, was cancelled or lost its runner. By
+        GitHub's own rule every job after it, at any distance, is skipped,
+        and the run is green: a release that called the suites would read them
+        as passed. So on every event a run then has the jobs it has when the
+        answer is no. A release's call has its dispatch's event."""
+        workflow = ALL[name]
+        events = [e for e in workflow["on"] if e != "workflow_call"]
+        assert {"push", "workflow_dispatch"} <= set(events)
+        for event in events:
+            for private in (False, True, None):
+                answered, silent = (
+                    workflow_model.jobs(workflow, event, private, ended=ended, given=self.LISTED)
+                    for ended in ({}, {"release-push": result})
+                )
+                assert silent == answered, (event, private)
+                assert len(silent) > 1 or (name, event) == ("suites.yml", "push")
+
+    @pytest.mark.parametrize("result", ["failure", "cancelled"])
+    def test_the_suites_and_macos_run_when_the_question_got_no_answer(self, result):
+        """By name: on a dispatch, on the schedule, and in a release, whose
+        call has the event of the release's dispatch."""
+        ended = {"release-push": result}
+        suites = workflow_model.jobs(ALL["suites.yml"], "workflow_dispatch", ended=ended)
+        assert {j.key for j in suites} == {
+            "release-push", "next-polars", "floor-polars", "next-numpy",
+        }  # fmt: skip
+        assert ALL["release.yml"]["on"].keys() == {"workflow_dispatch"}
+        for event in ("workflow_dispatch", "schedule"):
+            ran = workflow_model.jobs(CI, event, ended=ended)
+            assert {j.key for j in ran if "macos" in j.runs_on} == {
+                "extension-macos", "test-macos", "test-macos-rust", "bits-macos",
+            }  # fmt: skip
+
+    @pytest.mark.parametrize("result", ["failure", "cancelled"])
+    def test_a_build_that_did_not_succeed_still_stops_what_needs_it(self, result):
+        """The status functions let a job run past `release-push` and past
+        nothing else."""
+        macos = workflow_model.jobs(CI, "schedule", ended={"extension-macos": result})
+        assert not {"test-macos", "bits-macos"} & {j.key for j in macos}
+        for stopped, after in (
+            ("changed-list", {"baseline", "changed", "changed-report"}),
+            ("baseline", {"changed"}),
+        ):
+            ran = workflow_model.jobs(
+                ALL["mutants.yml"], "push", ended={stopped: result}, given=self.LISTED
+            )
+            assert not after & {j.key for j in ran}, stopped
 
 
 def _clauses(job):
@@ -1035,7 +1105,7 @@ class TestMutationTesting:
         near the cap with its parent going on; a step after it shows the job goes on too."""
         job = self.MUT["jobs"]["memory-cap"]
         assert job["needs"] == "release-push"
-        assert job["if"] == "needs.release-push.outputs.release != 'true'"
+        assert job["if"] == "${{ !cancelled() && needs.release-push.outputs.release != 'true' }}"
         runs = [str(s.get("run", "")) for s in job["steps"]]
         at = runs.index('python3 scripts/memory_scope_check.py "$MUTANTS_MEMORY_MAX"')
         assert runs[at + 1 :], "a step after the check, which runs only if the runner lived"
@@ -1129,10 +1199,11 @@ class TestMutationTesting:
         assert {"push", "pull_request"} <= set(self.MUT["on"])
         cond = " ".join(self.MUT["jobs"][self.LISTING]["if"].split())
         assert cond == (
-            "github.event_name == 'push' && needs.release-push.outputs.release != 'true'"
+            "!cancelled() && (github.event_name == 'push'"
+            " && needs.release-push.outputs.release != 'true'"
             " || github.event_name == 'pull_request'"
             " || (github.event_name == 'workflow_dispatch'"
-            " && (inputs.base != '' || inputs.continue))"
+            " && (inputs.base != '' || inputs.continue)))"
         )
         assert self.MUT["jobs"]["changed"]["needs"] == [self.LISTING, "baseline"]
         assert "--in-diff changed.diff" in self.MUT["env"]["CHANGED_SCOPE"]
@@ -1318,7 +1389,7 @@ class TestMutationTesting:
         """The shards run with `--baseline=skip`, so what a baseline shows is
         held elsewhere: one job runs the unmutated tree's tests, as a mutant
         runs them (its crate's alone, the same profiles, ignored tests,
-        cases and seed), and a job whose needs did not succeed is skipped, so
+        cases and seed), and a shard asks that it succeeded, so
         no shard starts without it; the report runs all the same and fails.
         A shard without a time limit stops, since cargo-mutants would fall
         back on 300 seconds. And each shard runs the tests that caught its
@@ -1326,7 +1397,9 @@ class TestMutationTesting:
         jobs = self.MUT["jobs"]
         baseline, changed = jobs["baseline"], jobs["changed"]
         assert baseline["needs"] == self.LISTING
-        assert "if" not in baseline and "if" not in changed and "strategy" not in baseline
+        listed = "!cancelled() && needs.changed-list.result == 'success'"
+        assert baseline["if"] == f"${{{{ {listed} }}}}" and "strategy" not in baseline
+        assert changed["if"] == f"${{{{ {listed} && needs.baseline.result == 'success' }}}}"
         assert "continue-on-error" not in str(baseline)
         tests = self._step("baseline", "cargo nextest run")
         shard = self._step("changed", "cargo mutants")
@@ -1641,9 +1714,16 @@ class TestOneBuildIsTestedByEveryShard:
     def test_a_shard_waits_for_its_own_images_build(self):
         for job, builder in BUILT_ELSEWHERE.items():
             assert CI["jobs"][job]["needs"] == builder
-            # No condition: GitHub then runs it only if the builder passed,
-            # and skips it, as before, where the event has no such runner.
-            assert "if" not in CI["jobs"][job]
+            # Only if the builder passed, and skipped where the event has no
+            # such runner: GitHub's own rule where there is no condition, and
+            # named where a `release-push` that failed would skip it too.
+            condition = CI["jobs"][job].get("if")
+            if CI["jobs"][builder].get("needs") == "release-push":
+                assert (
+                    condition == f"${{{{ !cancelled() && needs.{builder}.result == 'success' }}}}"
+                )
+            else:
+                assert condition is None and "needs" not in CI["jobs"][builder]
             here = CI["jobs"][job]["strategy"]["matrix"]["os"]
             assert set(here) <= set(CI["jobs"][builder]["strategy"]["matrix"]["os"]), job
         shards = CI["jobs"]["test-windows"]["strategy"]["matrix"]["os"]
@@ -1956,6 +2036,13 @@ class TestTheToolsATestRunInstallsArePinned:
         for where, requirement in found:
             ranged = requirement == "polars>=1.37.0,<3"
             assert ranged or self.PINNED.search(requirement), f"{where}: {requirement}"
+
+    def test_the_memory_runs_numpy_is_the_locks(self):
+        """One NumPy in both, so the pin moves when `uv.lock` does."""
+        lock = tomllib.loads((REPO / "uv.lock").read_text(encoding="utf-8"))
+        (locked,) = (p["version"] for p in lock["package"] if p["name"] == "numpy")
+        added = [r for w, run in self._runs() for r in re.findall(r"numpy==[\w.]+", run)]
+        assert added == [f"numpy=={locked}"]
 
     def test_the_r_packages_are_one_days_and_the_versions_the_oracles_were_read_on(self):
         """The mirror as it stood on one date, and each package's version

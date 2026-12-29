@@ -1133,14 +1133,14 @@ data in CI](#downloaded-data-in-ci) describes.
 
 #### The policy, as the test holds it
 
-`tests/test_ci_cost_policy.py` parses every workflow, in 205 cases over
+`tests/test_ci_cost_policy.py` parses every workflow, in 218 cases over
 seventeen classes, counted on 2026-12-29:
 
 | class | what it asserts |
 |---|---|
 | `TestEveryJobIsBounded` | every job in every workflow has a timeout of at most two hours, and every workflow a concurrency group; superseded runs are canceled, and releases queue instead. The test-impact workflow's Rust and Python builders run in bounded shards. The longer jobs are the mutation shards, on Linux; `cpu-paths.yml`'s SDE and oracle legs run at 240 minutes while the repository is public (five were cut at 120 in one run). The changed lines' run at 330 minutes on every push. The weekly pass's run at 350, and only while public or by hand. `ci.yml`'s test parts run at 355 minutes while the repository is public: each is sized for about two hours on the slowest runner seen, and a release waits for every part |
 | `TestTheMatrixDefaultsToCheap` | lint stays on Linux and never builds the extension; the expensive runners are opt-in; the visibility test fails safe on a missing field; macOS is reachable only by a manual dispatch, or in a public repository by the weekly run or the push of a version with no tag yet, never by another push or a pull request; any other public push gets Linux and Windows, and the fallback is Linux alone; the expression is evaluated for each event |
-| `TestAReleasesPush` | four workflows ask one script whether a push's version has a tag; on the push of one that has none, CI and the suites run what a dispatch of them does, and the mutation run and the benchmark start nothing; an answer that did not come is an ordinary push's |
+| `TestAReleasesPush` | four workflows ask one script whether a push's version has a tag; on the push of one that has none, CI and the suites run what a dispatch of them does, and the mutation run and the benchmark start nothing; an answer that did not come is an ordinary push's, and skips no job on any event |
 | `TestWindowsIsTwoImagesAndEveryJobNamesItsMachine` | the test matrix runs Windows Server 2022 beside the newest wherever it runs Windows, and every job that can land on Windows prints its machine first, so a failure names it |
 | `TestStepOrderingThatHasAlreadyBrokenCI` | disk is freed before the cache is restored, rustflags are set before anything compiles, the cache survives a failing job, and the Rust part and the pytest shards, which build their dependencies under two profiles, keep a cache each |
 | `TestDocOnlyPushesAreFree` | CI has no paths filter on a push or a pull request; the benchmark, which reports and never gates, skips doc-only pushes |
@@ -1151,7 +1151,7 @@ seventeen classes, counted on 2026-12-29:
 | `TestTheRustTestsLinkNoPython` | every workflow and the local test gate leave `rheon-py` out of `cargo test`, so no test binary links libpython |
 | `TestTheLinuxPrepIsOneAction` | the step that frees the disk and swaps in `lld` is one composite action, called after the checkout and on Linux alone |
 | `TestActionsArePinnedToCommits` | every external action is pinned to a commit, with the version it names in a comment |
-| `TestTheToolsATestRunInstallsArePinned` | every tool a workflow installs to test with is held at one version: the cargo tools, the R packages, which come from their mirror as it stood on one day, and the packages `uv run --with` adds, but for Polars at its declared range |
+| `TestTheToolsATestRunInstallsArePinned` | every tool a workflow installs to test with is held at one version: the cargo tools, the R packages, which come from their mirror as it stood on one day, and the packages `uv run --with` adds, but for Polars at its declared range; NumPy's version is the one `uv.lock` holds |
 | `TestTheDeclaredRustVersionBuildsTheLock` | the workspace's `rust-version` covers every locked dependency's own |
 | `TestTheDeclaredRustVersionCompiles` | a weekly Linux job, `msrv.yml`, checks the whole workspace on exactly the `rust-version` Cargo.toml declares, from the lock as committed |
 | `TestEveryDeselectedMarkerRunsSomewhere` | each pytest marker the default run leaves out is asked for by some workflow |

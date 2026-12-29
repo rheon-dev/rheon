@@ -34,7 +34,10 @@ jobs:
   # Whether this is the push a release will be dispatched on: one to `main`
   # whose version has no tag yet (scripts/release_version.py, `--push`). Every
   # suite waits for it, and on another push none runs. Not while the
-  # repository is private, where the minutes are metered.
+  # repository is private, where the minutes are metered. Each suite names
+  # `!cancelled()`: without a status function GitHub would skip it if this job
+  # failed, was cancelled or lost its runner, and a release that called this
+  # workflow would read the skipped suites as passed.
   release-push:
     name: whether this push is a release's
     runs-on: ubuntu-latest
@@ -55,8 +58,8 @@ jobs:
     name: the suite on ${{ matrix.leg }} polars
     needs: release-push
     if: >-
-      github.event_name != 'push'
-      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false
+      !cancelled() && (github.event_name != 'push'
+      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false)
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
@@ -192,8 +195,8 @@ jobs:
     name: the suite on the floor of the polars range
     needs: release-push
     if: >-
-      github.event_name != 'push'
-      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false
+      !cancelled() && (github.event_name != 'push'
+      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false)
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
@@ -239,8 +242,8 @@ jobs:
     name: the suite on ${{ matrix.leg }}
     needs: release-push
     if: >-
-      github.event_name != 'push'
-      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false
+      !cancelled() && (github.event_name != 'push'
+      || needs.release-push.outputs.release == 'true' && github.event.repository.private == false)
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
