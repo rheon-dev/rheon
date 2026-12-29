@@ -9,7 +9,7 @@ The [command line](../GLOSSARY.md#saving-and-serving) program reads a TOML confi
 
 Prepare the binary, input file, and working directory before creating the TOML config:
 
-- The standalone `rheon` binary from the matching GitHub release.
+- The standalone `rheon` binary, [built from the source](../RUNNER.md#building-it-from-source) of the same version as the Python package, if you use both.
 - [Example data](../EXAMPLE-DATA.md) built in the directory where you run the commands. These examples read `ticks.parquet`, 400 rows ordered by clock `t`.
 - An input file in Parquet, Arrow IPC (`ipc` or `ipc_stream`), CSV, or NDJSON containing every column your specs read, including targets. You can also pipe an Arrow IPC stream on standard input with `--input - --input-format ipc_stream`, and write to standard output with `--output - --output-format ipc_stream`.
 

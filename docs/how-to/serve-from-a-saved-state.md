@@ -12,7 +12,7 @@ Prepare your saved state file and the rows to predict:
 - rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The Python examples use `df` (400 initial rows), `today` (the next 400 rows on clock `t`), and `later` (a lazy [query](../GLOSSARY.md#the-model-bank-and-what-it-reads) over `today.parquet`).
 - A [saved state](../GLOSSARY.md#saving-and-serving) created by `bank.save`, a query's `save_state=`, or the command line's `--save-state`.
 - Input rows containing every feature, clock, group, and session column named by the state's [specs](../GLOSSARY.md#the-model-bank-and-what-it-reads) (target columns may be omitted). Serve only rows the state has not already learned, or predictions will reflect their own targets ([What predicting before learning cannot guarantee](../explanation/out-of-sample.md#what-predicting-before-learning-cannot-guarantee)).
-- For command-line serving: the `rheon` binary from the matching GitHub release, `job.toml` from [Run a bank over a file](run-a-bank-from-the-command-line.md#run-a-bank-over-a-file), and `run.state` from [Save the state for the next run](run-a-bank-from-the-command-line.md#save-the-state-for-the-next-run).
+- For command-line serving: the `rheon` binary, [built from the source](../RUNNER.md#building-it-from-source), `job.toml` from [Run a bank over a file](run-a-bank-from-the-command-line.md#run-a-bank-over-a-file), and `run.state` from [Save the state for the next run](run-a-bank-from-the-command-line.md#save-the-state-for-the-next-run).
 
 ## Serve in Python
 

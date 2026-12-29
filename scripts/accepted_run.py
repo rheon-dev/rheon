@@ -4,27 +4,33 @@ has passed.
 
     python scripts/accepted_run.py lookup --sha SHA --repo OWNER/NAME   # release.yml, `accepted`
     python scripts/accepted_run.py ready                               # release.yml, `ready`
-    python scripts/accepted_run.py record LEG --out FILE               # suites.yml, each leg
+    python scripts/accepted_run.py record NAME --out FILE   # suites.yml and oracles.yml, each build
 
-**lookup** asks GitHub's API for the runs of ``ci.yml`` and of ``suites.yml``
-on the release's commit and, for each workflow, names the newest run that may
-stand for the release's own, or none. A run is accepted only when all of these
-hold, and each that fails is printed:
+**lookup** asks GitHub's API for the runs of ``ci.yml``, ``suites.yml``,
+``budgets.yml`` and ``oracles.yml`` on the release's commit and, for each
+workflow, names the newest run that may stand for the release's own, or none.
+A run is accepted only when all of these hold, and each that fails is printed:
 
 - it is of the same 40-character commit, so of the same workflow files,
   actions and lock files; on ``main`` of this repository, not a fork;
-- it was started by a dispatch or the weekly schedule. A push's CI has no
-  macOS legs, and a pull request's run is not of this repository's own code;
+- it was started by a push, a dispatch or the weekly schedule; a pull
+  request's run is not of this repository's own code. A run of ``budgets.yml``
+  counts from a push alone: one dispatched by hand may have been told to
+  measure and fail nothing, and the API does not show what a run was given;
 - it is complete, and ``success``;
-- its jobs are exactly the ones the release would run (``CI_JOBS``,
-  ``SUITE_JOBS``, which a test holds to the workflows): each there once, and
-  ``success``. Only ``docs``, which runs on a push alone, is skipped;
+- its jobs are exactly the ones the release would run (``CI_JOBS`` and the
+  others, which a test holds to the workflows): each there once, and
+  ``success``. That refuses an ordinary push's CI, which has no macOS legs, and
+  its Suites, which test nothing: only the push of a version with no tag yet
+  runs both in full (``release_version.py --push``). CI's ``docs`` runs on a
+  push and there alone, so it is ``success`` there and skipped elsewhere;
 - the artifacts the release reads from it have not expired;
 - it began after the newest release was published, since the suite compares
   this build with every release on PyPI; and at most ``MAX_AGE`` ago, since
   the runners' images and what they install move under a commit that does not;
 - it compiled with the Rust that is ``stable`` now, which the wheels are built
-  with;
+  with. ``budgets.yml`` compiles with the one ``budgets.toml`` names, which is
+  in the commit;
 - for ``suites.yml``, resolving each leg again now gives the same lock file,
   byte for byte. The legs exist to test the newest Polars and NumPy, so a
   version published since the run makes the run stale.
@@ -35,17 +41,19 @@ a reason to run it again.
 
 Anything missing, unreadable or in doubt accepts nothing, and the release runs
 the tests itself. The command exits 0 either way, says which run was accepted
-or why none was in the job summary, and writes ``ci_run`` and ``suites_run``,
-a run's number or nothing, to ``$GITHUB_OUTPUT``.
+or why none was in the job summary, and writes ``ci_run``, ``suites_run``,
+``budgets_run`` and ``oracles_run``, a run's number or nothing, to
+``$GITHUB_OUTPUT``.
 
 **ready** reads the results of every job before the upload, as GitHub gives
-them in ``needs``, and exits 1 unless each is ``success``. ``ci`` and
-``suites`` may be ``skipped`` instead, and only where the lookup passed and
-named the run that stands for them.
+them in ``needs``, and exits 1 unless each is ``success``. The four calls
+(``SKIPPABLE``) may be ``skipped`` instead, and only where the lookup passed
+and named the run that stands for them.
 
-``budgets.yml`` and ``oracles.yml`` are never accepted: a release calls both
-with the version it is about to publish, which adds the sign-off on the drift
-since the last release, and the API does not show what inputs a run had.
+What moved since the last release needs a sign-off for the version about to be
+published, which no run before the release was told. So the release's own
+``sign-off`` job holds the measurements of the run accepted, or of its own, to
+it.
 
 Standard library, ``gh`` and ``uv``.
 """
@@ -75,19 +83,22 @@ REPO = Path(__file__).resolve().parents[1]
 #: datasets are not in the commit. The weekly run is what catches their
 #: drift, so a week is how far CI already lets them move unseen.
 MAX_AGE = timedelta(days=7)
-#: The events whose run has the whole matrix and this repository's own code.
-EVENTS = frozenset({"workflow_dispatch", "schedule"})
-#: The events whose failed run is a reason to test again. A pull request's
-#: is not one: a fork could then hold a release back.
-WITNESSES = EVENTS | {"push"}
+#: The events whose run is of this repository's own code: one that failed is
+#: a reason to test again. A pull request's is not: a fork could then hold a
+#: release back.
+EVENTS = frozenset({"push", "workflow_dispatch", "schedule"})
 
 FLOOR = "3.12"
 MACOS, WINDOWS = ("macos-latest",), ("windows-latest", "windows-2022")
 OSES = ("ubuntu-latest", *MACOS, *WINDOWS)
 
 
+#: The job that says whether a push is a release's (release_version.py --push).
+GATE = "whether this push is a release's"
+
+
 def _ci_jobs() -> frozenset[str]:
-    names = {"lint", "Python coverage (Linux, Python 3.12, its shards combined)"}
+    names = {GATE, "lint", "Python coverage (Linux, Python 3.12, its shards combined)"}
     names |= {f"extension ({o})" for o in (*MACOS, *WINDOWS)}
     names |= {f"test ({o}, Python {FLOOR}, Rust)" for o in OSES}
     shards = {"ubuntu-latest": 2, "macos-latest": 4, "windows-latest": 3, "windows-2022": 3}
@@ -103,7 +114,7 @@ def _ci_jobs() -> frozenset[str]:
     return frozenset(names)
 
 
-#: Every job a dispatched run of ci.yml has, by the name the API gives it.
+#: Every job a full run of ci.yml has but `docs`, by the name the API gives it.
 CI_JOBS = _ci_jobs()
 
 #: Each leg of suites.yml: its job's name there, whether the Polars range is
@@ -131,7 +142,15 @@ LEGS: dict[str, tuple[str, bool, tuple[str, ...]]] = {
         ("--prerelease=allow", "--upgrade-package", "numpy"),
     ),
 }
-SUITE_JOBS = frozenset(name for name, _, _ in LEGS.values())
+SUITE_JOBS = frozenset(name for name, _, _ in LEGS.values()) | {GATE}
+#: oracles.yml's shards, and each of its jobs that compiles, as it records
+#: itself.
+SHARDS = 12
+BUILDS = tuple(f"oracles-{b}" for b in (*range(1, SHARDS + 1), "r"))
+ORACLE_JOBS = frozenset(
+    {"the oracle grids' datasets", "the R oracles", "the oracle ledger"}
+    | {f"oracle grids, shard {i} of {SHARDS}" for i in range(1, SHARDS + 1)}
+)
 
 
 class Workflow(NamedTuple):
@@ -141,12 +160,14 @@ class Workflow(NamedTuple):
     path: str
     output: str
     jobs: frozenset[str]
-    #: The jobs that must be skipped, and no other may be.
-    skipped: frozenset[str]
+    #: The jobs of a push alone: `success` there, and skipped in any other run.
+    on_push: frozenset[str]
     #: An unexpired artifact must match each of these.
     artifacts: tuple[str, ...]
     #: The artifacts that name the compiler (and a leg's lock file).
     accounts: tuple[str, ...]
+    #: The events whose run may be taken.
+    events: frozenset[str] = EVENTS
 
 
 WORKFLOWS = (
@@ -155,7 +176,7 @@ WORKFLOWS = (
         path=".github/workflows/ci.yml",
         output="ci_run",
         jobs=CI_JOBS,
-        skipped=frozenset({"docs"}),
+        on_push=frozenset({"docs"}),
         # What the `baseline` job merges: each OS's floor-Python memory.
         artifacts=tuple(rf"budgets-memory-{o}-part-\d+-python-{re.escape(FLOOR)}" for o in OSES),
         accounts=tuple(f"built-by-{o}" for o in (*MACOS, *WINDOWS)),
@@ -165,9 +186,31 @@ WORKFLOWS = (
         path=".github/workflows/suites.yml",
         output="suites_run",
         jobs=SUITE_JOBS,
-        skipped=frozenset(),
+        on_push=frozenset(),
         artifacts=(),
         accounts=tuple(f"suite-{leg}" for leg in LEGS),
+    ),
+    Workflow(
+        label="the instruction counts",
+        path=".github/workflows/budgets.yml",
+        output="budgets_run",
+        jobs=frozenset({"instruction counts against budgets.toml"}),
+        on_push=frozenset(),
+        # What `sign-off` and `baseline` read.
+        artifacts=("budgets-instructions-[0-9a-f]{40}",),
+        accounts=(),
+        # A dispatched run may be a measuring one, which fails nothing.
+        events=frozenset({"push"}),
+    ),
+    Workflow(
+        label="the oracle grids",
+        path=".github/workflows/oracles.yml",
+        output="oracles_run",
+        jobs=ORACLE_JOBS,
+        on_push=frozenset(),
+        # What `sign-off` reads.
+        artifacts=("oracle-ledger-measured",),
+        accounts=tuple(f"built-by-{b}" for b in BUILDS),
     ),
 )
 
@@ -229,8 +272,8 @@ def run_problems(run: Json, flow: Workflow, now: Now) -> list[str]:
     # `path` may carry the ref after an `@`.
     if run["path"].split("@")[0] != flow.path:
         bad.append(f"it is a run of {run['path']}")
-    if run["event"] not in EVENTS:
-        bad.append(f"a {run['event']} started it, not a dispatch or the schedule")
+    if run["event"] not in flow.events:
+        bad.append(f"a {run['event']} started it, not a {' or a '.join(sorted(flow.events))}")
     if run["head_branch"] != "main":
         bad.append(f"it ran on {run['head_branch']}, not main")
     head = (run.get("head_repository") or {}).get("full_name")
@@ -246,8 +289,9 @@ def run_problems(run: Json, flow: Workflow, now: Now) -> list[str]:
     return bad
 
 
-def job_problems(jobs: Iterable[Json], flow: Workflow) -> list[str]:
-    """Every job the release would run, once each and successful; no other."""
+def job_problems(jobs: Iterable[Json], flow: Workflow, event: str) -> list[str]:
+    """Every job the release would run, once each and successful; and no
+    other, but a push's own."""
     bad = []
     seen: dict[str, str] = {}
     for job in jobs:
@@ -255,13 +299,14 @@ def job_problems(jobs: Iterable[Json], flow: Workflow) -> list[str]:
         if name in seen:
             bad.append(f"two jobs are named {name!r}")
         seen[name] = job["conclusion"] if job["status"] == "completed" else job["status"]
-    for name in sorted(flow.jobs - seen.keys()):
+    pushed = flow.on_push if event == "push" else frozenset()
+    for name in sorted((flow.jobs | pushed) - seen.keys()):
         bad.append(f"it has no job {name!r}")
     for name, result in sorted(seen.items()):
-        if name in flow.skipped:
+        if name in flow.on_push - pushed:
             if result != "skipped":
-                bad.append(f"{name!r} is {result}, where the release skips it")
-        elif name not in flow.jobs:
+                bad.append(f"{name!r} is {result}, where only a push runs it")
+        elif name not in flow.jobs | pushed:
             bad.append(f"it has a job the release does not, {name!r}")
         elif result != "success":
             bad.append(f"{name!r} is {result}")
@@ -313,7 +358,7 @@ def problems(get: Get, run: Json, flow: Workflow, now: Now) -> list[str]:
     at = f"repos/{now.repo}/actions/runs/{run['id']}"
     # `latest`: a job that was run again counts by its last result, as it
     # does in the release's own run.
-    if bad := job_problems(listed(get, f"{at}/jobs?filter=latest", "jobs"), flow):
+    if bad := job_problems(listed(get, f"{at}/jobs?filter=latest", "jobs"), flow, run["event"]):
         return bad
     artifacts = listed(get, f"{at}/artifacts", "artifacts")
     if bad := artifact_problems(artifacts, flow):
@@ -333,7 +378,7 @@ def lookup(get: Get, flow: Workflow, now: Now) -> tuple[Json | None, list[str]]:
     failed = [
         r
         for r in runs
-        if r["event"] in WITNESSES
+        if r["event"] in EVENTS
         and r["status"] == "completed"
         and r["conclusion"] not in {"success", "cancelled", "skipped"}
     ]
@@ -405,7 +450,12 @@ def resolve(leg: str, root: Path = REPO, uv: Callable[..., None] = _uv) -> str:
 
 #: Each job a release may skip, and the lookup's output that must name the
 #: run standing for it.
-SKIPPABLE = {"ci": "ci_run", "suites": "suites_run"}
+SKIPPABLE = {
+    "ci": "ci_run",
+    "suites": "suites_run",
+    "budgets": "budgets_run",
+    "oracles": "oracles_run",
+}
 
 
 def not_ready(needs: dict[str, Json]) -> list[str]:
@@ -417,8 +467,8 @@ def not_ready(needs: dict[str, Json]) -> list[str]:
         if result == "success":
             continue
         if job == "accepted":
-            # A lookup that failed accepted nothing: `ci` and `suites` ran,
-            # or are named here as skipped.
+            # A lookup that failed accepted nothing: the calls ran, or are
+            # named here as skipped.
             continue
         named = (lookup_.get("outputs") or {}).get(SKIPPABLE.get(job, ""), "")
         if (
@@ -429,7 +479,7 @@ def not_ready(needs: dict[str, Json]) -> list[str]:
         ):
             continue
         bad.append(f"{job} is {result}")
-    for job in ("version", "build", *SKIPPABLE):
+    for job in ("version", "build", "sign-off", *SKIPPABLE):
         if job not in needs:
             bad.append(f"{job} is not among the jobs read")
     return bad
@@ -472,7 +522,7 @@ def _lookup(sha: str, repo: str, get: Get = _get) -> int:
                 summary.append(
                     f"- **{flow.label}: [run {accepted}]({run['html_url']}) is accepted.** "
                     f"{run['event']} on `{sha}`, begun {run['created_at']}, attempt "
-                    f"{run['run_attempt']}, its {len(flow.jobs)} jobs all successful."
+                    f"{run['run_attempt']}, its jobs all successful."
                 )
         except (
             Exception,
@@ -522,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
     look.add_argument("--repo", required=True)
     do.add_parser("ready")
     rec = do.add_parser("record")
-    rec.add_argument("leg", choices=sorted(LEGS))
+    rec.add_argument("leg", choices=sorted((*LEGS, *BUILDS)))
     rec.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
     if args.do == "lookup":

@@ -143,7 +143,7 @@ def test_the_workflow_gates_every_push_and_pull_request_and_a_release_calls_it()
     release = yaml.safe_load((REPO / ".github/workflows/release.yml").read_text(encoding="utf-8"))
     call = release["jobs"]["budgets"]
     assert call["uses"] == "./.github/workflows/budgets.yml"
-    assert call["with"]["release-check"] == "${{ needs.version.outputs.version }}"
+    assert "sign-off" in release["jobs"]["ready"]["needs"]
     assert "budgets" in release["jobs"]["ready"]["needs"]
     assert "ready" in release["jobs"]["publish"]["needs"]
 

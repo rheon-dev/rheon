@@ -216,6 +216,14 @@ def maturin_requirement(repo: Path) -> str:
     return req
 
 
+def numpy_requirement(repo: Path) -> str:
+    """The NumPy ``uv.lock`` holds, pinned. The digests' cases are drawn with it,
+    so a newer one between two runs would move them with no change of ours."""
+    doc = tomllib.loads((repo / "uv.lock").read_text(encoding="utf-8"))
+    (version,) = (p["version"] for p in doc["package"] if p["name"] == "numpy")
+    return f"numpy=={version}"
+
+
 def build_command(repo: Path, out: Path, interpreter: str) -> list[str]:
     return [
         "uvx", "--from", maturin_requirement(repo), "maturin", "build",
@@ -294,10 +302,11 @@ def _venv_python(venv: Path) -> Path:
 
 
 def make_env(venv: Path, wheel: Path) -> Path:
-    """A fresh environment holding ``wheel``, its dependencies and NumPy."""
+    """A fresh environment holding ``wheel``, its dependencies and the lock's NumPy."""
     _run(["uv", "venv", "--quiet", "--python", "3.12", str(venv)])
     python = _venv_python(venv)
-    _run(["uv", "pip", "install", "--quiet", "--python", str(python), str(wheel), "numpy"])
+    numpy = numpy_requirement(REPO)
+    _run(["uv", "pip", "install", "--quiet", "--python", str(python), str(wheel), numpy])
     return python
 
 

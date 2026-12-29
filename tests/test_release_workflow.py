@@ -17,7 +17,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -59,7 +58,7 @@ def test_a_release_is_dispatched_never_tagged_by_hand():
 
 
 def test_the_version_is_checked_before_anything_is_built():
-    for job in ("sdist", "build", "cli"):
+    for job in ("sdist", "build"):
         assert "version" in _needs(job), job
     steps = " ".join(str(s.get("run", "")) for s in JOBS["version"]["steps"])
     assert "scripts/release_version.py" in steps
@@ -98,7 +97,7 @@ def test_the_pages_grant_to_ci_is_inert():
     # The test jobs read the oracle runs' dataset artifact on a cache miss
     # (.github/actions/last-datasets); every other job reads the code alone.
     for job, spec in CI["jobs"].items():
-        if job in ("test", "test-macos", "test-windows"):
+        if job in ("test", "test-macos-rust", "test-macos", "test-windows"):
             assert spec["permissions"] == {"contents": "read", "actions": "read"}, job
         elif job != "docs":
             assert spec["permissions"] == {"contents": "read"}, job
@@ -170,15 +169,24 @@ def test_nothing_after_the_tests_runs_on_a_job_that_did_not_succeed(job):
             assert not runs(**{f"needs.{need}.result": result}), (need, result)
 
 
-@pytest.mark.parametrize(("job", "output"), [("ci", "ci_run"), ("suites", "suites_run")])
+CALLS = {j: f"{j}_run" for j in ("ci", "suites", "budgets", "oracles")}
+
+
+@pytest.mark.parametrize(("job", "output"), sorted(CALLS.items()))
 def test_the_tests_are_skipped_only_for_a_run_that_was_named(job, output):
     """``accepted`` passed and names a run: skipped. It found none, failed,
-    was cancelled or never got a runner: the release runs them itself."""
-    assert _needs(job) == {"accepted"}
+    was cancelled or never got a runner: the release runs them itself. The
+    budgets and the oracles wait for the version as well: a dispatch refused
+    for it starts neither."""
+    waits = job in ("budgets", "oracles")
+    assert _needs(job) == ({"version", "accepted"} if waits else {"accepted"})
+    # Nothing is said to a call that the same run on a push was not told.
+    assert JOBS[job]["uses"] == f"./.github/workflows/{job}.yml" and "with" not in JOBS[job]
 
-    def runs(result, run, cancelled=False):
+    def runs(result, run, cancelled=False, version="success"):
         context = {
             "cancelled": cancelled,
+            "needs.version.result": version,
             "needs.accepted.result": result,
             f"needs.accepted.outputs.{output}": run,
         }
@@ -189,18 +197,19 @@ def test_the_tests_are_skipped_only_for_a_run_that_was_named(job, output):
     for result in ("failure", "cancelled", "skipped"):
         assert runs(result, "") and runs(result, "123"), result
     assert not runs("success", "", cancelled=True)
+    for version in ("failure", "cancelled", "skipped"):
+        assert runs("success", "", version=version) is not waits, version
+        assert not runs("success", "123", version=version)
 
 
 def test_the_lookup_reads_and_asks_nothing_of_the_runs_input():
     """The lookup runs in the release, on its own sha, with read scopes; what
-    it found is the job's two outputs. A dispatch input could name a run by
+    it found is the job's outputs. A dispatch input could name a run by
     hand, so there is none."""
     job = JOBS["accepted"]
     assert "needs" not in job and "if" not in job
     assert job["permissions"] == {"contents": "read", "actions": "read"}
-    assert job["outputs"] == {
-        o: f"${{{{ steps.lookup.outputs.{o} }}}}" for o in ("ci_run", "suites_run")
-    }
+    assert job["outputs"] == {o: f"${{{{ steps.lookup.outputs.{o} }}}}" for o in CALLS.values()}
     (step,) = [s for s in job["steps"] if s.get("id") == "lookup"]
     assert " ".join(step["run"].split()).endswith(
         'scripts/accepted_run.py lookup --sha "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"'
@@ -220,23 +229,102 @@ def test_the_verdict_before_the_upload_always_runs():
 
 
 def test_the_release_is_held_to_the_oracle_ledger_on_its_own_sha():
-    """The grids and their ledger run inside the release, as ci.yml does,
-    with the sign-off on the drift since the last release, and publishing
-    waits on them; the mutation pass is not a release job."""
-    job = JOBS["oracles"]
-    assert job["uses"] == "./.github/workflows/oracles.yml"
-    assert job["with"]["release-check"] == "${{ needs.version.outputs.version }}"
-    assert "oracles" in _needs("ready")
-    # Always the release's own run, never one that passed before it.
-    assert "if" not in job and "if" not in JOBS["budgets"]
+    """The grids and their ledger run inside the release, as ci.yml does, or
+    in the run it accepted, and publishing waits on them; the mutation pass is
+    not a release job."""
+    assert {"budgets", "oracles", "sign-off"} <= _needs("ready")
     oracles = _load("oracles.yml")
-    triggers = oracles.get("on", oracles.get(True))
-    assert "release-check" in triggers["workflow_call"]["inputs"]
     assert "github.workflow" in oracles["concurrency"]["group"]
-    steps = oracles["jobs"]["ledger"]["steps"]
-    (check,) = [s for s in steps if "release-check" in s.get("run", "")]
-    assert check["if"] == "inputs.release-check != ''"
     assert not any("mutants" in str(j.get("uses", "")) for j in JOBS.values())
+
+
+#: Each job that reads what the calls measured, the calls it reads, and the
+#: artifacts of each.
+READERS = {
+    "sign-off": {
+        "budgets": "budgets-instructions-${{ github.sha }}",
+        "oracles": "oracle-ledger-measured",
+    },
+    "baseline": {
+        "budgets": "budgets-instructions-${{ github.sha }}",
+        "ci": "budgets-memory-*",
+    },
+}
+
+
+@pytest.mark.parametrize("job", sorted(READERS))
+def test_a_job_that_reads_a_calls_measurements_reads_the_run_that_made_them(job):
+    """This run's where the call ran here, and the accepted run's where it was
+    skipped for one; of the two downloads exactly one runs. A call that
+    failed, or was skipped with no run named, stops the job."""
+    spec, reads = JOBS[job], READERS[job]
+    assert _needs(job) == {"version", "accepted", *reads}
+    assert spec["permissions"] == {"contents": "read", "actions": "read"}
+    here = {"cancelled": False, "needs.version.result": "success"}
+    here |= {f"needs.{c}.result": "success" for c in reads}
+    here |= {"needs.accepted.result": "success"}
+    here |= {f"needs.accepted.outputs.{CALLS[c]}": "" for c in reads}
+
+    def runs(what=spec, **change):
+        return bool(workflow_model.evaluate(what["if"], {**here, **change}))
+
+    assert runs() and not runs(cancelled=True)
+    for result in ("failure", "cancelled", "skipped"):
+        assert not runs(**{"needs.version.result": result})
+    for call, artifact in reads.items():
+        skipped = {f"needs.{call}.result": "skipped"}
+        named = {f"needs.accepted.outputs.{CALLS[call]}": "501"}
+        assert runs(**skipped, **named) and not runs(**skipped)
+        for result in ("failure", "cancelled", "skipped"):
+            assert not runs(**skipped, **named, **{"needs.accepted.result": result})
+        for result in ("failure", "cancelled"):
+            assert not runs(**named, **{f"needs.{call}.result": result})
+        own, other = (
+            s
+            for s in spec["steps"]
+            if artifact in (s.get("with", {}).get("name"), s.get("with", {}).get("pattern"))
+        )
+        assert runs(own) and not runs(other)
+        assert not runs(own, **skipped) and runs(other, **skipped)
+        # Without a `run-id` the action reads this run's artifacts.
+        assert "run-id" not in own["with"] and "github-token" not in own["with"]
+        assert other["with"] == {
+            **own["with"],
+            "run-id": f"${{{{ needs.accepted.outputs.{CALLS[call]} }}}}",
+            "github-token": "${{ github.token }}",
+        }
+
+
+def test_the_sign_off_holds_the_measurements_to_every_budget_and_the_ledger():
+    """What a call with the version did before: the counts of both runs held
+    to their budgets again with the drift since the last release, a
+    baseline that cannot be read failing it; every case of all the shards held
+    to the ledger again; and the ledger against the last tag's, which needs
+    the history. Nothing passes over a failure."""
+    job = JOBS["sign-off"]
+    assert "continue-on-error" not in job
+    assert not any("continue-on-error" in s for s in job["steps"])
+    assert job["steps"][0]["with"] == {"fetch-depth": 0}
+    assert job["env"] == {"VERSION": "${{ needs.version.outputs.version }}"}
+    shards = len(_load("oracles.yml")["jobs"]["grid"]["strategy"]["matrix"]["shard"])
+    steps = [s for s in job["steps"] if "run" in s]
+    assert not any("if" in s for s in steps)
+    assert [s["run"] for s in steps] == [
+        "python3 scripts/budgets.py check counts/first.json counts/second.json"
+        ' --release-check "$VERSION"',
+        f"python3 scripts/oracles.py check ledger/measured.json --expect-shards {shards}",
+        'python3 scripts/oracles.py release-check "$VERSION"',
+    ]
+    # The files the two workflows leave under those names.
+    kept = {
+        s["with"]["name"]: s["with"]["path"].split()
+        for w in ("budgets.yml", "oracles.yml")
+        for j in _load(w)["jobs"].values()
+        for s in j["steps"]
+        if "upload-artifact" in str(s.get("uses", ""))
+    }
+    assert {"first.json", "second.json"} <= set(kept["budgets-instructions-${{ github.sha }}"])
+    assert kept["oracle-ledger-measured"] == ["measured.json"]
 
 
 def test_numpy_is_tested_at_its_newest_and_its_next_release_candidate():
@@ -502,16 +590,12 @@ def test_the_numpy_floor_installs_on_the_oldest_python():
 def test_every_build_uses_the_lock_as_committed():
     """Without ``--locked`` cargo re-resolves a ``Cargo.lock`` that no longer
     matches the manifests, silently, and the build ships crates nobody
-    committed; only the Linux CLI build passed it (review 2026-10-06, CI12).
-    The wheel, every CLI build and CI's own cargo steps pass it now."""
+    committed (review 2026-10-06, CI12). The wheel and CI's own cargo steps
+    pass it."""
     steps = JOBS["build"]["steps"]
     wheel = next(s for s in steps if s.get("name") == "build the wheel")
     assert "--locked" in wheel["with"]["args"].split()
     assert not any("cargo build" in str(s.get("run", "")) for s in steps)
-    builds = [s for s in JOBS["cli"]["steps"] if "cargo build" in str(s.get("run", ""))]
-    assert len(builds) == 2, [s.get("name") for s in builds]
-    for step in builds:
-        assert "--locked" in step["run"].split(), step.get("name")
     cargo = [
         (job, step)
         for job in ("lint", "test")
@@ -575,6 +659,11 @@ def test_every_wheel_is_installed_and_run_where_it_belongs():
     cannot load."""
     steps = JOBS["build"]["steps"]
     runs = [s for s in steps if "scripts/wheel_smoke.py" in str(s.get("run", ""))]
+    # The ARM legs' second wheel, made from the first, has one step for both
+    # (tests/test_compat_package.py).
+    (second,) = [s for s in runs if s["if"] == "matrix.arm && !matrix.cross"]
+    assert steps.index(second) > steps.index(runs[0])
+    runs.remove(second)
     smoke = [s for s in runs if "--bare" not in s["run"]]
     bare = [s for s in runs if "--bare" in s["run"]]
     # The Apple-silicon wheel is cross-built on an Intel runner, which cannot
@@ -627,20 +716,6 @@ def test_the_apple_silicon_wheels_are_cross_built_on_intel_and_run_on_arm64():
     steps = JOBS["build"]["steps"]
     toolchain = next(s for s in steps if "rust-toolchain" in str(s.get("uses", "")))
     assert toolchain["with"]["targets"] == "${{ matrix.cross && matrix.target || '' }}"
-    # The CLI is built on the same runners, for the target, and its artifact
-    # is read from there.
-    clis = {leg["target"]: leg for leg in JOBS["cli"]["strategy"]["matrix"]["include"]}
-    assert clis["aarch64-apple-darwin"]["os"] == clis["x86_64-apple-darwin"]["os"] == arm["os"]
-    assert clis["aarch64-apple-darwin"]["cross"] is True
-    assert "cross" not in clis["x86_64-apple-darwin"]
-    steps = JOBS["cli"]["steps"]
-    toolchain = next(s for s in steps if "rust-toolchain" in str(s.get("uses", "")))
-    assert toolchain["with"]["targets"] == "${{ matrix.cross && matrix.target || '' }}"
-    cli = next(s for s in steps if s.get("name") == "build the CLI")
-    assert '--target "$CROSS_TARGET"' in cli["run"]
-    assert cli["env"]["CROSS_TARGET"] == "${{ matrix.cross && matrix.target || '' }}"
-    upload = next(s for s in steps if "cli-" in str(s.get("with", {}).get("name", "")))
-    assert "matrix.cross && format('{0}/', matrix.target)" in upload["with"]["path"]
     # The smoke on arm64, per variant, from the artifact the build uploaded.
     job = JOBS["smoke-arm64"]
     assert job["runs-on"] == "macos-latest"
@@ -655,7 +730,7 @@ def test_the_apple_silicon_wheels_are_cross_built_on_intel_and_run_on_arm64():
 
 
 def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memory():
-    """The macOS wheel and CLI jobs run every compile under
+    """The macOS wheel jobs run every compile under
     ``scripts/rustc_peak.sh`` and end with the table and a failure when one came within 2 GiB of the
     runner's memory (``scripts/rustc_peak_report.py``)."""
     steps = JOBS["build"]["steps"]
@@ -668,15 +743,10 @@ def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memor
     other = next(s for s in steps if s.get("name") == "build the wheel")
     assert other["if"] == "runner.os != 'macOS'"
     assert other["with"]["sccache"] == "true"
-    cli = next(s for s in JOBS["cli"]["steps"] if s.get("name") == "build the CLI")
-    assert "rustc_peak.sh" in cli["env"]["RUSTC_WRAPPER"] and "macOS" in cli["env"]["RUSTC_WRAPPER"]
-    assert cli["env"]["RUSTC_PEAK_LOG"] == wheel["env"]["RUSTC_PEAK_LOG"]
-    assert "CARGO_BUILD_JOBS=3" in cli["run"]
-    for all_steps, build in ((steps, wheel), (JOBS["cli"]["steps"], cli)):
-        report = next(s for s in all_steps if "peak memory" in s.get("name", ""))
-        assert report["if"] == "always() && runner.os == 'macOS'"
-        assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
-        assert all_steps.index(report) > all_steps.index(build)
+    report = next(s for s in steps if "peak memory" in s.get("name", ""))
+    assert report["if"] == "always() && runner.os == 'macOS'"
+    assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
+    assert steps.index(report) > steps.index(wheel)
     # The executable bit as git records it: a Windows checkout's stat() never
     # shows one, and the bit the Mac runner gets is the one in the index.
     for name in ("rustc_peak.sh", "rustc_peak_report.py"):
@@ -799,101 +869,16 @@ def test_the_tags_annotation_keeps_the_changelogs_headings(tmp_path):
     assert "### Added" in annotation, annotation
 
 
-def _cli_steps() -> list[dict]:
-    return JOBS["cli"]["steps"]
-
-
-def _step(name_part: str) -> tuple[int, dict]:
-    return next((i, s) for i, s in enumerate(_cli_steps()) if name_part in s.get("name", ""))
-
-
-def test_the_command_line_is_built_beside_the_wheels_and_its_files_are_the_same():
-    """The binary of every target but musl, on the runner its wheel has, in a
-    job that waits for no wheel; the release page still collects
-    ``cli-<target>``, and the upload waits for every one of them."""
-    assert _needs("cli") == {"version"}
-    built = {leg["target"]: leg for leg in JOBS["cli"]["strategy"]["matrix"]["include"]}
-    wheels = {leg["target"]: leg for leg in JOBS["build"]["strategy"]["matrix"]["include"]}
-    assert set(wheels) - set(built) == {"x86_64-unknown-linux-musl"} and set(built) <= set(wheels)
-    for target, leg in built.items():
-        assert leg["os"] == wheels[target]["os"], target
-        assert leg["bin"] == ("rheon.exe" if "windows" in target else "rheon"), target
-    assert JOBS["cli"]["strategy"]["fail-fast"] is False
-    (upload,) = [s for s in _cli_steps() if "upload-artifact" in str(s.get("uses", ""))]
-    assert "if" not in upload
-    assert upload["with"]["name"] == "cli-${{ matrix.target }}"
-    assert upload["with"]["if-no-files-found"] == "error"
+def test_a_release_builds_and_attaches_no_command_line_binary():
+    """The command line is built from the source. No job compiles it, and
+    the release page collects the wheels, the sdists and the baseline."""
+    text = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "rheon-cli" not in text
     collect = next(s for s in JOBS["release"]["steps"] if s.get("name") == "collect the files")
-    assert "for d in artifacts/cli-*; do" in collect["run"]
-    assert "cli" in _needs("ready")
-
-
-def test_the_linux_cli_is_built_in_the_wheels_manylinux2014_image():
-    """docs/PLAN.md task 115 (i): built on the runner, 0.11.1's Linux CLI took
-    the runner's glibc, 2.39. In the image the wheels come from, it is 2.17;
-    the image is chosen by the runner's architecture, so arm64 stays native."""
-    _, linux = _step("build the CLI (Linux")
-    assert linux["if"] == "runner.os == 'Linux'"
-    run = linux["run"]
-    assert '"quay.io/pypa/manylinux2014_$(uname -m)"' in run
-    assert "cargo build --release --locked -p rheon-cli" in run
-    assert "CARGO_TARGET_DIR=/io/target-cli" in run
-    # The runner's own build is for macOS and Windows alone.
-    host = next(s for s in _cli_steps() if s.get("name") == "build the CLI")
-    assert host["if"] == "runner.os != 'Linux'"
-
-
-def test_the_linux_cli_is_held_to_glibc_2_17_before_it_is_uploaded():
-    """The floor is read from the binary and refused above 2.17 in the build
-    job, which the publish job needs: a regression stops the release before
-    anything reaches PyPI."""
-    at_build, _ = _step("build the CLI (Linux")
-    at_check, check = _step("needs glibc 2.17")
-    at_upload = next(
-        i for i, s in enumerate(_cli_steps()) if "cli-" in str(s.get("with", {}).get("name", ""))
-    )
-    assert at_build < at_check < at_upload
-    assert check["run"].split() == [
-        "python3",
-        "scripts/glibc_floor.py",
-        "target-cli/release/${{",
-        "matrix.bin",
-        "}}",
-        "--max",
-        "2.17",
+    assert "-name '*.whl' -o -name '*.tar.gz'" in collect["run"]
+    assert re.findall(r"^cp (\S+)", collect["run"], re.M) == [
+        "artifacts/budgets-baseline/budgets-baseline.json"
     ]
-    assert check["if"] == "runner.os == 'Linux'" and "continue-on-error" not in check
-    upload = _cli_steps()[at_upload]
-    assert (
-        "target-cli" in upload["with"]["path"] and "runner.os == 'Linux'" in upload["with"]["path"]
-    )
-    assert "cli" in _needs("ready")
-
-
-_glibc = importlib.util.spec_from_file_location("glibc_floor", REPO / "scripts" / "glibc_floor.py")
-assert _glibc and _glibc.loader
-glibc_floor = importlib.util.module_from_spec(_glibc)
-_glibc.loader.exec_module(glibc_floor)
-
-
-def test_glibc_versions_are_ordered_as_numbers():
-    """2.9 is older than 2.17, and 2.2.5 older than both: a sort of the
-    strings says otherwise. The text is `objdump -p`'s, as 0.11.1's x86_64
-    CLI printed it, trimmed."""
-    text = """Version References:
-  required from libgcc_s.so.1:
-    0x0b792650 0x00 05 GCC_3.0
-  required from libc.so.6:
-    0x06969195 0x00 04 GLIBC_2.17
-    0x06969199 0x00 03 GLIBC_2.9
-    0x09691a75 0x00 02 GLIBC_2.2.5
-    0x069691b9 0x02 09 GLIBC_2.39
-    0x069691b9 0x00 07 GLIBC_PRIVATE
-"""
-    got = glibc_floor.versions(text)
-    assert got == [(2, 2, 5), (2, 9), (2, 17), (2, 39)]
-    assert glibc_floor.dotted(got[-1]) == "2.39"
-    assert glibc_floor.versions("GCC_3.0 only") == []
 
 
 def test_only_the_release_jobs_write():
@@ -903,10 +888,10 @@ def test_only_the_release_jobs_write():
             assert perms == {"contents": "write"}, job
         elif job == "publish":
             assert perms == {"id-token": "write"}, job
-        elif job in ("oracles", "accepted", "baseline"):
+        elif job in ("oracles", "accepted", "baseline", "sign-off"):
             # The datasets job reads an earlier run's artifact on a cache
             # miss; the lookup reads runs, their jobs and their artifacts,
-            # and the baseline the accepted run's memory measurements.
+            # and the last two the accepted runs' measurements.
             assert perms == {"contents": "read", "actions": "read"}, job
         elif job != "ci":
             assert perms == {"contents": "read"}, job
@@ -1050,6 +1035,101 @@ def test_publishing_a_version_whose_tag_exists_is_refused(copy):
     assert release_version.problems(copy, tag_exists=exists) == []
 
 
+MAIN = ("push", "refs/heads/main")
+
+
+def test_a_push_of_a_version_with_no_tag_is_a_releases(copy):
+    asked = []
+
+    def tagged(tag):
+        asked.append(tag)
+        return tag != "v99.0.0"
+
+    current = release_version.versions(copy)["pyproject.toml"]
+    said = release_version.release_push(*MAIN, copy, tag_exists=tagged)
+    assert said == (False, f"v{current} exists")
+    for place in PLACES:
+        path = copy / place
+        path.write_text(
+            path.read_text(encoding="utf-8").replace(current, "99.0.0"), encoding="utf-8"
+        )
+    said = release_version.release_push(*MAIN, copy, tag_exists=tagged)
+    assert said == (True, "v99.0.0 has no tag yet")
+    assert asked == [f"v{current}", "v99.0.0"]
+
+
+@pytest.mark.parametrize(
+    ("event", "ref"),
+    [
+        ("workflow_dispatch", "refs/heads/main"),
+        ("schedule", "refs/heads/main"),
+        ("pull_request", "refs/pull/7/merge"),
+        ("push", "refs/heads/vm/x"),
+        ("push", "refs/tags/v99.0.0"),
+        ("", ""),
+    ],
+)
+def test_no_other_run_is_and_none_asks_the_remote(copy, event, ref):
+    def asked(tag):
+        raise AssertionError(tag)
+
+    assert release_version.release_push(event, ref, copy, tag_exists=asked)[0] is False
+
+
+def test_the_remote_is_asked_three_times_and_then_it_is_an_error(copy):
+    def failing(times):
+        calls = []
+
+        def tagged(tag):
+            calls.append(tag)
+            if len(calls) <= times:
+                raise subprocess.CalledProcessError(128, "git ls-remote")
+            return False
+
+        return calls, tagged
+
+    calls, tagged = failing(2)
+    assert release_version.release_push(*MAIN, copy, tag_exists=tagged, pause=0)[0] is True
+    assert len(calls) == 3
+    calls, tagged = failing(3)
+    with pytest.raises(subprocess.CalledProcessError):
+        release_version.release_push(*MAIN, copy, tag_exists=tagged, pause=0)
+    assert len(calls) == 3
+
+
+def test_versions_that_disagree_are_no_releases_push(copy):
+    init = copy / "python/rheon/__init__.py"
+    current = release_version.versions(copy)["pyproject.toml"]
+    init.write_text(init.read_text(encoding="utf-8").replace(current, "99.0.0"), encoding="utf-8")
+    with pytest.raises(ValueError, match="disagrees"):
+        release_version.release_push(*MAIN, copy, tag_exists=lambda tag: False)
+
+
+def test_the_push_is_answered_in_the_jobs_output_and_a_failure_is_no(tmp_path, monkeypatch, capsys):
+    """The command as the four workflows run it: `true` with the summary that
+    says what to run by hand, `false` without one, and `false`, a warning and
+    exit 0 where the question could not be answered."""
+    out, summary = tmp_path / "out", tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setattr(release_version.time, "sleep", lambda s: None)
+
+    def broken(tag):
+        raise subprocess.CalledProcessError(128, "git ls-remote")
+
+    for exists, want in ((lambda t: False, "true"), (lambda t: True, "false"), (broken, "false")):
+        out.write_text("", encoding="utf-8")
+        summary.write_text("", encoding="utf-8")
+        monkeypatch.setattr(release_version, "_remote_tag_exists", exists)
+        assert release_version.main(["--push"]) == 0
+        assert out.read_text(encoding="utf-8") == f"release={want}\n"
+        said = summary.read_text(encoding="utf-8")
+        assert ("mutants.yml --ref main -f continue=true" in said) is (want == "true")
+        assert ("::warning::" in capsys.readouterr().out) is (exists is broken)
+
+
 def test_the_versions_pages_pin_names_the_current_minor(copy):
     """Step 8 of a release moves the example pin, in docs/VERSIONS.md since
     the README became a landing page (task 338), to the new minor, and
@@ -1071,94 +1151,6 @@ def test_the_versions_pages_pin_names_the_current_minor(copy):
     assert "VERSIONS.md" in bad and f"~={major}.{minor}.0" in bad, bad
 
 
-_wheel_size_spec = importlib.util.spec_from_file_location(
-    "wheel_size", REPO / "scripts/wheel_size.py"
-)
-assert _wheel_size_spec and _wheel_size_spec.loader
-wheel_size = importlib.util.module_from_spec(_wheel_size_spec)
-sys.modules["wheel_size"] = wheel_size  # a dataclass looks its module up there
-_wheel_size_spec.loader.exec_module(wheel_size)
-
-
-def test_the_readmes_install_size_is_a_range_with_no_version():
-    """The README's *size* row stated 0.13.0's wheels (8 to 10 MB) three
-    releases into 1.x, whose wheels are three times that (review round 9,
-    K-2), and then named the release it measured, so each release needed a
-    commit after it to refresh it (task 317). It states one range for every
-    platform's wheel and names no version; the release's ``wheel-size`` job
-    holds every wheel it builds to it, before the upload."""
-    text = (REPO / "README.md").read_text(encoding="utf-8")
-    (row,) = [line for line in text.splitlines() if line.startswith("| size |")]
-    assert not re.search(r"\d+\.\d+\.\d+", row), row
-    (lo, hi), (ilo, ihi) = wheel_size.stated(text)
-    assert 0 < lo <= hi < ilo <= ihi, row
-
-
-def _wheel(path: Path, download: int, installed: int) -> Path:
-    """A wheel of about ``download`` bytes that unpacks to ``installed``:
-    one stored member of incompressible bytes, and one deflated run of
-    zeros that makes up the rest of the unpacked size."""
-    import os
-    import zipfile
-
-    with zipfile.ZipFile(path, "w") as z:
-        z.writestr(zipfile.ZipInfo("a.bin"), os.urandom(download))
-        z.writestr("b.bin", b"\0" * (installed - download), compress_type=zipfile.ZIP_DEFLATED)
-    return path
-
-
-def test_a_wheel_outside_the_readmes_range_stops_the_release(tmp_path):
-    """Rounded to the whole MB the row states, each wheel's file and the sum
-    of its members' unpacked sizes must lie inside the row's two ranges; one
-    outside either fails, naming the wheel, and the notes give every
-    wheel's exact sizes."""
-    mb = wheel_size.MB
-    readme = tmp_path / "README.md"
-    readme.write_text(
-        "| size | 2 to 3 MB to download and 5 to 6 MB installed, by platform |\n",
-        encoding="utf-8",
-    )
-    inside = _wheel(tmp_path / "a-1-x.whl", int(2.6 * mb), int(5.4 * mb))
-    big = _wheel(tmp_path / "b-1-x.whl", int(3.6 * mb), int(5.4 * mb))
-    fat = _wheel(tmp_path / "c-1-x.whl", int(2.6 * mb), int(6.6 * mb))
-    notes = tmp_path / "sizes.md"
-    assert wheel_size.main([str(inside), "--readme", str(readme), "--notes", str(notes)]) == 0
-    table = notes.read_text(encoding="utf-8")
-    assert table.startswith("### Wheel sizes") and "`a-1-x.whl`" in table
-    size = wheel_size.measure(inside)
-    assert f"{size.download:,} bytes" in table and f"{size.installed:,} bytes" in table
-    sizes = [wheel_size.measure(w) for w in (inside, big, fat)]
-    ranges = wheel_size.stated(readme.read_text(encoding="utf-8"))
-    bad = wheel_size.outside(sizes, ranges)
-    assert len(bad) == 2, bad
-    assert bad[0].startswith("b-1-x.whl:") and "download is 4 MB, outside" in bad[0]
-    assert bad[1].startswith("c-1-x.whl:") and "installed is 7 MB, outside" in bad[1]
-    assert wheel_size.main([str(big), "--readme", str(readme)]) == 1
-    for broken in (
-        "| size | 24 to 30 MB, for 1.3.0 |\n",
-        "| size | 3 to 2 MB to download and 5 to 6 MB installed, by platform |\n",
-    ):
-        with pytest.raises(ValueError, match="size row"):
-            wheel_size.stated(broken)
-
-
-def test_the_wheels_are_held_to_the_readme_before_the_upload():
-    """The ``wheel-size`` job reads every wheel the build matrix made, runs
-    the check, and keeps the exact sizes for the release's notes; the
-    upload needs it."""
-    job = JOBS["wheel-size"]
-    assert _needs("wheel-size") == {"version", "build"}
-    assert "wheel-size" in _needs("ready")
-    (download,) = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
-    assert download["with"] == {"pattern": "wheel-*", "path": "dist", "merge-multiple": True}
-    runs = [str(s.get("run", "")) for s in job["steps"]]
-    assert "python3 scripts/wheel_size.py --notes sizes.md dist/*.whl" in runs
-    (upload,) = [s for s in job["steps"] if "upload-artifact" in s.get("uses", "")]
-    assert upload["with"]["name"] == "wheel-sizes" and upload["with"]["path"] == "sizes.md"
-    notes = next(s for s in JOBS["release"]["steps"] if s.get("name") == "the notes")
-    assert "artifacts/wheel-sizes/sizes.md" in notes["run"]
-
-
 def test_the_runs_measurements_become_the_release_asset_the_next_release_reads():
     """The ``baseline`` job merges the run's instruction counts and each
     OS's floor-Python memory into ``budgets-baseline.json`` before the
@@ -1168,41 +1160,17 @@ def test_the_runs_measurements_become_the_release_asset_the_next_release_reads()
     (asset,) = re.findall(r'^BASELINE_ASSET = "([^"]+)"$', text, re.M)
     assert asset == "budgets-baseline.json"
     job = JOBS["baseline"]
-    assert _needs("baseline") == {"version", "accepted", "ci", "budgets"}
     assert "baseline" in _needs("ready")
-    counts, own, accepted = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
     # By name: a pattern that matches one artifact unpacks it with no folder
-    # of its own, and the counts are this run's one `budgets-instructions-*`.
+    # of its own, and the counts are their run's one `budgets-instructions-*`.
     name = "budgets-instructions-${{ github.sha }}"
-    assert counts["with"] == {"name": name, "path": f"artifacts/{name}"} and "if" not in counts
-    memory = {"pattern": "budgets-memory-*", "path": "artifacts"}
-    assert own["with"] == memory and own["if"] == "needs.ci.result == 'success'"
-    assert accepted["if"] == "needs.ci.result == 'skipped'"
-    assert accepted["with"] == {
-        **memory,
-        "run-id": "${{ needs.accepted.outputs.ci_run }}",
-        "github-token": "${{ github.token }}",
-    }
-    good = {
-        "cancelled": False,
-        "needs.version.result": "success",
-        "needs.budgets.result": "success",
-        "needs.ci.result": "success",
-        "needs.accepted.result": "success",
-        "needs.accepted.outputs.ci_run": "",
-    }
-
-    def runs(**change):
-        return bool(workflow_model.evaluate(job["if"], {**good, **change}))
-
-    ci, found = "needs.ci.result", "needs.accepted.outputs.ci_run"
-    assert runs() and runs(**{"needs.accepted.result": "failure"})
-    assert runs(**{ci: "skipped", found: "123"})
-    assert not runs(**{ci: "skipped"})
-    assert not runs(**{ci: "skipped", found: "123", "needs.accepted.result": "failure"})
-    assert not runs(**{ci: "failure", found: "123"})
-    assert not runs(**{"needs.budgets.result": "failure"})
-    assert not runs(cancelled=True)
+    downloads = [s["with"] for s in job["steps"] if "download-artifact" in s.get("uses", "")]
+    assert [(d.get("name"), d.get("pattern"), d["path"]) for d in downloads] == [
+        (name, None, f"artifacts/{name}"),
+        (name, None, f"artifacts/{name}"),
+        (None, "budgets-memory-*", "artifacts"),
+        (None, "budgets-memory-*", "artifacts"),
+    ]
     merge = next(s for s in job["steps"] if "budgets.py baseline" in str(s.get("run", "")))
     run = " ".join(merge["run"].split())
     assert '"artifacts/budgets-instructions-$GITHUB_SHA/measured.json"' in run

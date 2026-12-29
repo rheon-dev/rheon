@@ -206,6 +206,17 @@ def test_a_build_output_is_absolute_because_the_build_runs_in_the_checkout(
     assert seen["cwd"] == repo
 
 
+def test_the_digests_are_drawn_with_the_locks_numpy(monkeypatch, tmp_path):
+    """Both environments of a comparison, and those of a run a month later,
+    install one NumPy: the version `uv.lock` holds."""
+    lock = (REPO / "uv.lock").read_text(encoding="utf-8")
+    (locked,) = re.findall(r'^name = "numpy"\nversion = "([^"]+)"$', lock, re.M)
+    ran = []
+    monkeypatch.setattr(vm, "_run", lambda cmd, **kw: ran.append(cmd) or "")
+    vm.make_env(tmp_path / "env", tmp_path / "x.whl")
+    assert ran[1][-2:] == [str(tmp_path / "x.whl"), f"numpy=={locked}"]
+
+
 def test_qemu_is_installed_only_when_a_cpu_is_asked_for():
     prep = next(s for s in JOB["steps"] if s.get("uses", "").endswith("linux-build-prep"))
     packages = prep["with"]["packages"]

@@ -100,17 +100,35 @@ def combinations(matrix: Mapping[str, Any], context: Mapping[str, Any]) -> list[
     return jobs + own
 
 
-def jobs(workflow: Mapping[str, Any], event: str, private: bool | None = False) -> list[Job]:
-    """Every job an event runs on `main`, as if each one that ran passed."""
+def jobs(
+    workflow: Mapping[str, Any],
+    event: str,
+    private: bool | None = False,
+    release: str = "false",
+    ended: Mapping[str, str] | None = None,
+    given: Mapping[str, Any] | None = None,
+) -> list[Job]:
+    """Every job an event runs on `main`, as if each one that ran passed, but
+    for those ``ended`` names, by key, as ``failure`` or ``cancelled``.
+    ``release`` is what the `release-push` job says of the push, which is
+    nothing where it did not pass. ``given`` adds contexts: inputs, outputs."""
+    ended = ended or {}
     base = {
         "cancelled": False,
         "github.event_name": event,
         "github.event.repository.private": private,
         "github.ref": "refs/heads/main",
+        "needs.release-push.outputs.release": "" if "release-push" in ended else release,
+        **(given or {}),
     }
     specs = workflow["jobs"]
     result: dict[str, str] = {}
     out: list[Job] = []
+
+    def ancestors(key: str) -> set[str]:
+        needs = specs[key].get("needs", [])
+        needs = {needs} if isinstance(needs, str) else set(needs)
+        return needs.union(*(ancestors(n) for n in needs))
 
     def settle(key: str) -> str:
         if key in result:
@@ -121,9 +139,11 @@ def jobs(workflow: Mapping[str, Any], event: str, private: bool | None = False) 
         context = {**base, **{f"needs.{n}.result": settle(n) for n in needs}}
         condition = str(spec.get("if", "true"))
         runs = bool(evaluate(condition, context))
+        # With no status function GitHub adds `success()`, which asks it of
+        # every job before this one and not only of those it names.
         if not re.search(r"\b(cancelled|always|failure)\(\)", condition):
-            runs = runs and all(result[n] == "success" for n in needs)
-        result[key] = "success" if runs else "skipped"
+            runs = runs and all(result[n] == "success" for n in ancestors(key))
+        result[key] = ended.get(key, "success") if runs else "skipped"
         if runs:
             matrix = spec.get("strategy", {}).get("matrix")
             for combo in combinations(matrix, base) if matrix else [{}]:
