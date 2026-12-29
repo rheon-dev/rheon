@@ -75,6 +75,7 @@ use crate::since::Since;
 use crate::solve::{FactorWork, OverMoments, QuadWork, SpdFactor, WIDE_SHARES, dot_aug};
 use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
+use certified::{Certificate, Held};
 use readiness::{KeptSpare, Readiness, Spare, System, same_bits, serialize_settled};
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -2327,9 +2328,12 @@ impl EwRidge {
                 let ridge = self.cfg.ridge[r_idx];
                 if has_prior_cfg {
                     self.solve_prior_combo_into(
-                        cov,
-                        cross,
-                        wj_view,
+                        Held {
+                            cov,
+                            cross,
+                            tm: tm_opt,
+                            wj: wj_view,
+                        },
                         read_lam,
                         readers,
                         r,
@@ -2382,6 +2386,12 @@ impl EwRidge {
                 let at = g * nc + ci;
                 self.record_solved_into(
                     solved,
+                    Held {
+                        cov,
+                        cross,
+                        tm: tm_opt,
+                        wj: wj_view,
+                    },
                     readers,
                     zidx,
                     ci,
@@ -2389,6 +2399,7 @@ impl EwRidge {
                     k_total,
                     at,
                     keep_factor,
+                    &mut failures,
                     &mut work,
                     parts,
                     sup0,
@@ -2503,7 +2514,7 @@ impl EwRidge {
         &self,
         cov: &EwCov,
         cross: &Cross,
-        tm_opt: Option<&crate::TargetMoments>,
+        tm_opt: Option<&TargetMoments>,
         wj_view: &[f64],
         readers: &[usize],
         zidx: &mut Vec<usize>,
@@ -2556,7 +2567,9 @@ impl EwRidge {
     /// standard path's and the prior's alike (one copy, so a change to the
     /// readiness bookkeeping is made once): its coefficients into `beta`;
     /// a fit withheld as ill-conditioned clears its readers' shares and names
-    /// its system, so a reader knows the fit is withheld rather than absent;
+    /// its system, so a reader knows the fit is withheld rather than absent,
+    /// and so does each target the raise of a singular system cost too much
+    /// ([`Self::judge_raised`]), for that target alone;
     /// otherwise the readiness shares are left pending on the factor (taken
     /// only where a reader asks), and under `keep_factor` the system, its
     /// factor and its constraint projection kept for the row readers. A
@@ -2566,6 +2579,7 @@ impl EwRidge {
     fn record_solved_into(
         &self,
         solved: Option<Solved>,
+        held: Held<'_>,
         sub_readers: &[usize],
         zidx: &[usize],
         ci: usize,
@@ -2573,6 +2587,7 @@ impl EwRidge {
         k_total: usize,
         at: usize,
         keep_factor: bool,
+        failures: &mut u64,
         work: &mut FactorWork,
         parts: &mut Parts,
         sup0: &mut Vec<f64>,
@@ -2606,7 +2621,10 @@ impl EwRidge {
                 parts.reclaim(solved);
             }
         } else if let Some(mut solved) = solved {
+            let mut withholds = false;
             if solved.raise > 0.0 {
+                withholds = self.judge_raised(&solved, sub_readers, zidx, held, parts);
+                *failures += u64::from(withholds);
                 solved.take_raise(&parts.a);
             }
             for (jj, &j) in sub_readers.iter().enumerate() {
@@ -2711,6 +2729,14 @@ impl EwRidge {
                 }
             }
             parts.reclaim(solved);
+            if withholds {
+                for (&j, _) in sub_readers.iter().zip(&parts.withheld).filter(|(_, w)| **w) {
+                    let slot = j * nc + ci;
+                    beta[slot].fill(f64::NAN);
+                    ready.clear(slot, work);
+                    ready.system_of[slot] = at;
+                }
+            }
         } else if let Some(prev) = &self.beta {
             for &j in sub_readers.iter() {
                 beta[j * nc + ci].clone_from(&prev[j * nc + ci]);
@@ -2727,9 +2753,7 @@ impl EwRidge {
     #[allow(clippy::too_many_arguments)]
     fn solve_prior_combo_into(
         &self,
-        cov: &EwCov,
-        cross: &Cross,
-        wj_view: &[f64],
+        held: Held<'_>,
         read_lam: f64,
         readers: &[usize],
         r: &[Vec<f64>],
@@ -2754,6 +2778,12 @@ impl EwRidge {
         factors: &mut Vec<Option<SpdFactor>>,
         factor_projs: &mut Vec<Option<Arc<ConstraintProj>>>,
     ) {
+        let Held {
+            cov,
+            cross,
+            wj: wj_view,
+            ..
+        } = held;
         let dyn_priors = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());
         let mut no_prior_idx: Vec<usize> = Vec::new();
         let mut with_prior_idx: Vec<usize> = Vec::new();
@@ -2827,6 +2857,7 @@ impl EwRidge {
                 );
                 self.record_solved_into(
                     solved,
+                    held,
                     &sub_readers,
                     zidx,
                     ci,
@@ -2834,6 +2865,7 @@ impl EwRidge {
                     k_total,
                     at,
                     keep_factor,
+                    failures,
                     work,
                     parts,
                     sup0,
@@ -2928,6 +2960,7 @@ impl EwRidge {
                 );
                 self.record_solved_into(
                     solved,
+                    held,
                     &sub_readers,
                     zidx,
                     ci,
@@ -2935,6 +2968,7 @@ impl EwRidge {
                     k_total,
                     at,
                     keep_factor,
+                    failures,
                     work,
                     parts,
                     sup0,
@@ -3094,7 +3128,10 @@ impl EwRidge {
     /// leaves the prediction on every row that obeys it identified, and the
     /// raised solve gives it: the coefficients of the least norm in the
     /// scale of each column's own second moment, which is where a ridge in
-    /// that scale goes as it goes to 0. Where no rung passes, the last
+    /// that scale goes as it goes to 0. What the sums show the raise to have
+    /// cost is left in `raised` for each right-hand side ([`Certificate`]),
+    /// and the target it cost too much is withheld where the solve is
+    /// recorded ([`Self::judge_raised`]). Where no rung passes, the last
     /// refusals stand: with some system past the limit the solution is NaN
     /// and there is no factor, so the caller withholds the fit
     /// (docs/PLAN.md task 278, D4); with none that factorized, `None`, and
@@ -3112,10 +3149,10 @@ impl EwRidge {
         k: usize,
         m: usize,
         over: Option<OverMoments>,
-        raised: &mut Vec<f64>,
+        raised: &mut Raised,
         sol: &mut Vec<f64>,
     ) -> Option<Ran> {
-        let judged = work.factor_judged(a, k, over, raised);
+        let judged = work.factor_judged(a, k, over, &mut raised.system);
         *failures += u64::from(judged.refused);
         match judged.factor {
             Some(f) => {
@@ -3125,6 +3162,10 @@ impl EwRidge {
                     *sol = f.solve(b, k, m);
                 } else {
                     f.solve_into(b, k, m, quad_for(quads, k, m), sol);
+                }
+                if judged.raise > 0.0 {
+                    let out = &mut raised.certificates;
+                    Certificate::of_into(&f, (a, b, sol), (k, m), judged.raise, out);
                 }
                 Some(Ran {
                     factor: Some(f),
@@ -4043,8 +4084,9 @@ impl EwRidge {
 
     /// Whether slot `slot`'s fit is withheld because the system it was
     /// solved from was past the condition at which a solve keeps a digit
-    /// (docs/PLAN.md task 278, D4) at every rung it was raised to, or an
-    /// equality on it could not be met: its coefficients are NaN while it names
+    /// (docs/PLAN.md task 278, D4) at every rung it was raised to, or the
+    /// rung it was solved at cost this target too much
+    /// ([`Self::judge_raised`]), or an equality on it could not be met: its coefficients are NaN while it names
     /// the system it was solved from. Every other slot without a fit -- no
     /// weight, no row, an empty window, a first solve that failed at every
     /// rung -- names none (`Readiness::clear`, or never named one), so the
@@ -4172,7 +4214,7 @@ struct Solved {
     /// The system was past the condition at which its solve keeps a digit
     /// ([`SpdFactor::carries_no_digit`]), and so was every rung it was
     /// raised to: `sol` is NaN and the fit is withheld (docs/PLAN.md task
-    /// 278, D4).
+    /// 278, D4), for every target.
     ill: bool,
     /// When `centred` with a pooled intercept (`prior_weight`), the shrunk
     /// intercept leverage share `W_j / (W_j + tau)` (absent => `1.0`).
@@ -4273,8 +4315,21 @@ struct Parts {
     mean: Vec<f64>,
     quads: Quads,
     /// The system a rung of the ladder raised
-    /// ([`FactorWork::factor_judged`]), empty until one is needed.
-    raised: Vec<f64>,
+    /// ([`FactorWork::factor_judged`]) and what its solutions cost, empty
+    /// until one is needed.
+    raised: Raised,
+    /// Which targets of the last raised solve are withheld
+    /// ([`EwRidge::judge_raised`]).
+    withheld: Vec<bool>,
+}
+
+/// What [`EwRidge::run_solve`] leaves of a system it raised.
+#[derive(Default)]
+struct Raised {
+    /// The space the rung's system was written in.
+    system: Vec<f64>,
+    /// One for each right-hand side.
+    certificates: Vec<Certificate>,
 }
 
 impl Parts {
@@ -4352,7 +4407,7 @@ impl Parts {
             &mut self.mean,
             &mut self.scale,
             &mut self.inv_scale,
-            &mut self.raised,
+            &mut self.raised.system,
         ] {
             if v.capacity() > KEEP_ENTRIES {
                 *v = Vec::new();
@@ -5498,6 +5553,10 @@ impl OnlineModel for EwRidge {
             }
             for c in 0..nc {
                 let slot = j * nc + c;
+                // A target withheld beside others the same system serves.
+                if self.slot_ill(slot) {
+                    continue;
+                }
                 let Some((sys, factor, proj)) = self.kept_system(slot) else {
                     continue;
                 };
@@ -6055,6 +6114,7 @@ impl OnlineModel for EwRidge {
 
 mod bounded;
 mod bread_penalty;
+mod certified;
 mod evidence;
 mod inflation;
 mod readiness;
@@ -6179,6 +6239,9 @@ mod sweep_af_floor_tests;
 
 #[cfg(test)]
 mod judged_ladder_tests;
+
+#[cfg(test)]
+mod certified_tests;
 
 #[cfg(test)]
 mod iteration_limit_tests;

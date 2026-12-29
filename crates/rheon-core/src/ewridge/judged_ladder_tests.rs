@@ -13,7 +13,7 @@ use crate::solve::{FactorWork, Judged, RAISE};
 use crate::{CoefVariance, LinearConstraints, OnlineModel, oracle};
 
 /// A fit with no penalty and no decay that solves every row.
-fn cfg(k: usize) -> EwRidgeCfg {
+pub(super) fn cfg(k: usize) -> EwRidgeCfg {
     let mut c = super::sweep_af_support_tests::cfg(k, 1);
     c.decay = Decay::Halflife(f64::INFINITY);
     c.ridge = vec![0.0];
@@ -21,10 +21,10 @@ fn cfg(k: usize) -> EwRidgeCfg {
     c
 }
 
-type Rows = Vec<(Vec<f64>, f64)>;
+pub(super) type Rows = Vec<(Vec<f64>, f64)>;
 
 /// `n` rows of independent columns, `make` turning the draws into a row.
-fn rows(n: usize, draws: usize, seed: u64, make: impl Fn(&[f64]) -> Vec<f64>) -> Rows {
+pub(super) fn rows(n: usize, draws: usize, seed: u64, make: impl Fn(&[f64]) -> Vec<f64>) -> Rows {
     let mut s = seed;
     (0..n)
         .map(|_| {
@@ -41,7 +41,7 @@ fn rows(n: usize, draws: usize, seed: u64, make: impl Fn(&[f64]) -> Vec<f64>) ->
 }
 
 /// `model` after the rows, and the failures its last solve counted.
-fn fed(model: &mut EwRidge, rows: &Rows) -> u64 {
+pub(super) fn fed(model: &mut EwRidge, rows: &Rows) -> u64 {
     let mut added = 0;
     for (i, (x, y)) in rows.iter().enumerate() {
         let before = model.solve_failures;
@@ -51,7 +51,7 @@ fn fed(model: &mut EwRidge, rows: &Rows) -> u64 {
     added
 }
 
-fn fit(c: EwRidgeCfg, rows: &Rows) -> (EwRidge, u64) {
+pub(super) fn fit(c: EwRidgeCfg, rows: &Rows) -> (EwRidge, u64) {
     let mut m = EwRidge::new(c).unwrap();
     m.set_keep_factor(true);
     let added = fed(&mut m, rows);
@@ -62,7 +62,7 @@ fn fit(c: EwRidgeCfg, rows: &Rows) -> (EwRidge, u64) {
 /// column's spread (its root mean square, through the origin), the
 /// intercept first: the pseudo-inverse of the columns' correlations, their
 /// eigenvalues under `1e-9` taken as 0.
-fn least_norm(rows: &Rows, intercept: bool) -> Vec<f64> {
+pub(super) fn least_norm(rows: &Rows, intercept: bool) -> Vec<f64> {
     let (n, k) = (rows.len() as f64, rows[0].0.len());
     let mean = |of: &dyn Fn(usize) -> f64| {
         if intercept {
@@ -118,14 +118,14 @@ fn at(beta: &[f64], x: &[f64]) -> f64 {
 }
 
 /// The most `m`'s prediction leaves `least_norm`'s on the rows it has seen.
-fn furthest(m: &EwRidge, rows: &Rows) -> f64 {
+pub(super) fn furthest(m: &EwRidge, rows: &Rows) -> f64 {
     let want = least_norm(rows, m.cfg.fit_intercept);
     rows.iter()
         .map(|(x, _)| (m.predict(x, 0.0).pred[0] - at(&want, x)).abs())
         .fold(0.0, f64::max)
 }
 
-fn judge(a: &[f64], k: usize) -> Judged {
+pub(super) fn judge(a: &[f64], k: usize) -> Judged {
     FactorWork::default().factor_judged(a, k, None, &mut Vec::new())
 }
 

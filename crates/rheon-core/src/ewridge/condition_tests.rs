@@ -224,14 +224,14 @@ fn a_missing_fit_is_not_a_withheld_one() {
 /// A withheld system is one `(Gram, combo)` of several, and only its slots
 /// are withheld: two targets, the second absent from every third row, so
 /// each has a Gram of its own (`own_rows`), under a grid of two ridges, the
-/// unpenalized one second. Whichever Gram no rung solves without a penalty,
-/// its penalized combo keeps its fit and its kept system (its leverage is a
+/// unpenalized one second and the first past what the last rung would add.
+/// Whichever Gram no rung solves without a penalty, its penalized combo keeps its fit and its kept system (its leverage is a
 /// number), and so does all of the other Gram.
 #[test]
 fn only_the_withheld_systems_slots_are_withheld() {
     let mut c = cfg(0.0);
     c.n_targets = 2;
-    c.ridge = vec![1e-6, 0.0];
+    c.ridge = vec![1e-2, 0.0];
     let mut fitted = EwRidge::new(c).unwrap();
     fitted.set_keep_factor(true);
     let (nc, x0) = (2, [2.0, 2.0, -1.0]);
