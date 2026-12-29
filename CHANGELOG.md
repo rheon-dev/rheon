@@ -42,8 +42,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **`kalman` with unequal `coef_half_life`s keeps a slow coefficient's variance
-  over a gap.** Who was affected: a `coef_half_life` list with two or more
+- **`kalman` with unequal `coef_half_life`s computes its step over a long gap
+  accurately.** Who was affected: a `coef_half_life` list with two or more
   different finite values, in 2.2.0 and 2.3.0, whose stream has a gap of more than
   about 40 of the shortest half-lives: with a coefficient at an hour beside one at
   a day, any weekend; at 5 minutes, any night. What they saw: after the gap the
@@ -60,17 +60,25 @@ functions or window operators, outside the `Moves:` grammar.
   the largest and smallest came to differ by more than a double's 16 digits, in
   which an eigendecomposition's error is the rounding of the largest. The factors
   are now held as powers of two that are never multiplied out, and every variance
-  and covariance is within 5e-15 of its definition, relative to the two
+  and covariance is within 1e-14 of its definition, relative to the two
   standard deviations, at any gap, on features correlated 0.6. The error grows
   as two coefficients near a perfect correlation: 3e-11 at `1 - 1e-6`.
+  The definition itself is unchanged, and has a limit this does not lift: where
+  two coefficients' estimates are correlated and one forgets faster, the slower
+  one's variance can still come out smaller than it should, after a gap and over
+  ordinary rows, and its `se_coef` with it. At half-lives of 60 and 1,440 rows,
+  simulated errors of the slower coefficient were twice their `se_coef` at a
+  feature correlation of 0.9. One half-life for all such coefficients avoids it.
   **A bank saved after such a gap keeps the variance it saved**, since nothing in
   the file says what the right one was: refit that stream. Under
   `emit_se_coef=True` such a coefficient shows as a `se_coef` many orders of
   magnitude under the others'. A bank saved before the gap loads and goes on
   right. One half-life for every coefficient, alone or beside `inf`, keeps its
   bits, and so does every step on which no variance reaches the prior's; the
-  other steps under unequal half-lives move in their last bits (4e-15 of a
-  prediction on an even clock, 3e-13 across nights where 2.3.0 was right).
+  other steps under unequal half-lives move by rounding where 2.3.0 was right: on
+  well-conditioned streams by 4e-15 of a prediction on an even clock and 3e-13
+  across nights, and on raw features with means up to 3e5 and
+  `standardize=False` by 3e-11 of a prediction.
   Moves: `kalman.*`, `seqtest.*`.
 
 ### Performance
