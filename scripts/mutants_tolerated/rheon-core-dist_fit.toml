@@ -1308,7 +1308,7 @@ why = """a tail mass of exactly 1e-7"""
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "phase_avg_info"
 mutation = "replace > with >="
-line_has = """                    let pm = interval_prob(fa, sa, fb, sb);
+line_has = """                    let pm = interval_prob(a.0, a.1, b.0, b.1);
                     if pm > 1e-12 {"""
 kind = "tie"
 why = """a wide bin of mass exactly 1e-12"""
@@ -1410,10 +1410,7 @@ mutation = "delete -"
 line_has = """(norm_cdf(z), norm_cdf(-z))"""
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1422,10 +1419,7 @@ mutation = "replace - with +"
 line_has = """Some([z / s, z * z - 1.0])"""
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1434,10 +1428,7 @@ mutation = "replace - with /"
 line_has = """Some([z / s, z * z - 1.0])"""
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1446,10 +1437,7 @@ mutation = "replace / with %"
 line_has = """Some([z / s, z * z - 1.0])"""
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1458,10 +1446,7 @@ mutation = "replace / with *"
 line_has = """Some([z / s, z * z - 1.0])"""
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1470,10 +1455,7 @@ mutation = "replace * with +"
 line_has = """Some([z / s, z * z - 1.0])"""
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1482,10 +1464,7 @@ mutation = "replace * with /"
 line_has = """Some([z / s, z * z - 1.0])"""
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1494,14 +1473,11 @@ mutation = "replace - with +"
 line_has = """(norm_cdf(z), norm_cdf(-z))
             },
             |x| {
-                let z = (x - loc) / s;"""
+                let z = (x - at) / s;"""
 columns = [28]
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1510,14 +1486,11 @@ mutation = "replace - with /"
 line_has = """(norm_cdf(z), norm_cdf(-z))
             },
             |x| {
-                let z = (x - loc) / s;"""
+                let z = (x - at) / s;"""
 columns = [28]
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1526,14 +1499,11 @@ mutation = "replace / with %"
 line_has = """(norm_cdf(z), norm_cdf(-z))
             },
             |x| {
-                let z = (x - loc) / s;"""
-columns = [35]
+                let z = (x - at) / s;"""
+columns = [34]
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -1542,14 +1512,20 @@ mutation = "replace / with *"
 line_has = """(norm_cdf(z), norm_cdf(-z))
             },
             |x| {
-                let z = (x - loc) / s;"""
-columns = [35]
+                let z = (x - at) / s;"""
+columns = [34]
 kind = "input-bound"
 why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
-with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
-about 1e16 steps, where its rounding swamps the step and the information is
-wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
-1.71]`)"""
+with under 1e-7 of the mass left and no wide bin is read"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace > with >="
+line_has = "let coarse = loc.abs() * f64::EPSILON > 1e-8 * self.h.min(s);"
+kind = "tie"
+why = """a location whose last place is exactly 1e-8 of the shorter length: the
+two centres' sums differ there by its rounding"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/fit4.rs"
@@ -1623,3 +1599,22 @@ kind = "below-error"
 why = """the longest panel below the bulk changes, at a shape above 1 alone. The information moves
 by at most 2.0e-10 of itself (21,195 walked inputs, shapes 0.02 to 1e4; the worst at shape
 1.07, step 4.4e-4 scales), where the sum's own error there is 2.3e-6"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lattice_cell"
+mutation = "replace > with >="
+line_has = """let ax = y - half - floc;
+    if ax > 0.0 {"""
+kind = "tie"
+why = """at `ax = 0` to the bit the cell is `[0, h]` in both, its upper edge `h` \
+or `y + h/2 - floc`, which part by a rounding of the sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace < with <="
+line_has = "let (cwb, ub, du) = if c * ratio < std::f64::consts::LN_2 {"
+kind = "tie"
+why = """the two part only at a cell of length `ln 2` to the bit, where both forms \
+of the difference are `u_a` to rounding"""

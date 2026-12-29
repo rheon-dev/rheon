@@ -16,7 +16,7 @@ fn a_row_whose_information_overflows_is_refused() {
 #[test]
 fn a_cell_at_a_shape_of_zero_is_refused() {
     assert_eq!(libm::exp(-800.0), 0.0);
-    assert_eq!(eval_interval(1.0, 2.0, &[0.0, -800.0]), None);
+    assert_eq!(eval_interval(1.0, 1.0, &[0.0, -800.0]), None);
 }
 
 /// A cell too narrow for `u_b − u_a` to move in a double still has its mass,
@@ -25,7 +25,7 @@ fn a_cell_at_a_shape_of_zero_is_refused() {
 fn a_cell_below_the_resolution_of_u_has_its_mass() {
     let (ln_s, ln_c): (f64, f64) = (0.0, libm::log(1e-3));
     let (a, b) = (1.0, 1.0 + f64::EPSILON);
-    let (ll, _) = eval_interval(a, b, &[ln_s, ln_c]).expect("a cell of one ulp");
+    let (ll, _) = eval_interval(a, b - a, &[ln_s, ln_c]).expect("a cell of one ulp");
     let want = log_density(a, ln_s, ln_c) + libm::log(b - a);
     assert!((ll - want).abs() < 1e-9, "{ll} {want}");
 }
@@ -58,7 +58,7 @@ fn a_cells_likelihood_and_score_are_its_definition() {
                 if !(b > a && b.is_finite()) {
                     continue;
                 }
-                let (ll, g) = eval_interval(a, b, &theta).expect("a cell with mass");
+                let (ll, g) = eval_interval(a, b - a, &theta).expect("a cell with mass");
                 let want = cell(a, b, &theta);
                 assert!(
                     (ll - want).abs() <= 2e-8 + 1e-12 * want.abs(),
@@ -80,6 +80,111 @@ fn a_cells_likelihood_and_score_are_its_definition() {
     assert!(checked > 50, "{checked}");
 }
 
+/// A lattice row's log likelihood and score are its cell's at 60 digits (each
+/// `y`, `floc`, `h`, `ln λ` and `ln c` the double given; mpmath), far from the
+/// floor beside the step as near it, and on each side of a cell of length `c
+/// ln(b/a) = ln 2`. Read as the difference of its two edges, a cell of 0.01
+/// at `10¹²` was 0.06 off, and one of 100 at a shape of `10⁴` `2·10⁻⁵`.
+#[test]
+fn a_cell_far_from_the_floor_keeps_its_width() {
+    // `(y, floc, h, [ln λ, ln c], [ln P, ∂/∂ln λ, ∂/∂ln c])`.
+    let cases = [
+        (
+            1000000000000.0,
+            0.0,
+            0.01,
+            [27.5, 0.75],
+            [-32.52847639970118, 0.6767134559528062, 0.9113362478371989],
+        ),
+        (
+            1000000000000.0,
+            0.0,
+            0.01,
+            [28.5, -0.5],
+            [
+                -33.853590273436865,
+                -0.24847339061624155,
+                0.7840818703008484,
+            ],
+        ),
+        (
+            1000000000000.0,
+            0.0,
+            1e-05,
+            [27.5, 0.75],
+            [-39.43623167868331, 0.6767134559528062, 0.9113362478371989],
+        ),
+        (
+            1000000000000.0,
+            0.0,
+            100.0,
+            [27.6310211, 9.2],
+            [-14.82585094236742, 1.56037451662935, 0.9999999751454203],
+        ),
+        (
+            1000000.0,
+            0.0,
+            0.01,
+            [13.5, 0.75],
+            [-18.952952542114826, 2.0115896206039694, 0.36532223640809913],
+        ),
+        (
+            50000000.0,
+            3.0,
+            0.25,
+            [17.7, 2.5],
+            [-17.676938193640083, 4.855175423087532, 0.8663200110176293],
+        ),
+        (
+            3.0,
+            1.0,
+            0.25,
+            [0.5, 0.4],
+            [-2.724745030082102, 0.493359800566333, 0.9021326352682474],
+        ),
+        (
+            3.0,
+            1.0,
+            1.5,
+            [0.5, 0.4],
+            [-0.9189140599838939, 0.33774800237361363, 0.8337970517817046],
+        ),
+        (
+            12.0,
+            0.0,
+            1.0,
+            [2.5, 1.1],
+            [-2.38794521934719, -0.13250347490411743, 0.9929130587364458],
+        ),
+        (
+            40.0,
+            0.0,
+            1.0,
+            [3.5, 0.4],
+            [-4.332565586156759, 0.48536940367217807, 0.9082202538784827],
+        ),
+    ];
+    let mut sides = [0; 2];
+    for (y, floc, h, theta, want) in cases {
+        let (ll, g) = WeibullLattice { floc, h }.eval(y, &theta).unwrap();
+        assert_eq!(ll, lattice_scores(y, floc, theta[0], theta[1], h).1);
+        // `c (ln x − ln λ)` holds the logarithms' last places, `c` times, and
+        // the score in `ln λ` is `c` times what they move.
+        let c = libm::exp(theta[1]);
+        let slack = 1e-15 * (8.0 + 8.0 * c * theta[0].abs());
+        for ((got, want), by) in [ll, g[0], g[1]].into_iter().zip(want).zip([1.0, c, 1.0]) {
+            let slack = slack * by.max(1.0);
+            assert!(
+                (got - want).abs() <= slack * (1.0 + want.abs()),
+                "{y} {h} {c}: {got} {want}"
+            );
+        }
+        let length = c * libm::log1p(h / (y - 0.5 * h - floc));
+        sides[usize::from(length > std::f64::consts::LN_2)] += 1;
+    }
+    assert!(sides.iter().all(|&n| n > 0), "{sides:?}");
+}
+
 /// A cell whose far edge's `u ln u` passes the doubles while its mass is all
 /// there still has its closed form's likelihood and score: at `c = λ = 1`,
 /// `[1, 10³⁰⁶]` holds `e⁻¹` and its score is `[u_a, 0]`.
@@ -94,7 +199,7 @@ fn a_cell_past_the_far_edges_products_is_its_closed_form() {
 /// used, and the quadrature has no mass to give: no cell.
 #[test]
 fn a_cell_far_past_the_near_edges_products_is_refused() {
-    assert_eq!(eval_interval(1e306, 1e308, &[0.0, 0.0]), None);
+    assert_eq!(eval_interval(1e306, 9.9e307, &[0.0, 0.0]), None);
 }
 
 /// The observed information is the negated second derivative of the log

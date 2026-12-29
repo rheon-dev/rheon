@@ -239,6 +239,17 @@ def tobit(
     ``n_g`` to clear ``2 q + 1`` stays withheld unless ``max_error_inflation``
     is raised.
 
+    **A target or a feature far from 0.** The one-pass steps sum products of
+    the values as given, so they lose digits as the squared level, in units of
+    ``sigma``, times the rows held. They lose them faster for a target on a
+    tick, whose roundings lean one way. A million uncensored rows at a level
+    of 50,000 with a ``sigma`` of 5 give ``sigma`` within 0.004 of its
+    standard error where the target is continuous, and 0.75 of one low on a
+    tick of 0.25, which no field shows. At 100,000 rows the ticked one is
+    within 0.003. Farther out, a start may be refused as ``not_identified``
+    for good. Subtract a constant near the level from the target and its
+    limits, adding it back to the predictions, and one from such a feature.
+
     **Conformal intervals and marginal coverage.** Conformal interval bounds
     (``lo``, ``hi``), realized ``coverage``, and interval scores (``width``,
     ``winkler``) are clamped or scored against the row's finite censoring

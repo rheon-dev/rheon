@@ -49,7 +49,8 @@
 //! Legendre polynomial. No closed form exists for any of them:
 //!
 //! - the **distribution function**, `∫ w` below `asinh x` (above it, and from
-//!   1, past the median, so a tail never cancels);
+//!   1, past the median, so a tail never cancels), read outright (below) where
+//!   the integrand falls too steeply for ten points a panel;
 //! - the **quantile**, Newton's method on the logarithm of that tail
 //!   integral, in `τ`, each step's integral carried from the last while the
 //!   rounding carried moves the root by less than the solve's tolerance,
@@ -96,6 +97,12 @@ pub(super) type Theta = [f64; 4];
 const LN_PI: f64 = 1.144_729_885_849_400_2;
 /// The exponent at which a tail's integral is cut: `e⁻⁵⁰` of the peak.
 const CUT: f64 = 50.0;
+/// The most the exponent may fall across one panel for its ten points to
+/// follow it: their error on `∫ e⁻ᵘ du` over `[0, 10]` is `5·10⁻¹²` of it, over
+/// `[0, 20]` `2·10⁻⁷`, and over `[0, 51]` `2·10⁻³`. Read outright a tail takes
+/// up to four times as long, so the panels are kept to where a tail is past
+/// `10⁻⁵` (`ζ = 4`) to `10⁻⁸` (`ζ = 0.05`), further out than nearly every row.
+const FOLLOWED: f64 = 20.0;
 
 /// The shape `(a, b, ζ, τ₀)` of `θ`.
 fn shape(theta: &Theta) -> (f64, f64, f64, f64) {
@@ -315,9 +322,19 @@ impl Grid {
     }
 
     /// `P(x ≤ sinh τ)` below `τ₀`, `P(x > sinh τ)` above it: the tail that
-    /// does not cancel, and which one.
+    /// does not cancel, and which one. Read outright ([`Grid::far`]) where the
+    /// exponent falls by more than [`FOLLOWED`] across the panel at `τ`,
+    /// `ζ (cosh(d + h) − cosh d)` at a distance `d` from `τ₀` and a width `h`.
     fn tail(&self, tau: f64) -> (f64, bool) {
-        if tau <= self.tau0 {
+        let lower = tau <= self.tau0;
+        let h = 0.5 * self.panel;
+        let d = (tau - self.tau0).abs();
+        if 2.0 * self.zeta * libm::sinh(d + h) * libm::sinh(h) > FOLLOWED
+            && let Some((ln_p, _, _)) = self.far(tau, lower, false)
+        {
+            return (libm::exp(ln_p), lower);
+        }
+        if lower {
             (self.integral(self.lo(tau), tau, |_| 1.0), true)
         } else {
             (self.integral(tau, self.hi(tau), |_| 1.0), false)

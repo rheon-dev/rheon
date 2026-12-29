@@ -545,8 +545,11 @@ fn the_far_tail_is_the_tail_on_the_panels() {
                 let Some((ln_p, slope, mean)) = g.far(tau, lower, true) else {
                     continue;
                 };
-                let (p, side) = g.tail(tau);
-                assert_eq!(side, lower);
+                let p = if lower {
+                    g.integral(g.lo(tau), tau, |_| 1.0)
+                } else {
+                    g.integral(tau, g.hi(tau), |_| 1.0)
+                };
                 if p <= 1e-14 {
                     continue;
                 }
