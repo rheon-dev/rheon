@@ -124,37 +124,20 @@ fn an_fm_judges_its_target_alone() {
     assert!(e.contains("outlier_threshold does not apply to fm"), "{e}");
 }
 
-/// A target with several predictions is not judged, and the bank says so;
-/// a half-life grid has one prediction for each fit, and is.
+/// Each target of a grid is judged, whatever the grid is of.
 #[test]
-fn a_grid_of_penalties_judges_its_features_alone_and_says_so() {
-    let ridges = |r: serde_json::Value| serde_json::json!({"type": "ewridge", "ridge": r});
-    let grid = on(ridges(serde_json::json!([0.1, 1.0])), none());
-    assert_eq!(said(grid.clone()), "");
-    let r = grid.outlier_rule().unwrap();
-    assert_eq!((r.features, r.target), (true, false));
-    let [notice] = &grid.outlier_notices()[..] else {
-        panic!("one notice")
-    };
-    assert!(notice.contains("each target has 2 predictions"), "{notice}");
-    let one = on(ridges(serde_json::json!([0.1])), none());
-    let halves = on(ewridge(), serde_json::json!({"half_life": [10.0, 50.0]}));
-    let mut off = grid.clone();
-    off.outlier_threshold = None;
-    // `huber`'s grid never had a target part to lose.
-    let sets = serde_json::json!({"type": "huber", "feature_sets": [["p", ["a"]], ["q", ["b"]]]});
-    for s in [one, halves, off, on(sets, none())] {
+fn a_grid_judges_its_targets_too() {
+    let parts = |s: Spec| {
         assert_eq!(said(s.clone()), "");
-        assert!(s.outlier_notices().is_empty());
+        s.outlier_rule().map(|r| (r.features, r.target))
+    };
+    let ridges = || serde_json::json!({"type": "ewridge", "ridge": [0.1, 1.0]});
+    let path = || serde_json::json!({"type": "lasso", "penalties": [0.1, 0.01]});
+    let off = serde_json::json!({"outlier_features": false});
+    for model in [ridges(), path()] {
+        assert_eq!(parts(on(model.clone(), none())), Some((true, true)));
+        assert_eq!(parts(on(model, off.clone())), Some((false, true)));
     }
-    let e = said(on(
-        ridges(serde_json::json!([0.1, 1.0])),
-        serde_json::json!({"outlier_features": false}),
-    ));
-    assert!(
-        e.contains("since each target has several predictions"),
-        "{e}"
-    );
 }
 
 /// The words of a loss or a family pick the part.

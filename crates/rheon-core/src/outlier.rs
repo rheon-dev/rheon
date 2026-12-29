@@ -78,6 +78,9 @@
 //! count for less and less, and a shift of a million scales would take two to
 //! three times as long to be believed (8 memories against 3.4 at `c = 3`).
 //!
+//! A target with several predictions, of a grid of penalties or of feature
+//! sets, is judged by one of them: [`leader`] says which.
+//!
 //! # The features ([`FeatureRanges`])
 //!
 //! `m` and `v` are the decayed mean and variance of a feature's values, each
@@ -170,6 +173,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::WEIGHT_FLOOR;
 use crate::comp::{FORGOTTEN, resolved};
+
+mod slots;
+
+pub use slots::{SlotScore, leader};
 
 /// The threshold `c`, in scales, held as its square.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -1,7 +1,7 @@
 //! `bank_outliers`: a bank under `outlier_threshold`, saved with every form
 //! its ranges take (schema 77). Both parts at two half-lives, the features
-//! alone, the target alone, and ranges that age by the row; groups of which
-//! one has a single row; a feature that is an indicator, one that never
+//! alone, the target alone, ranges that age by the row, and the scores of a
+//! grid's slots; groups of which one has a single row; a feature that is an indicator, one that never
 //! moves, and one that is wild now and then; a wild target; a null target;
 //! and labels that come late and out of order.
 
@@ -12,12 +12,13 @@ const ROWS: usize = 160;
 /// The rows before the save: group `b`'s only one is the last of them.
 const FIRST: usize = 121;
 
-const SPECS: [&str; 5] = [
+const SPECS: [&str; 6] = [
     r#"{"name": "both", "model": {"type": "ewridge"}, "targets": ["y", "z"], "features": ["x", "flag", "same"], "half_life": [20.0, 60.0], "group": "g", "weight": "w", "outlier_threshold": 5.0}"#,
     r#"{"name": "late", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x"], "clock": "t", "label_clock": "known", "half_life": 40.0, "gap_cap": 9.0, "group": "g", "weight": "w", "outlier_threshold": 3.0}"#,
     r#"{"name": "bounded", "model": {"type": "huber"}, "targets": ["y"], "features": ["x"], "half_life": 40.0, "group": "g", "weight": "w", "outlier_threshold": 5.0}"#,
     r#"{"name": "level", "model": {"type": "holt"}, "targets": ["y"], "features": [], "half_life": 40.0, "group": "g", "weight": "w", "outlier_threshold": 4.0}"#,
     r#"{"name": "rows", "model": {"type": "expectile", "expectile": 0.6, "window_rows": 40}, "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 9.0, "half_life": "inf", "group": "g", "weight": "w", "outlier_threshold": 5.0, "outlier_features": false}"#,
+    r#"{"name": "grid", "model": {"type": "ewridge", "ridge": [0.001, 1000.0]}, "targets": ["y", "z"], "features": ["x"], "half_life": 40.0, "group": "g", "weight": "w", "outlier_threshold": 5.0}"#,
 ];
 
 fn specs() -> Vec<Spec> {
@@ -114,7 +115,7 @@ fn the_outlier_fixture_freezes_its_forms() {
     under(&state, "outliers", &mut found);
     let ranges: Vec<&Value> = found.iter().flat_map(|v| v.as_array().unwrap()).collect();
     // Two groups: two instances of one spec, and one of each of the others.
-    assert_eq!(ranges.len(), 2 * 6);
+    assert_eq!(ranges.len(), 2 * 7);
     let list = |r: &Value, key: &str| get(r, key).as_array().unwrap().clone();
     // A feature with the weight it shares, and whether one value holds most.
     let features: Vec<(f64, bool, Value)> = ranges
@@ -145,7 +146,21 @@ fn the_outlier_fixture_freezes_its_forms() {
         })
     };
     let none = |r: &Value| list(get(r, "features"), "columns").is_empty();
-    let has: [(&str, bool); 11] = [
+    let score = |has: &dyn Fn(f64, f64) -> bool| {
+        ranges
+            .iter()
+            .flat_map(|r| list(r, "scores"))
+            .any(|s| has(num(&s, "mean_sq"), num(&s, "weight")))
+    };
+    let has: [(&str, bool); 14] = [
+        ("a slot of a score", score(&|m, w| m > 0.0 && w > 0.0)),
+        ("a slot with no residual yet", score(&|_, w| w == 0.0)),
+        (
+            "one prediction a target",
+            ranges
+                .iter()
+                .any(|r| list(r, "scores").is_empty() && !list(r, "targets").is_empty()),
+        ),
         (
             "a feature of a scale",
             feature(&|_, still, v| v > 0.0 && !still),

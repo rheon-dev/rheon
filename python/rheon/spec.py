@@ -233,11 +233,12 @@ for guided examples.
     under ``session_gap="reset"`` start with none.
 
     Models whose loss already bounds a far target (``huber``, ``quantile``),
-    classifiers, and models of counts judge the features alone, as does a grid
-    of penalties or feature sets, whose rows have one weight for several
-    predictions. Refused with the reason on models where a far value is what
-    they measure or look for (volatility, covariance, quantile sketches,
-    clustering, anomaly scores, change points).
+    classifiers, and models of counts judge the features alone. A grid of
+    penalties or feature sets has one weight a row, which the grid point of the
+    least squared error so far decides, so with the option on a grid point's
+    fit need not equal the same spec fitted alone. Refused with the reason on
+    models where a far value is what they measure or look for (volatility,
+    covariance, quantile sketches, clustering, anomaly scores, change points).
     :meth:`~rheon.polars.ModelBank.summary` counts the rows learned at less than
     their weight, and the weight taken from them.
 ``outlier_features``

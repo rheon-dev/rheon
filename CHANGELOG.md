@@ -40,7 +40,10 @@ functions or window operators, outside the `Moves:` grammar.
   learned at less than its weight, `(limit / distance)^2` of it. One wild
   value then no longer takes over a fit. No value is changed, the prediction
   is made from the row as given, and `weight_sum` follows the weight learned.
-  `outlier_features=False` judges the targets alone. The default, `None`,
+  `outlier_features=False` judges the targets alone. A grid of penalties or
+  feature sets has one weight a row, decided by the grid point of the least
+  squared error so far, so a grid point's fit need not equal the same spec
+  fitted alone. The default, `None`,
   learns every row at its own weight, as before. `summary()` gains
   `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`
   and `outlier_weight_target`, null without the option.

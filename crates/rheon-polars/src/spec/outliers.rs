@@ -160,32 +160,11 @@ impl ModelKind {
 }
 
 impl Spec {
-    /// Whether a target of this spec has more than one prediction: a grid of
-    /// penalties or of feature sets, whose fits share each row's weight.
-    ///
-    /// The one place a grid's target part is held back: which of its
-    /// residuals a row's one weight should follow is not settled.
-    fn outlier_grid(&self) -> bool {
-        crate::stream::combos(self).len() > 1
-    }
-
-    /// The parts this spec's option can apply: its kind's
-    /// ([`ModelKind::outlier_parts`]), without the target part on a grid
-    /// ([`Self::outlier_grid`]).
-    fn outlier_parts(&self) -> OutlierParts {
-        const GRID: &str = "each target has several predictions, one for each penalty or feature \
-                            set, and a row has one weight for them all";
-        match self.model.outlier_parts() {
-            OutlierParts::Both if self.outlier_grid() => OutlierParts::Features(GRID),
-            parts => parts,
-        }
-    }
-
     /// The rule this spec judges its rows by; `None` where the option is
     /// off.
     pub fn outlier_rule(&self) -> Option<OutlierRule> {
         let threshold = Threshold::new(self.outlier_threshold?)?;
-        let (features, target) = match self.outlier_parts() {
+        let (features, target) = match self.model.outlier_parts() {
             OutlierParts::Both => (true, true),
             OutlierParts::Features(_) => (true, false),
             OutlierParts::Target(_) => (false, true),
@@ -244,7 +223,7 @@ impl Spec {
             }
             return;
         };
-        let parts = self.outlier_parts();
+        let parts = self.model.outlier_parts();
         if let OutlierParts::Neither(why) = parts {
             no.refuse(format!(
                 "spec {name:?}: outlier_threshold does not apply to {kind}, since {why}. Leave \
@@ -271,24 +250,6 @@ impl Spec {
             )),
             _ => {}
         }
-    }
-
-    /// What a grid under the option is told as its bank is built: its
-    /// targets are not judged.
-    pub fn outlier_notices(&self) -> Vec<String> {
-        if self.outlier_threshold.is_none()
-            || self.model.outlier_parts() != OutlierParts::Both
-            || !self.outlier_grid()
-        {
-            return Vec::new();
-        }
-        vec![format!(
-            "outlier_threshold judges the features alone here, so a row with a wild target is \
-             learned at its full weight: each target has {} predictions, one for each penalty or \
-             feature set, and a row has one weight for them all. To judge the targets too, give \
-             each penalty or feature set a spec of its own.",
-            crate::stream::combos(self).len()
-        )]
     }
 }
 

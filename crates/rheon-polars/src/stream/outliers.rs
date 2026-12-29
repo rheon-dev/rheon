@@ -10,7 +10,7 @@
 
 use super::*;
 use crate::spec::{OutlierRule, RangeDecay};
-use rheon_core::outlier::{FeatureRanges, TargetScale, reduced_weight};
+use rheon_core::outlier::{FeatureRanges, SlotScore, TargetScale, leader, reduced_weight};
 
 /// What the option needs of a spec: the rule, and per model instance how its
 /// ranges age.
@@ -63,6 +63,9 @@ pub struct Ranges {
     pub features: FeatureRanges,
     /// One a target; empty where the targets are not judged.
     pub targets: Vec<TargetScale>,
+    /// Where a judged target has several predictions, a score for each, in
+    /// the order the model writes them (target, then slot); empty elsewhere.
+    pub scores: Vec<SlotScore>,
     pub by_feature: Reduced,
     pub by_target: Reduced,
 }
@@ -71,6 +74,12 @@ impl Ranges {
     fn restart(&mut self) {
         self.features.restart();
         self.targets.fill(TargetScale::default());
+        self.scores.fill(SlotScore::default());
+    }
+
+    /// The predictions a target has.
+    fn slots(&self) -> usize {
+        (self.scores.len() / self.targets.len().max(1)).max(1)
     }
 }
 
@@ -79,9 +88,11 @@ impl Ranges {
 pub(super) fn fresh(spec: &Spec, cfg: Option<&OutlierCfg>) -> Option<Box<Vec<Ranges>>> {
     let cfg = cfg?;
     let of = |on: bool, n: usize| if on { n } else { 0 };
+    let slots = combos(spec).len();
     let one = Ranges {
         features: FeatureRanges::new(of(cfg.rule.features, spec.k())),
         targets: vec![TargetScale::default(); of(cfg.rule.target, spec.m())],
+        scores: vec![SlotScore::default(); of(cfg.rule.target && slots > 1, spec.m() * slots)],
         ..Ranges::default()
     };
     Some(Box::new(vec![one; cfg.decays.len()]))
@@ -101,9 +112,9 @@ pub(super) fn restored(
         (Some(saved), Some(fresh)) => (saved, fresh),
         (_, fresh) => return Ok(fresh),
     };
-    let shapes = |r: &[Ranges]| -> Vec<(usize, usize)> {
+    let shapes = |r: &[Ranges]| -> Vec<(usize, usize, usize)> {
         r.iter()
-            .map(|r| (r.features.features(), r.targets.len()))
+            .map(|r| (r.features.features(), r.targets.len(), r.scores.len()))
             .collect()
     };
     let what = if shapes(&saved) != shapes(&fresh) {
@@ -111,6 +122,7 @@ pub(super) fn restored(
     } else if !saved.iter().all(|r| {
         r.features.is_valid()
             && r.targets.iter().all(TargetScale::is_valid)
+            && r.scores.iter().all(SlotScore::is_valid)
             && [r.by_feature, r.by_target]
                 .iter()
                 .all(|c| c.weight >= 0.0 && c.weight.is_finite())
@@ -279,8 +291,8 @@ struct Judged<'a> {
     /// The features alone, and the targets.
     xs: &'a [f64],
     ys: &'a [Option<f64>],
-    /// The model's prediction a target, before the row is learned; NaN, or
-    /// missing, where it makes none.
+    /// The model's predictions, before the row is learned, a target's
+    /// together; NaN, or missing, where it makes none.
     preds: &'a [f64],
     /// The weight the row was given.
     w: f64,
@@ -306,10 +318,25 @@ impl Judge<'_> {
         if self.rule.features {
             f.feature = self.ranges.features.learn(c, row.xs, w, lam);
         }
+        let slots = self.ranges.slots();
+        let scores = &mut self.ranges.scores;
+        let target = |t: usize| t * slots..(t + 1) * slots;
         for (t, (r, y)) in self.ranges.targets.iter_mut().zip(row.ys).enumerate() {
-            let y = y.unwrap_or(f64::NAN);
-            let p = row.preds.get(t).copied().unwrap_or(f64::NAN);
-            f.target = f.target.min(r.learn(c, y, p, w, lam));
+            let preds = row.preds.get(target(t)).unwrap_or(&[]);
+            let at = match scores.get(target(t)) {
+                Some(scores) => leader(scores, preds),
+                None => Some(0),
+            };
+            let p = at.and_then(|s| preds.get(s)).copied().unwrap_or(f64::NAN);
+            f.target = f.target.min(r.learn(c, y.unwrap_or(f64::NAN), p, w, lam));
+        }
+        if !scores.is_empty() {
+            let learned = reduced_weight(w, f.feature, f.target);
+            for (i, s) in scores.iter_mut().enumerate() {
+                let y = row.ys.get(i / slots).copied().flatten().unwrap_or(f64::NAN);
+                let p = row.preds.get(i).copied().unwrap_or(f64::NAN);
+                s.learn(y, p, learned, lam);
+            }
         }
         self.ranges.by_feature.add(row.w, f.feature);
         self.ranges.by_target.add(row.w * f.feature, f.target);

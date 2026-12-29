@@ -27,12 +27,25 @@ fn a_new_stream_keeps_ranges_for_each_part_and_instance() {
     let shape = |more: Value| {
         let s = Stream::new(&spec(more)).unwrap();
         let r = s.persisted.outliers.expect("ranges");
-        (r.len(), r[0].features.features(), r[0].targets.len())
+        assert!(r.iter().all(|x| x.scores.len() == r[0].scores.len()));
+        (
+            r.len(),
+            r[0].features.features(),
+            r[0].targets.len(),
+            r[0].scores.len(),
+        )
     };
-    assert_eq!(shape(json!({})), (2, 3, 2));
-    assert_eq!(shape(json!({"outlier_features": false})), (2, 0, 2));
+    assert_eq!(shape(json!({})), (2, 3, 2, 0));
+    assert_eq!(shape(json!({"outlier_features": false})), (2, 0, 2, 0));
     let huber = json!({"model": {"type": "huber"}, "half_life": 20.0});
-    assert_eq!(shape(huber), (1, 3, 0));
+    assert_eq!(shape(huber), (1, 3, 0, 0));
+    // Two targets of three penalties, and a grid of one.
+    let ridges = |r: Value| json!({"model": {"type": "ewridge", "ridge": r}});
+    assert_eq!(shape(ridges(json!([0.1, 1.0, 10.0]))), (2, 3, 2, 6));
+    assert_eq!(shape(ridges(json!([0.1]))), (2, 3, 2, 0));
+    let sets = json!({"model": {"type": "huber", "feature_sets": [["p", ["a"]], ["q", ["b"]]]},
+        "half_life": 20.0});
+    assert_eq!(shape(sets), (1, 3, 0, 0));
     let off = Stream::new(&spec(json!({"outlier_threshold": null}))).unwrap();
     assert!(off.persisted.outliers.is_none());
 }
@@ -69,7 +82,7 @@ fn a_state_is_restored_with_its_ranges() {
 
 #[test]
 fn a_state_whose_ranges_are_not_the_specs_is_damaged() {
-    let on = spec(json!({}));
+    let on = spec(json!({"model": {"type": "ewridge", "ridge": [0.1, 1.0]}}));
     let good = Stream::new(&on).unwrap().save();
     let refused = |change: &dyn Fn(&mut Vec<Ranges>), why: &str| {
         let mut state = good.clone();
@@ -84,6 +97,8 @@ fn a_state_whose_ranges_are_not_the_specs_is_damaged() {
     refused(&|r| r.truncate(1), shape);
     refused(&|r| r[1].features = FeatureRanges::new(2), shape);
     refused(&|r| r[0].targets.truncate(1), shape);
+    refused(&|r| r[1].scores.truncate(2), shape);
+    refused(&|r| r[0].scores.clear(), shape);
     let number = "hold a number no range can have";
     for path in [
         "/features/weight",
@@ -95,6 +110,8 @@ fn a_state_whose_ranges_are_not_the_specs_is_damaged() {
         "/targets/0/weight_sq",
         "/targets/0/scale_sq",
         "/targets/1/majority_net",
+        "/scores/0/mean_sq",
+        "/scores/3/weight",
         "/by_feature/weight",
         "/by_target/weight",
     ] {
