@@ -145,13 +145,12 @@ impl Threshold {
 
 /// The weight a row is learned with: `w` times its least feature factor and
 /// its least target factor (1 for a part it has none of), at least
-/// [`WEIGHT_FLOOR`]. A weight of 0 stays 0, and nothing else becomes 0.
+/// [`WEIGHT_FLOOR`], or `w` itself where that is less, as the weight of a row
+/// learned long after its time may be. No weight is raised, a weight of 0
+/// stays 0, and nothing else becomes 0.
 #[inline]
 pub fn reduced_weight(w: f64, feature: f64, target: f64) -> f64 {
-    if w == 0.0 {
-        return w;
-    }
-    (w * (feature * target)).max(WEIGHT_FLOOR)
+    (w * (feature * target)).max(WEIGHT_FLOOR.min(w))
 }
 
 /// A target's scale: the decayed mean square of its residuals, each cut at

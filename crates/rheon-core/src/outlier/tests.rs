@@ -466,6 +466,12 @@ fn a_reduced_weight_is_never_zero() {
     assert_eq!(reduced_weight(1e100, 0.0, 1.0), WEIGHT_FLOOR);
     assert_eq!(reduced_weight(WEIGHT_FLOOR, 1.0, 1.0), WEIGHT_FLOOR);
     assert_eq!(reduced_weight(0.0, 0.5, 0.5), 0.0);
+    // A late row's weight, decayed under the floor before it is handed over,
+    // is not raised to it.
+    for light in [1e-120, f64::MIN_POSITIVE] {
+        assert_eq!(reduced_weight(light, 1.0, 1.0), light);
+        assert_eq!(reduced_weight(light, 0.5, 1e-9), light);
+    }
 }
 
 /// 3% of rows far, by turns, is under `1/c²` = 4% and stays capped; 8% is
