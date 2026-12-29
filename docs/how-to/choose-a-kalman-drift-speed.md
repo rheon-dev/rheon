@@ -18,7 +18,8 @@ Prepare the following before tuning a linear Kalman filter:
 **Pass a list to `coef_half_life` (intercept leading) to set a separate drift speed per coefficient.** Setting an entry to `inf` freezes that coefficient's drift so the filter treats it as constant and averages every row.
 
 1. **Order one entry per coefficient, intercept leading.** When only `x0`'s slope moves, pass `coef_half_life=[float("inf"), 30.0, float("inf")]` (intercept, `x0`, then `x1`).
-2. **Set `half_life` on the spec for noise and scaling.** In `kalman`, `half_life` decays the observation-noise estimate and feature standardization rather than coefficient drift.
+2. **Check that the features are uncorrelated before splitting their speeds.** If `x0` and `x1` are correlated, `x1`'s `se_coef` reads too small under this list, more so the stronger the correlation and the longer the stream. Compare with one finite half-life for both slopes before relying on it; the `coef_half_life` entry of [`rheon.spec.kalman`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.kalman) gives the sizes.
+3. **Set `half_life` on the spec for noise and scaling.** In `kalman`, `half_life` decays the observation-noise estimate and feature standardization rather than coefficient drift.
 
 ## Choose the speeds from the stream's own errors
 

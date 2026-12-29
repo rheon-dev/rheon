@@ -118,8 +118,10 @@ def kalman(
         where one is ``inf``. Their ``se_coef`` then comes out too small, more so
         the longer the stream: at half-lives of 60 and 1,440 rows, after 600
         rows, the slower coefficient's errors were 2 times its ``se_coef`` at
-        ``rho = 0.9`` and 8 times at ``rho = 0.99``. A long gap adds to it. Give
-        correlated features one half-life. Under ``standardize=True`` the
+        ``rho = 0.9`` and 8 times at ``rho = 0.99``. A long gap adds to it.
+        Predictions suffer far less: their squared error is about 0.2% higher at
+        ``rho = 0.9`` and 0.5% at 0.99. Give correlated features one finite
+        half-life, or read ``se_coef`` as a lower bound. Under ``standardize=True`` the
         intercept is uncorrelated with the slopes and can keep its own.
     ``q``
         Explicit process-noise variance rate per coefficient per clock unit
