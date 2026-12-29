@@ -451,17 +451,21 @@ pub(super) fn phase_avg_info<const N: usize, const P: usize>(
             let (f_edge, s_edge) = cdf_sf(last_edge);
             let tail_mass = if dir < 0 { f_edge } else { s_edge };
             if tail_mass > 1e-7 {
+                let out = dir as f64;
                 let mut r0 = (last_edge - center).abs().max(h);
+                // Two bins share an edge, read once: far out a family's
+                // distribution function can be a quadrature.
+                let mut near = cdf_sf(center + out * r0);
                 for _ in 0..6 {
+                    // No bin from here on holds more than the tail does.
+                    let left = if dir < 0 { near.0 } else { near.1 };
+                    if left <= 1e-12 {
+                        break;
+                    }
                     let r1 = r0 * 3.0;
-                    let (lo_x, hi_x) = if dir < 0 {
-                        (center - r1, center - r0)
-                    } else {
-                        (center + r0, center + r1)
-                    };
-                    let (fa, sa) = cdf_sf(lo_x);
-                    let (fb, sb) = cdf_sf(hi_x);
-                    let pm = interval_prob(fa, sa, fb, sb);
+                    let far = cdf_sf(center + out * r1);
+                    let (a, b) = if dir < 0 { (far, near) } else { (near, far) };
+                    let pm = interval_prob(a.0, a.1, b.0, b.1);
                     if pm > 1e-12 {
                         let xm = center + (dir as f64) * libm::sqrt(r0 * r1);
                         if let Some(g) = cont_score(xm)
@@ -471,6 +475,7 @@ pub(super) fn phase_avg_info<const N: usize, const P: usize>(
                         }
                     }
                     r0 = r1;
+                    near = far;
                 }
             }
         }

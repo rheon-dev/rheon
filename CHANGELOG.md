@@ -62,6 +62,18 @@ functions or window operators, outside the `Moves:` grammar.
   millionth of their standard errors: each row's step stops within that of its
   maximum, and rounding decides where. A saved fit loads as before and goes on
   within the same 1e-7. Moves: `dist_fit.*`.
+- **`dist_fit(family="nig")` reads a far tail in full** (PLAN 1052). Past the
+  range a tail's integral is usually taken over, the distribution function
+  used one panel of ten points for an integrand that falls by `e^50` across
+  it. A tail probability of 1e-17 was read 1.4e-5 low, one of 1e-35 2% low, and
+  one of 1e-302 as 0. A tail whose integrand falls by more than `e^20` across a
+  panel, past about 1e-6, is now integrated in the variable that follows the
+  fall, as the quantiles already were, and agrees with a 28-digit quadrature
+  to 1e-12 down to 1e-300. A `pit` moves only for a row that far out. With a
+  `resolution`, whose information sums cells that far out, the parameters move
+  by up to 1e-7 of themselves (of 1, for a smaller one), about a millionth of
+  their standard errors, a saved fit goes on within the same, and a row takes 3%
+  longer. Moves: `dist_fit.*`.
 
 ## [2.3.0] — 2026-12-29
 

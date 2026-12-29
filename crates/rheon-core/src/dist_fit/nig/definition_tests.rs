@@ -35,32 +35,142 @@ fn an_integral_over_no_range_is_zero() {
     }
 }
 
-/// A tail past the range a tail is usually cut at is still counted: here
-/// `ζ = 1`, the cut 4.6 from `τ₀ = 0` in `asinh`, the point 5.7 out, and the
-/// distribution function within a factor of two of the density's integral.
-/// It reads low there, one panel being too wide for so steep a fall (PLAN
-/// 1052).
+/// Both tails are the density's integral, from the middle to where a tail
+/// underflows, on both sides of where the panels give way to the integral
+/// read outright: `(b, ζ, x, tail)` at a location of 0 and a scale of 1, the
+/// tail below `x` where `x` is under `sinh τ₀ = b/ζ` and above it otherwise,
+/// by mpmath's Bessel function and quadrature at 28 digits. Ten points a
+/// panel read a tail of 1e-17 low by 1.4e-5 of it, one of 1e-35 by 2e-2, and
+/// one of 1e-302 as 0.
 #[test]
-fn a_tail_past_the_usual_cut_is_still_counted() {
-    let theta = [0.0, 0.0, 0.0, 0.0];
-    let out = 5.7;
-    // `∫ f(y) dy` beyond `sinh(±out)`, in `s = asinh y`, by the midpoint
-    // rule; the integrand falls doubly exponentially, so 3 units suffice.
-    let beyond = |sign: f64| -> f64 {
-        let h = 1e-4;
-        (0..30_000)
-            .map(|i| {
-                let s = out + h * (f64::from(i) + 0.5);
-                libm::exp(log_density(sign * libm::sinh(s), &theta)) * libm::cosh(s) * h
-            })
-            .sum()
-    };
-    let x = libm::sinh(out);
-    for (got, want) in [
-        (cdf_sf(-x, &theta).0, beyond(-1.0)),
-        (cdf_sf(x, &theta).1, beyond(1.0)),
+fn both_tails_are_the_densitys_integral_however_far() {
+    let cases = [
+        (0.0, 1.0, -0.5153882032022076, 0.2589859323337841),
+        (0.0, 1.0, -2.8284271247461903, 0.008391584392427367),
+        (0.0, 1.0, -5.408326913195983, 0.0002967570964198806),
+        (0.0, 1.0, -13.462912017836263, 2.789994387779785e-08),
+        (0.0, 1.0, -32.98484500494128, 2.5813646602922777e-17),
+        (0.0, 1.0, -72.99315036357861, 3.3902431298556323e-35),
+        (0.0, 1.0, -685.4992706050094, 1.1792764752281453e-302),
+        (0.7, 1.0, 0.158388523391919, 0.34356184486171665),
+        (0.7, 1.0, 1.4166114766080808, 0.20032354684344178),
+        (0.7, 1.0, -1.3525353003264138, 0.013005714434611394),
+        (0.7, 1.0, 5.552535300326414, 0.006414456838438355),
+        (0.7, 1.0, -2.751704325399616, 0.000462968440435772),
+        (0.7, 1.0, 10.451704325399618, 0.00022991964191558295),
+        (0.7, 1.0, -6.983578429544795, 4.3235728961842384e-08),
+        (0.7, 1.0, 25.883578429544798, 2.1936681238505877e-08),
+        (0.7, 1.0, -17.16313450291718, 3.9755063620853584e-17),
+        (0.7, 1.0, 63.36313450291719, 2.045313324420728e-17),
+        (0.7, 1.0, -37.99949494806354, 5.205545166034286e-35),
+        (0.7, 1.0, 140.19949494806352, 2.695003376317798e-35),
+        (0.7, 1.0, -356.9084971184935, 1.8062274018108238e-302),
+        (0.7, 1.0, 1316.608497118494, 9.398350519886814e-303),
+        (0.0, 0.05, -3.3541019662496843, 0.07550788954527549),
+        (0.0, 0.05, -40.98780306383838, 0.0006593818610504597),
+        (0.0, 0.05, -90.9945053286186, 1.8961184705495097e-05),
+        (0.0, 0.05, -250.99800796022274, 1.5448331421365091e-09),
+        (0.0, 0.05, -640.9992199683239, 1.3466793496257426e-18),
+        (0.0, 0.05, -1440.9996530186952, 1.7282656485181448e-36),
+        (0.0, 0.05, -13690.999963479657, 5.908641255263102e-304),
+        (-3.0, 4.0, -1.088369443292912, 0.2509019076118343),
+        (-3.0, 4.0, -0.4585055567070879, 0.34615369531282897),
+        (-3.0, 4.0, -2.522542485937368, 0.01265221391564292),
+        (-3.0, 4.0, 0.2725424859373686, 0.02221833210475454),
+        (-3.0, 4.0, -3.937499999999999, 0.0005594357103960215),
+        (-3.0, 4.0, 0.75, 0.0010628305300149734),
+        (-3.0, 4.0, -8.096190810494415, 6.72743058029737e-08),
+        (-3.0, 4.0, 1.908690810494413, 1.3432392251784896e-07),
+        (-3.0, 4.0, -17.93033988749895, 7.186977918697195e-17),
+        (-3.0, 4.0, 4.430339887498948, 1.446365975716866e-16),
+        (-3.0, 4.0, -37.96708245126285, 1.008432279935637e-34),
+        (-3.0, 4.0, 9.467082451262844, 2.025939508502305e-34),
+        (-3.0, 4.0, -344.24636888729714, 3.703741237459782e-302),
+        (-3.0, 4.0, 86.05886888729708, 7.412194438416428e-302),
+        (2.0, 300.0, -0.022201717451079104, 0.3083854354418649),
+        (2.0, 300.0, 0.03554060633996799, 0.308250181769245),
+        (2.0, 300.0, -0.1089538029539545, 0.022626282260833602),
+        (2.0, 300.0, 0.12237602517617673, 0.022605733139358302),
+        (2.0, 300.0, -0.16709058320613368, 0.0013343241574546457),
+        (2.0, 300.0, 0.180623916539467, 0.0013326580955898097),
+        (2.0, 300.0, -0.28472870363168884, 2.779341118905563e-07),
+        (2.0, 300.0, 0.29861759252057773, 2.773965166711309e-07),
+        (2.0, 300.0, -0.46666979185168983, 5.763751520142748e-16),
+        (2.0, 300.0, 0.4814253474072454, 5.747067041454514e-16),
+        (2.0, 300.0, -0.7249617379477027, 1.508838596471007e-33),
+        (2.0, 300.0, 0.7414950712810361, 1.5028616329546923e-33),
+        (2.0, 300.0, -3.103785400465706, 2.165912374251592e-300),
+        (2.0, 300.0, 3.1475409560212624, 2.1521915687288834e-300),
+        (0.0, 8000.0, -0.0055901917803081675, 0.30852928761924187),
+        (0.0, 8000.0, -0.022362077273813362, 0.022745071494271633),
+        (0.0, 8000.0, -0.033545736036790126, 0.0013492751046710288),
+        (0.0, 8000.0, -0.0559235317755415, 2.8630356603864877e-07),
+        (0.0, 8000.0, -0.08953211714239757, 6.202075090755542e-16),
+        (0.0, 8000.0, -0.1344656089860898, 1.7644945550187294e-33),
+        (0.0, 8000.0, -0.42242862285390886, 5.381155748646304e-300),
+    ];
+    let mut outright = [0; 2];
+    for (b, zeta, x, want) in cases {
+        let theta = [0.0, 0.0, b, libm::log(zeta)];
+        let lower = x < b / zeta;
+        let (f, s) = cdf_sf(x, &theta);
+        let got = if lower { f } else { s };
+        let g = Grid::of(&theta);
+        let (d, h) = ((libm::asinh(x) - g.tau0).abs(), 0.5 * g.panel);
+        let falls = zeta * (libm::cosh(d + h) - libm::cosh(d));
+        // Read outright, the argument's own rounding moves the logarithm of a
+        // tail by its slope, which grows with the logarithm.
+        let slack = if falls > FOLLOWED {
+            2e-14 - 8e-15 * libm::log(want)
+        } else {
+            2e-7
+        };
+        assert!(
+            (got / want - 1.0).abs() < slack,
+            "{b} {zeta} {x}: {got:e} {want:e}"
+        );
+        outright[usize::from(falls > FOLLOWED)] += 1;
+    }
+    assert!(outright.iter().all(|&n| n > 10), "{outright:?}");
+}
+
+/// The two ways of reading a tail meet where one gives way to the other: just
+/// below and just above a fall of [`FOLLOWED`] over a panel, each is the other
+/// to the panels' `2·10⁻⁷`.
+#[test]
+fn a_tail_does_not_jump_where_the_panels_give_way() {
+    for theta in [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.7, -3.0],
+        [0.0, 0.0, -3.0, 1.4],
+        [0.0, 0.0, 2.0, 5.7],
     ] {
-        assert!(got > 0.5 * want && got < 2.0 * want, "{got:e} {want:e}");
+        let g = Grid::of(&theta);
+        let h = 0.5 * g.panel;
+        // `2 ζ sinh(d + h) sinh h = FOLLOWED`.
+        let d = libm::asinh(0.5 * FOLLOWED / (g.zeta * libm::sinh(h))) - h;
+        assert!(d > 0.0, "{theta:?}");
+        for lower in [true, false] {
+            for d in [d * (1.0 - 1e-9), d * (1.0 + 1e-9)] {
+                let tau = if lower { g.tau0 - d } else { g.tau0 + d };
+                let panels = if lower {
+                    g.integral(g.lo(tau), tau, |_| 1.0)
+                } else {
+                    g.integral(tau, g.hi(tau), |_| 1.0)
+                };
+                let (far, ..) = g.far(tau, lower, false).expect("a far tail");
+                let (got, side) = g.tail(tau);
+                assert_eq!(side, lower);
+                assert!(
+                    (got / panels - 1.0).abs() < 3e-7,
+                    "{theta:?} {got:e} {panels:e}"
+                );
+                assert!(
+                    (got / libm::exp(far) - 1.0).abs() < 3e-7,
+                    "{theta:?} {got:e}"
+                );
+            }
+        }
     }
 }
 
