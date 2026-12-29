@@ -153,10 +153,28 @@ pub(super) fn eval_cont(x: f64, theta: &Theta2) -> Option<(f64, Theta2, Packed2)
     ok.then_some((ll, g, obs))
 }
 
-/// Exact interval log probability and score in `(ln scale, ln c)` on `[ax, bx]`
-/// (`0 ≤ ax < bx`).
-pub(super) fn eval_interval(ax: f64, bx: f64, theta: &Theta2) -> Option<(f64, Theta2)> {
-    if !(bx > ax && bx > 0.0) {
+/// The cell `[y − h/2, y + h/2]` above `floc`, cut at 0, as its lower edge and
+/// its width. The width is the step's own wherever the cell is whole: the
+/// difference of the two edges is a multiple of `y`'s last place, 2% off at a
+/// step of 0.01 around `10¹²`.
+fn lattice_cell(y: f64, floc: f64, h: f64) -> (f64, f64) {
+    let half = 0.5 * h;
+    let ax = y - half - floc;
+    if ax > 0.0 {
+        (ax, h)
+    } else {
+        (0.0, y + half - floc)
+    }
+}
+
+/// Exact interval log probability and score in `(ln scale, ln c)` on `[ax, ax +
+/// width]` (`ax ≥ 0`, `width > 0`).
+///
+/// The width enters only as `r = c ln(1 + width/ax)`, the cell's length in `c
+/// ln x`: the two edges' logarithms agree in all the digits but those of
+/// `width/ax`, so their difference would lose the cell far from `floc`.
+pub(super) fn eval_interval(ax: f64, width: f64, theta: &Theta2) -> Option<(f64, Theta2)> {
+    if !(width > 0.0 && ax >= 0.0) {
         return None;
     }
     let [ln_s, ln_c] = *theta;
@@ -170,11 +188,20 @@ pub(super) fn eval_interval(ax: f64, bx: f64, theta: &Theta2) -> Option<(f64, Th
     } else {
         (0.0, 0.0)
     };
-    let cwb = c * (libm::log(bx) - ln_s);
-    let ub = libm::exp(cwb);
-    let du = ub - ua;
-    // `du = ub − ua` cancels only against a lower edge: the boundary bin
-    // (`ax = 0`, `ua = 0`) takes the closed form at any `ub`, however small.
+    // `ln(bx/ax)`, infinite on the boundary bin, which has no lower edge to
+    // cancel against.
+    let ratio = libm::log1p(width / ax);
+    let (cwb, ub, du) = if c * ratio < std::f64::consts::LN_2 {
+        // `ub < 2 ua`: the difference `ua (e^r − 1)`, with none taken.
+        let du = ua * libm::expm1(c * ratio);
+        (cwa + c * ratio, ua + du, du)
+    } else {
+        let cw = c * (libm::log(ax + width) - ln_s);
+        let ub = libm::exp(cw);
+        (cw, ub, ub - ua)
+    };
+    // The boundary bin (`ax = 0`, `ua = 0`) takes the closed form at any `ub`,
+    // however small.
     if ua.is_finite() && ub.is_finite() && (ax <= 0.0 || du > 1e-6 * ub.max(1.0)) {
         let d = -libm::expm1(-du);
         if !(d > 0.0 && d.is_finite()) {
@@ -193,13 +220,11 @@ pub(super) fn eval_interval(ax: f64, bx: f64, theta: &Theta2) -> Option<(f64, Th
     }
     // Narrow interval or overflow in `ub`: exact log-space Gauss–Legendre in
     // `w = ln x − ln λ` (note `f(x) dx = c exp(c w − exp(c w)) dw`).
-    if ax <= 0.0 || ax.is_nan() {
+    if ax <= 0.0 {
         return None;
     }
-    let wa = libm::log(ax) - ln_s;
-    let wb = libm::log(bx) - ln_s;
-    let mid = 0.5 * (wa + wb);
-    let half = 0.5 * (wb - wa);
+    let half = 0.5 * ratio;
+    let mid = libm::log(ax) - ln_s + half;
     let mut ls = [0.0; 8];
     let mut ws = [0.0; 8];
     let mut gs = [[0.0; 2]; 8];
@@ -243,16 +268,11 @@ pub(super) fn eval_interval(ax: f64, bx: f64, theta: &Theta2) -> Option<(f64, Th
 
 /// Interval `(mid_pit, ln P_h)` for `y` under lattice step `h > 0`.
 pub(super) fn lattice_scores(y: f64, floc: f64, ln_scale: f64, ln_c: f64, h: f64) -> (f64, f64) {
-    let half = 0.5 * h;
-    let ax = (y - half - floc).max(0.0);
-    let bx = (y + half - floc).max(0.0);
+    let (ax, width) = lattice_cell(y, floc, h);
     let (fa, _) = cdf_sf(ax, ln_scale, ln_c);
-    let (fb, _) = cdf_sf(bx, ln_scale, ln_c);
+    let (fb, _) = cdf_sf(ax + width, ln_scale, ln_c);
     let pit = mid_pit(fa, fb);
-    if bx <= ax || bx.is_nan() || ax.is_nan() {
-        return (pit, f64::NEG_INFINITY);
-    }
-    let ll = eval_interval(ax, bx, &[ln_scale, ln_c])
+    let ll = eval_interval(ax, width, &[ln_scale, ln_c])
         .map(|(l, _)| l)
         .unwrap_or(f64::NEG_INFINITY);
     (pit, ll)
@@ -341,10 +361,8 @@ impl Family2 for WeibullLattice {
     }
 
     fn eval(&self, y: f64, theta: &Theta2) -> Option<(f64, Theta2)> {
-        let half = 0.5 * self.h;
-        let ax = (y - half - self.floc).max(0.0);
-        let bx = y + half - self.floc;
-        eval_interval(ax, bx, theta)
+        let (ax, width) = lattice_cell(y, self.floc, self.h);
+        eval_interval(ax, width, theta)
     }
 
     fn info(&self, theta: &Theta2) -> Option<Packed2> {

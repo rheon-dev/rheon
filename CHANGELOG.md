@@ -51,6 +51,17 @@ functions or window operators, outside the `Moves:` grammar.
   start is refused, as not identified. Subtract a constant near the level from
   such a target. A stream the old check passed is unchanged to the bit. Moves:
   `tobit.*`.
+- **`dist_fit(family="weibull", resolution=...)` keeps a cell's width far from
+  `floc`** (PLAN 1054). A row's likelihood is that of its cell `y ± h/2`, whose
+  length on the log scale was the difference of two logarithms that agree to
+  `h/y`. At a step of 0.01 the log likelihood was off by up to 2e-7 at values
+  near 1e6, 4e-5 at 1e8, 0.37 at 1e12, and past 1e13 a row could read as
+  impossible. The length is now formed from the step, and the log likelihood
+  is exact to about 1e-14 there. On ordinary values, where the old form lost few
+  digits, the fitted scale and shape move by up to 6e-8 of themselves, about a
+  millionth of their standard errors: each row's step stops within that of its
+  maximum, and rounding decides where. A saved fit loads as before and goes on
+  within the same 1e-7. Moves: `dist_fit.*`.
 
 ## [2.3.0] — 2026-12-29
 

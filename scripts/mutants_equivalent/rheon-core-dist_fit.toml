@@ -722,22 +722,6 @@ line_has = "lo[k] < hi[k]"
 why = """the two part only where `lo == hi`, a fixed location of the normal's lattice. With `cur` there too, any gradient that is a number is `<= 0` or `>= 0`, so the second half of the condition already holds the coordinate. Only a damaged state whose location is not the fixed one would part them (`theta_in_bounds` does not read the fixed location)"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/dist_fit/weibull.rs"
-function = "lattice_scores"
-mutation = "replace || with &&"
-line_has = "if bx <= ax || bx.is_nan() || ax.is_nan() {"
-columns = [17]
-why = """a cell the guard misses is refused by `eval_interval` all the same (`bx > ax && bx > 0.0` fails), and `unwrap_or` gives the same `-inf`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/weibull.rs"
-function = "lattice_scores"
-mutation = "replace || with &&"
-line_has = "if bx <= ax || bx.is_nan() || ax.is_nan() {"
-columns = [32]
-why = """a cell the guard misses is refused by `eval_interval` all the same (`bx > ax && bx > 0.0` fails), and `unwrap_or` gives the same `-inf`"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/dist_fit/t_fit.rs"
 function = "chol_solve"
 mutation = "replace > with >="
@@ -834,20 +818,34 @@ output moves)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lattice_cell"
+mutation = "replace > with >="
+line_has = "if ax > 0.0 {"
+why = "at `ax = 0` the cell is `[0, h]` in both: `y + h/2 - floc` is `h` there, to rounding"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace < with <="
+line_has = "let (cwb, ub, du) = if c * ratio < std::f64::consts::LN_2 {"
+why = """the two part only at a cell of length `ln 2` to the bit, where both forms \
+of the difference are `u_a` to rounding"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
 function = "eval_interval"
 mutation = "replace && with ||"
-line_has = "if !(bx > ax && bx > 0.0) {"
-why = """the two part where `ax` is NaN, or where `bx <= ax`, which gives no \
-width: the quadrature's weights are then not positive and it returns `None`. \
-No caller passes a NaN `ax`, both taking it through `max(0.0)`"""
+line_has = "if !(width > 0.0 && ax >= 0.0) {"
+why = """`lattice_cell` gives an `ax` of 0 or more at every finite `y`, and a \
+width of 0 or less only at `ax = 0`, whose closed form then has a probability \
+of 0 or none, and returns `None`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/weibull.rs"
 function = "eval_interval"
 mutation = "replace > with >="
-line_has = "if !(bx > ax && bx > 0.0) {"
-why = """`bx >= ax` lets an empty cell through, which the quadrature refuses for \
-having no weight; `bx >= 0` lets `bx = 0` through with `ax < 0`, whose closed \
+line_has = "if !(width > 0.0 && ax >= 0.0) {"
+why = """an empty cell let through has a width of 0 at `ax = 0`, whose closed \
 form has no probability and returns `None`"""
 
 [[equivalent]]
@@ -880,15 +878,6 @@ function = "eval_interval"
 mutation = "replace > with >="
 line_has = "let term_a = if ax > 0.0 { ua * cwa } else { 0.0 };"
 why = "at `ax = 0`, `u_a` and `cwa` are both 0, so `ua * cwa` is the 0 of the other branch"
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/weibull.rs"
-function = "eval_interval"
-mutation = "replace || with &&"
-line_has = "if ax <= 0.0 || ax.is_nan() {"
-why = """a cell with `ax <= 0` reaches here only where its closed form failed; \
-the quadrature's nodes from `ln 0 = −∞` are not numbers, so it returns `None` \
-all the same"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/weibull.rs"
