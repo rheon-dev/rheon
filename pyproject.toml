@@ -326,6 +326,13 @@ docs = [
     "furo>=2024.8",
 ]
 
+# CI's combined coverage report reads the sources of a fresh checkout, where
+# the build's `_build_flags.py` (crates/rheon-py/build.rs) does not exist: the
+# shards measured it, and the report failed on it. That one file only, so any
+# other missing source still fails.
+[tool.coverage.report]
+omit = ["*/python/rheon/_build_flags.py"]
+
 [tool.uv]
 # Both groups on every `uv sync`, so every environment a test runs in holds
 # every library tests/test_dependency_policy.py reads the licence of. With
