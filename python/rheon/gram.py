@@ -1472,8 +1472,8 @@ def solve(
 
     Matches :func:`rheon.spec.ewridge` on the same Gram except for
     ``ridge_scale="sum"``, nonzero ``coef_prior``, and ``ridge=0`` on collinear
-    columns (where ``ewridge`` emits a jittered split with a
-    :class:`~rheon.ReadinessWarning`, while :func:`solve` returns exact
+    columns (where ``ewridge`` emits the smallest coefficients that fit, with
+    a :class:`~rheon.ReadinessWarning`, while :func:`solve` returns exact
     identified coefficients and ``nan`` for unidentified ones).
 
     With an intercept column, slopes solve the centered system

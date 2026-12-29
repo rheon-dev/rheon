@@ -430,8 +430,8 @@ class TestSyntheticDesigns:
         # A rank-deficient design: the two copies' slopes are not determined,
         # their sum is. A ridge splits it evenly and `support_coef` reads 0.5
         # each (the data determine half of each); at ridge 0 the solve is
-        # singular, the solver's jitter splits it, and every jittered solve
-        # is counted in `solve_failures`. Either way the predictions are the
+        # singular, what the solver raises it by splits it, and every such
+        # solve is counted in `solve_failures`. Either way the predictions are the
         # least-squares predictions, which the column space determines.
         n = 800
         x, y = _rows(n, 8, "duplicate")
@@ -504,29 +504,30 @@ def _served_reasons(bank: rp.ModelBank, x: np.ndarray) -> tuple[int, list[Any]]:
     return out["pred_y"].null_count(), out["withheld_reason"].cast(pl.String).to_list()
 
 
-class TestIllConditioned:
-    """A solve past the condition at which it keeps a digit is withheld and
-    counted (task 278 (d4); defect D4 of 278 (b)). Past ``kappa_c u = 1`` the
-    normal equations carry no digit, and the Cholesky does not always fail
-    there: rounding can leave the matrix numerically positive definite, and
-    where it succeeded the coefficients were off by far more than their own
-    size with nothing said -- no jitter, ``support_coef`` 1, every gate
-    passed, no warning. Measured 2026-10-25 at ``eps = 1e-11`` (a correlation
-    condition near ``1e22`` by construction): silent on 19 of 40 seeds, 16 of
-    40 at ``1e-12`` and 19 of 40 at ``1e-13``; seed 3 had slopes -364.1 and
-    363.1 for a truth of 1 and -2.
+class TestPastTheLimit:
+    """A solve past the condition at which it keeps a digit is refused,
+    counted, and made instead from the first system raised by a share of its
+    own diagonal that passes (task 278 (d4); defect D4 of 278 (b)). Past
+    ``kappa_c u = 1`` the normal equations carry no digit, and the Cholesky
+    does not always fail there: rounding can leave the matrix numerically
+    positive definite, and where it succeeded the coefficients were off by
+    far more than their own size with nothing said. Measured 2026-10-25 at
+    ``eps = 1e-11`` (a correlation condition near ``1e22`` by construction):
+    silent on 19 of 40 seeds, 16 of 40 at ``1e-12`` and 19 of 40 at
+    ``1e-13``; seed 3 had slopes -364.1 and 363.1 for a truth of 1 and -2.
 
-    The solve now estimates the equilibrated system's ``||H^-1||_1`` from its
-    factor (Hager and Higham's estimator) and withholds the fit where the
+    The solve estimates the equilibrated system's ``||H^-1||_1`` from its
+    factor (Hager and Higham's estimator) and refuses it where the
     forward-error bound of the solve reaches 1, ``3 k gamma_{3k+1}
     ||H^-1||_1 >= 1`` (``crates/rheon-core/src/solve/condition.rs`` derives
-    it): ``coef``, ``pred`` and ``support_coef`` null, ``withheld_reason``
-    ``ill_conditioned``, and the solve counted in ``solve_failures``. A row's
+    it). For a time a system so refused was withheld while one whose
+    factorization failed was served, so the rounding of the last pivot
+    decided which a row was; both are now served from the same rung. A row's
     prediction comes from the fit before it, so the last row's own solve is
-    read on its ``coef`` and ``solve_failures``, and its withheld fit on the
-    rows predicted after it."""
+    read on its ``coef`` and ``solve_failures``, and its fit on the rows
+    predicted after it."""
 
-    def test_a_numerically_singular_solve_is_withheld_and_counted(self):
+    def test_a_numerically_singular_solve_is_served_pooled_and_counted(self):
         n = 800
         x, y = _rows(n, 3, "collinear", 1e-11)
         _, _, kappa_c, _ = design(x, True)
@@ -535,66 +536,67 @@ class TestIllConditioned:
         last = out.row(-1, named=True)
         print("last row", {k: last[k] for k in ("coef", "support_coef")})
         assert solve_failures(bank) == before + 1, "the last solve was not counted"
-        assert all(c is None for c in last["coef"])
-        assert all(v is None for v in last["support_coef"])
+        # The pair is fitted as the one column it is to the Gram.
+        want = _lstsq(np.column_stack([x[:, :2].mean(1), x[:, 2]]), y)
+        assert last["coef"][1] + last["coef"][2] == pytest.approx(want[1], abs=1e-8)
+        assert last["support_coef"][1:] == pytest.approx([0.5, 0.5, 1.0], abs=1e-2)
         # The rows predicted from it -- `predict`, the serving path, and the
-        # next row a stream learns from -- are withheld and say why.
-        assert _served_reasons(bank, x[-5:]) == (5, ["ill_conditioned"] * 5)
-        cols = {f"x{i}": x[:1, i] for i in range(3)}
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", rp.ReadinessWarning)
-            nxt = bank.fit_predict(pl.DataFrame({**cols, "y": y[:1]}))["m"].struct.unnest()
-        assert nxt["pred_y"][0] is None
-        assert nxt["withheld_reason"].cast(pl.String)[0] == "ill_conditioned"
+        # next row a stream learns from -- are served.
+        assert _served_reasons(bank, x[-5:]) == (0, [None] * 5)
+        pooled = np.column_stack([np.ones(5), x[-5:, :2].mean(1), x[-5:, 2]]) @ want
+        np.testing.assert_allclose(served(bank, x[-5:]), pooled, atol=1e-8)
 
     @pytest.mark.extended(reason="120 fits of 800 rows, the seed grid of the pinned defect")
     @pytest.mark.parametrize("eps", [1e-11, 1e-12, 1e-13])
-    def test_no_seed_is_silent_past_one_over_u(self, eps):
-        # Every seed's last fit either took jitter -- counted, the duplicated
-        # pair's shares 0.5, the predictions least squares' -- or was
-        # withheld as ill-conditioned; none reports coefficients off by more
-        # than their size with nothing said. Measured 2026-10-25: withheld
-        # 19, 16 and 19 of 40 at 1e-11, 1e-12 and 1e-13 -- the seeds that
-        # were silent -- and the rest jittered.
-        counts = {"withheld": 0, "jittered": 0}
+    def test_no_seed_is_silent_or_withheld_past_one_over_u(self, eps):
+        # Every seed's last fit is counted, the duplicated pair's shares 0.5
+        # and its slopes' sum the truth's; none is withheld, and none reports
+        # coefficients off by more than their size with nothing said.
         for seed in range(40):
             x, y = _rows(800, seed, "collinear", eps)
             out, bank, before = _last_row(rp.spec.ewridge("m", ridge=0.0, **_SYNTH), x, y)
             last = out.row(-1, named=True)
             assert solve_failures(bank) > before, (seed, "the last solve was not counted")
-            if all(c is None for c in last["coef"]):
-                assert _served_reasons(bank, x[-3:]) == (3, ["ill_conditioned"] * 3), seed
-                counts["withheld"] += 1
-            else:
-                coef = np.array(last["coef"], float)
-                assert coef[1] + coef[2] == pytest.approx(-1.0, abs=0.05), (seed, coef)
-                assert np.max(np.abs(np.array(last["support_coef"][1:3]) - 0.5)) < 0.01, seed
-                counts["jittered"] += 1
-        print(eps, counts)
-        assert counts["withheld"] > 0, "the detector never fired"
+            coef = np.array(last["coef"], float)
+            assert coef[1] + coef[2] == pytest.approx(-1.0, abs=0.05), (seed, coef)
+            assert np.max(np.abs(np.array(last["support_coef"][1:3]) - 0.5)) < 0.01, seed
+            assert _served_reasons(bank, x[-3:]) == (0, [None] * 3), seed
 
     @pytest.mark.extended(reason="the network: NIST's Filip, downloaded once and cached")
-    def test_filip_by_the_normal_equations_is_withheld(self):
-        # Filip by the normal equations kept 0.0 digits of every coefficient
-        # (NIST's measure) with nothing said; `rls` reaches 7.3
+    def test_filip_by_the_normal_equations_is_the_ridge_of_the_first_raise(self):
+        # Filip by the normal equations keeps no digit of any coefficient
+        # (NIST's measure); `rls` reaches 7.3
         # (`test_filip_is_solved_by_rotations...`). Its correlation matrix's
-        # condition is 1.5e16, past `1 / u`, so the estimate is too.
+        # condition is 1.5e16, past `1 / u`, so the estimate is too. The solve
+        # is made on the diagonal raised by 1e-12 of itself, and what is served
+        # is that ridge, which least squares on the rows beside the penalty's
+        # gives to ten digits. Filip's columns are distinct, not repeats, so
+        # the ridge has a price here: its curve is up to 2.03 residual
+        # deviations from least squares'. The refusals counted and the
+        # support under 1 are what says so.
         d = nist_strd_linear_or_skip("Filip")
         x, y = d["x"], d["y"]
         out, bank, before = _last_row(_strd_specs(x.shape[1], True)["ewridge"], x, y)
         last = out.row(-1, named=True)
-        assert solve_failures(bank) == before + 1
-        assert all(c is None for c in last["coef"])
-        assert _served_reasons(bank, x[-3:]) == (3, ["ill_conditioned"] * 3)
-        # Measured 2026-10-25: of Filip's 82 rows, 29 predicted from a fit
-        # withheld for its condition; the rest from a fit that took jitter
-        # (counted) or under the noise gate.
-        assert (out["withheld_reason"].cast(pl.String) == "ill_conditioned").sum() > 10
+        assert solve_failures(bank) > before
+        assert "ill_conditioned" not in out["withheld_reason"].cast(pl.String).to_list()
+        assert min(last["support_coef"][1:]) < 0.9
+        want = _lstsq(x, y)
+        curve = want[0] + x @ want[1:]
+        sd = float(np.std(y - curve))
+        z = (x - x.mean(axis=0)) / x.std(axis=0)
+        k = x.shape[1]
+        rows = np.vstack([z, np.sqrt(1e-12 * len(y)) * np.eye(k)])
+        b = np.linalg.lstsq(rows, np.concatenate([y - y.mean(), np.zeros(k)]), rcond=None)[0]
+        ridge = y.mean() + z @ b
+        got = served(bank, x)
+        assert np.max(np.abs(got - ridge)) / sd < 1e-2
+        assert 1.5 < np.max(np.abs(got - curve)) / sd < 2.5
 
     @pytest.mark.extended(reason="the network: NIST's datasets, downloaded once and cached")
     @pytest.mark.parametrize("name", STRD_SOLVABLE)
-    def test_the_solvable_datasets_are_not_withheld(self, name):
-        # The detector does not fire where the normal equations keep digits:
+    def test_the_solvable_datasets_are_solved_as_given(self, name):
+        # The limit is not met where the normal equations keep digits:
         # the last fit of each of NIST's solvable designs (Wampler's
         # correlation matrices at 2.7e6, seven orders below the limit) is
         # reported, and its solve counted nowhere.

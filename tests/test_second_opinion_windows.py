@@ -498,10 +498,10 @@ class TestEwRidgeServesTheEstimableRows:
     The gate is set at 50, past every estimable row's ``error_inflation``
     here (at most 16, measured) and short of every other's (at least 130 at
     ``ridge = 1e-6``, the ridge's ``sqrt(1 + x_perp^2 / (ridge n))``; past
-    1e5 at ``ridge = 0``, where the solver's jitter stands in for it). At
-    ``ridge = 0`` a window whose two features lie exactly on the line is a
-    singular system, which the conditioning rule withholds whole
-    (``ill_conditioned``) before any row is read."""
+    1e5 at ``ridge = 0``, where what the solver adds to a singular system
+    stands in for it). At ``ridge = 0`` a window whose two features lie
+    exactly on the line is such a system; its fit is served on the rows of
+    the line, which it identifies, and withheld on the one that leaves it."""
 
     N = 90
     WINDOW = 8.0
@@ -547,11 +547,7 @@ class TestEwRidgeServesTheEstimableRows:
         # than coefficients, and the four that leave a stretch's line.
         assert np.flatnonzero(~agree).tolist() == [0, 1, 2, 33, 45, 64, 75]
         assert not served[~agree].any()
-        # A fit withheld whole names its own reason, on any row.
-        whole = "ill_conditioned" if ridge == 0.0 else None
-        assert all(
-            reason[i] in ("above_max_error_inflation", whole) for i in np.flatnonzero(~agree)
-        )
+        assert all(reason[i] == "above_max_error_inflation" for i in np.flatnonzero(~agree))
         # An estimable row is withheld by the noise gate where Kish's size
         # of the rows before it is not past ``p + 1 = 4``, at which a row
         # the fit has not seen has no finite error variance: rows 3 and 4.
@@ -564,8 +560,7 @@ class TestEwRidgeServesTheEstimableRows:
         assert young == [3, 4], young
         assert not served[young].any()
         assert all(reason[i] == "above_max_error_inflation" for i in young)
-        held = sorted(set(np.flatnonzero(agree & ~served).tolist()) - set(young))
-        assert all(reason[i] == whole for i in held), held
+        assert sorted(set(np.flatnonzero(agree & ~served).tolist()) - set(young)) == []
         # The ridge's own pull on an estimable row: measured 2026-12-11 at
         # most 4e-5 at 1e-6 and 3e-11 at 0, relative to 1 + |pred|.
         ok = agree & served

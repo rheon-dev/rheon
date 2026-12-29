@@ -14,7 +14,8 @@
 //!
 //! (the `1` the mean's own, `C` the normalised centred Gram, `D` its
 //! scales), holds `x_⊥² / (ρ n_kish)`: about `10⁶ x_⊥²` at the default
-//! ridge, where the solver's jitter stands in for `ρ` at `ridge = 0`. So the
+//! ridge, where the rung a singular system is raised to, a share of each
+//! column's own diagonal, stands in for `ρ` at `ridge = 0`. So the
 //! row is withheld where `sqrt(1 + h(x))` reaches the limit, the estimation
 //! variance at least the noise's at the default `√2`: one statistic for the
 //! numerical ridge, a ridge the user chose (where a moderate `x_⊥` is judged

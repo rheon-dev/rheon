@@ -2127,7 +2127,7 @@ impl EwRidge {
             }
         }
         // The readiness statistics of the last solve, carried forward for a
-        // combo whose solve fails at every jitter (it keeps its previous
+        // combo whose solve fails at every rung (it keeps its previous
         // coefficients, and so its previous shares), and resized on the
         // first. Taken out first: the loop below borrows the accumulators.
         let mut ready = std::mem::take(&mut self.ready);
@@ -2606,6 +2606,9 @@ impl EwRidge {
                 parts.reclaim(solved);
             }
         } else if let Some(mut solved) = solved {
+            if solved.raise > 0.0 {
+                solved.take_raise(&parts.a);
+            }
             for (jj, &j) in sub_readers.iter().enumerate() {
                 for (ai, &zi) in zidx.iter().enumerate() {
                     beta[j * nc + ci][zi] = solved.sol[jj * kc + ai];
@@ -2636,14 +2639,11 @@ impl EwRidge {
                 None
             };
             let pending = factor.map(|factor| {
-                let jitter = factor.jitter();
-                let lam = solved.shift + jitter;
-                let lam_int = solved.lam_intercept.map(|l0| l0 + jitter);
                 ready.spare.get().pending(
                     factor,
-                    lam,
-                    lam_int,
-                    solved.shift_diag.iter().map(|&d| d + jitter),
+                    solved.shift,
+                    solved.lam_intercept,
+                    solved.shift_diag.iter().copied(),
                     solved
                         .keep
                         .iter()
@@ -3081,20 +3081,27 @@ impl EwRidge {
         self.weight_since_solve = 0.0;
     }
 
-    /// Factorize and solve, counting the jitter it took; the factor comes
-    /// back with the solution so the readiness statistics can read it
-    /// (docs/WARMUP-AND-CONVERGENCE.md §2.1). The solution is
-    /// `crate::solve_spd`'s to the bit: both are the same factor's `solve`.
+    /// Factorize and solve, counting the systems refused on the way; the
+    /// factor comes back with the solution so the readiness statistics can
+    /// read it (docs/WARMUP-AND-CONVERGENCE.md §2.1).
     ///
-    /// A factorization that succeeded on a system past the condition at
-    /// which its solve keeps a digit ([`SpdFactor::carries_no_digit`]) is
-    /// not solved: it is counted as a failure, the solution is NaN, and the
-    /// flag that comes back says so, so the caller withholds the fit
-    /// (docs/PLAN.md task 278, D4). Every other solve is untouched, to the
-    /// bit: the estimate reads the factor and changes nothing. `over` is
-    /// what the centred solve knows of a live Gram's system, which lets a
-    /// ridge settle the condition in `k` reads with the same answer
-    /// ([`SpdFactor::carries_no_digit_over`]); `None` elsewhere.
+    /// The system is solved as given where it factorizes and its solve
+    /// keeps a digit ([`SpdFactor::carries_no_digit`]): `crate::solve_spd`'s
+    /// solution to the bit, both being the same factor's `solve`. Refused
+    /// either way, it is raised by a share of each column's own diagonal, at
+    /// the first rung whose system passes the same test
+    /// ([`FactorWork::factor_judged`]). An exact dependence between columns
+    /// leaves the prediction on every row that obeys it identified, and the
+    /// raised solve gives it: the coefficients of the least norm in the
+    /// scale of each column's own second moment, which is where a ridge in
+    /// that scale goes as it goes to 0. Where no rung passes, the last
+    /// refusals stand: with some system past the limit the solution is NaN
+    /// and there is no factor, so the caller withholds the fit
+    /// (docs/PLAN.md task 278, D4); with none that factorized, `None`, and
+    /// the fit before it is kept. `over` is what the centred solve knows of
+    /// a live Gram's system, which lets a ridge settle the condition in `k`
+    /// reads with the same answer ([`SpdFactor::carries_no_digit_over`]);
+    /// `None` elsewhere.
     #[allow(clippy::too_many_arguments)]
     fn run_solve(
         failures: &mut u64,
@@ -3105,29 +3112,34 @@ impl EwRidge {
         k: usize,
         m: usize,
         over: Option<OverMoments>,
+        raised: &mut Vec<f64>,
         sol: &mut Vec<f64>,
-    ) -> Option<(SpdFactor, bool)> {
-        match work.factor(a, k) {
+    ) -> Option<Ran> {
+        let judged = work.factor_judged(a, k, over, raised);
+        *failures += u64::from(judged.refused);
+        match judged.factor {
             Some(f) => {
-                *failures += u64::from(f.attempts());
                 sol.clear();
-                if f.carries_no_digit_over(a, over) {
-                    *failures += 1;
-                    sol.resize(k * m, f64::NAN);
-                    return Some((f, true));
-                }
                 if k > crate::solve::KEPT_ORDER {
                     // Past the order a kept space is held for.
                     *sol = f.solve(b, k, m);
                 } else {
                     f.solve_into(b, k, m, quad_for(quads, k, m), sol);
                 }
-                Some((f, false))
+                Some(Ran {
+                    factor: Some(f),
+                    raise: judged.raise,
+                })
             }
-            None => {
-                *failures += 1;
-                None
+            None if judged.factorized => {
+                sol.clear();
+                sol.resize(k * m, f64::NAN);
+                Some(Ran {
+                    factor: None,
+                    raise: 0.0,
+                })
             }
+            None => None,
         }
     }
 
@@ -3147,24 +3159,21 @@ impl EwRidge {
         fit_intercept: bool,
     ) -> Option<Solved> {
         let Parts {
-            a, b, out, quads, ..
+            a,
+            b,
+            out,
+            quads,
+            raised,
+            ..
         } = &mut *parts;
-        let (factor, mut ill) = Self::run_solve(failures, work, quads, a, b, kc, mr, None, out)?;
-        let proj = if !ill && let Some(lc) = constraints {
-            Self::project_raw_constraints(
-                &factor,
-                lc,
-                fit_intercept,
-                kc,
-                mr,
-                out,
-                failures,
-                &mut ill,
-            )
+        let ran = Self::run_solve(failures, work, quads, a, b, kc, mr, None, raised, out)?;
+        let mut ill = ran.factor.is_none();
+        let proj = if let (Some(f), Some(lc)) = (&ran.factor, constraints) {
+            Self::project_raw_constraints(f, lc, fit_intercept, kc, mr, out, failures, &mut ill)
         } else {
             None
         };
-        Some(parts.raw(factor, kc, shift, scale, ill, proj))
+        Some(parts.raw(ran, kc, shift, scale, ill, proj))
     }
 
     #[cold]
@@ -3321,6 +3330,7 @@ impl EwRidge {
             kept_s,
             mean,
             quads,
+            raised,
             ..
         } = &mut *parts;
         // Feature slots are 1..kc; slot 0 is the intercept.
@@ -3369,6 +3379,7 @@ impl EwRidge {
             out.fill(0.0);
         }
         let mut factor = None;
+        let mut raise = 0.0;
         let mut proj = None;
         let mut ill = false;
         if kk == 0 && self.cfg.constraints.is_some() {
@@ -3498,11 +3509,13 @@ impl EwRidge {
                     Some(OverMoments::merged(ridge, e_hat))
                 })
             };
-            let (f, past) = Self::run_solve(failures, work, quads, asub, bsub, kk, mr, over, sol)?;
-            ill = past;
-            if !ill && let Some(lc) = &self.cfg.constraints {
+            let ran =
+                Self::run_solve(failures, work, quads, asub, bsub, kk, mr, over, raised, sol)?;
+            ill = ran.factor.is_none();
+            raise = ran.raise;
+            if let (Some(f), Some(lc)) = (&ran.factor, &self.cfg.constraints) {
                 proj = Self::project_centred_constraints(
-                    &f, lc, keep, s, scaled, kk, mr, sol, out, failures, &mut ill,
+                    f, lc, keep, s, scaled, kk, mr, sol, out, failures, &mut ill,
                 );
             }
             if !ill {
@@ -3533,7 +3546,7 @@ impl EwRidge {
                     }
                 }
             }
-            factor = Some(f);
+            factor = ran.factor;
         }
         // `m_j` is the Gram's mean, which under `own_rows` is over exactly the
         // target's rows (and the cross-moments' own copy of it to the bit),
@@ -3604,6 +3617,7 @@ impl EwRidge {
             centred: true,
             shift: ridge,
             shift_diag: Vec::new(),
+            raise,
             scale: 1.0,
             ill,
             intercept_weight: None,
@@ -3693,8 +3707,10 @@ impl EwRidge {
     }
 
     /// Rebuild the kept factors from the systems the state carries: the
-    /// factorization is deterministic, so a loaded model reads the same
-    /// leverage the saved one did.
+    /// factorization is deterministic and so is the rung a refused system is
+    /// raised to, so a loaded model reads the same leverage the saved one
+    /// did. The judge reads each system without what its solve knew of the
+    /// moments behind it (`over`), which never changes its answer.
     fn refactor(&mut self) {
         if self.ready.systems.is_empty() {
             self.factors.clear_kept();
@@ -3708,6 +3724,7 @@ impl EwRidge {
         }
         let off = usize::from(self.cfg.fit_intercept);
         let constraints = self.cfg.constraints.as_ref();
+        let mut raised = Vec::new();
         let kept: Vec<Option<SpdFactor>> = self
             .ready
             .systems
@@ -3716,7 +3733,10 @@ impl EwRidge {
                 s.as_ref().and_then(|s| {
                     let kk = s.z.len();
                     (s.a.len() == kk * kk)
-                        .then(|| work.factor(&s.a.to_full(), kk))
+                        .then(|| {
+                            work.factor_judged(&s.a.to_full(), kk, None, &mut raised)
+                                .factor
+                        })
                         .flatten()
                 })
             })
@@ -4023,10 +4043,11 @@ impl EwRidge {
 
     /// Whether slot `slot`'s fit is withheld because the system it was
     /// solved from was past the condition at which a solve keeps a digit
-    /// (docs/PLAN.md task 278, D4): its coefficients are NaN while it names
+    /// (docs/PLAN.md task 278, D4) at every rung it was raised to, or an
+    /// equality on it could not be met: its coefficients are NaN while it names
     /// the system it was solved from. Every other slot without a fit -- no
     /// weight, no row, an empty window, a first solve that failed at every
-    /// jitter -- names none (`Readiness::clear`, or never named one), so the
+    /// rung -- names none (`Readiness::clear`, or never named one), so the
     /// two are told apart from what the state already holds.
     fn slot_ill(&self, slot: usize) -> bool {
         self.beta.as_ref().is_some_and(|b| {
@@ -4112,13 +4133,14 @@ impl EwRidge {
 struct Solved {
     /// Reader-major coefficients, `kc` slots each, in original units.
     sol: Vec<f64>,
-    /// The factor of `a`; `None` when nothing was factorized (every column
-    /// dropped).
+    /// The factor of `a`, raised by `raise`; `None` when nothing was
+    /// factorized (every column dropped) and when no rung's system was
+    /// solved (`ill`).
     factor: Option<SpdFactor>,
     /// Linear-constraint projection for this solve, when `constraints` is set.
     proj: Option<ConstraintProj>,
-    /// The ridged, normalised system as factorized, row-major over the kept
-    /// columns, the jitter excluded (the factor knows it). Its lower
+    /// The ridged, normalised system as given, row-major over the kept
+    /// columns, what a refused one was raised by excluded (`raise`). Its lower
     /// triangle is the system; the upper is whatever the solve left there
     /// (0 from the centred and standardized solves), which nothing reads:
     /// the factorization reads the lower triangle, and [`System::a`], a
@@ -4133,18 +4155,24 @@ struct Solved {
     mean: Vec<f64>,
     /// Centred, with the intercept eliminated.
     centred: bool,
-    /// The penalty on the system's diagonal, before jitter.
+    /// The penalty on the system's diagonal.
     shift: f64,
-    /// Per-column diagonal penalty before jitter when non-uniform across
-    /// columns (`ridge_relative` with an unstandardized dynamic prior); empty
-    /// everywhere else so the common path allocates nothing.
+    /// Per-column diagonal penalty when non-uniform across columns
+    /// (`ridge_relative` with an unstandardized dynamic prior, and any
+    /// raised system, [`Self::take_raise`]); empty everywhere else so the
+    /// common path allocates nothing.
     shift_diag: Vec<f64>,
+    /// The rung a system refused as given was raised to
+    /// ([`crate::solve::RAISE`]): `factor` holds `a` with
+    /// [`crate::solve::raises`] on its diagonal. 0 for one solved as given.
+    raise: f64,
     /// What a row form against `a` is scaled by to be in the mean-form
     /// Gram's units: the Gram's weight under `ridge_scale`, else 1.
     scale: f64,
     /// The system was past the condition at which its solve keeps a digit
-    /// ([`SpdFactor::carries_no_digit`]): `sol` is NaN and the fit is
-    /// withheld (docs/PLAN.md task 278, D4).
+    /// ([`SpdFactor::carries_no_digit`]), and so was every rung it was
+    /// raised to: `sol` is NaN and the fit is withheld (docs/PLAN.md task
+    /// 278, D4).
     ill: bool,
     /// When `centred` with a pooled intercept (`prior_weight`), the shrunk
     /// intercept leverage share `W_j / (W_j + tau)` (absent => `1.0`).
@@ -4152,7 +4180,7 @@ struct Solved {
     /// Override for `edf0` when the intercept is partially pooled.
     edf0: Option<f64>,
     /// Distinct diagonal penalty for slot 0 when `ridge_scale` is true and
-    /// `prior_include_intercept` is false (before adding jitter).
+    /// `prior_include_intercept` is false.
     lam_intercept: Option<f64>,
     /// The columns the standardiser dropped, each as its accumulator
     /// index and the value every row it was solved from held there (its
@@ -4160,6 +4188,39 @@ struct Solved {
     /// open whatever its ridge, which a row read for its identification
     /// checks ([`System::flat`]).
     flat: Vec<(usize, f64)>,
+}
+
+impl Solved {
+    /// Take what the system was raised by into its per-column penalties, so
+    /// that the shares read from the factor are those of the ridge fit it
+    /// holds, of penalty `diag(configured + raise)`. The amounts are read
+    /// from the diagonal as given: `a`'s, or `held`'s, the list the solve
+    /// formed it in, where the system was not kept.
+    #[cold]
+    #[inline(never)]
+    fn take_raise(&mut self, held: &[f64]) {
+        let kk = self.keep.len();
+        let a = if self.a.is_empty() { held } else { &self.a };
+        debug_assert_eq!(a.len(), kk * kk);
+        let raises = crate::solve::raises(kk, |i| a[i * kk + i], self.raise);
+        if self.shift_diag.is_empty() {
+            let first = self.lam_intercept.unwrap_or(self.shift);
+            self.shift_diag.resize(kk, self.shift);
+            self.shift_diag[0] = first;
+        }
+        for (d, r) in self.shift_diag.iter_mut().zip(raises) {
+            *d += r;
+        }
+    }
+}
+
+/// A system [`EwRidge::run_solve`] solved, or refused at every rung.
+struct Ran {
+    /// The factor of the system solved; `None` where some system factorized
+    /// and none carried a digit, and the solution is NaN.
+    factor: Option<SpdFactor>,
+    /// [`Solved::raise`].
+    raise: f64,
 }
 
 /// The most entries a list of a solve's is kept at between solves: past it
@@ -4211,6 +4272,9 @@ struct Parts {
     kept_s: Vec<f64>,
     mean: Vec<f64>,
     quads: Quads,
+    /// The system a rung of the ladder raised
+    /// ([`FactorWork::factor_judged`]), empty until one is needed.
+    raised: Vec<f64>,
 }
 
 impl Parts {
@@ -4218,7 +4282,7 @@ impl Parts {
     /// in `a`, the solution in `out`.
     fn raw(
         &mut self,
-        factor: SpdFactor,
+        ran: Ran,
         kc: usize,
         shift: f64,
         scale: f64,
@@ -4233,7 +4297,7 @@ impl Parts {
         self.mean.resize(kc, 0.0);
         Solved {
             sol: std::mem::take(&mut self.out),
-            factor: Some(factor),
+            factor: ran.factor,
             proj,
             a: std::mem::take(&mut self.a),
             keep: std::mem::take(&mut self.pos),
@@ -4242,6 +4306,7 @@ impl Parts {
             centred: false,
             shift,
             shift_diag: Vec::new(),
+            raise: ran.raise,
             scale,
             ill,
             intercept_weight: None,
@@ -4287,6 +4352,7 @@ impl Parts {
             &mut self.mean,
             &mut self.scale,
             &mut self.inv_scale,
+            &mut self.raised,
         ] {
             if v.capacity() > KEEP_ENTRIES {
                 *v = Vec::new();
@@ -6110,6 +6176,9 @@ mod sweep_af_variance_tests;
 
 #[cfg(test)]
 mod sweep_af_floor_tests;
+
+#[cfg(test)]
+mod judged_ladder_tests;
 
 #[cfg(test)]
 mod iteration_limit_tests;

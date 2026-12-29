@@ -80,13 +80,13 @@
 //! 6. *What a later solve reads of the fit before it.* Two things, and
 //!    there it reads the last fit solved where it read the passed one, so
 //!    these two are where a served number can move. A combo whose
-//!    factorization fails at every rung of the jitter keeps the fit and the
-//!    readiness shares before it: that takes a non-finite entry in the
-//!    system -- a feature's square past the largest double -- or an
-//!    indefiniteness past `1e-3` of its mean diagonal, which the moments'
-//!    rounding, at most `γ_{2n+1}` of their trace over `n` rows of positive
-//!    weight (the condition module's ridge shortcut, item 1), reaches only
-//!    past about `4·10¹²/k` rows. And a target with no weight at all keeps
+//!    factorization fails at every rung it is raised to keeps the fit and
+//!    the readiness shares before it: that takes a non-finite entry in the
+//!    system -- a feature's square past the largest double -- or, in the
+//!    system scaled to a unit diagonal, an indefiniteness past `1e-3`, which
+//!    the moments' rounding, at most `γ_{2n+1} k` there over `n` rows of
+//!    positive weight (the condition module's ridge shortcut, items 1 and
+//!    2), reaches only past about `4·10¹²/k` rows. And a target with no weight at all keeps
 //!    the fit a solve gave it before, which takes its weight decayed to
 //!    exactly 0 -- more than a thousand half-lives with no row of its own --
 //!    while the stream stayed below the floor. Either must fall on the

@@ -553,8 +553,9 @@ A standard regression spec writes (for each target ``<t>``):
     ``ar``, ``vector_ar``, ``sarima``, ``dynamic_factor``, ``tobit``,
     tree/anomaly models, or a nearest-neighbor model whose window holds fewer
     than ``n_neighbors`` rows),
-    ``ill_conditioned`` (singular or near-singular system in ``ewridge``,
-    ``krls``, or ``gmm``), ``unstable_rate`` (legacy ``sgd`` step-rate guard),
+    ``ill_conditioned`` (singular or near-singular system in ``krls`` or
+    ``gmm``, or in ``ewridge`` past what its solve can settle),
+    ``unstable_rate`` (legacy ``sgd`` step-rate guard),
     ``not_identified`` (insufficient rank, separation, support, or IRLS fallback
     in ``glm``, ``multinomial``, ``ordinal``, ``tobit``, ``quantile``,
     ``garch``, ``dcc``, ``vector_ar``, ``isotonic``, ``krls``, ``hawkes``,

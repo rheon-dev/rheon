@@ -2149,15 +2149,26 @@ def ewridge(
     **Running sums and Cholesky solve.** Sums are kept as centered Welford
     weighted means so they remain bounded and accurate on high-offset
     features. Each solve uses Cholesky factorization (parallelized across bank
-    threads for wide systems with bit-identical results across thread counts);
-    near-singular systems retry along a diagonal jitter ladder and increment
-    :meth:`rheon.polars.ModelBank.solve_failures`. Every factorization checks
-    the diagonally scaled condition estimate
-    ``3 * k * gamma_{3k+1} * ||H^-1||_1 >= 1`` (where ``gamma_m = m u / (1 - m u)``,
-    ``u = 2^-53``, and ``||H^-1||_1`` is estimated via Hager-Higham ``dlacn2``
-    when the factor bound does not already clear). Failing systems are
-    withheld with ``withheld_reason = "ill_conditioned"`` and counted in
-    ``solve_failures``.
+    threads for wide systems with bit-identical results across thread counts).
+    A system ``A`` that does not factorize, or whose diagonally scaled
+    condition estimate reaches ``3 * k * gamma_{3k+1} * ||H^-1||_1 >= 1``
+    (where ``gamma_m = m u / (1 - m u)``, ``u = 2^-53``, and ``||H^-1||_1`` is
+    estimated via Hager-Higham ``dlacn2`` when the factor bound does not
+    already clear), is refused and counted in
+    :meth:`rheon.polars.ModelBank.solve_failures`. The solve is then made on
+    the first of ``A + eps * diag(A)``, ``eps = 1e-12, 1e-9, 1e-6, 1e-3``,
+    that passes the same test; where none does, rows are withheld with
+    ``withheld_reason = "ill_conditioned"``.
+
+    **Dependent features at** ``ridge = 0``. A feature that repeats another,
+    or is a line in or a sum of others, leaves ``A`` singular. The fit served
+    is the least-squares solution whose coefficients are smallest in units of
+    each feature's standard deviation (root mean square with
+    ``fit_intercept = False``). Its prediction is the one every least-squares
+    solution makes on a row that keeps the relation; the dependent features'
+    own coefficients are not identified, which their ``support_coef`` below 1,
+    large ``se_coef`` and ``solve_failures`` say. Two features closer than
+    about ``1e-7`` of their spread are fitted as one.
 
     **Readiness and error inflation.** Under the default
     ``error_inflation_form = "bound"``, ``ewridge`` reports

@@ -91,8 +91,8 @@ fn the_trait_sets_the_form_and_the_bound_alone_deflates_the_spread() {
     assert_eq!(eps.len(), 1);
 }
 
-/// A fit solved past the condition at which a solve keeps a digit is the
-/// model's own reason for having no number; any other fit has none.
+/// A fit whose system no rung of the ladder solves is the model's own reason
+/// for having no number; any other fit has none.
 #[test]
 fn an_ill_conditioned_fit_is_the_models_own_reason() {
     let mut c = cfg(3, 1);
@@ -100,21 +100,12 @@ fn an_ill_conditioned_fit_is_the_models_own_reason() {
     c.decay = Decay::Halflife(f64::INFINITY);
     let mut m = EwRidge::new(c).unwrap();
     assert_eq!(OnlineModel::own_reason(&m), crate::Reason::None);
-    let mut s = 278u64;
-    let mut ill = false;
-    // `x1 = x0 + 1e-11 b`: a correlation matrix conditioned past `1/u`, so
-    // the solve that rounding lets through is withheld.
-    for i in 0..800 {
-        let (a, b, d) = (lcg(&mut s), lcg(&mut s), lcg(&mut s));
-        let x = [2.0 + a, 2.0 + a + 1e-11 * b, -1.0 + d];
-        let y = 0.7 + x[0] - 2.0 * x[1] + 0.5 * x[2] + 0.1 * lcg(&mut s);
-        m.step(&x, &[Some(y)], f64::from(u8::from(i > 0)), 1.0);
-        if m.ill_conditioned() {
-            ill = true;
-            break;
-        }
-    }
-    assert!(ill, "no solve was withheld");
+    feed(&mut m, &rows(30, 3, 1, 278));
+    assert_eq!(OnlineModel::own_reason(&m), crate::Reason::None);
+    let g = m.acc.grams.of[0];
+    super::judged_ladder_tests::leave_no_rung(&mut m, g);
+    m.solve();
+    assert!(m.ill_conditioned());
     assert_eq!(OnlineModel::own_reason(&m), crate::Reason::IllConditioned);
 }
 

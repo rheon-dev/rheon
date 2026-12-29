@@ -11,8 +11,10 @@ use super::*;
 /// is mapped into its space.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct System {
-    /// Row-major `kk × kk`, the jitter excluded; the factor is rebuilt from
-    /// it on load. Symmetric, and kept as its lower triangle, the one the
+    /// Row-major `kk × kk`, as the solve formed it, what a refused system
+    /// was raised by excluded ([`Solved::raise`]); the factor is rebuilt from
+    /// it on load, raised again where it was.
+    /// Symmetric, and kept as its lower triangle, the one the
     /// factorization reads, formed alone by the solve ([`Solved::a`]) and
     /// mirrored here: a system a build before task 294 saved, its upper
     /// triangle read from the co-moments' own, loads as its lower triangle
@@ -342,13 +344,14 @@ impl Spare {
 #[derive(Debug)]
 pub(super) struct Pending {
     pub(super) factor: SpdFactor,
-    /// The penalty on the diagonal plus the jitter the factor needed.
+    /// The penalty on the diagonal.
     pub(super) lam: f64,
     /// Distinct diagonal penalty for slot 0 when `ridge_scale` is true and
     /// `prior_include_intercept` is false.
     pub(super) lam_intercept: Option<f64>,
-    /// Per-column diagonal penalties plus jitter when non-uniform across
-    /// columns (`ridge_relative` with an unstandardized dynamic prior); empty
+    /// Per-column diagonal penalties when non-uniform across columns
+    /// (`ridge_relative` with an unstandardized dynamic prior, and a system
+    /// the solve raised, [`Solved::raise`], whose raise is in them); empty
     /// otherwise.
     pub(super) lam_diag: Vec<f64>,
     /// Per kept column, in the factor's order: the accumulator slot its
@@ -466,7 +469,7 @@ impl Pending {
         (edf, sup)
     }
 
-    /// Column `i2`'s penalty, the factor's jitter included.
+    /// Column `i2`'s penalty, what its system was raised by included.
     pub(super) fn lam_at(&self, i2: usize) -> f64 {
         self.lam_diag.get(i2).copied().unwrap_or_else(|| {
             if i2 == 0 {

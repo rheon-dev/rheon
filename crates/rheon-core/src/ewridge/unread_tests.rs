@@ -632,22 +632,18 @@ fn no_fit_is_named_ill_below_min_weight() {
     cfg.min_weight = 30.0;
     let mut m = EwRidge::new(cfg).unwrap();
     let mut s = 278u64;
-    let mut named = Vec::new();
-    for _ in 0..60 {
-        let (a, b, c) = (lcg(&mut s), lcg(&mut s), lcg(&mut s));
-        // `x₁ = x₀ + 1e-11 b`, past `1/u` in condition.
-        let x = [2.0 + a, 2.0 + a + 1e-11 * b, -1.0 + c];
-        m.step(&x, &[Some(x[0] - x[2])], 1.0, 1.0);
-        named.push((m.n_eff(), m.ill_conditioned()));
-    }
     let slot_ill = |m: &EwRidge| (0..m.ready.system_of.len()).any(|s| m.slot_ill(s));
-    assert!(slot_ill(&m), "the fixture: the last solve is withheld");
-    for (w, ill) in &named {
-        if *w < 30.0 {
-            assert!(!ill, "named ill at {w}, below min_weight");
-        }
+    for i in 1..=40 {
+        let x = [lcg(&mut s), lcg(&mut s), lcg(&mut s)];
+        m.step(&x, &[Some(x[0] - x[2])], 1.0, 1.0);
+        // The same rows, their last solve of a system no rung solves.
+        let mut lost = m.clone();
+        let g = lost.acc.grams.of[0];
+        super::judged_ladder_tests::leave_no_rung(&mut lost, g);
+        lost.solve();
+        assert!(slot_ill(&lost), "the fixture: row {i}'s solve is withheld");
+        assert_eq!(lost.ill_conditioned(), i >= 30, "at {i} rows");
     }
-    assert!(named.iter().any(|(w, ill)| *w >= 30.0 && *ill), "{named:?}");
 }
 
 /// The module docs' item 6, a read of a passed fit that can move a served

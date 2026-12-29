@@ -32,6 +32,54 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`ewridge` at `ridge=0` serves features that depend on one another on every
+  row.** A copy of a feature, a line in one, a sum of others, a full set of
+  dummies or a constant column leaves the normal equations singular up to the
+  rounding of their sums. That rounding decided the row: where the
+  factorization failed it was retried with a small amount on the diagonal and
+  served, and where it succeeded the condition test withheld the row as
+  `ill_conditioned`. Both are now solved from one system, the first of
+  `A + eps * diag(A)` with `eps` 1e-12, 1e-9, 1e-6 and 1e-3 that passes the
+  condition test. The fit is the least-squares solution with the smallest
+  coefficients in units of each feature's standard deviation, and its
+  predictions are those of numpy, scikit-learn and statsmodels to 1e-9 of the
+  target's standard deviation.
+  - A dependence beside a feature of a small unit was served wrong. The retry
+    added one amount to every feature, larger than the whole variance of a
+    feature at a scale of 1e-7, and so left that feature out: the rows were off
+    by 0.25 standard deviations of the target at the median and 1.45 at most.
+    Each feature is now raised by a share of its own variance.
+  - From about 32 features on the first retry did not pass the condition test
+    for most dependences (a line in a feature, a sum, a negated copy), and
+    every row was withheld. The next one is now tried.
+  - Two features closer than about 1e-7 of their spread are fitted as one, on
+    every row, where some rows were withheld. If the target depends on their
+    difference, pass the difference as a feature.
+  - Features that are distinct but past what the normal equations can resolve,
+    such as the powers of one variable up to the tenth, were withheld and are
+    now served with the raised diagonal's bias. On NIST's Filip the served
+    curve is up to 2 residual standard deviations from least squares'. `rls`
+    solves it.
+  - `ill_conditioned` is left to a system that none of the four settles, which
+    dependent features alone do not make. `solve_failures` counts each system
+    refused, so 1 or 2 for a dependent solve, and 5 where it was 1 for one with
+    a NaN in it.
+  - A bagged `ewridge` averages every member on such rows. The members that
+    withheld a row were left out of its mean.
+  - A solve whose system passes the condition test as given, which is every
+    solve that `solve_failures` does not count, is the same to the bit.
+
+  A saved bank loads as it was: nothing stored changes its meaning. One whose
+  last solve was of a singular system keeps the coefficients it was saved with,
+  reads its standard errors and leverages from the system raised by the new
+  rule, and solves by that rule from its next solve on. Moves:
+  `ewridge.pred_*`, `ewridge.resid_*`, `ewridge.coef`, `ewridge.support_coef`,
+  `ewridge.se_coef`, `ewridge.error_inflation_*`, `ewridge.withheld_reason`,
+  `ewridge.sigma_*`, `ewridge.zscore_*`, `online_bagging.*`,
+  `online_bagging_regressor.*`.
+
 ## [2.3.0] — 2026-12-29
 
 **Upgrading from 2.2.0.** A saved bank keeps the settings it was built with,

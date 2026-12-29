@@ -86,7 +86,10 @@
 //! so a first-rung solve can be past it from the twenties, and is from the
 //! thirties. Such a solve was served unjudged, its jitter counted as a
 //! failure; it is refused now, as a factor past the limit that needed none
-//! is.
+//! is. [`crate::EwRidge`]'s solves climb on from there: a rung is judged as
+//! a system of its own, raised by a share of each column's own diagonal, and
+//! the first inside the limit is solved
+//! ([`crate::solve::FactorWork::factor_judged`]).
 //!
 //! **The ridge's shortcut.** A solve whose matrix is known to be a ridge
 //! over a semidefinite matrix -- `A = C + ρI`, `C` the centred co-moments,
