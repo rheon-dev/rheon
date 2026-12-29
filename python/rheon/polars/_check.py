@@ -1081,7 +1081,7 @@ def _spec_findings(
                 else "ran an exact refit, of its first rows or of its window, to its pass "
                 "cap or found the rows determined no fit"
                 if kind == "expectile"
-                else "needed jitter or kept the previous fit"
+                else "met a singular system"
             )
             add(
                 "warning",

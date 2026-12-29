@@ -34,17 +34,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **`ewridge` at `ridge=0` serves features that depend on one another on every
-  row.** A copy of a feature, a line in one, a sum of others, a full set of
-  dummies or a constant column leaves the normal equations singular up to the
-  rounding of their sums. That rounding decided the row: where the
-  factorization failed it was retried with a small amount on the diagonal and
-  served, and where it succeeded the condition test withheld the row as
-  `ill_conditioned`. Both are now solved from one system, the first of
-  `A + eps * diag(A)` with `eps` 1e-12, 1e-9, 1e-6 and 1e-3 that passes the
-  condition test. The fit is the least-squares solution with the smallest
-  coefficients in units of each feature's standard deviation, and its
-  predictions are those of numpy, scikit-learn and statsmodels to 1e-9 of the
+- **`ewridge` at `ridge=0` serves features with an exact dependence on every
+  row, and withholds the rows a near one would get wrong.** A copy of a
+  feature, a line in one, a sum of others, a full set of dummies or a constant
+  column leaves the normal equations singular up to the rounding of their sums.
+  That rounding decided the row: where the factorization failed it was retried
+  with a small amount on the diagonal and served, and where it succeeded the
+  condition test withheld the row as `ill_conditioned`. Both are now solved
+  from one system, the first of `A + eps * diag(A)` with `eps` 1e-12, 1e-9,
+  1e-6 and 1e-3 that passes the condition test. For an exact dependence the fit
+  is the least-squares solution with the smallest coefficients in units of each
+  feature's standard deviation. Its predictions, on rows that keep the
+  dependence, are those of numpy, scikit-learn and statsmodels to 1e-9 of the
   target's standard deviation, and to 1e-8 from about 32 features on, where
   `eps` is 1e-9.
   - A dependence beside a feature of a small unit was served wrong. The retry
@@ -55,22 +56,28 @@ functions or window operators, outside the `Moves:` grammar.
   - From about 32 features on the first retry did not pass the condition test
     for most dependences (a line in a feature, a sum, a negated copy), and
     every row was withheld. The next one is now tried.
-  - Two features closer than about 1e-7 of their spread are fitted as one, on
-    every row, where some rows were withheld. If the target depends on their
-    difference, pass the difference as a feature.
+  - Two features closer than about 1e-7 of their spread are fitted as one where
+    the target does not depend on their difference, 0.025 residual standard
+    deviations from the fit of both at the median and 0.39 at most. Where the
+    sums show that it does, by more than a tenth of a standard error of the
+    fit, the row is `ill_conditioned`: fitted as one it would be 1.4 off at the
+    median and 7.9 at most. Pass the difference as a feature, or use `rls`. A
+    pair closer than about 1e-9 cannot be told from an exact copy, and is
+    fitted as one whatever the target does.
   - Features that are distinct but past what the normal equations can resolve,
-    such as the powers of one variable up to the tenth, were withheld and are
-    now served with the raised diagonal's bias. On NIST's Filip the served
-    curve is up to 2 residual standard deviations from least squares'. `rls`
-    solves it.
-  - `ill_conditioned` is left to a system that none of the four settles, which
-    dependent features alone do not make. `solve_failures` counts each system
-    refused, so 1 or 2 for a dependent solve, and 5 where it was 1 for one with
-    a NaN in it.
+    such as the powers of one variable up to the tenth, stay withheld where the
+    same rule finds a loss: on NIST's Filip, 52 of its 82 rows. `rls` solves
+    it.
+  - `ill_conditioned` is one target's: another target on the same features,
+    whose fit the added share costs nothing, is served. `solve_failures` counts
+    each system refused and each solve with a target withheld, so 1 or 2 for a
+    dependent solve, and 5 where it was 1 for one with a NaN in it.
   - A bagged `ewridge` averages every member on such rows. The members that
     withheld a row were left out of its mean.
   - A solve whose system passes the condition test as given, which is every
     solve that `solve_failures` does not count, is the same to the bit.
+  - `check()`'s `solve_failures` finding says that the solves met a singular
+    system, not that they needed jitter or kept the previous fit.
 
   A saved bank loads as it was: nothing stored changes its meaning. One whose
   last solve was of a singular system keeps the coefficients it was saved with,

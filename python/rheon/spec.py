@@ -554,7 +554,7 @@ A standard regression spec writes (for each target ``<t>``):
     tree/anomaly models, or a nearest-neighbor model whose window holds fewer
     than ``n_neighbors`` rows),
     ``ill_conditioned`` (singular or near-singular system in ``krls`` or
-    ``gmm``, or in ``ewridge`` past what its solve can settle),
+    ``gmm``, or in ``ewridge`` where the fit is not least squares),
     ``unstable_rate`` (legacy ``sgd`` step-rate guard),
     ``not_identified`` (insufficient rank, separation, support, or IRLS fallback
     in ``glm``, ``multinomial``, ``ordinal``, ``tobit``, ``quantile``,

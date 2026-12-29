@@ -17,9 +17,11 @@ Before, the last bits of the sums decided whether such a row was served or
 withheld, and beside a column of a small unit the served ones were wrong by
 up to 1.7 standard deviations of the target.
 
-A pair of columns closer than about 1e-7 of their spread is, to a Gram held in
-doubles, one column. What it then serves is the fit on their common part,
-which ``TestNearDuplicates`` states on both sides.
+A pair of columns closer than about 1e-7 of their spread is, to a solve of a
+Gram held in doubles, one column. The fit on their common part is served where
+the target does not depend on their difference, and withheld where the sums
+show that it does; past about 1e-9 they show nothing.
+``TestNearDuplicates`` holds each side.
 """
 
 from __future__ import annotations
@@ -260,8 +262,9 @@ class TestTheRowThatEndsADependence:
 class TestNearDuplicates:
     """A Gram in doubles tells two columns apart where the square of their
     distance, in units of their spread, is past the rounding of its sums: a
-    distance of about 1e-7. On either side the fit served is a least-squares
-    fit, of both columns or of their common part."""
+    distance of about 1e-7 for a solve to keep a digit of both slopes, and
+    about 1e-9 for the sums to show that the target depends on the
+    difference."""
 
     @staticmethod
     def _rows(sep: float, signal: float) -> tuple[np.ndarray, np.ndarray]:
@@ -283,12 +286,14 @@ class TestNearDuplicates:
         assert _failures(bank) == before, "the last solve was not made as given"
         assert _run_more["pred_y"][0] == pytest.approx(want[0] + x[-1] @ want[1:], abs=1e-4)
 
-    @pytest.mark.parametrize("signal", [0.0, 0.5])
-    def test_a_pair_it_does_not_is_fitted_as_one(self, signal):
-        # With a signal in the difference that fit is not the least squares
-        # of the two columns, whose slopes are of the size `signal / sep`:
-        # it is the fit without the difference, and served as such.
-        x, y = self._rows(1e-9, signal)
+    @pytest.mark.parametrize(("sep", "signal"), [(1e-9, 0.0), (1e-10, 0.5)])
+    def test_a_pair_it_does_not_is_fitted_as_one(self, sep, signal):
+        # With no signal in the difference that is the fit wanted. With one,
+        # it is not the least squares of the two columns, whose slopes are of
+        # the size `signal / sep`; at 1e-10 the sums hold nothing of the
+        # difference, and the fit without it is what is served: a limit of
+        # the sums, not a choice.
+        x, y = self._rows(sep, signal)
         out, bank = _run(_spec(3), _frame(x, y))
         pred = out["pred_y"].to_numpy()
         assert out["withheld_reason"][WARM:].null_count() == len(y) - WARM
@@ -302,6 +307,96 @@ class TestNearDuplicates:
         coef, beta = np.array(out["coef"][-1]), _least_squares(pooled, y, True)
         assert coef[1] + coef[2] == pytest.approx(beta[1], abs=1e-6)
         assert out["support_coef"][-1].to_list()[1:3] == pytest.approx([0.5, 0.5], abs=1e-2)
+
+    @pytest.mark.parametrize("window", [None, 150.0])
+    def test_a_pair_the_target_tells_apart_is_withheld(self, window):
+        # At 1e-7 the sums hold a digit or so of the difference: too little to
+        # fit both slopes, enough to show that the fit of one is far off. A
+        # second target that does not load on it is served by the same solve.
+        x, y = self._rows(1e-7, 0.5)
+        _, flat = self._rows(1e-7, 0.0)
+        kw = {} if window is None else {"window_size": window}
+        df = _frame(x, y).with_columns(z=pl.Series(flat))
+        out, bank = _run(_spec(3, targets=["y", "z"], **kw), df)
+        reason = out["withheld_reason"].cast(pl.String).to_list()
+        half = len(y) // 2
+        assert np.isnan(out["pred_y"].to_numpy()[half:]).all()
+        assert reason[half:] == ["ill_conditioned"] * (len(y) - half)
+        got = out["pred_z"].to_numpy()
+        assert not np.isnan(got[half:]).any()
+        assert _failures(bank) > len(y) - half
+        # What the fit of one would have cost, against the fit of both.
+        want = _least_squares(x[:half], y[:half], True)
+        one = np.column_stack([x[:, :2].mean(1), x[:, 2]])
+        beta = _least_squares(one[:half], y[:half], True)
+        gap = (want[0] + x[half:] @ want[1:]) - (beta[0] + one[half:] @ beta[1:])
+        assert np.median(np.abs(gap)) > 0.3
+
+
+class TestCopiesOfAnotherPrecision:
+    """Columns equal but for their own rounding: a copy through ``float32``, a
+    line in a column far from 0, one clock in two units. No row is withheld,
+    and the prediction is that of the columns without the copy."""
+
+    @staticmethod
+    def _pairs(n: int) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+        rng = np.random.default_rng(14)
+        a = rng.standard_normal(n)
+        stamp = 1.7e9 + np.sort(rng.uniform(0.0, 86_400.0, n))
+        return {
+            "float32": (a, a.astype(np.float32).astype(float)),
+            "line far from 0": (1e6 + a, 3.0 * (1e6 + a) - 7.0),
+            "seconds and hours": (stamp, stamp / 3_600.0),
+        }
+
+    @pytest.mark.parametrize("noise", [0.0, 0.3])
+    @pytest.mark.parametrize("kind", ["float32", "line far from 0", "seconds and hours"])
+    def test_no_row_is_withheld(self, kind, noise):
+        n = 400
+        rng = np.random.default_rng(15)
+        first, second = self._pairs(n)[kind]
+        b = rng.standard_normal(n)
+        y = 1.0 + (first - first.mean()) / first.std() - 0.5 * b + noise * rng.standard_normal(n)
+        x = np.column_stack([first, b, second])
+        out, _ = _run(_spec(3), _frame(x, y))
+        alone, _ = _run(_spec(2), _frame(x[:, :2], y))
+        assert out["withheld_reason"][WARM:].null_count() == n - WARM
+        far = np.abs(out["pred_y"].to_numpy() - alone["pred_y"].to_numpy())[WARM:]
+        # A `float32` copy is 3e-8 of its spread away, a variance of about 1e-3
+        # of the first raise's 1e-12: that share of the slope the noise has on
+        # the difference is fitted, and moves a row by 1e-4 of the noise.
+        partly = kind == "float32" and noise > 0.0
+        assert np.max(far) <= (3e-4 * noise if partly else 1e-6)
+
+
+class TestADependenceLateInAWindowedStream:
+    """A window's sums are the stream's less those before it, and hold the
+    rounding of both. An exact dependence is served all the same, with a target
+    that has no noise, where any loss would be past the residual."""
+
+    @pytest.mark.extended(reason="60,000 rows, each solved, over ten designs and windows")
+    @pytest.mark.parametrize("window", [40.0, 400.0])
+    @pytest.mark.parametrize(
+        "kind", ["line", "sum", "far from 0", "a level that moved", "a sum whose level moved"]
+    )
+    def test_no_row_is_withheld(self, kind, window):
+        n = 60_000
+        rng = np.random.default_rng(23)
+        a, b = rng.standard_normal((2, n))
+        moved = a + np.where(np.arange(n) < n // 3, 1e3, 0.0)
+        third = {
+            "line": (a, 100.0 * a + 3.0),
+            "sum": (a, a + b),
+            "far from 0": (1e6 + a, 3.0 * (1e6 + a) - 7.0),
+            "a level that moved": (moved, 3.0 * moved - 7.0),
+            "a sum whose level moved": (moved, moved + b),
+        }
+        first, last = third[kind]
+        y = 1.0 + a - 0.5 * b
+        x = np.column_stack([first, b, last])
+        out, bank = _run(_spec(3, window_size=window, coef_every=0), _frame(x, y))
+        assert "ill_conditioned" not in out["withheld_reason"].cast(pl.String).to_list()
+        assert _failures(bank) > n // 10
 
 
 class TestAgreement:

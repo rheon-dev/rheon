@@ -231,6 +231,9 @@ fn a_missing_fit_is_not_a_withheld_one() {
 fn only_the_withheld_systems_slots_are_withheld() {
     let mut c = cfg(0.0);
     c.n_targets = 2;
+    // A ridge under the last rung's 1e-3 leaves the made-up system singular
+    // still, and what it is raised by then costs the target more than the
+    // sums allow: that combo would be withheld too.
     c.ridge = vec![1e-2, 0.0];
     let mut fitted = EwRidge::new(c).unwrap();
     fitted.set_keep_factor(true);

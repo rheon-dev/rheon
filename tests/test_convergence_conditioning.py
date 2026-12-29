@@ -563,35 +563,44 @@ class TestPastTheLimit:
             assert _served_reasons(bank, x[-3:]) == (0, [None] * 3), seed
 
     @pytest.mark.extended(reason="the network: NIST's Filip, downloaded once and cached")
-    def test_filip_by_the_normal_equations_is_the_ridge_of_the_first_raise(self):
+    @pytest.mark.parametrize("degree", [8, 9, 10])
+    def test_filip_by_the_normal_equations_is_withheld(self, degree):
         # Filip by the normal equations keeps no digit of any coefficient
         # (NIST's measure); `rls` reaches 7.3
-        # (`test_filip_is_solved_by_rotations...`). Its correlation matrix's
-        # condition is 1.5e16, past `1 / u`, so the estimate is too. The solve
-        # is made on the diagonal raised by 1e-12 of itself, and what is served
-        # is that ridge, which least squares on the rows beside the penalty's
-        # gives to ten digits. Filip's columns are distinct, not repeats, so
-        # the ridge has a price here: its curve is up to 2.03 residual
-        # deviations from least squares'. The refusals counted and the
-        # support under 1 are what says so.
+        # (`test_filip_is_solved_by_rotations...`). Its columns are distinct,
+        # not repeats, so the raise that settles their solve has a price: that
+        # ridge's curve is up to 2 residual deviations from least squares'.
+        # The sums do not hold least squares' fit, but they do show one better
+        # than the ridge's by over a tenth of a standard error, so the last
+        # fit is withheld and counted, not served.
         d = nist_strd_linear_or_skip("Filip")
-        x, y = d["x"], d["y"]
-        out, bank, before = _last_row(_strd_specs(x.shape[1], True)["ewridge"], x, y)
-        last = out.row(-1, named=True)
+        x, y = d["x"][:, :degree], d["y"]
+        out, bank, before = _last_row(_strd_specs(degree, True)["ewridge"], x, y)
         assert solve_failures(bank) > before
-        assert "ill_conditioned" not in out["withheld_reason"].cast(pl.String).to_list()
-        assert min(last["support_coef"][1:]) < 0.9
+        assert _served_reasons(bank, x[-5:]) == (5, ["ill_conditioned"] * 5)
+        assert np.isnan(np.array(out["coef"][-1].to_list(), float)).all()
+
+    @pytest.mark.extended(reason="the network: NIST's Filip, downloaded once and cached")
+    @pytest.mark.parametrize("degree", [2, 4, 6])
+    def test_filip_to_the_sixth_power_is_solved_as_given(self, degree):
+        d = nist_strd_linear_or_skip("Filip")
+        x, y = d["x"][:, :degree], d["y"]
+        _, bank, before = _last_row(_strd_specs(degree, True)["ewridge"], x, y)
+        assert solve_failures(bank) == before
         want = _lstsq(x, y)
         curve = want[0] + x @ want[1:]
         sd = float(np.std(y - curve))
-        z = (x - x.mean(axis=0)) / x.std(axis=0)
-        k = x.shape[1]
-        rows = np.vstack([z, np.sqrt(1e-12 * len(y)) * np.eye(k)])
-        b = np.linalg.lstsq(rows, np.concatenate([y - y.mean(), np.zeros(k)]), rcond=None)[0]
-        ridge = y.mean() + z @ b
-        got = served(bank, x)
-        assert np.max(np.abs(got - ridge)) / sd < 1e-2
-        assert 1.5 < np.max(np.abs(got - curve)) / sd < 2.5
+        assert np.max(np.abs(served(bank, x) - curve)) / sd < 1e-3
+
+    @pytest.mark.extended(reason="the network: NIST's Filip, downloaded once and cached")
+    def test_filip_is_served_by_rls(self):
+        # What a user withheld by `ewridge` is told to use.
+        d = nist_strd_linear_or_skip("Filip")
+        x, y = d["x"], d["y"]
+        _, bank, _ = _last_row(_strd_specs(x.shape[1], True)["rls"], x, y)
+        want = _lstsq(x, y)
+        curve = want[0] + x @ want[1:]
+        assert np.max(np.abs(served(bank, x) - curve)) / float(np.std(y - curve)) < 1e-4
 
     @pytest.mark.extended(reason="the network: NIST's datasets, downloaded once and cached")
     @pytest.mark.parametrize("name", STRD_SOLVABLE)

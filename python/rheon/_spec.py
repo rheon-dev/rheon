@@ -2157,8 +2157,15 @@ def ewridge(
     already clear), is refused and counted in
     :meth:`rheon.polars.ModelBank.solve_failures`. The solve is then made on
     the first of ``A + eps * diag(A)``, ``eps = 1e-12, 1e-9, 1e-6, 1e-3``,
-    that passes the same test; where none does, rows are withheld with
-    ``withheld_reason = "ill_conditioned"``.
+    that passes the same test. Rows are withheld with ``withheld_reason =
+    "ill_conditioned"`` where none does, and for a target whose fit so made is
+    more than a tenth of a standard error from least squares. With ``R = eps *
+    diag(A)`` and ``beta`` that fit, one step of refinement ``d = (A + R)^-1 R
+    beta`` lowers the residual sum of squares ``S`` by ``rise = sum_i R_ii d_i
+    (beta_i + d_i)``, and least squares is lower still; the target is withheld
+    where ``rise * (n - p) > 0.01 * p * S``, ``n`` the Kish size of its rows
+    and ``p`` the unknowns, and the step is past what the rounding of the sums
+    makes of an exact dependence.
 
     **Dependent features at** ``ridge = 0``. A feature that repeats another,
     or is a line in or a sum of others, leaves ``A`` singular. The fit served
@@ -2167,8 +2174,11 @@ def ewridge(
     ``fit_intercept = False``). Its prediction is the one every least-squares
     solution makes on a row that keeps the relation; the dependent features'
     own coefficients are not identified, which their ``support_coef`` below 1,
-    large ``se_coef`` and ``solve_failures`` say. Two features closer than
-    about ``1e-7`` of their spread are fitted as one.
+    large ``se_coef`` and ``solve_failures`` say, though not on every row of a
+    long stream without decay. Two features closer than about ``1e-7`` of
+    their spread are fitted as one, or withheld where the target depends on
+    the difference; closer than about ``1e-9``, they cannot be told from a
+    repeat.
 
     **Readiness and error inflation.** Under the default
     ``error_inflation_form = "bound"``, ``ewridge`` reports

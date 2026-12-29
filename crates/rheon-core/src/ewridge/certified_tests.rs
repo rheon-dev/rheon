@@ -3,7 +3,7 @@
 //! (`certified`'s module docs). The quantities are checked against an LU and
 //! an eigendecomposition of the system as given (`oracle`).
 
-use super::certified::Certificate;
+use super::certified::{Certificate, StepAt, Summed};
 use super::judged_ladder_tests::{Rows, cfg, fed, fit, judge, rows};
 use super::sweep_af_support_tests::{assert_close, lcg};
 use super::*;
@@ -45,7 +45,7 @@ fn certified(a: &[f64], b: &[f64], k: usize) -> (Vec<f64>, f64, Certificate) {
     let sol = f.solve(b, k, 1);
     let mut out = Vec::new();
     Certificate::of_into(&f, (a, b, &sol), (k, 1), judged.raise, &mut out);
-    (sol, judged.raise, out[0])
+    (sol, judged.raise, out.remove(0))
 }
 
 /// `RSS(β) − s_yy` on the system as given.
@@ -98,17 +98,21 @@ fn the_rise_is_a_drop_the_least_squares_fit_makes_too() {
     }
 }
 
+/// Sums formed over their own rows.
+fn own(square: f64, n: f64) -> Summed<'static> {
+    let scales = None;
+    Summed { n, square, scales }
+}
+
 /// The verdict on `rows` as a solve in the mean form reads them: whether the
 /// certificate shows a loss, and what it is made of.
 fn verdict(rows: &Rows) -> (bool, Certificate, f64) {
     let k = rows[0].0.len();
     let (a, b, square) = system(rows);
     let (_, _, c) = certified(&a, &b, k);
-    (
-        c.shows_a_loss(square, rows.len() as f64, (k + 1) as f64),
-        c,
-        square,
-    )
+    let n = rows.len() as f64;
+    let loss = c.shows_a_loss(square, n, (k + 1) as f64, own(square, n));
+    (loss, c, square)
 }
 
 /// A power of two on any column or on the target moves neither the verdict
@@ -143,35 +147,64 @@ fn each_clause_of_the_verdict_has_two_sides() {
     // n = 104 and p = 4: a loss of 0.01 · 4 / 100 of the residual sum of
     // squares, 1 of a square of 5, is at the line.
     let line = 0.01 * 4.0 / 100.0;
+    let step = |left: f64| StepAt {
+        left,
+        next: 0.5,
+        scale: 2.0,
+    };
     let c = |rise: f64| Certificate {
         rise,
         explained: 4.0,
-        left: 1.0,
-        reach: 1.0,
+        step: vec![step(2.0)],
     };
-    assert!(c(1.001 * line).shows_a_loss(5.0, 104.0, 4.0));
-    assert!(!c(0.999 * line).shows_a_loss(5.0, 104.0, 4.0));
+    let loss =
+        |c: &Certificate, square: f64, n: f64, p: f64| c.shows_a_loss(square, n, p, own(square, n));
+    assert!(loss(&c(1.001 * line), 5.0, 104.0, 4.0));
+    assert!(!loss(&c(0.999 * line), 5.0, 104.0, 4.0));
     // The same share at more rows is more standard errors, at more unknowns
     // fewer, and of a larger residual fewer.
-    assert!(c(0.999 * line).shows_a_loss(5.0, 105.0, 4.0));
-    assert!(!c(1.001 * line).shows_a_loss(5.0, 105.0, 5.0));
-    assert!(!c(1.001 * line).shows_a_loss(5.1, 104.0, 4.0));
+    assert!(loss(&c(0.999 * line), 5.0, 105.0, 4.0));
+    assert!(!loss(&c(1.001 * line), 5.0, 105.0, 5.0));
+    assert!(!loss(&c(1.001 * line), 5.1, 104.0, 4.0));
     // No degree of freedom, no standard error.
     let large = c(1e6);
-    assert!(large.shows_a_loss(5.0, 4.0 + 1e-3, 4.0));
-    assert!(!large.shows_a_loss(5.0, 4.0, 4.0));
-    assert!(!large.shows_a_loss(5.0, 3.0, 4.0));
-    assert!(!large.shows_a_loss(5.0, f64::NAN, 4.0));
-    // The step's residual against the rounding of the sums: `√(2n + 5) u`
-    // of the root of the target's square, 2, and the reach, 1.
-    let bound = 213f64.sqrt() * 2f64.powi(-53) * 3.0;
-    let at = |left: f64| Certificate { left, ..c(1e6) };
-    assert!(at(1.001 * bound).shows_a_loss(4.0, 104.0, 4.0));
-    assert!(!at(0.999 * bound).shows_a_loss(4.0, 104.0, 4.0));
+    assert!(loss(&large, 5.0, 4.0 + 1e-3, 4.0));
+    assert!(!loss(&large, 5.0, 4.0, 4.0));
+    assert!(!loss(&large, 5.0, 3.0, 4.0));
+    assert!(!loss(&large, 5.0, f64::NAN, 4.0));
+    // The step's residual over its column's scale, 2, against the rounding of
+    // the sums: `√(2n + 5) u` of the root of the target's square, 2, and the
+    // two columns' reach, 1 each.
+    let bound = 213f64.sqrt() * 2f64.powi(-53) * 4.0;
+    let at = |left: f64| Certificate {
+        step: vec![step(0.0), step(2.0 * left)],
+        ..c(1e6)
+    };
+    assert!(loss(&at(1.001 * bound), 4.0, 104.0, 4.0));
+    assert!(!loss(&at(0.999 * bound), 4.0, 104.0, 4.0));
+    // The sums a window's were subtracted from: more rows, a wider target and
+    // a wider column each make more rounding of it, and a column's in every
+    // equation. A scale under the system's own is not read.
+    let summed = |n: f64, square: f64, scales: &[f64], left: f64| {
+        let scales = Some(scales);
+        at(left).shows_a_loss(4.0, 104.0, 4.0, Summed { n, square, scales })
+    };
+    for (n, square, scales, times) in [
+        (104.0, 4.0, [2.0, 2.0], 1.0),
+        (104.0, 4.0, [1.0, 1.0], 1.0),
+        (423.5, 4.0, [2.0, 2.0], 2.0),
+        (104.0, 36.0, [2.0, 2.0], 2.0),
+        (104.0, 4.0, [10.0, 2.0], 10.0),
+        (104.0, 4.0, [2.0, 4.0], 2.5),
+    ] {
+        let what = format!("{n} {square} {scales:?}");
+        assert!(summed(n, square, &scales, 1.001 * times * bound), "{what}");
+        assert!(!summed(n, square, &scales, 0.999 * times * bound), "{what}");
+    }
     // A residual sum of squares that rounds under 0 is 0, and any loss past
     // the rounding is above it.
-    assert!(c(1e-30).shows_a_loss(3.0, 104.0, 4.0));
-    assert!(!c(0.0).shows_a_loss(3.0, 104.0, 4.0));
+    assert!(loss(&c(1e-30), 3.0, 104.0, 4.0));
+    assert!(!loss(&c(0.0), 3.0, 104.0, 4.0));
 }
 
 /// The forms a design is solved in, each with a name; the window holds `held`
@@ -244,6 +277,32 @@ fn a_noise_free_target_on_a_dependent_design_is_served() {
                 assert!(m.solve_failures > 0, "{what}: solved as given");
             }
         }
+    }
+}
+
+/// A sum of two columns, one of which was at another level before the window:
+/// the sums its window is subtracted from are a thousand times as wide in it
+/// and in the sum as in the third, whose equation holds their rounding too.
+#[test]
+fn a_dependence_after_one_columns_level_moved_is_served() {
+    let mut s = 21;
+    for level in [30.0, 1e3, 1e5] {
+        let mut c = cfg(3);
+        c.window = Some(40.0);
+        let mut m = EwRidge::new(c).unwrap();
+        for i in 0..1_500 {
+            let (a, b) = (lcg(&mut s), lcg(&mut s));
+            let moved = if i < 500 { a + level } else { a };
+            let y = 1.0 + a - 0.5 * b;
+            m.step(
+                &[moved, b, moved + b],
+                &[Some(y)],
+                f64::from(u8::from(i > 0)),
+                1.0,
+            );
+            assert!(!m.ill_conditioned(), "{level} row {i}");
+        }
+        assert!(m.solve_failures > 0, "{level}: solved as given");
     }
 }
 

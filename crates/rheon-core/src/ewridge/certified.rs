@@ -24,9 +24,12 @@
 //!
 //! The bound is no more than the sums hold: of two columns closer than their
 //! rounding resolves, the difference is in no sum, and they are fitted as
-//! one whatever the target does along it.
+//! one whatever the target does along it. A window's sums, a difference of
+//! two, hold the rounding of the whole stream's ([`Summed`]), so a short
+//! window late in a long stream, or after the columns' level has moved far,
+//! resolves less than the same rows fed alone.
 
-use super::{Cross, EwRidge, GramKish, Parts, Solved, TargetGaps, TargetMoments, prior};
+use super::{Cross, EwRidge, Parts, Solved, TargetGaps, TargetMoments, prior};
 use crate::EwCov;
 use crate::solve::{SpdFactor, raises};
 
@@ -37,18 +40,35 @@ use crate::solve::{SpdFactor, raises};
 pub(super) const SE_SHARE: f64 = 0.1;
 
 /// What the sums show of one raised solution, in the system's units.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Certificate {
     /// The drop in the residual sum of squares of the refinement step.
     pub(super) rise: f64,
     /// `b·β + Σ r_i β_i²`: `s_yy` less the residual sum of squares.
     pub(super) explained: f64,
-    /// The largest residual the step leaves in the normal equations, `r_i
-    /// |d_i|`, over its column's scale `s_i`, the root of its diagonal.
+    /// The step, a column at a time.
+    pub(super) step: Vec<StepAt>,
+}
+
+/// Column `i` of the refinement step.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct StepAt {
+    /// `r_i |d_i|`, the residual the step leaves in the normal equations.
     pub(super) left: f64,
-    /// `Σ s_i |β_i + d_i|`: beside the target's own scale, what the rounding
-    /// of the sums is multiplied by in those equations.
-    pub(super) reach: f64,
+    /// `|β_i + d_i|`.
+    pub(super) next: f64,
+    /// `s_i`, the root of the system's diagonal.
+    pub(super) scale: f64,
+}
+
+/// The sums whose rounding a solve's hold: Kish's size of their rows, the
+/// target's second moment and the root of each column's.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Summed<'a> {
+    pub(super) n: f64,
+    pub(super) square: f64,
+    /// `None` for the system's own ([`StepAt::scale`]).
+    pub(super) scales: Option<&'a [f64]>,
 }
 
 impl Certificate {
@@ -78,16 +98,17 @@ impl Certificate {
             let mut c = Self {
                 rise: 0.0,
                 explained: 0.0,
-                left: 0.0,
-                reach: 0.0,
+                step: Vec::with_capacity(k),
             };
             for i in 0..k {
-                let scale = (r[i] / eps).sqrt();
                 let next = beta[i] + d[i];
                 c.rise += r[i] * d[i] * next;
                 c.explained += (b[i] + r[i] * beta[i]) * beta[i];
-                c.left = c.left.max(r[i] * d[i].abs() / scale);
-                c.reach += scale * next.abs();
+                c.step.push(StepAt {
+                    left: r[i] * d[i].abs(),
+                    next: next.abs(),
+                    scale: (r[i] / eps).sqrt(),
+                });
             }
             out.push(c);
         }
@@ -95,26 +116,46 @@ impl Certificate {
 
     /// Whether the sums show the solution to be more than [`SE_SHARE`]
     /// standard errors from least squares: `square` the target's second
-    /// moment in the system's units, `n` Kish's size of its rows and `p` the
-    /// unknowns solved for.
+    /// moment in the system's units, `n` Kish's size of its rows, `p` the
+    /// unknowns solved for and `summed` what the sums were formed from.
     ///
     /// With no degree of freedom left there is no standard error to measure
     /// by, and the gates on a fit of too few rows judge it. And where the
-    /// step's residual is inside the rounding of the sums, about `√n u` of
-    /// the products they add, the solution is a least-squares one as far as
-    /// they can say: a target with no noise has a residual sum of squares of
-    /// rounding alone, and a ratio to that says nothing.
-    pub(super) fn shows_a_loss(&self, square: f64, n: f64, p: f64) -> bool {
+    /// step's residual is inside the rounding of the sums the solution is a
+    /// least-squares one as far as they can say: a target with no noise has
+    /// a residual sum of squares of rounding alone, and a ratio to that says
+    /// nothing.
+    pub(super) fn shows_a_loss(&self, square: f64, n: f64, p: f64, summed: Summed<'_>) -> bool {
         let nu = n - p;
-        if nu.is_nan() || nu <= 0.0 {
-            return false;
-        }
-        let rounding = (2.0 * n + 5.0).sqrt() * (0.5 * f64::EPSILON);
-        if self.left <= rounding * (square.max(0.0).sqrt() + self.reach) {
+        if nu.is_nan() || nu <= 0.0 || self.inside_rounding(summed) {
             return false;
         }
         let rss = (square - self.explained).max(0.0);
         self.rise * nu > SE_SHARE * SE_SHARE * p * rss
+    }
+
+    /// Whether the residual the step leaves is one the rounding of the sums
+    /// makes. A co-moment of columns `i` and `j` summed over `n` rows in the
+    /// mean form is off by about `√n u s_i s_j`, so equation `i` by `√n u
+    /// s_i (s_y + Σ_j s_j |β_j + d_j|)`.
+    ///
+    /// The step takes that rounding through `ε (H + ε I)⁻¹`, `H` the system
+    /// scaled to a unit diagonal, which lengthens no vector but spreads one
+    /// equation's part over the others. So the residual is read in the
+    /// system's own scales, against the most any equation can bring in them:
+    /// where the sums subtracted from were wider in one column than in
+    /// another (its level has moved), that column's rounding is in the
+    /// equations of the columns it depends on.
+    fn inside_rounding(&self, summed: Summed<'_>) -> bool {
+        let (mut left, mut wider, mut reach) = (0.0f64, 1.0f64, 0.0);
+        for (i, at) in self.step.iter().enumerate() {
+            let scale = summed.scales.map_or(at.scale, |s| s[i].max(at.scale));
+            left = left.max(at.left / at.scale);
+            wider = wider.max(scale / at.scale);
+            reach += scale * at.next;
+        }
+        let rounding = (2.0 * summed.n + 5.0).sqrt() * (0.5 * f64::EPSILON);
+        left <= rounding * (wider * (summed.square.max(0.0).sqrt() + reach))
     }
 }
 
@@ -155,7 +196,37 @@ impl EwRidge {
         held: Held<'_>,
         parts: &mut Parts,
     ) -> bool {
-        let sizes: GramKish<'_> = self.gram_kish();
+        let Some(&first) = readers.first() else {
+            return false;
+        };
+        let g = self.acc.grams.of[first];
+        let live = &self.acc.grams.grams[g];
+        // A window's sums are the live ones less those at its edge, `C_R = (W
+        // C − W_u C_u) / W_R`, and hold the rounding of what was subtracted:
+        // the live sums' own, over the live rows, times `W / W_R`. Read with
+        // `√(W/W_R · C_ii)` for `s_i`, and the target's likewise, the live
+        // sums' rounding has that factor.
+        let by =
+            (!std::ptr::eq(live, held.cov)).then(|| solved.scale * live.n_eff() / held.cov.n_eff());
+        let scales: Option<Vec<f64>> = by.map(|by| {
+            let square = |z: usize| {
+                if solved.centred {
+                    live.cov(z, z)
+                } else {
+                    live.raw(z, z)
+                }
+            };
+            let of = |(pos, &at): (usize, &usize)| {
+                (by * square(zidx[at])).sqrt() / self.unit_of(solved, pos, at, parts)
+            };
+            solved.keep.iter().enumerate().map(of).collect()
+        });
+        let second_moment = |tm: &TargetMoments, j: usize| {
+            let mean = tm.means()[j];
+            let about = if solved.centred { 0.0 } else { mean * mean };
+            tm.vars()[j] + about
+        };
+        let (size, live_size) = (self.gram_kish().of(g), live.n_kish());
         let p = (solved.keep.len() + usize::from(solved.centred)) as f64;
         let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
         let mut withheld = std::mem::take(&mut parts.withheld);
@@ -165,24 +236,39 @@ impl EwRidge {
                 .iter()
                 .zip(&parts.raised.certificates)
                 .map(|(&j, c)| {
-                    let (Some(tm), Some(n)) = (held.tm, sizes.of(self.acc.grams.of[j])) else {
+                    let (Some(tm), Some(n), Some(live_n)) = (held.tm, size, live_size) else {
                         return false;
                     };
                     if pairwise && held.wj[j] != held.cov.n_eff() {
                         return false;
                     }
-                    let mean = tm.means()[j];
-                    let about = if solved.centred { 0.0 } else { mean * mean };
-                    let square = solved.scale * (tm.vars()[j] + about)
+                    let square = solved.scale * second_moment(tm, j)
                         + self.penalty_at_its_centres(solved, j, zidx, held.cross, parts);
+                    let summed = Summed {
+                        n: live_n,
+                        square: by
+                            .map_or(square, |by| square.max(by * second_moment(&self.acc.tm, j))),
+                        scales: scales.as_deref(),
+                    };
                     #[cfg(test)]
                     LAST_JUDGED.set((square - c.explained, n, p));
-                    c.shows_a_loss(square, n, p)
+                    c.shows_a_loss(square, n, p, summed)
                 }),
         );
         let any = withheld.contains(&true);
         parts.withheld = withheld;
         any
+    }
+
+    /// What the system divided its column `pos`, position `at` of the
+    /// combo's, by. The centred solve hands its scales back only with its
+    /// system.
+    fn unit_of(&self, solved: &Solved, pos: usize, at: usize, parts: &Parts) -> f64 {
+        match solved.s.get(pos) {
+            Some(&s) => s,
+            None if self.cfg.standardize || self.ridge_relative => parts.scale[at - 1],
+            None => 1.0,
+        }
     }
 
     /// The part of a solve's objective that no coefficient moves, beside the
@@ -204,16 +290,10 @@ impl EwRidge {
         if c0.is_none() && tau == 0.0 {
             return 0.0;
         }
-        let scaled = self.cfg.standardize || self.ridge_relative;
         let mut sum = 0.0;
         for (pos, &at) in solved.keep.iter().enumerate() {
             let z = zidx[at];
-            // The centred solve hands its scales back only with its system.
-            let s = match solved.s.get(pos) {
-                Some(&s) => s,
-                None if scaled => parts.scale[at - 1],
-                None => 1.0,
-            };
+            let s = self.unit_of(solved, pos, at, parts);
             let (shift, tau) = match solved.lam_intercept {
                 Some(own) if pos == 0 => (own, 0.0),
                 _ => (*solved.shift_diag.get(pos).unwrap_or(&solved.shift), tau),
