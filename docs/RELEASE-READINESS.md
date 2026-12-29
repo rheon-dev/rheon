@@ -100,7 +100,7 @@ of Polars and NumPy run, so the release can take the push's own four
 runs. `mutants.yml` and `benchmark.yml` ask the same question and start
 nothing on that push, because the four need the machines. No changed line
 goes untested for it: the mutation ledger keeps every file no pass has
-tested, and [Cut a release](contributing/cut-a-release.md) step 12 starts
+tested, and [Cut a release](contributing/cut-a-release.md) step 14 starts
 the pass by hand. A question that cannot be answered makes the push an
 ordinary one, and so does a private repository.
 

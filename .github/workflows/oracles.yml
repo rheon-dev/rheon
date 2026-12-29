@@ -234,7 +234,10 @@ jobs:
   # alone, by their marker: no other run collects them (tests/conftest.py).
   # The packages come as Ubuntu binaries from Posit's public mirror of
   # CRAN, which takes a minute where building them from source took about
-  # twenty (yuima compiles C and Fortran).
+  # twenty (yuima compiles C and Fortran). They come from the mirror as it
+  # stood on one day, which holds their whole tree still, not the three
+  # alone; the step fails on another version of the three. To move them, move
+  # the date and the versions together.
   r-oracles:
     name: the R oracles
     runs-on: ubuntu-24.04
@@ -261,7 +264,7 @@ jobs:
           # source against libcurl and OpenSSL: its SystemRequirements, and
           # Posit's sysreqs for the three packages' whole tree on noble.
           sudo apt-get install -y r-base r-base-dev libcurl4-openssl-dev libssl-dev
-          sudo Rscript -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/latest")); install.packages(c("highfrequency", "yuima", "sandwich"), lib = .Library.site[1]); stopifnot(requireNamespace("highfrequency"), requireNamespace("yuima"), requireNamespace("sandwich"))'
+          sudo Rscript -e 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/noble/2026-12-28")); want <- c(highfrequency = "1.0.3", yuima = "1.15.34", sandwich = "3.1-3"); install.packages(names(want), lib = .Library.site[1]); for (p in names(want)) stopifnot(requireNamespace(p), packageVersion(p) == want[[p]])'
       - run: uv sync --locked --group r-oracles
       # `--release`, as every workflow builds it: what is tested is what ships.
       - name: build the extension

@@ -1916,6 +1916,63 @@ class TestActionsArePinnedToCommits:
             assert re.match(r"\s+#\s+\S", rest), f"{where}: {action} names no version"
 
 
+class TestTheToolsATestRunInstallsArePinned:
+    """A test tool that a workflow installs at its newest version can break a
+    release on a day when nothing here changed. Those that follow the newest on
+    purpose are the release's own installs of the wheels, which get what a user
+    gets, and `suites.yml` and the canary, whose subject the newest versions
+    are; none of them is one of these commands."""
+
+    PINNED = re.compile(r"[=]{2}\d+(\.\d+)+$")
+
+    @staticmethod
+    def _runs():
+        for name, workflow in ALL.items():
+            for job, spec in workflow["jobs"].items():
+                for step in spec.get("steps", []):
+                    if "run" in step:
+                        yield f"{name}:{job}", str(step["run"]).replace("\\\n", " ")
+
+    def test_every_cargo_tool_names_its_version_and_uses_its_lock(self):
+        found = [
+            (where, line)
+            for where, run in self._runs()
+            for line in re.findall(r"cargo install [^\n]*", run)
+        ]
+        assert len(found) > 5, found
+        for where, line in found:
+            assert re.search(r"--version (\d+\.\d+\.\d+|\"\$\{\{ steps\.pins\.)", line), where
+            assert "--locked" in line, where
+
+    def test_every_package_added_to_a_run_is_pinned_or_ranged(self):
+        """`uv run --with` builds an environment outside the lock. Polars'
+        range is the package's own; NumPy is one version."""
+        found = [
+            (where, requirement.strip("\"'"))
+            for where, run in self._runs()
+            for requirement in re.findall(r"--with[ =](\"[^\"]+\"|\S+)", run)
+        ]
+        assert "numpy" in {re.split(r"[=<>]", r)[0] for _, r in found}
+        for where, requirement in found:
+            ranged = requirement == "polars>=1.37.0,<3"
+            assert ranged or self.PINNED.search(requirement), f"{where}: {requirement}"
+
+    def test_the_r_packages_are_one_days_and_the_versions_the_oracles_were_read_on(self):
+        """The mirror as it stood on one date, and each package's version
+        held after the install, which is the version its tests name."""
+        runs = [r for w, r in self._runs() if "install.packages" in r]
+        (run,) = runs
+        mirror = r"https://packagemanager\.posit\.co/cran/__linux__/noble/(\S+?)\""
+        (day,) = re.findall(mirror, run)
+        assert re.fullmatch(r"20\d\d-\d\d-\d\d", day), day
+        wanted = dict(re.findall(r"(\w+) = \"([\d.-]+)\"", run.split("want <- c(")[1]))
+        assert set(wanted) == {"highfrequency", "yuima", "sandwich"}
+        assert "packageVersion(p) == want[[p]]" in run
+        said = (REPO / "tests/r_oracle/test_power_variation_r.py").read_text(encoding="utf-8")
+        for package in ("yuima", "highfrequency"):
+            assert wanted[package] in said, package
+
+
 class TestTheDeclaredRustVersionBuildsTheLock:
     """`rust-version` in the workspace's Cargo.toml is the oldest Rust a
     source build supports. It said 1.85 while the locked tree held `sysinfo`

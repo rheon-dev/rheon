@@ -23,7 +23,7 @@ A release needs these before step 1:
   environment holds.
 - The `gh` command line, signed in with the right to dispatch a workflow.
 - The approval of the `Pypi` environment's required reviewer, the owner,
-  for step 14. One approval covers both uploads: the release publishes two
+  for step 16. One approval covers both uploads: the release publishes two
   PyPI projects from the one job.
 - **The second PyPI project, `rheon-compat`, set up once before the
   first release that publishes it.** A release uploads the same source under
@@ -56,7 +56,7 @@ A release needs these before step 1:
 
 ## Steps
 
-Nothing leaves your checkout before step 12.
+Nothing leaves your checkout before step 14.
 
 1. **Compare every output with the last release's,** with
    `uv run python scripts/compare_release.py`. It exits 0 when every
@@ -155,9 +155,12 @@ Nothing leaves your checkout before step 12.
      `PARAMETER_INTRODUCED` or `INTRODUCED` names a newer version.
 10. **Run the suite on the floor of the Polars range, in a scratch copy of
     the checkout,** since `uv sync --upgrade-package` rewrites `uv.lock`.
-    The copy runs what the `floor-polars` job of `suites.yml` runs:
+    The copy runs what the `floor-polars` job of `suites.yml` runs, and it
+    passes here before step 14 pushes the release's commit: a failure found
+    after the push costs a new commit and all of its runs again.
     1. Make the copy with `git worktree add <dir> HEAD`. It holds the last
-       commit, without the uncommitted edits of steps 1 to 9.
+       commit, without the uncommitted edits of steps 1 to 9. Commit a fix
+       to the code first, so that the copy has it.
     2. In a shell in `<dir>`, set `UV_PYTHON=3.12`, the Python the
        release's leg runs.
     3. Read the floor with `python3 scripts/polars_floor.py`.
@@ -169,9 +172,25 @@ Nothing leaves your checkout before step 12.
        oracle_grid"`. It passes, or shows first what the release would
        fail on.
     7. Remove the copy with `git worktree remove <dir>`.
-11. **Run the full suite,** with `bash scripts/gate.sh --extended`,
+11. **Test the mutants of a last-minute fix.** For any change to
+    `rheon-core` that no mutation pass has read yet, commit it and run
+    `./scripts/mutants.sh --in-diff <(git diff rheon/main...)`, which is
+    `cargo mutants --in-diff` with the time limits this crate needs. Run it
+    alone, with no build or test beside it: a busy machine makes a mutant
+    time out that a test would have caught or missed. Kill each survivor
+    with a test, or list it with its reason. The push of step 14 starts no
+    mutation pass, so a survivor found after it is another commit and
+    another round of every run.
+12. **Check that every tool a workflow installs to test with is pinned.**
+    `uv run pytest tests/test_ci_cost_policy.py -k Pinned` holds the
+    actions, the cargo tools, the R packages and NumPy to it. One that
+    follows the newest version can break a release on a day when nothing
+    here changed. Two installs follow the newest on purpose: the release's
+    own install of each wheel, which gets what `pip install` gives a user
+    that day, and the suites on the newest Polars and NumPy.
+13. **Run the full suite,** with `bash scripts/gate.sh --extended`,
     unpiped, until its last line says `gate: PASS` with the extended tier.
-12. **Commit on `main` itself and push,** not on a branch, and wait for the
+14. **Commit on `main` itself and push,** not on a branch, and wait for the
     push's runs. The version has no tag yet, so the push runs all the
     release needs: CI with its macOS jobs, the suites on the other versions
     of Polars and NumPy, the budgets and the oracles.
@@ -192,7 +211,7 @@ Nothing leaves your checkout before step 12.
        new commit, which goes through this step again.
     4. Start the benchmark, with `gh workflow run benchmark.yml --ref main`.
        It reports, and holds nothing back.
-13. **Dispatch the release,** with
+15. **Dispatch the release,** with
     `gh workflow run release.yml --ref main -f publish=true`. The summary of
     its job `a run that passed on this commit` names each run it accepted,
     or says why it accepted none. Never push a
@@ -200,12 +219,12 @@ Nothing leaves your checkout before step 12.
     the upload. Push no change to `.github/workflows` until the tag
     exists: the tag job's token may not create a ref whose workflow files
     differ from `main`'s.
-14. **Approve the `publish to PyPI` job,** in the `Pypi` environment, once
+16. **Approve the `publish to PyPI` job,** in the `Pypi` environment, once
     every blocking job is green ([The release
     gate](../RELEASE-READINESS.md#the-release-gate)). It uploads
     `rheon-compat` and then `rheon`. The tag and the
     GitHub release follow the upload.
-15. **Read the `verify` job's six legs.** After the upload, on Linux,
+17. **Read the `verify` job's six legs.** After the upload, on Linux,
     macOS and Windows, it installs `rheon[polars]==<version>` and
     `rheon-compat[polars]==<version>` from PyPI, each into a fresh
     environment, retrying for up to ten minutes while the index
@@ -217,7 +236,7 @@ Nothing leaves your checkout before step 12.
     (`scripts/verify_release.py`). Then it installs the same project with no
     extra, and checks that `import rheon` runs without Polars and that
     `from rheon import polars` names the `polars` extra (`--bare`).
-16. **Hold the new release in `tests/test_released_state.py`.** From the
+18. **Hold the new release in `tests/test_released_state.py`.** From the
     upload on, the test reads the release from PyPI, saves its files with
     its wheel and holds each to this build's own continuation, with no
     edit to list it. The release's code is this build's, so its files

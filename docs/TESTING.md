@@ -1133,8 +1133,8 @@ data in CI](#downloaded-data-in-ci) describes.
 
 #### The policy, as the test holds it
 
-`tests/test_ci_cost_policy.py` parses every workflow, in 202 cases over
-sixteen classes, counted on 2026-12-29:
+`tests/test_ci_cost_policy.py` parses every workflow, in 205 cases over
+seventeen classes, counted on 2026-12-29:
 
 | class | what it asserts |
 |---|---|
@@ -1151,6 +1151,7 @@ sixteen classes, counted on 2026-12-29:
 | `TestTheRustTestsLinkNoPython` | every workflow and the local test gate leave `rheon-py` out of `cargo test`, so no test binary links libpython |
 | `TestTheLinuxPrepIsOneAction` | the step that frees the disk and swaps in `lld` is one composite action, called after the checkout and on Linux alone |
 | `TestActionsArePinnedToCommits` | every external action is pinned to a commit, with the version it names in a comment |
+| `TestTheToolsATestRunInstallsArePinned` | every tool a workflow installs to test with is held at one version: the cargo tools, the R packages, which come from their mirror as it stood on one day, and the packages `uv run --with` adds, but for Polars at its declared range |
 | `TestTheDeclaredRustVersionBuildsTheLock` | the workspace's `rust-version` covers every locked dependency's own |
 | `TestTheDeclaredRustVersionCompiles` | a weekly Linux job, `msrv.yml`, checks the whole workspace on exactly the `rust-version` Cargo.toml declares, from the lock as committed |
 | `TestEveryDeselectedMarkerRunsSomewhere` | each pytest marker the default run leaves out is asked for by some workflow |
