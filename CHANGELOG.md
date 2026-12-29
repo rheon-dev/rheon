@@ -4672,6 +4672,12 @@ The entries hold the rest, each with the fields it moves.
 
 ### Performance
 
+- **The wheels grew again with 2.3.0's code**: 40 to 48 MB to download and
+  110 to 154 MB installed across the platforms' wheels (release run
+  52425913387's measurement), where the README's row for 2.2.0 said 36 to 44 MB
+  and 102 to 143 MB: about 9% on every platform. The Windows wheel is still
+  the largest on both counts, and the Apple-silicon wheel the smallest.
+
 - **Cached immutable read factors after `ModelBank.load()` (`glm`, `ordinal`,
   `multinomial`, `tobit`, `ew_cov`, `quantile`):** populated lazy
   `OnceLock`-backed Cholesky factors (and penalty vectors for `glm`) and
