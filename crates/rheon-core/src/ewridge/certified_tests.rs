@@ -3,7 +3,7 @@
 //! (`certified`'s module docs). The quantities are checked against an LU and
 //! an eigendecomposition of the system as given (`oracle`).
 
-use super::certified::{Certificate, StepAt, Summed};
+use super::certified::{Certificate, StepAt, Subtracted, Wide};
 use super::judged_ladder_tests::{Rows, cfg, fed, fit, judge, rows};
 use super::sweep_af_support_tests::{assert_close, lcg};
 use super::*;
@@ -98,12 +98,6 @@ fn the_rise_is_a_drop_the_least_squares_fit_makes_too() {
     }
 }
 
-/// Sums formed over their own rows.
-fn own(square: f64, n: f64) -> Summed<'static> {
-    let scales = None;
-    Summed { n, square, scales }
-}
-
 /// The verdict on `rows` as a solve in the mean form reads them: whether the
 /// certificate shows a loss, and what it is made of.
 fn verdict(rows: &Rows) -> (bool, Certificate, f64) {
@@ -111,7 +105,7 @@ fn verdict(rows: &Rows) -> (bool, Certificate, f64) {
     let (a, b, square) = system(rows);
     let (_, _, c) = certified(&a, &b, k);
     let n = rows.len() as f64;
-    let loss = c.shows_a_loss(square, n, (k + 1) as f64, own(square, n));
+    let loss = c.shows_a_loss(square, n, (k + 1) as f64, None);
     (loss, c, square)
 }
 
@@ -157,8 +151,7 @@ fn each_clause_of_the_verdict_has_two_sides() {
         explained: 4.0,
         step: vec![step(2.0)],
     };
-    let loss =
-        |c: &Certificate, square: f64, n: f64, p: f64| c.shows_a_loss(square, n, p, own(square, n));
+    let loss = |c: &Certificate, square: f64, n: f64, p: f64| c.shows_a_loss(square, n, p, None);
     assert!(loss(&c(1.001 * line), 5.0, 104.0, 4.0));
     assert!(!loss(&c(0.999 * line), 5.0, 104.0, 4.0));
     // The same share at more rows is more standard errors, at more unknowns
@@ -184,22 +177,67 @@ fn each_clause_of_the_verdict_has_two_sides() {
     assert!(!loss(&at(0.999 * bound), 4.0, 104.0, 4.0));
     // The sums a window's were subtracted from: more rows, a wider target and
     // a wider column each make more rounding of it, and a column's in every
-    // equation. A scale under the system's own is not read.
-    let summed = |n: f64, square: f64, scales: &[f64], left: f64| {
-        let scales = Some(scales);
-        at(left).shows_a_loss(4.0, 104.0, 4.0, Summed { n, square, scales })
+    // equation, as do means far from 0 once the window's have moved from
+    // them, over the window's own rows. It is never less than the window's.
+    let wide = |scale: f64, mean: f64, moved: f64| Wide { scale, mean, moved };
+    let level = |scale: f64| wide(scale, 1e9, 0.0);
+    let still = [level(2.0), level(2.0)];
+    let judged = |n: f64, target: Wide, columns: &[Wide], left: f64| {
+        let from = Subtracted { n, target, columns };
+        at(left).shows_a_loss(4.0, 104.0, 4.0, Some(from))
     };
-    for (n, square, scales, times) in [
-        (104.0, 4.0, [2.0, 2.0], 1.0),
-        (104.0, 4.0, [1.0, 1.0], 1.0),
-        (423.5, 4.0, [2.0, 2.0], 2.0),
-        (104.0, 36.0, [2.0, 2.0], 2.0),
-        (104.0, 4.0, [10.0, 2.0], 10.0),
-        (104.0, 4.0, [2.0, 4.0], 2.5),
+    for (what, n, target, columns, times) in [
+        ("its own", 104.0, level(2.0), still, 1.0),
+        ("under its own", 104.0, level(1.0), [level(1.0); 2], 1.0),
+        ("four times the rows", 423.5, level(2.0), still, 2.0),
+        ("a wider target", 104.0, level(6.0), still, 2.0),
+        (
+            "a wider column",
+            104.0,
+            level(2.0),
+            [level(10.0), level(2.0)],
+            10.0,
+        ),
+        (
+            "the other",
+            104.0,
+            level(2.0),
+            [level(2.0), level(4.0)],
+            2.5,
+        ),
+        // Column 0 at a mean of 3 and moved by 5, over its scale of 2: 5 of
+        // the means' 1.5 and 3 of the moves' 2.5, 15 beside the 8 of the sums.
+        (
+            "a column moved",
+            104.0,
+            wide(2.0, 0.0, 0.0),
+            [wide(2.0, 3.0, 5.0), wide(2.0, 0.0, 0.0)],
+            (8.0 + 15.0) / 8.0,
+        ),
+        // The target alone moved, column 1 at a mean of 6: 6 of the moves' 4.
+        (
+            "the target moved",
+            104.0,
+            wide(2.0, 0.0, 4.0),
+            [wide(2.0, 0.0, 0.0), wide(2.0, 6.0, 0.0)],
+            (8.0 + 24.0) / 8.0,
+        ),
     ] {
-        let what = format!("{n} {square} {scales:?}");
-        assert!(summed(n, square, &scales, 1.001 * times * bound), "{what}");
-        assert!(!summed(n, square, &scales, 0.999 * times * bound), "{what}");
+        assert!(judged(n, target, &columns, 1.001 * times * bound), "{what}");
+        assert!(
+            !judged(n, target, &columns, 0.999 * times * bound),
+            "{what}"
+        );
+    }
+    // More rows behind the window do not make more rounding of its means.
+    let moved = [wide(0.0, 3.0, 5.0), wide(0.0, 0.0, 0.0)];
+    for n in [104.0, 1e6] {
+        let target = wide(0.0, 0.0, 0.0);
+        assert!(judged(n, target, &moved, 1.001 * 15.0 / 8.0 * bound), "{n}");
+        assert!(
+            !judged(n, target, &moved, 0.999 * 15.0 / 8.0 * bound),
+            "{n}"
+        );
     }
     // A residual sum of squares that rounds under 0 is 0, and any loss past
     // the rounding is above it.
@@ -280,29 +318,36 @@ fn a_noise_free_target_on_a_dependent_design_is_served() {
     }
 }
 
-/// A sum of two columns, one of which was at another level before the window:
-/// the sums its window is subtracted from are a thousand times as wide in it
-/// and in the sum as in the third, whose equation holds their rounding too.
+/// A sum of two columns, or a line in one, whose level moved: the sums its
+/// window is subtracted from are wider in it than in the other, whose equation
+/// holds their rounding too, and just after the move their means' rounding is
+/// the larger.
 #[test]
 fn a_dependence_after_one_columns_level_moved_is_served() {
-    let mut s = 21;
-    for level in [30.0, 1e3, 1e5] {
-        let mut c = cfg(3);
-        c.window = Some(40.0);
-        let mut m = EwRidge::new(c).unwrap();
-        for i in 0..1_500 {
-            let (a, b) = (lcg(&mut s), lcg(&mut s));
-            let moved = if i < 500 { a + level } else { a };
-            let y = 1.0 + a - 0.5 * b;
-            m.step(
-                &[moved, b, moved + b],
-                &[Some(y)],
-                f64::from(u8::from(i > 0)),
-                1.0,
-            );
-            assert!(!m.ill_conditioned(), "{level} row {i}");
+    for seed in 1..=8 {
+        let mut s = seed;
+        for level in [30.0, 1e3, 1e5, 1e7] {
+            for (design, make) in [
+                ("sum", (|a, b| a + b) as fn(f64, f64) -> f64),
+                ("line", |a, _| 3.0 * a - 7.0),
+            ] {
+                let mut c = cfg(3);
+                c.window = Some(40.0);
+                let mut m = EwRidge::new(c).unwrap();
+                for i in 0..800 {
+                    let (a, b) = (lcg(&mut s), lcg(&mut s));
+                    let moved = if i < 500 { a + level } else { a };
+                    m.step(
+                        &[moved, b, make(moved, b)],
+                        &[Some(1.0 + a - 0.5 * b)],
+                        f64::from(u8::from(i > 0)),
+                        1.0,
+                    );
+                    assert!(!m.ill_conditioned(), "{seed} {design} {level} row {i}");
+                }
+                assert!(m.solve_failures > 0, "{seed} {design} {level}");
+            }
         }
-        assert!(m.solve_failures > 0, "{level}: solved as given");
     }
 }
 

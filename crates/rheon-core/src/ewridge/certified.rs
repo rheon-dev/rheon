@@ -25,7 +25,7 @@
 //! The bound is no more than the sums hold: of two columns closer than their
 //! rounding resolves, the difference is in no sum, and they are fitted as
 //! one whatever the target does along it. A window's sums, a difference of
-//! two, hold the rounding of the whole stream's ([`Summed`]), so a short
+//! two, hold the rounding of the whole stream's ([`Subtracted`]), so a short
 //! window late in a long stream, or after the columns' level has moved far,
 //! resolves less than the same rows fed alone.
 
@@ -61,14 +61,27 @@ pub(super) struct StepAt {
     pub(super) scale: f64,
 }
 
-/// The sums whose rounding a solve's hold: Kish's size of their rows, the
-/// target's second moment and the root of each column's.
+/// What a window's sums were subtracted from, in the system's units: `C_R =
+/// g C − (g − 1) C_u − g (g − 1) d dᵀ`, `C` over every row so far (weight
+/// `W`), `C_u` over those before the window, `g = W / W_R` and `d` between
+/// the two's means (`crate::window`).
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Summed<'a> {
+pub(super) struct Subtracted<'a> {
+    /// Kish's size of every row so far.
     pub(super) n: f64,
-    pub(super) square: f64,
-    /// `None` for the system's own ([`StepAt::scale`]).
-    pub(super) scales: Option<&'a [f64]>,
+    pub(super) target: Wide,
+    pub(super) columns: &'a [Wide],
+}
+
+/// One column's part in the rounding of a difference of sums.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Wide {
+    /// `√(g C_ii)`.
+    pub(super) scale: f64,
+    /// `√g |m_i|`, `m` the mean of every row so far.
+    pub(super) mean: f64,
+    /// `√g |m_R − m|`, how far the window's mean is from it: `(g − 1) d`.
+    pub(super) moved: f64,
 }
 
 impl Certificate {
@@ -117,7 +130,7 @@ impl Certificate {
     /// Whether the sums show the solution to be more than [`SE_SHARE`]
     /// standard errors from least squares: `square` the target's second
     /// moment in the system's units, `n` Kish's size of its rows, `p` the
-    /// unknowns solved for and `summed` what the sums were formed from.
+    /// unknowns solved for and `from` what a window's sums were formed from.
     ///
     /// With no degree of freedom left there is no standard error to measure
     /// by, and the gates on a fit of too few rows judge it. And where the
@@ -125,9 +138,15 @@ impl Certificate {
     /// least-squares one as far as they can say: a target with no noise has
     /// a residual sum of squares of rounding alone, and a ratio to that says
     /// nothing.
-    pub(super) fn shows_a_loss(&self, square: f64, n: f64, p: f64, summed: Summed<'_>) -> bool {
+    pub(super) fn shows_a_loss(
+        &self,
+        square: f64,
+        n: f64,
+        p: f64,
+        from: Option<Subtracted<'_>>,
+    ) -> bool {
         let nu = n - p;
-        if nu.is_nan() || nu <= 0.0 || self.inside_rounding(summed) {
+        if nu.is_nan() || nu <= 0.0 || self.inside_rounding(square, n, from) {
             return false;
         }
         let rss = (square - self.explained).max(0.0);
@@ -139,23 +158,45 @@ impl Certificate {
     /// mean form is off by about `√n u s_i s_j`, so equation `i` by `√n u
     /// s_i (s_y + Σ_j s_j |β_j + d_j|)`.
     ///
+    /// A window's is a difference, and holds the rounding of what it is a
+    /// difference of ([`Subtracted`]): `g` times that of the sums over every
+    /// row so far, and that of the means. A mean is off by about `√n u |m|`
+    /// after the window's `n` rows, what came before being in both means
+    /// alike, so `g (g − 1) d dᵀ` is by `√n u g (|Δ_i| |m_j| + |Δ_j| |m_i|)`,
+    /// `Δ = (g − 1) d`: nothing while the level stays, and the larger of the
+    /// two just after it has moved far.
+    ///
     /// The step takes that rounding through `ε (H + ε I)⁻¹`, `H` the system
     /// scaled to a unit diagonal, which lengthens no vector but spreads one
     /// equation's part over the others. So the residual is read in the
-    /// system's own scales, against the most any equation can bring in them:
-    /// where the sums subtracted from were wider in one column than in
-    /// another (its level has moved), that column's rounding is in the
-    /// equations of the columns it depends on.
-    fn inside_rounding(&self, summed: Summed<'_>) -> bool {
-        let (mut left, mut wider, mut reach) = (0.0f64, 1.0f64, 0.0);
-        for (i, at) in self.step.iter().enumerate() {
-            let scale = summed.scales.map_or(at.scale, |s| s[i].max(at.scale));
+    /// system's own scales, against the most any equation can bring in them.
+    fn inside_rounding(&self, square: f64, n: f64, from: Option<Subtracted<'_>>) -> bool {
+        let rounding = |n: f64| (2.0 * n + 5.0).sqrt() * (0.5 * f64::EPSILON);
+        let (mut left, mut reach) = (0.0f64, 0.0);
+        for at in &self.step {
             left = left.max(at.left / at.scale);
-            wider = wider.max(scale / at.scale);
-            reach += scale * at.next;
+            reach += at.scale * at.next;
         }
-        let rounding = (2.0 * summed.n + 5.0).sqrt() * (0.5 * f64::EPSILON);
-        left <= rounding * (wider * (summed.square.max(0.0).sqrt() + reach))
+        let own = rounding(n) * (square.max(0.0).sqrt() + reach);
+        let Some(from) = from else {
+            return left <= own;
+        };
+        let total = |of: fn(&Wide) -> f64| {
+            let columns = self.step.iter().zip(from.columns);
+            of(&from.target) + columns.map(|(at, c)| of(c) * at.next).sum::<f64>()
+        };
+        let (scales, means, moves) = (total(|c| c.scale), total(|c| c.mean), total(|c| c.moved));
+        let most = self
+            .step
+            .iter()
+            .zip(from.columns)
+            .map(|(at, c)| {
+                let sums = rounding(from.n) * (c.scale * scales);
+                let levels = rounding(n) * (c.moved * means + c.mean * moves);
+                (sums + levels) / at.scale
+            })
+            .fold(own, f64::max);
+        left <= most
     }
 }
 
@@ -201,30 +242,40 @@ impl EwRidge {
         };
         let g = self.acc.grams.of[first];
         let live = &self.acc.grams.grams[g];
-        // A window's sums are the live ones less those at its edge, `C_R = (W
-        // C − W_u C_u) / W_R`, and hold the rounding of what was subtracted:
-        // the live sums' own, over the live rows, times `W / W_R`. Read with
-        // `√(W/W_R · C_ii)` for `s_i`, and the target's likewise, the live
-        // sums' rounding has that factor.
-        let by =
-            (!std::ptr::eq(live, held.cov)).then(|| solved.scale * live.n_eff() / held.cov.n_eff());
-        let scales: Option<Vec<f64>> = by.map(|by| {
-            let square = |z: usize| {
-                if solved.centred {
-                    live.cov(z, z)
-                } else {
-                    live.raw(z, z)
-                }
-            };
-            let of = |(pos, &at): (usize, &usize)| {
-                (by * square(zidx[at])).sqrt() / self.unit_of(solved, pos, at, parts)
-            };
-            solved.keep.iter().enumerate().map(of).collect()
-        });
         let second_moment = |tm: &TargetMoments, j: usize| {
             let mean = tm.means()[j];
             let about = if solved.centred { 0.0 } else { mean * mean };
             tm.vars()[j] + about
+        };
+        // A window's sums, by what they were subtracted from.
+        let by = (!std::ptr::eq(live, held.cov))
+            .then(|| (solved.scale * live.n_eff() / held.cov.n_eff()).sqrt());
+        let columns: Option<Vec<Wide>> = by.map(|by| {
+            let of = |(pos, &at): (usize, &usize)| {
+                let z = zidx[at];
+                let square = if solved.centred {
+                    live.cov(z, z)
+                } else {
+                    live.raw(z, z)
+                };
+                let by = by / self.unit_of(solved, pos, at, parts);
+                Wide {
+                    scale: by * square.sqrt(),
+                    mean: by * live.mean(z).abs(),
+                    moved: by * (held.cov.mean(z) - live.mean(z)).abs(),
+                }
+            };
+            solved.keep.iter().enumerate().map(of).collect()
+        });
+        let from = |tm: &TargetMoments, n: f64, j: usize| {
+            let (by, columns) = (by?, columns.as_deref()?);
+            let mean = self.acc.tm.means()[j];
+            let target = Wide {
+                scale: by * second_moment(&self.acc.tm, j).max(0.0).sqrt(),
+                mean: by * mean.abs(),
+                moved: by * (tm.means()[j] - mean).abs(),
+            };
+            Some(Subtracted { n, target, columns })
         };
         let (size, live_size) = (self.gram_kish().of(g), live.n_kish());
         let p = (solved.keep.len() + usize::from(solved.centred)) as f64;
@@ -244,15 +295,9 @@ impl EwRidge {
                     }
                     let square = solved.scale * second_moment(tm, j)
                         + self.penalty_at_its_centres(solved, j, zidx, held.cross, parts);
-                    let summed = Summed {
-                        n: live_n,
-                        square: by
-                            .map_or(square, |by| square.max(by * second_moment(&self.acc.tm, j))),
-                        scales: scales.as_deref(),
-                    };
                     #[cfg(test)]
                     LAST_JUDGED.set((square - c.explained, n, p));
-                    c.shows_a_loss(square, n, p, summed)
+                    c.shows_a_loss(square, n, p, from(tm, live_n, j))
                 }),
         );
         let any = withheld.contains(&true);

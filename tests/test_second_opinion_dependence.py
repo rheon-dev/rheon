@@ -374,21 +374,30 @@ class TestADependenceLateInAWindowedStream:
     rounding of both. An exact dependence is served all the same, with a target
     that has no noise, where any loss would be past the residual."""
 
-    @pytest.mark.extended(reason="60,000 rows, each solved, over ten designs and windows")
+    @pytest.mark.extended(reason="60,000 rows, each solved, over twelve designs and windows")
     @pytest.mark.parametrize("window", [40.0, 400.0])
     @pytest.mark.parametrize(
-        "kind", ["line", "sum", "far from 0", "a level that moved", "a sum whose level moved"]
+        "kind",
+        [
+            "line",
+            "sum",
+            "far from 0",
+            "a level that moved",
+            "a level that moved far",
+            "a sum whose level moved",
+        ],
     )
     def test_no_row_is_withheld(self, kind, window):
         n = 60_000
         rng = np.random.default_rng(23)
         a, b = rng.standard_normal((2, n))
-        moved = a + np.where(np.arange(n) < n // 3, 1e3, 0.0)
+        moved, far = (a + np.where(np.arange(n) < n // 3, by, 0.0) for by in (1e3, 1e5))
         third = {
             "line": (a, 100.0 * a + 3.0),
             "sum": (a, a + b),
             "far from 0": (1e6 + a, 3.0 * (1e6 + a) - 7.0),
             "a level that moved": (moved, 3.0 * moved - 7.0),
+            "a level that moved far": (far, 3.0 * far - 7.0),
             "a sum whose level moved": (moved, moved + b),
         }
         first, last = third[kind]
