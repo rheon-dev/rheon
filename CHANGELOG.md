@@ -45,7 +45,8 @@ functions or window operators, outside the `Moves:` grammar.
   condition test. The fit is the least-squares solution with the smallest
   coefficients in units of each feature's standard deviation, and its
   predictions are those of numpy, scikit-learn and statsmodels to 1e-9 of the
-  target's standard deviation.
+  target's standard deviation, and to 1e-8 from about 32 features on, where
+  `eps` is 1e-9.
   - A dependence beside a feature of a small unit was served wrong. The retry
     added one amount to every feature, larger than the whole variance of a
     feature at a scale of 1e-7, and so left that feature out: the rows were off
