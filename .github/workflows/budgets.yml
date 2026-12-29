@@ -5,9 +5,9 @@
 # tolerance in either direction -- slower needs a stated raise, faster
 # tightens the budget in the same change. Each case's drift since the last
 # release is in the job summary, read from the newest GitHub release's
-# `budgets-baseline.json` asset (scripts/budgets.py, "the baseline"); a
-# release calls this workflow with `release-check`, which fails on a case
-# past the sign-off.
+# `budgets-baseline.json` asset (scripts/budgets.py, "the baseline"). A
+# release takes the run of the push it is dispatched on, or calls this
+# workflow, and its own `sign-off` job then fails on a case past the sign-off.
 #
 # Valgrind runs on Linux alone, so this is where the counts come from; a
 # developer on macOS runs the cases natively (`cargo test -p rheon-bench`)
@@ -28,15 +28,9 @@ on:
         description: "A measuring run: report every count, fail on nothing"
         type: boolean
         default: false
-      release-check:
-        description: "The version about to be released: fail on a case past the sign-off since the last release"
-        type: string
-        default: ""
+  # No input: the API does not show what a run was given, and a release takes a
+  # push's run for this one (scripts/accepted_run.py).
   workflow_call:
-    inputs:
-      release-check:
-        type: string
-        default: ""
 
 # Least privilege: no token scope by default, granted per job.
 permissions: {}
@@ -146,20 +140,18 @@ jobs:
 
       # The drift is read from the newest release's baseline asset, and a
       # run that cannot read it fails: a lost or unreadable asset would
-      # otherwise turn the drift report, and a release's sign-off, off
-      # without a word. Off CI, `check` reports that and goes on.
+      # otherwise turn the drift report off without a word. Off CI, `check` reports that and goes on.
       - name: hold the counts to their budgets
         env:
           MEASURE: ${{ inputs.measure && '--measure' || '' }}
-          RELEASE: ${{ inputs.release-check }}
         run: |
           # Unquoted on purpose: empty, or one flag.
           # shellcheck disable=SC2086
           python3 scripts/budgets.py check first.json second.json --require-baseline \
-            --measured measured.json $MEASURE ${RELEASE:+--release-check "$RELEASE"}
+            --measured measured.json $MEASURE
 
       # The counts as a file, for `scripts/budgets.py apply measured.json`,
-      # and, in a release, for the release's own baseline asset.
+      # and for a release's sign-off and its own baseline asset.
       - name: keep the counts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

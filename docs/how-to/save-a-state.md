@@ -8,7 +8,7 @@ Persist a [model bank](../GLOSSARY.md#the-model-bank-and-what-it-reads)'s learne
 Prepare rheon, an input stream, and (for command-line runs) the `rheon` binary:
 
 - rheon installed with Polars, and [Example data](../EXAMPLE-DATA.md) built. The examples use `lf` and `later`, lazy [queries](../GLOSSARY.md#the-model-bank-and-what-it-reads) over `ticks.parquet` and `today.parquet` ordered by clock `t`.
-- For command-line saving: the `rheon` binary from the matching GitHub release and a TOML config ([Run a bank from the command line](run-a-bank-from-the-command-line.md)).
+- For command-line saving: the `rheon` binary, [built from the source](../RUNNER.md#building-it-from-source), and a TOML config ([Run a bank from the command line](run-a-bank-from-the-command-line.md)).
 
 ## Pick the calls for the way the bank runs
 

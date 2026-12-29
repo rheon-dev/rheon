@@ -5,8 +5,9 @@ name: Release
 # tag could not be moved). Dispatched on `main` with `publish` off it is the
 # rehearsal: CI on all three OSes, every wheel and the CLI, the state
 # hand-off and the suite on the newest Polars, and nothing tagged or uploaded.
-# CI and the suites on other versions may have passed already on the same
-# commit, and are then taken from that run (`accepted`, below).
+# CI, the suites on other versions, the budgets and the oracles may have passed
+# already on the same commit, on its push as a rule, and are then taken from
+# those runs (`accepted`, below).
 # With `publish` on, the same run then waits for approval, uploads to PyPI,
 # and only then creates the tag `v<version>` on the sha it tested and the
 # GitHub release. So a tag always names what was published, and a version
@@ -81,15 +82,15 @@ jobs:
           uv run --no-project --python 3.12 python scripts/release_version.py
           ${{ inputs.publish && '--publish' || '' }} >> "$GITHUB_OUTPUT"
 
-  # Whether a run of ci.yml, and one of suites.yml, already passed on this
-  # very commit and may stand for the two calls below. The conditions, and
-  # each one's reason, are scripts/accepted_run.py's: the same full sha on
-  # `main` of this repository, a dispatched or weekly run (a push's CI has no
-  # macOS legs), every job the call would run there and successful, begun
-  # after the newest release and within a week, with today's compiler and
-  # today's newest Polars and NumPy. The job summary names the run accepted,
-  # or says why none was. Whatever goes wrong here, no run is accepted and
-  # this release runs the tests itself.
+  # Whether a run of ci.yml, suites.yml, budgets.yml and oracles.yml each
+  # already passed on this very commit and may stand for the four calls below.
+  # The conditions, and each one's reason, are scripts/accepted_run.py's: the
+  # same full sha on `main` of this repository, every job the call would run
+  # there and successful (the push of a version with no tag yet runs them
+  # all), begun after the newest release and within a week, with today's
+  # compiler and today's newest Polars and NumPy. The job summary names each
+  # run accepted, or says why none was. Whatever goes wrong here, no run is
+  # accepted and this release runs the tests itself.
   #
   # `actions: read` is the lookup's: runs, their jobs and artifacts.
   accepted:
@@ -102,6 +103,8 @@ jobs:
     outputs:
       ci_run: ${{ steps.lookup.outputs.ci_run }}
       suites_run: ${{ steps.lookup.outputs.suites_run }}
+      budgets_run: ${{ steps.lookup.outputs.budgets_run }}
+      oracles_run: ${{ steps.lookup.outputs.oracles_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Today's stable, which the accepted run must have compiled with.
@@ -110,7 +113,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - id: lookup
-        name: a full CI run and a suites run on this commit
+        name: a full run of each on this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
@@ -152,39 +155,100 @@ jobs:
     permissions:
       contents: read
 
-  # Never taken from another run, and neither are the oracles below: both are
-  # told the version about to be published, and the API does not show what
-  # input a run had.
-  #
-  # The instruction-count budgets, with the sign-off: a case that moved
-  # past `drift_signoff` since the last release, either way, fails without
-  # a `[[signoff]]` for this version in budgets.toml (budgets.yml).
+  # The instruction-count budgets (budgets.yml), under the same condition and
+  # once the version is good: a dispatch refused for its version starts
+  # neither these nor the oracles.
   budgets:
     name: budgets
-    needs: version
+    needs: [version, accepted]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.accepted.result != 'success' || needs.accepted.outputs.budgets_run == '') }}
     uses: ./.github/workflows/budgets.yml
-    with:
-      release-check: ${{ needs.version.outputs.version }}
     permissions:
       contents: read
 
-  # The oracle grids and their ledger (oracles.yml), on this sha: every
-  # case's error against its third-party oracle held to oracles.toml, which
-  # only tightens, and the sign-off on the ledger's drift since the last
-  # release. The gate leaves the grids out for their length, so without this
-  # a release would rest on someone having read the Oracles run of its sha.
-  # `actions: read` is the datasets job's (.github/actions/last-datasets).
-  # The mutation pass stays outside the release: its changed-lines report
-  # is read with each push.
+  # The oracle grids and their ledger (oracles.yml), as `budgets`:
+  # every case's error against its third-party oracle held to oracles.toml,
+  # which only tightens. The gate leaves the grids out for their length, so
+  # without this a release would rest on someone having read the Oracles run
+  # of its sha. `actions: read` is the datasets job's
+  # (.github/actions/last-datasets). The mutation pass stays outside the
+  # release: its report is read before the dispatch.
   oracles:
     name: oracles
-    needs: version
+    needs: [version, accepted]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.accepted.result != 'success' || needs.accepted.outputs.oracles_run == '') }}
     uses: ./.github/workflows/oracles.yml
-    with:
-      release-check: ${{ needs.version.outputs.version }}
     permissions:
       contents: read
       actions: read
+
+  # What moved since the last release, signed off for this version: the one
+  # question about the counts and the oracles that a push's run cannot answer,
+  # since it was not told the version. It reads the measurements of the runs
+  # above, or of the accepted ones, both of this very sha, and holds them again
+  # to every budget and to the ledger before it asks. A count past
+  # `drift_signoff` since the last release, either way, fails without a
+  # `[[signoff]]` for this version in budgets.toml, and so does a number of
+  # oracles.toml that is worse by more than its own.
+  sign-off:
+    name: what moved since the last release is signed off
+    needs: [version, accepted, budgets, oracles]
+    # Named in full: under an accepted run its call is skipped, and a skipped
+    # `needs` would skip this job.
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success'
+      && (needs.budgets.result == 'success'
+      || needs.budgets.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.budgets_run != '')
+      && (needs.oracles.result == 'success'
+      || needs.oracles.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.oracles_run != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # The accepted runs' artifacts.
+      actions: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      # The whole history: the ledger is compared with the last tag's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Without a `run-id` the action reads this run's artifacts.
+      - name: the counts of this run
+        if: needs.budgets.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: budgets-instructions-${{ github.sha }}
+          path: counts
+      - name: the counts of the accepted run
+        if: needs.budgets.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: budgets-instructions-${{ github.sha }}
+          path: counts
+          run-id: ${{ needs.accepted.outputs.budgets_run }}
+          github-token: ${{ github.token }}
+      - name: the oracles' measurements of this run
+        if: needs.oracles.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oracle-ledger-measured
+          path: ledger
+      - name: the oracles' measurements of the accepted run
+        if: needs.oracles.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: oracle-ledger-measured
+          path: ledger
+          run-id: ${{ needs.accepted.outputs.oracles_run }}
+          github-token: ${{ github.token }}
+      - name: every count within its budget, and its drift signed off
+        run: python3 scripts/budgets.py check counts/first.json counts/second.json --release-check "$VERSION"
+      - name: every case within the ledger
+        run: python3 scripts/oracles.py check ledger/measured.json --expect-shards 12
+      - name: the ledger's drift signed off
+        run: python3 scripts/oracles.py release-check "$VERSION"
 
   # A source distribution, so a platform with no wheel above can still build
   # from source (it needs a Rust toolchain, which is exactly why the wheel
@@ -258,9 +322,8 @@ jobs:
           uv pip install --python smoke "$sdist[polars]"
           uv run --no-project --python smoke python scripts/wheel_smoke.py --version "$VERSION"
 
-  # The wheels (docs/PLAN.md §10). The command-line binaries are `cli`'s,
-  # below: built after the wheel in this job, the Apple-silicon one ended the
-  # longest job of 2.2.0's release 67 minutes later than its wheel.
+  # The wheels (docs/PLAN.md §10). A release carries no command-line binary:
+  # it is built from the source, by whoever runs it (docs/RUNNER.md).
   #
   # The matrix is about what a user gets from `pip install`. A platform missing
   # here falls back to the sdist, which means the user needs a Rust toolchain --
@@ -276,21 +339,22 @@ jobs:
     needs: version
     runs-on: ${{ matrix.os }}
     # Cold, the slowest runner (Intel macOS) needed 60 to 78 minutes for the
-    # wheel in 2.2.0's release and 1h43m in 2.1.0's (run 47128644124), which
-    # the old 120 cut short with the CLI behind it.
+    # wheel in 2.2.0's release and 1h43m in 2.1.0's (run 47128644124).
     timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        # Every target is built twice: `default` is `rheon`, whose
-        # x86-64 wheels need AVX2 and FMA (`X86_FEATURES`), and `compat` is
+        # Every x86-64 target is built twice: `default` is `rheon`, whose
+        # wheels need AVX2 and FMA (`X86_FEATURES`), and `compat` is
         # `rheon-compat`, the same source under that name, built for
-        # every x86-64 CPU. The ARM targets build alike under both names
-        # (RUSTFLAGS is empty for them), as Polars' own
-        # `polars-runtime-compat` ships ARM wheels too, so that either
-        # package installs wherever the other does.
+        # every x86-64 CPU. An ARM target is built once: its build has no
+        # flag to differ by, and two cold builds under the two names gave the
+        # same extension byte for byte. The job makes the compat wheel from
+        # the default one, below. Polars' own `polars-runtime-compat` ships
+        # ARM wheels too, so that either package installs wherever the other
+        # does.
         target:
           - aarch64-apple-darwin
           - x86_64-apple-darwin
@@ -299,6 +363,11 @@ jobs:
           - aarch64-unknown-linux-gnu
           - x86_64-unknown-linux-musl
         variant: [default, compat]
+        exclude:
+          - target: aarch64-apple-darwin
+            variant: compat
+          - target: aarch64-unknown-linux-gnu
+            variant: compat
         include:
           # Apple silicon is cross-compiled on the Intel runner, which has
           # about 14 GB where `macos-latest`'s arm64 runner has 7: with every
@@ -308,6 +377,7 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-15-intel
             cross: true
+            arm: true
           # Intel: `macos-13` was retired from the hosted pool; `macos-15-intel`
           # is the label GitHub lists for x64 macOS now (actions/runner-images).
           - target: x86_64-apple-darwin
@@ -330,6 +400,7 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
             manylinux: auto
+            arm: true
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             manylinux: musllinux_1_2
@@ -447,6 +518,20 @@ jobs:
           name: wheel-${{ matrix.target }}-${{ matrix.variant }}
           path: dist/*.whl
 
+      # The ARM wheel again as `rheon-compat`'s: the file's name, its
+      # `.dist-info` folder, the name, summary and notice in its metadata and
+      # its RECORD, and no other byte (scripts/compat_package.py, which
+      # refuses an x86-64 wheel).
+      - name: the ARM wheel of rheon-compat, from this one
+        if: matrix.arm
+        run: uv run --no-project --python 3.12 python scripts/compat_package.py --wheel dist/*.whl --out dist-compat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arm
+        with:
+          name: wheel-${{ matrix.target }}-compat
+          path: dist-compat/*.whl
+          if-no-files-found: error
+
       # The wheel this job built, installed into a fresh environment with its
       # dependencies from PyPI, as `pip install` gives them to a user, and
       # run: the version, the native module, a state round trip and the
@@ -487,6 +572,19 @@ jobs:
           uv venv --python 3.12 bare
           uv pip install --python bare dist/*.whl
           uv run --no-project --python bare python scripts/wheel_smoke.py --bare --version "$VERSION"
+      # The Apple-silicon one is run by `smoke-arm64`.
+      - name: install the ARM wheel of rheon-compat and run it
+        if: matrix.arm && !matrix.cross
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          uv venv --python 3.12 smoke-compat
+          wheel=$(ls dist-compat/*.whl)
+          uv pip install --python smoke-compat "$wheel[polars]"
+          uv run --no-project --python smoke-compat python scripts/wheel_smoke.py --version "$VERSION" --distribution rheon-compat --features ""
+          uv venv --python 3.12 bare-compat
+          uv pip install --python bare-compat dist-compat/*.whl
+          uv run --no-project --python bare-compat python scripts/wheel_smoke.py --bare --version "$VERSION"
       - name: install the wheel and run it (musl, in Alpine)
         if: matrix.manylinux == 'musllinux_1_2'
         env:
@@ -509,144 +607,6 @@ jobs:
             /bare/bin/pip install --no-cache-dir dist/*.whl
             /bare/bin/python scripts/wheel_smoke.py --bare --version "$VERSION"
           '
-
-  # The command-line binary of each target the runners build natively, and
-  # Apple silicon's: beside the wheels rather than after each, on the runners
-  # and with the commands `build` had for them. The musl target ships without
-  # one; `cargo build --release -p rheon-cli` from a checkout covers it, and
-  # the wheel is the artifact that matters for `pip install`. No Python: the
-  # CLI has no pyo3 in its tree (`cargo tree -p rheon-cli` finds none).
-  cli:
-    name: command line (${{ matrix.target }})
-    needs: version
-    runs-on: ${{ matrix.os }}
-    # 29 minutes on Windows and 45 to 67 on Intel macOS in 2.2.0's release,
-    # with some of its crates compiled by the wheel's build before it.
-    timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Cross-compiled on the Intel runner for its memory, as the wheel is.
-          - target: aarch64-apple-darwin
-            os: macos-15-intel
-            bin: rheon
-            cross: true
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
-            bin: rheon
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            bin: rheon.exe
-          - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
-            bin: rheon
-          - target: aarch64-unknown-linux-gnu
-            os: ubuntu-24.04-arm
-            bin: rheon
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # First, so a failure names its machine (ci.yml's test job says why).
-      - name: the machine this job ran on
-        uses: ./.github/actions/machine-report
-      # On Linux both are the container's own business (below).
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-        if: runner.os != 'Linux'
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-        with:
-          # The standard library of the cross target (empty for a native one).
-          targets: ${{ matrix.cross && matrix.target || '' }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.os != 'Linux'
-        with:
-          cache-on-failure: true
-          # Two targets share the Intel runner, each with a cache of its own.
-          key: ${{ matrix.target }}
-
-      # On Linux the CLI is built in the manylinux2014 image the wheel comes
-      # from (docs/PLAN.md task 115 (i)). Built on the runner, it took the
-      # runner's glibc: 0.11.1's binaries needed 2.39, so they did not start
-      # on Ubuntu 22.04, Debian 12 or RHEL 9, and the floor would have risen
-      # with `ubuntu-latest`. In the image it is 2.17, the wheels' own
-      # `manylinux_2_17`. A `docker run` step, not a job `container:`: the
-      # image's glibc is too old for the actions' own JavaScript. Rust is
-      # installed inside it as maturin-action installs it there. The image
-      # is `manylinux2014_<arch>` for the runner's own architecture, so the
-      # arm64 build stays native (`build`'s matrix says why). As root, into the
-      # bind-mounted workspace; the ownership step below takes it back.
-      #
-      # The binary's allocator is jemalloc, which fixes its page size when it
-      # is built: built on this 4 KiB-page runner, it refuses to start under
-      # an arm64 kernel with 64 KiB pages (some RHEL and Oracle Linux
-      # images), so the arm64 build takes 64 KiB, which runs under 4 KiB and
-      # 16 KiB pages too, as polars' own arm64 builds do. x86-64 kernels use
-      # 4 KiB pages alone.
-      - name: build the CLI (Linux, in the manylinux2014 image)
-        if: runner.os == 'Linux'
-        run: |
-          lg_page=()
-          if [ "$(uname -m)" = aarch64 ]; then lg_page=(-e JEMALLOC_SYS_WITH_LG_PAGE=16); fi
-          docker run --rm -v "$PWD":/io -w /io \
-            -e CARGO_TARGET_DIR=/io/target-cli "${lg_page[@]}" \
-            "quay.io/pypa/manylinux2014_$(uname -m)" bash -euxc '
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
-                | sh -s -- -y --profile minimal --default-toolchain stable
-              . "$HOME/.cargo/env"
-              cargo build --release --locked -p rheon-cli
-            '
-
-      # The container builds as root, so `target-cli/` comes back root-owned.
-      # Passwordless sudo is a given on the hosted Ubuntu images.
-      - name: take back ownership of the build tree
-        if: runner.os == 'Linux'
-        run: sudo chown -R "$(id -u):$(id -g)" target-cli
-
-      # The binary's floor, read from its version requirements, refused above
-      # the wheels' 2.17: a weak symbol under a requirement that is not weak
-      # still stops the loader, which is how 0.11.1's `pidfd_*` set 2.39.
-      # Before any upload: the publish job waits for this one.
-      - name: the Linux CLI needs glibc 2.17 at most
-        if: runner.os == 'Linux'
-        run: python3 scripts/glibc_floor.py target-cli/release/${{ matrix.bin }} --max 2.17
-
-      # macOS and Windows build the CLI on the runner, which is what their
-      # binaries are for.
-      #
-      # On macOS the compiles are recorded as the wheel's are, and the
-      # cross-compiled Apple-silicon binary is built `--target`, with the
-      # page size jemalloc cannot detect when it does not run its own
-      # configure tests on the machine it will run on: 16 KiB, Apple
-      # silicon's, which also runs under a 4 KiB kernel's.
-      - name: build the CLI
-        if: runner.os != 'Linux'
-        shell: bash
-        env:
-          RUSTC_WRAPPER: ${{ runner.os == 'macOS' && format('{0}/scripts/rustc_peak.sh', github.workspace) || '' }}
-          RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
-          CROSS_TARGET: ${{ matrix.cross && matrix.target || '' }}
-        run: |
-          # As the wheel's build (`build`): three jobs keep the peak down.
-          if [ "$RUNNER_OS" = macOS ]; then export CARGO_BUILD_JOBS=3; fi
-          target=()
-          if [ -n "$CROSS_TARGET" ]; then
-            export JEMALLOC_SYS_WITH_LG_PAGE=14
-            target=(--target "$CROSS_TARGET")
-          fi
-          cargo build --release --locked "${target[@]}" -p rheon-cli
-
-      # As in `build`: each rustc's peak, refused within 2 GiB of the
-      # runner's memory.
-      - name: each rustc's peak memory against the runner's
-        if: always() && runner.os == 'macOS'
-        run: python3 scripts/rustc_peak_report.py rustc-peaks.log --margin-gb 2
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cli-${{ matrix.target }}
-          path: ${{ runner.os == 'Linux' && 'target-cli' || 'target' }}/${{ matrix.cross && format('{0}/', matrix.target) || '' }}release/${{ matrix.bin }}
-          if-no-files-found: error
 
   # The Apple-silicon wheels, which `build` cross-compiles on an Intel runner
   # that cannot run them: installed into a fresh environment on an arm64
@@ -764,24 +724,35 @@ jobs:
   baseline:
     name: the budgets baseline
     needs: [version, accepted, ci, budgets]
-    # Named in full: under an accepted run `ci` is skipped, and a skipped
-    # `needs` would skip this job.
+    # Named in full, as `sign-off`'s.
     if: >-
-      ${{ !cancelled() && needs.version.result == 'success' && needs.budgets.result == 'success'
+      ${{ !cancelled() && needs.version.result == 'success'
+      && (needs.budgets.result == 'success'
+      || needs.budgets.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.budgets_run != '')
       && (needs.ci.result == 'success'
       || needs.ci.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.ci_run != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      # The accepted run's artifacts.
+      # The accepted runs' artifacts.
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: the counts of this run
+        if: needs.budgets.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: budgets-instructions-${{ github.sha }}
           path: artifacts/budgets-instructions-${{ github.sha }}
+      - name: the counts of the accepted run
+        if: needs.budgets.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: budgets-instructions-${{ github.sha }}
+          path: artifacts/budgets-instructions-${{ github.sha }}
+          run-id: ${{ needs.accepted.outputs.budgets_run }}
+          github-token: ${{ github.token }}
       - name: the memory of this run's CI
         if: needs.ci.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -814,34 +785,8 @@ jobs:
           path: budgets-baseline.json
           if-no-files-found: error
 
-  # Every wheel against the README's install *size* row, before the upload:
-  # a wheel outside the stated range stops the release, so the row is
-  # corrected by the change that moved the size, never after the release
-  # (scripts/wheel_size.py). The exact sizes go into the release's notes.
-  wheel-size:
-    name: the wheels against the README's size row
-    needs: [version, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: wheel-*
-          path: dist
-          merge-multiple: true
-      - name: each wheel within the README's range
-        run: python3 scripts/wheel_size.py --notes sizes.md dist/*.whl
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wheel-sizes
-          path: sizes.md
-          if-no-files-found: error
-
   # Every job before the upload, in one answer. It runs whatever became of
-  # them and fails unless each succeeded; `ci` and `suites` alone may be
+  # them and fails unless each succeeded; the four calls alone may be
   # skipped, each only where `accepted` succeeded and names the run in its
   # place (scripts/accepted_run.py, `ready`). `publish` cannot leave this to
   # GitHub's own rule: a job skips when any job before it was skipped, so an
@@ -856,12 +801,11 @@ jobs:
       - suites
       - budgets
       - oracles
+      - sign-off
       - baseline
       - sdist
       - build
-      - cli
       - smoke-arm64
-      - wheel-size
       - write-state
       - read-state
     if: ${{ !cancelled() }}
@@ -1003,8 +947,8 @@ jobs:
           name: notes
           path: notes.md
 
-  # The GitHub release: the wheels, the sdist, the command-line binaries
-  # and the budgets baseline as its assets, and as its notes the CHANGELOG's
+  # The GitHub release: the wheels, the sdists and the budgets baseline as
+  # its assets, and as its notes the CHANGELOG's
   # section and the wheels' exact sizes. Created with `gh` so it can be
   # tried three times, as the tag is: a creation whose answer was lost
   # leaves the release there, so a retry that finds it uploads the assets
@@ -1026,12 +970,6 @@ jobs:
         run: |
           mkdir -p release
           find artifacts \( -name '*.whl' -o -name '*.tar.gz' \) -exec cp {} release/ \;
-          for d in artifacts/cli-*; do
-            target="${d#artifacts/cli-}"
-            for f in "$d"/*; do
-              cp "$f" "release/$(basename "$f" .exe)-$target$([ "${f##*.}" = exe ] && echo .exe)"
-            done
-          done
           cp artifacts/budgets-baseline/budgets-baseline.json release/
           ls -la release
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1045,9 +983,9 @@ jobs:
           # is the section where it fits in what GitHub shows, else its
           # digest with a link to the section (scripts/release_notes.py).
           printf 'rheon %s\n' "$VERSION" > release-notes.md
-          python3 repo/scripts/release_notes.py "$VERSION" --repo "$GITHUB_REPOSITORY" >> release-notes.md
-          printf '\n' >> release-notes.md
-          cat artifacts/wheel-sizes/sizes.md >> release-notes.md
+          # After it, each wheel's exact sizes.
+          python3 repo/scripts/release_notes.py "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --wheels release/*.whl >> release-notes.md
           wc -c release-notes.md
       - name: create the release
         env:

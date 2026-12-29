@@ -125,7 +125,7 @@ jobs:
           {
             echo "### ${RUNNER_OS}: command line, release build, ref ${GITHUB_SHA}"
             echo
-            uv run --no-project --with "polars>=1.37.0,<3" --with numpy \
+            uv run --no-project --with "polars>=1.37.0,<3" --with "numpy==2.5.2" \
               python scripts/memory_bench.py cli "$DATA" --online "$EXE" \
               --sizes "$ROWS" --repeats "$REPEATS" --json cli-memory.json "${args[@]}"
           } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -15,7 +15,7 @@ The `rheon` command-line program runs a [model bank](GLOSSARY.md#the-model-bank-
 
 | section | what it covers |
 |---|---|
-| [Running it](#running-it) | workflow guides, the [closed-groups sidecar file](#closed-groups-to-a-sidecar-file), and [exit status](#exit-status) |
+| [Running it](#running-it) | [building it](#building-it-from-source), workflow guides, the [closed-groups sidecar file](#closed-groups-to-a-sidecar-file), and [exit status](#exit-status) |
 | [The configuration file](#the-configuration-file) | every [flag and TOML key](#flags-and-the-toml-keys-they-override), [input and output files](#input-and-output-files), [specs in TOML](#specs-in-toml), and [clocks that are times](#clocks-that-are-times) |
 | [Memory, threads and chunk size](#memory-threads-and-chunk-size) | memory bounds, [threads](#threads), and [chunk size](#chunk-size) |
 | [From Rust, and the Polars it needs](#from-rust-and-the-polars-it-needs) | the [Rust entry points](#the-same-pipeline-from-rust) and [`--version`](#versioning) details |
@@ -23,6 +23,19 @@ The `rheon` command-line program runs a [model bank](GLOSSARY.md#the-model-bank-
 ## Running it
 
 For end-to-end walkthroughs of common workflows, start with the task how-tos. [Run a bank from the command line](how-to/run-a-bank-from-the-command-line.md) covers validating a config with `--dry-run`, executing a run, saving state with `--save-state`, and running learn-only jobs with `--no-output`. For state reuse, see [Resume from a saved state](how-to/resume-from-a-saved-state.md#resume-from-the-command-line) for `--load-state`, [Resume on input that overlaps the state](how-to/resume-from-a-saved-state.md#resume-on-input-that-overlaps-the-state) for `--skip-learned`, and [Serve from a saved state](how-to/serve-from-a-saved-state.md#serve-from-the-command-line) for `--predict`.
+
+### Building it from source
+
+**`rheon` is built from the source with the stable Rust toolchain ([rustup](https://rustup.rs)).** A release after 2.3.0 carries no compiled binary. `cargo install` compiles the program and puts `rheon` in Cargo's `bin` directory, which rustup adds to your `PATH`:
+
+```sh
+git clone https://github.com/rheon-dev/rheon
+cd rheon
+git checkout vX.Y.Z
+cargo install --locked --path crates/rheon-cli
+```
+
+For `X.Y.Z`, give the version of the Python package whose [state files](GLOSSARY.md#saving-and-serving) the program will share, because a program older than a state file may refuse it. `--locked` builds against the dependency versions the release was tested with. A Linux binary needs a glibc at least as new as the one on the machine that built it, so build on the oldest system you deploy to.
 
 ### Closed groups to a sidecar file
 

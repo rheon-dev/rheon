@@ -41,8 +41,9 @@ NOW = ar.Now(
     rustc=RUSTC,
     lock=lambda leg: f"lock of {leg}",
 )
-CI, SUITES = ar.WORKFLOWS
-BOTH = pytest.mark.parametrize("flow", ar.WORKFLOWS, ids=["ci", "suites"])
+CI, SUITES, BUDGETS, ORACLES = ar.WORKFLOWS
+NAMES = ["ci", "suites", "budgets", "oracles"]
+EACH = pytest.mark.parametrize("flow", ar.WORKFLOWS, ids=NAMES)
 
 
 def _zipped(doc: dict) -> bytes:
@@ -58,6 +59,8 @@ class Api:
     def __init__(self, flow):
         self.flow = flow
         self.asked: list[str] = []
+        #: A dispatch, but where only a push's run counts.
+        self.event = "workflow_dispatch" if "workflow_dispatch" in flow.events else "push"
         self.runs = [self.run(501)]
         self.jobs = {
             501: [
@@ -66,10 +69,12 @@ class Api:
             ]
             + [
                 {"id": 9900, "name": n, "status": "completed", "conclusion": "skipped"}
-                for n in sorted(flow.skipped)
+                for n in sorted(flow.on_push)
             ]
         }
         names = [f"budgets-memory-{o}-part-2-python-3.12" for o in ar.OSES if flow is CI]
+        names += [f"budgets-instructions-{SHA}"] if flow is BUDGETS else []
+        names += ["oracle-ledger-measured"] if flow is ORACLES else []
         names += flow.accounts
         self.artifacts = {
             501: [
@@ -87,7 +92,7 @@ class Api:
         return {
             "id": number,
             "path": self.flow.path,
-            "event": "workflow_dispatch",
+            "event": self.event,
             "status": "completed",
             "conclusion": "success",
             "head_sha": SHA,
@@ -99,6 +104,14 @@ class Api:
             "repository": {"full_name": SLUG},
             **change,
         }
+
+    def pushed(self):
+        """The good run as a push's: what only a push runs, ran."""
+        for run in self.runs:
+            run["event"] = "push"
+        for name in self.flow.on_push:
+            self.job(name)["conclusion"] = "success"
+        return self
 
     def job(self, name):
         return next(j for j in self.jobs[501] if j["name"] == name)
@@ -138,25 +151,35 @@ class Api:
 # --- the run itself -------------------------------------------------------------------
 
 
-@BOTH
+@EACH
 def test_a_full_run_that_passed_on_this_commit_is_accepted(flow):
     assert Api(flow).lookup() == (501, "")
 
 
-@BOTH
+@EACH
 def test_the_weekly_run_counts_as_a_dispatched_one_does(flow):
-    api = Api(flow)
-    api.runs = [api.run(501, event="schedule")]
-    assert api.lookup() == (501, "")
+    """Where either does: a dispatched run of the budgets may have been told
+    to fail nothing, so only a push's counts there."""
+    for event in ("schedule", "workflow_dispatch"):
+        api = Api(flow)
+        api.runs = [api.run(501, event=event)]
+        if flow is BUDGETS:
+            assert f"a {event} started it, not a push" in api.lookup()[1]
+        else:
+            assert api.lookup() == (501, "")
 
 
-@BOTH
+@EACH
+def test_a_push_that_ran_everything_counts_too(flow):
+    assert Api(flow).pushed().lookup() == (501, "")
+
+
+@EACH
 @pytest.mark.parametrize(
     ("change", "why"),
     [
         ({"head_sha": "1" + SHA[1:]}, "it is of commit 1ab74"),
         ({"head_sha": SHA[:12]}, "it is of commit"),
-        ({"event": "push"}, "a push started it"),
         ({"event": "pull_request"}, "a pull_request started it"),
         ({"event": "pull_request_target"}, "a pull_request_target started it"),
         ({"event": "workflow_run"}, "a workflow_run started it"),
@@ -180,14 +203,14 @@ def test_a_run_of_anything_else_is_not(flow, change, why):
     assert len(api.asked) == 1
 
 
-@BOTH
+@EACH
 def test_no_run_on_the_commit_accepts_nothing(flow):
     api = Api(flow)
     api.runs = []
     assert api.lookup() == (None, "it has no run on this commit")
 
 
-@BOTH
+@EACH
 def test_a_run_from_before_the_newest_release_is_stale(flow):
     """The suite reads every release on PyPI, so a release changes it."""
     for created, accepted in (
@@ -204,7 +227,7 @@ def test_a_run_from_before_the_newest_release_is_stale(flow):
         assert api.lookup(just_before)[0] == 501
 
 
-@BOTH
+@EACH
 def test_a_run_is_good_for_a_week(flow):
     api = Api(flow)
     began = datetime(2026, 12, 24, 1, 0, tzinfo=UTC)
@@ -216,7 +239,7 @@ def test_a_run_is_good_for_a_week(flow):
 # --- its jobs --------------------------------------------------------------------------
 
 
-@BOTH
+@EACH
 @pytest.mark.parametrize("result", ["failure", "skipped", "cancelled", "timed_out", None])
 def test_one_job_that_did_not_succeed_refuses_the_run(flow, result):
     """Whatever the run's own conclusion says: it is `success` too where a
@@ -229,14 +252,14 @@ def test_one_job_that_did_not_succeed_refuses_the_run(flow, result):
 
 
 def test_a_run_without_macos_is_refused():
-    """A push's CI, were its event ever to pass for another's."""
-    api = Api(CI)
+    """An ordinary push's CI."""
+    api = Api(CI).pushed()
     api.jobs[501] = [j for j in api.jobs[501] if "macos" not in j["name"]]
     got, said = api.lookup()
     assert got is None and "it has no job 'extension (macos-latest)'" in said
 
 
-@BOTH
+@EACH
 def test_one_missing_extra_unfinished_or_doubled_job_refuses_the_run(flow):
     name = sorted(flow.jobs)[-1]
     api = Api(flow)
@@ -253,16 +276,32 @@ def test_one_missing_extra_unfinished_or_doubled_job_refuses_the_run(flow):
     assert "two jobs are named" in api.lookup()[1]
 
 
-def test_only_the_reference_may_be_skipped_and_it_must_be():
+def test_an_ordinary_pushs_suites_which_test_nothing_are_refused():
+    """Its one job says that the push is no release's, and the run is green."""
+    api = Api(SUITES).pushed()
+    for name in SUITES.jobs - {ar.GATE}:
+        api.job(name)["conclusion"] = "skipped"
+    got, said = api.lookup()
+    assert got is None and "'the suite on the floor of the polars range' is skipped" in said
+
+
+def test_the_reference_is_a_pushs_and_skipped_in_any_other_run():
     api = Api(CI)
     api.job("docs")["conclusion"] = "success"
-    assert "'docs' is success, where the release skips it" in api.lookup()[1]
+    assert "'docs' is success, where only a push runs it" in api.lookup()[1]
+    for result in ("skipped", "failure", "cancelled", None):
+        api = Api(CI).pushed()
+        api.job("docs")["conclusion"] = result
+        assert f"'docs' is {result}" in api.lookup()[1]
+    api = Api(CI).pushed()
+    api.jobs[501].remove(api.job("docs"))
+    assert "it has no job 'docs'" in api.lookup()[1]
 
 
 # --- what else ran on the commit ---------------------------------------------------------
 
 
-@BOTH
+@EACH
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule"])
 @pytest.mark.parametrize("created", ["2026-12-23T01:00:00Z", "2026-12-24T09:00:00Z"])
 def test_another_run_that_failed_on_the_commit_refuses_every_run(flow, event, created):
@@ -280,14 +319,14 @@ def test_another_run_that_failed_on_the_commit_refuses_every_run(flow, event, cr
     assert api.lookup()[0] == 501
 
 
-@BOTH
+@EACH
 def test_a_pull_requests_failure_cannot_hold_a_release_back(flow):
     api = Api(flow)
     api.runs.append(api.run(502, event="pull_request", conclusion="failure"))
     assert api.lookup()[0] == 501
 
 
-@BOTH
+@EACH
 def test_the_newest_run_that_holds_is_the_one_accepted(flow):
     api = Api(flow)
     api.runs.append(api.run(503, created_at="2026-12-24T05:00:00Z"))
@@ -301,7 +340,7 @@ def test_the_newest_run_that_holds_is_the_one_accepted(flow):
 # --- what it left behind -------------------------------------------------------------------
 
 
-@BOTH
+@EACH
 def test_every_artifact_the_release_reads_must_still_be_there(flow):
     for name in [a["name"] for a in Api(flow).artifacts[501]]:
         api = Api(flow)
@@ -321,7 +360,7 @@ def test_the_memory_of_another_python_is_not_the_baselines():
     assert api.lookup()[0] is None
 
 
-@BOTH
+@EACH
 @pytest.mark.parametrize(
     ("field", "value"),
     [("commit", "1" + SHA[1:]), ("commit", None), ("rustc", "rustc 1.97.0"), ("rustc", None)],
@@ -332,6 +371,31 @@ def test_each_build_is_of_this_commit_by_todays_compiler(flow, field, value):
         api.accounts[api.artifact(name)["id"]][field] = value
         got, said = api.lookup()
         assert got is None and name in said and str(value) in said, said
+
+
+def test_every_job_of_the_oracles_that_builds_says_what_it_built():
+    workflow = workflow_model.load(REPO / ORACLES.path)
+    builds = [
+        j
+        for j in workflow_model.jobs(workflow, "push")
+        if any("maturin" in str(s.get("run", "")) for s in workflow["jobs"][j.key]["steps"])
+    ]
+    said = set()
+    for job in builds:
+        own = {f"matrix.{k}": v for k, v in job.matrix.items()}
+        steps = workflow["jobs"][job.key]["steps"]
+        (record,) = [s for s in steps if "accepted_run.py record" in str(s.get("run", ""))]
+        # After its last test, and only where that passed.
+        assert steps.index(record) > max(
+            i for i, s in enumerate(steps) if "pytest" in str(s.get("run", ""))
+        )
+        assert "if" not in record
+        said.add(workflow_model.render(record["run"], own).split()[3].strip('"'))
+    assert said == set(ar.BUILDS)
+    assert ORACLES.accounts == tuple(f"built-by-{b}" for b in ar.BUILDS)
+    assert len(workflow["jobs"]["grid"]["strategy"]["matrix"]["shard"]) == ar.SHARDS
+    # No name the ledger's own download would take for a shard's records.
+    assert not any(a.startswith("oracle-records-") for a in ORACLES.accounts)
 
 
 def test_a_newer_polars_or_numpy_makes_a_suites_run_stale():
@@ -368,31 +432,55 @@ def test_a_long_list_is_read_to_its_end():
         ar.listed(short, "x", "jobs")
 
 
+OUTPUTS = [f.output for f in ar.WORKFLOWS]
+
+
+def _apis():
+    """The four workflows' answers, each run and artifact under a number of
+    its own: CI's run is 501, the suites' 1501, and so on."""
+    apis = []
+    for i, flow in enumerate(ar.WORKFLOWS):
+        api = Api(flow)
+        n = 501 + 1000 * i
+        api.runs = [api.run(n)]
+        api.jobs[n] = api.jobs[501]
+        api.artifacts[n] = [{**a, "id": a["id"] + 1000 * i} for a in api.artifacts[501]]
+        api.accounts = {k + 1000 * i: v for k, v in api.accounts.items()}
+        apis.append(api)
+    return apis
+
+
+def _found(*missing):
+    """Every workflow's run named, but for these."""
+    return {o: "" if o in missing else str(501 + 1000 * i) for i, o in enumerate(OUTPUTS)}
+
+
 @pytest.fixture
 def run_lookup(tmp_path, monkeypatch, capsys):
     """The command, as release.yml runs it: its exit status, its outputs and
-    its summary, against both workflows' answers."""
+    its summary, against the four workflows' answers."""
     out, summary = tmp_path / "out", tmp_path / "summary"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     monkeypatch.setattr(ar, "_said", lambda *a: RUSTC)
     monkeypatch.setattr(ar, "resolve", lambda leg: f"lock of {leg}")
 
-    def run(ci, suites, sha=SHA):
+    def run(apis, sha=SHA):
         for path in (out, summary):
             path.write_text("", encoding="utf-8")
         published = (datetime.now(UTC) - timedelta(days=2)).isoformat().replace("+00:00", "Z")
         began = (datetime.now(UTC) - timedelta(days=1)).isoformat().replace("+00:00", "Z")
-        for api in (ci, suites):
+        for api in apis:
             for r in api.runs:
                 r["created_at"] = began
 
         def get(path):
             if path == f"repos/{SLUG}/releases/latest":
                 return json.dumps({"published_at": published}).encode()
-            number = re.search(r"/(?:runs|artifacts)/(\d+)", path)
-            suite = "suites.yml" in path or (number and int(number[1]) >= 1000)
-            return (suites if suite else ci)(path)
+            if number := re.search(r"/(?:runs|artifacts)/(\d+)", path):
+                return apis[int(number[1]) // 1000](path)
+            (api,) = [a for a in apis if a.flow.path.rsplit("/", 1)[1] in path]
+            return api(path)
 
         status = ar._lookup(sha, SLUG, get)
         said = dict(line.split("=") for line in out.read_text(encoding="utf-8").splitlines())
@@ -401,45 +489,46 @@ def run_lookup(tmp_path, monkeypatch, capsys):
     return run
 
 
-def _suites_api():
-    """The suites' answers under numbers of their own, beside CI's."""
-    api = Api(SUITES)
-    api.runs = [api.run(1501)]
-    api.jobs[1501] = api.jobs[501]
-    api.artifacts[1501] = [{**a, "id": a["id"] + 1000} for a in api.artifacts[501]]
-    api.accounts = {k + 1000: v for k, v in api.accounts.items()}
-    return api
-
-
 def test_the_summary_names_the_run_accepted_or_each_reason(run_lookup):
-    status, said, summary = run_lookup(Api(CI), _suites_api())
-    assert (status, said) == (0, {"ci_run": "501", "suites_run": "1501"})
-    assert f"[run 501](https://github.com/{SLUG}/actions/runs/501) is accepted" in summary
-    ci = Api(CI)
-    ci.job("lint")["conclusion"] = "failure"
-    status, said, summary = run_lookup(ci, _suites_api())
-    assert (status, said) == (0, {"ci_run": "", "suites_run": "1501"})
+    status, said, summary = run_lookup(_apis())
+    assert (status, said) == (0, _found())
+    for number in _found().values():
+        url = f"https://github.com/{SLUG}/actions/runs/{number}"
+        assert f"[run {number}]({url}) is accepted" in summary
+    apis = _apis()
+    apis[0].job("lint")["conclusion"] = "failure"
+    status, said, summary = run_lookup(apis)
+    assert (status, said) == (0, _found("ci_run"))
     assert "CI: no run is accepted, so this release runs it" in summary
     assert "run 501: 'lint' is failure" in summary
 
 
-def test_whatever_goes_wrong_the_release_runs_the_tests_itself(run_lookup, monkeypatch):
+@pytest.mark.parametrize("which", range(4), ids=NAMES)
+def test_whatever_goes_wrong_the_release_runs_the_tests_itself(run_lookup, which):
+    """Each workflow by itself: what could not be read of one keeps no run of
+    another from being accepted."""
+
     class Down(Api):
         def __call__(self, path):
             raise RuntimeError("HTTP 502")
 
-    status, said, summary = run_lookup(Down(CI), _suites_api())
-    assert (status, said) == (0, {"ci_run": "", "suites_run": "1501"})
+    apis = _apis()
+    apis[which] = Down(ar.WORKFLOWS[which])
+    status, said, summary = run_lookup(apis)
+    assert (status, said) == (0, _found(OUTPUTS[which]))
     assert "the lookup failed: RuntimeError: HTTP 502" in summary
-    # A field the API no longer gives, and a script that exits.
-    bare = Api(CI)
-    del bare.runs[0]["event"]
-    assert run_lookup(bare, _suites_api())[1]["ci_run"] == ""
-    monkeypatch.setattr(ar, "resolve", lambda leg: sys.exit("no polars line"))
-    status, said, _ = run_lookup(Api(CI), _suites_api())
-    assert (status, said) == (0, {"ci_run": "501", "suites_run": ""})
+    # A field the API no longer gives.
+    apis = _apis()
+    del apis[which].runs[0]["event"]
+    assert run_lookup(apis)[1] == _found(OUTPUTS[which])
     # A short sha could be another commit's.
-    assert run_lookup(Api(CI), _suites_api(), sha=SHA[:9])[1] == {"ci_run": "", "suites_run": ""}
+    assert run_lookup(_apis(), sha=SHA[:9])[1] == _found(*OUTPUTS)
+
+
+def test_a_script_that_exits_accepts_nothing(run_lookup, monkeypatch):
+    monkeypatch.setattr(ar, "resolve", lambda leg: sys.exit("no polars line"))
+    status, said, _ = run_lookup(_apis())
+    assert (status, said) == (0, _found("suites_run"))
 
 
 # --- the verdict before the upload -----------------------------------------------------------
@@ -448,34 +537,40 @@ def test_whatever_goes_wrong_the_release_runs_the_tests_itself(run_lookup, monke
 def _needs(**change):
     jobs = workflow_model.load(WORKFLOWS / "release.yml")["jobs"]["ready"]["needs"]
     needs = {j: {"result": "success", "outputs": {}} for j in jobs}
-    needs["accepted"]["outputs"] = {"ci_run": "", "suites_run": ""}
+    needs["accepted"]["outputs"] = dict.fromkeys(ar.SKIPPABLE.values(), "")
     for job, value in change.items():
         needs[job.replace("_", "-")].update(value)
     return needs
 
 
 SKIPPED = {"result": "skipped"}
-FOUND = {"outputs": {"ci_run": "501", "suites_run": "1501"}}
+FOUND = {"outputs": _found()}
 
 
 def test_a_release_that_ran_everything_is_ready():
     assert ar.not_ready(_needs()) == []
-    # The lookup is no test: a release whose lookup failed ran both itself.
+    # The lookup is no test: a release whose lookup failed ran them itself.
     for result in ("failure", "cancelled"):
         assert ar.not_ready(_needs(accepted={"result": result, "outputs": {}})) == []
 
 
-def test_a_skipped_ci_is_ready_only_beside_the_run_that_stands_for_it():
-    assert ar.not_ready(_needs(accepted=FOUND, ci=SKIPPED, suites=SKIPPED)) == []
-    assert ar.not_ready(_needs(ci=SKIPPED)) == ["ci is skipped"]
-    one = {"outputs": {"ci_run": "501", "suites_run": ""}}
-    assert ar.not_ready(_needs(accepted=one, ci=SKIPPED, suites=SKIPPED)) == ["suites is skipped"]
+def test_all_four_may_be_skipped_together():
+    assert ar.not_ready(_needs(accepted=FOUND, **dict.fromkeys(ar.SKIPPABLE, SKIPPED))) == []
+
+
+@pytest.mark.parametrize("job", sorted(ar.SKIPPABLE))
+def test_a_skipped_call_is_ready_only_beside_the_run_that_stands_for_it(job):
+    skipped, bad = {job: SKIPPED}, [f"{job} is skipped"]
+    assert ar.not_ready(_needs(accepted=FOUND, **skipped)) == []
+    assert ar.not_ready(_needs(**skipped)) == bad
+    # Another call's run does not stand for it.
+    others = {"outputs": _found(ar.SKIPPABLE[job])}
+    assert ar.not_ready(_needs(accepted=others, **skipped)) == bad
     for result in ("failure", "cancelled", "skipped"):
-        lookup = {**FOUND, "result": result}
-        assert ar.not_ready(_needs(accepted=lookup, ci=SKIPPED)) == ["ci is skipped"]
+        assert ar.not_ready(_needs(accepted={**FOUND, "result": result}, **skipped)) == bad
     for number in ("0", "none", "50 1", None):
-        lookup = {"outputs": {"ci_run": number, "suites_run": ""}}
-        assert ar.not_ready(_needs(accepted=lookup, ci=SKIPPED)) == ["ci is skipped"], number
+        named = {"outputs": {**_found(), ar.SKIPPABLE[job]: number}}
+        assert ar.not_ready(_needs(accepted=named, **skipped)) == bad, number
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
@@ -490,10 +585,11 @@ def test_every_other_job_must_have_succeeded(result):
         assert ar.not_ready(needs) == ([] if excused else [f"{job} is {result}"])
 
 
-def test_a_verdict_on_fewer_jobs_is_refused():
+@pytest.mark.parametrize("job", ["version", "build", "sign-off", *ar.SKIPPABLE])
+def test_a_verdict_on_fewer_jobs_is_refused(job):
     needs = _needs()
-    del needs["ci"]
-    assert ar.not_ready(needs) == ["ci is not among the jobs read"]
+    del needs[job]
+    assert ar.not_ready(needs) == [f"{job} is not among the jobs read"]
 
 
 def test_the_verdict_is_the_commands_exit_status(monkeypatch, tmp_path, capsys):
@@ -509,46 +605,58 @@ def test_the_verdict_is_the_commands_exit_status(monkeypatch, tmp_path, capsys):
 # --- held to the workflows -------------------------------------------------------------------
 
 
-@BOTH
-def test_the_jobs_asked_for_are_the_ones_a_dispatch_runs(flow):
+@EACH
+def test_the_jobs_asked_for_are_the_ones_a_full_run_has(flow):
     """The list is written out in the script, so that a run is held to what
     this commit's workflow does; a leg added to the matrix and not to the
     list, or dropped from either, fails here."""
     workflow = workflow_model.load(REPO / flow.path)
-    ran = workflow_model.jobs(workflow, "workflow_dispatch")
-    names = [j.name for j in ran]
-    assert len(names) == len(set(names))
-    assert set(names) == flow.jobs
-    assert set(workflow["jobs"]) - {j.key for j in ran} == flow.skipped
-    # Neither a push nor a pull request runs them all.
+    for event, release in (("workflow_dispatch", "false"), ("push", "true")):
+        ran = workflow_model.jobs(workflow, event, release=release)
+        names = [j.name for j in ran]
+        assert len(names) == len(set(names))
+        pushed = flow.on_push if event == "push" else frozenset()
+        assert set(names) == flow.jobs | pushed
+        assert set(workflow["jobs"]) - {j.key for j in ran} == flow.on_push - pushed
+
+
+@pytest.mark.parametrize("flow", [CI, SUITES], ids=["ci", "suites"])
+def test_an_ordinary_push_and_a_pull_request_run_fewer(flow):
+    workflow = workflow_model.load(REPO / flow.path)
     for event in ("push", "pull_request"):
         if event in workflow["on"]:
-            other = {j.name for j in workflow_model.jobs(workflow, event)}
-            assert flow.jobs - other, event
+            assert flow.jobs - {j.name for j in workflow_model.jobs(workflow, event)}, event
 
 
-@BOTH
-def test_a_run_of_these_workflows_has_no_input(flow):
+@EACH
+def test_a_run_that_is_taken_had_no_input(flow):
     """The API does not show a run's inputs, so one that could be told to do
-    less could not be told from one that did everything."""
+    less could not be told from one that did everything: a workflow whose
+    dispatch has an input is taken from another event alone."""
     on = workflow_model.load(REPO / flow.path)["on"]
-    assert not (on["workflow_dispatch"] or {}).get("inputs")
+    assert flow.events <= ar.EVENTS and "pull_request" not in flow.events
+    if (on["workflow_dispatch"] or {}).get("inputs"):
+        assert "workflow_dispatch" not in flow.events
     assert not (on["workflow_call"] or {}).get("inputs")
+    # An event the workflow does not take would accept nothing, unseen.
+    assert "push" in flow.events and "push" in on
 
 
-def test_the_two_calls_with_an_input_are_never_accepted():
+def test_every_call_of_the_release_may_be_taken_from_a_run():
     release = workflow_model.load(WORKFLOWS / "release.yml")["jobs"]
     called = {j: s["uses"].removeprefix("./") for j, s in release.items() if "uses" in s}
-    assert {j for j, s in release.items() if s.get("with")} == {"budgets", "oracles"}
-    assert {called[j] for j in ar.SKIPPABLE} == {f.path for f in ar.WORKFLOWS}
-    assert {f.output for f in ar.WORKFLOWS} == set(ar.SKIPPABLE.values())
+    assert not [j for j, s in release.items() if s.get("with")]
+    assert set(called) == set(ar.SKIPPABLE)
+    assert {called[j]: o for j, o in ar.SKIPPABLE.items()} == {
+        f.path: f.output for f in ar.WORKFLOWS
+    }
 
 
 def _names(workflow, wanted):
-    """The artifact names a dispatched run uploads, filled in."""
+    """The artifact names a full run uploads, filled in."""
     found = set()
     for job in workflow_model.jobs(workflow, "workflow_dispatch"):
-        own = {f"matrix.{k}": v for k, v in job.matrix.items()}
+        own = {"github.sha": SHA} | {f"matrix.{k}": v for k, v in job.matrix.items()}
         for step in workflow["jobs"][job.key]["steps"]:
             name = str(step.get("with", {}).get("name", ""))
             if "upload-artifact" in str(step.get("uses", "")) and name.startswith(wanted):
@@ -563,6 +671,21 @@ def test_the_artifacts_asked_for_are_the_ones_the_jobs_leave():
     for pattern in CI.artifacts:
         assert any(re.fullmatch(pattern, name) for name in memory), pattern
     assert _names(workflow_model.load(REPO / SUITES.path), "suite-") == set(SUITES.accounts)
+    (counts,) = _names(workflow_model.load(REPO / BUDGETS.path), "budgets-")
+    (pattern,) = BUDGETS.artifacts
+    assert re.fullmatch(pattern, counts)
+    oracles = workflow_model.load(REPO / ORACLES.path)
+    assert _names(oracles, "built-by-") == set(ORACLES.accounts)
+    assert _names(oracles, "oracle-ledger-") == set(ORACLES.artifacts)
+
+
+def test_the_budgets_compiler_is_the_commits():
+    """No account of it is asked for: `budgets.toml` names the compiler, and
+    the job runs that one whatever is stable."""
+    (job,) = workflow_model.load(REPO / BUDGETS.path)["jobs"].values()
+    (toolchain,) = [s for s in job["steps"] if "rust-toolchain" in str(s.get("uses", ""))]
+    assert toolchain["with"]["toolchain"] == "${{ steps.pins.outputs.toolchain }}"
+    assert BUDGETS.accounts == ()
 
 
 def test_the_floor_python_is_the_declared_one():
@@ -579,6 +702,8 @@ def _leg_steps():
     for job in workflow_model.jobs(workflow, "workflow_dispatch"):
         own = {f"matrix.{k}": v for k, v in job.matrix.items()}
         own["steps.floor.outputs.version"] = own["steps.want.outputs.version"] = "1.2.3"
+        if job.key == "release-push":
+            continue
         steps = [
             workflow_model.render(str(s["run"]), own)
             for s in workflow["jobs"][job.key]["steps"]

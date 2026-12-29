@@ -75,7 +75,7 @@ it.
    or below the floor, where it would skip nothing, and one above the pin,
    where it would hide the test from CI's own runs.
 5. **Run the suite on the new floor locally,** in a scratch copy of the
-   checkout, as [Cut a release](cut-a-release.md) step 11 runs it: only
+   checkout, as [Cut a release](cut-a-release.md) step 10 runs it: only
    polars and its runtime package move to the floor. The release's floor
    leg runs the same suite, and refuses to go on unless the installed
    py-polars is the floor.

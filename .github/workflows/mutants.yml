@@ -187,6 +187,13 @@ name: Mutants
 # that tested no file through start one: what broke it would break the next.
 # Cancelling the running pass ends the chain, and the next push, or
 # `gh workflow run mutants.yml --ref main -f continue=true`, resumes it.
+#
+# A RELEASE'S PUSH STARTS NO PASS: one whose version has no tag yet
+# (`release-push`, below). CI, the suites and the oracles run in full on it and
+# the release takes their runs, so the machines are theirs. The ledger still
+# owes the push's lines, so nothing is lost: once those runs are green, the
+# command above takes them, before the release is dispatched
+# (docs/contributing/cut-a-release.md).
 on:
   push:
     branches: [main]
@@ -266,13 +273,34 @@ env:
     --file crates/rheon-core/src/** --file crates/rheon-polars/src/**
 
 jobs:
+  # Whether this is the push a release will be dispatched on: one to `main`
+  # whose version has no tag yet (scripts/release_version.py, `--push`).
+  release-push:
+    name: whether this push is a release's
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    # A gate that could not run is an ordinary push's.
+    continue-on-error: true
+    outputs:
+      release: ${{ steps.push.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: a push to main of a version with no tag yet
+        id: push
+        run: python3 scripts/release_version.py --push
+
   # The memory scope every run uses, proven on the runner it runs on: inside
   # a scope with MUTANTS_MEMORY_MAX, a process that allocates without end is
   # killed near the cap, the command that started it goes on, and so does
   # this job, whose next step reads the runner's memory after it. A minute,
-  # and no build; on every run of this workflow, beside the shards.
+  # and no build; on every run of this workflow that has a pass, beside the
+  # shards.
   memory-cap:
     name: mutants, the memory scope kills a runaway alone
+    needs: release-push
+    if: ${{ !cancelled() && needs.release-push.outputs.release != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -294,9 +322,11 @@ jobs:
   # --no-deps` and the source, and the cache keeps cargo-mutants' own build.
   changed-list:
     name: mutants on the changed lines, the listing
+    needs: release-push
     if: >-
-      github.event_name == 'push' || github.event_name == 'pull_request'
-      || (github.event_name == 'workflow_dispatch' && (inputs.base != '' || inputs.continue))
+      !cancelled() && (github.event_name == 'push' && needs.release-push.outputs.release != 'true'
+      || github.event_name == 'pull_request'
+      || (github.event_name == 'workflow_dispatch' && (inputs.base != '' || inputs.continue)))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -361,6 +391,9 @@ jobs:
   baseline:
     name: mutants on the changed lines, the unmutated tree
     needs: changed-list
+    # Named, as `changed`'s: with no status function a `release-push` that
+    # failed would skip this one too.
+    if: ${{ !cancelled() && needs.changed-list.result == 'success' }}
     runs-on: ubuntu-latest
     # An estimated 60 to 90 minutes: two cold builds, then 7,550 s of tests
     # on four cores.
@@ -421,9 +454,9 @@ jobs:
 
   changed:
     name: mutants on the changed lines, shard ${{ matrix.shard }} of ${{ needs.changed-list.outputs.shards }}
-    # Only on a baseline that succeeded: a job whose needs failed, or were
-    # cancelled or skipped, is skipped.
+    # Only on a baseline that succeeded.
     needs: [changed-list, baseline]
+    if: ${{ !cancelled() && needs.changed-list.result == 'success' && needs.baseline.result == 'success' }}
     runs-on: ubuntu-latest
     # The stop below is 300 minutes inside this 350 (GitHub's own limit is
     # 360): the push of 5cb8f7e's slowest shard of thirty took 98 minutes,
