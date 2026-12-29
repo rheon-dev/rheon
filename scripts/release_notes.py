@@ -1,8 +1,8 @@
 """A release's notes, within what GitHub publishes.
 
 GitHub cuts a release's body at 125,000 characters: 1.0.0's notes ended
-mid-sentence at 124,999, and the wheel-size table the release appends after
-the notes was the first thing lost. A section of the CHANGELOG is a
+mid-sentence at 124,999, and the wheel-size table that follows the notes was
+the first thing lost. A section of the CHANGELOG is a
 release's notes when it fits in ``LIMIT`` (125,000 less room for the
 wheel-size table and the title line). A longer section's notes are its
 digest: each entry's bold lead under its heading, and a link to the whole
@@ -15,7 +15,11 @@ release day; ``tests/test_changelog_shape.py`` runs it, and
 ``release_version.py --publish`` refuses a version whose notes do not fit.
 
     python3 scripts/release_notes.py VERSION [--repo OWNER/NAME]   # the notes, to stdout
+    python3 scripts/release_notes.py VERSION --wheels WHEEL...     # and each wheel's sizes
     python3 scripts/release_notes.py --check                       # every section fits
+
+``--wheels`` ends the notes with a table of the wheels' exact sizes, the one
+place a release states them.
 
 Standard library only: the release job runs it with no project environment.
 """
@@ -26,6 +30,7 @@ import argparse
 import os
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -78,6 +83,28 @@ def notes(text: str, version: str, repo: str = DEFAULT_REPO) -> str:
     return body if len(body) <= LIMIT else digest(body, version, repo)
 
 
+def wheel_sizes(wheels: list[Path]) -> str:
+    """Each wheel's exact sizes as a Markdown table: its file's bytes, and
+    the sum of its members' unpacked bytes, which is what it installs."""
+    lines = [
+        "### Wheel sizes",
+        "",
+        "Each wheel's download, and what it installs (the sum of its files, unpacked).",
+        "",
+        "| wheel | download | installed |",
+        "|---|---|---|",
+    ]
+    for path in sorted(wheels, key=lambda p: p.name):
+        with zipfile.ZipFile(path) as z:
+            installed = sum(info.file_size for info in z.infolist())
+        download = path.stat().st_size
+        lines.append(
+            f"| `{path.name}` | {download:,} bytes ({download / 10**6:.1f} MB) "
+            f"| {installed:,} bytes ({installed / 10**6:.1f} MB) |"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def problems(text: str) -> list[str]:
     """Every section whose notes, digest and all, pass ``LIMIT``."""
     out = []
@@ -97,6 +124,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("version", nargs="?")
     ap.add_argument("--check", action="store_true", help="every section's notes fit")
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", DEFAULT_REPO))
+    ap.add_argument(
+        "--wheels", type=Path, nargs="+", default=[], help="end with these wheels' exact sizes"
+    )
     args = ap.parse_args(argv)
     text = CHANGELOG.read_text(encoding="utf-8")
     if args.check:
@@ -111,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     except KeyError as e:
         print(f"error: {e.args[0]}", file=sys.stderr)
         return 1
+    if args.wheels:
+        sys.stdout.write("\n" + wheel_sizes(args.wheels))
     return 0
 
 

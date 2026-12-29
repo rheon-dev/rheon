@@ -814,32 +814,6 @@ jobs:
           path: budgets-baseline.json
           if-no-files-found: error
 
-  # Every wheel against the README's install *size* row, before the upload:
-  # a wheel outside the stated range stops the release, so the row is
-  # corrected by the change that moved the size, never after the release
-  # (scripts/wheel_size.py). The exact sizes go into the release's notes.
-  wheel-size:
-    name: the wheels against the README's size row
-    needs: [version, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: wheel-*
-          path: dist
-          merge-multiple: true
-      - name: each wheel within the README's range
-        run: python3 scripts/wheel_size.py --notes sizes.md dist/*.whl
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wheel-sizes
-          path: sizes.md
-          if-no-files-found: error
-
   # Every job before the upload, in one answer. It runs whatever became of
   # them and fails unless each succeeded; `ci` and `suites` alone may be
   # skipped, each only where `accepted` succeeded and names the run in its
@@ -861,7 +835,6 @@ jobs:
       - build
       - cli
       - smoke-arm64
-      - wheel-size
       - write-state
       - read-state
     if: ${{ !cancelled() }}
@@ -1045,9 +1018,9 @@ jobs:
           # is the section where it fits in what GitHub shows, else its
           # digest with a link to the section (scripts/release_notes.py).
           printf 'rheon %s\n' "$VERSION" > release-notes.md
-          python3 repo/scripts/release_notes.py "$VERSION" --repo "$GITHUB_REPOSITORY" >> release-notes.md
-          printf '\n' >> release-notes.md
-          cat artifacts/wheel-sizes/sizes.md >> release-notes.md
+          # After it, each wheel's exact sizes.
+          python3 repo/scripts/release_notes.py "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --wheels release/*.whl >> release-notes.md
           wc -c release-notes.md
       - name: create the release
         env:

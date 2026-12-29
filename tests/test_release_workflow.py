@@ -17,7 +17,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -1069,94 +1068,6 @@ def test_the_versions_pages_pin_names_the_current_minor(copy):
     page.write_text(text.replace(pin, name), encoding="utf-8")
     (bad,) = release_version.problems(copy)
     assert "VERSIONS.md" in bad and f"~={major}.{minor}.0" in bad, bad
-
-
-_wheel_size_spec = importlib.util.spec_from_file_location(
-    "wheel_size", REPO / "scripts/wheel_size.py"
-)
-assert _wheel_size_spec and _wheel_size_spec.loader
-wheel_size = importlib.util.module_from_spec(_wheel_size_spec)
-sys.modules["wheel_size"] = wheel_size  # a dataclass looks its module up there
-_wheel_size_spec.loader.exec_module(wheel_size)
-
-
-def test_the_readmes_install_size_is_a_range_with_no_version():
-    """The README's *size* row stated 0.13.0's wheels (8 to 10 MB) three
-    releases into 1.x, whose wheels are three times that (review round 9,
-    K-2), and then named the release it measured, so each release needed a
-    commit after it to refresh it (task 317). It states one range for every
-    platform's wheel and names no version; the release's ``wheel-size`` job
-    holds every wheel it builds to it, before the upload."""
-    text = (REPO / "README.md").read_text(encoding="utf-8")
-    (row,) = [line for line in text.splitlines() if line.startswith("| size |")]
-    assert not re.search(r"\d+\.\d+\.\d+", row), row
-    (lo, hi), (ilo, ihi) = wheel_size.stated(text)
-    assert 0 < lo <= hi < ilo <= ihi, row
-
-
-def _wheel(path: Path, download: int, installed: int) -> Path:
-    """A wheel of about ``download`` bytes that unpacks to ``installed``:
-    one stored member of incompressible bytes, and one deflated run of
-    zeros that makes up the rest of the unpacked size."""
-    import os
-    import zipfile
-
-    with zipfile.ZipFile(path, "w") as z:
-        z.writestr(zipfile.ZipInfo("a.bin"), os.urandom(download))
-        z.writestr("b.bin", b"\0" * (installed - download), compress_type=zipfile.ZIP_DEFLATED)
-    return path
-
-
-def test_a_wheel_outside_the_readmes_range_stops_the_release(tmp_path):
-    """Rounded to the whole MB the row states, each wheel's file and the sum
-    of its members' unpacked sizes must lie inside the row's two ranges; one
-    outside either fails, naming the wheel, and the notes give every
-    wheel's exact sizes."""
-    mb = wheel_size.MB
-    readme = tmp_path / "README.md"
-    readme.write_text(
-        "| size | 2 to 3 MB to download and 5 to 6 MB installed, by platform |\n",
-        encoding="utf-8",
-    )
-    inside = _wheel(tmp_path / "a-1-x.whl", int(2.6 * mb), int(5.4 * mb))
-    big = _wheel(tmp_path / "b-1-x.whl", int(3.6 * mb), int(5.4 * mb))
-    fat = _wheel(tmp_path / "c-1-x.whl", int(2.6 * mb), int(6.6 * mb))
-    notes = tmp_path / "sizes.md"
-    assert wheel_size.main([str(inside), "--readme", str(readme), "--notes", str(notes)]) == 0
-    table = notes.read_text(encoding="utf-8")
-    assert table.startswith("### Wheel sizes") and "`a-1-x.whl`" in table
-    size = wheel_size.measure(inside)
-    assert f"{size.download:,} bytes" in table and f"{size.installed:,} bytes" in table
-    sizes = [wheel_size.measure(w) for w in (inside, big, fat)]
-    ranges = wheel_size.stated(readme.read_text(encoding="utf-8"))
-    bad = wheel_size.outside(sizes, ranges)
-    assert len(bad) == 2, bad
-    assert bad[0].startswith("b-1-x.whl:") and "download is 4 MB, outside" in bad[0]
-    assert bad[1].startswith("c-1-x.whl:") and "installed is 7 MB, outside" in bad[1]
-    assert wheel_size.main([str(big), "--readme", str(readme)]) == 1
-    for broken in (
-        "| size | 24 to 30 MB, for 1.3.0 |\n",
-        "| size | 3 to 2 MB to download and 5 to 6 MB installed, by platform |\n",
-    ):
-        with pytest.raises(ValueError, match="size row"):
-            wheel_size.stated(broken)
-
-
-def test_the_wheels_are_held_to_the_readme_before_the_upload():
-    """The ``wheel-size`` job reads every wheel the build matrix made, runs
-    the check, and keeps the exact sizes for the release's notes; the
-    upload needs it."""
-    job = JOBS["wheel-size"]
-    assert _needs("wheel-size") == {"version", "build"}
-    assert "wheel-size" in _needs("ready")
-    (download,) = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
-    assert download["with"] == {"pattern": "wheel-*", "path": "dist", "merge-multiple": True}
-    runs = [str(s.get("run", "")) for s in job["steps"]]
-    assert "python3 scripts/wheel_size.py --notes sizes.md dist/*.whl" in runs
-    (upload,) = [s for s in job["steps"] if "upload-artifact" in s.get("uses", "")]
-    assert upload["with"]["name"] == "wheel-sizes" and upload["with"]["path"] == "sizes.md"
-    notes = next(s for s in JOBS["release"]["steps"] if s.get("name") == "the notes")
-    assert "artifacts/wheel-sizes/sizes.md" in notes["run"]
 
 
 def test_the_runs_measurements_become_the_release_asset_the_next_release_reads():

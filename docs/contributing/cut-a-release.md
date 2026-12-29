@@ -23,7 +23,7 @@ A release needs these before step 1:
   environment holds.
 - The `gh` command line, signed in with the right to dispatch a workflow.
 - The approval of the `Pypi` environment's required reviewer, the owner,
-  for step 15. One approval covers both uploads: the release publishes two
+  for step 14. One approval covers both uploads: the release publishes two
   PyPI projects from the one job.
 - **The second PyPI project, `rheon-compat`, set up once before the
   first release that publishes it.** A release uploads the same source under
@@ -56,7 +56,7 @@ A release needs these before step 1:
 
 ## Steps
 
-Nothing leaves your checkout before step 13.
+Nothing leaves your checkout before step 12.
 
 1. **Compare every output with the last release's,** with
    `uv run python scripts/compare_release.py`. It exits 0 when every
@@ -130,7 +130,7 @@ Nothing leaves your checkout before step 13.
    `WINDOWS_VERSION` is not yet in `RELEASED_WINDOWS_VERSIONS`**
    (`crates/rheon-polars/src/windows_frame.rs`), append it: a window
    run's state of a version no release wrote is refused too.
-   `scripts/release_version.py` checks both (step 10).
+   `scripts/release_version.py` checks both (step 9).
 6. **Refresh the two locks** with `cargo update --workspace` and
    `uv lock`. Each then names the new version.
 7. **Promote the CHANGELOG's `[Unreleased]` to `## [X.Y.Z] — <date>`,**
@@ -140,33 +140,24 @@ Nothing leaves your checkout before step 13.
    package's own versioning](../VERSIONS.md#this-packages-own-versioning)
    in `docs/VERSIONS.md` names the new minor, as `~=1.5.0` names the 1.5
    series.
-9. **If a wheel's size moved out of the README's install *size* row,
-   correct the row.** The release's `wheel-size` job holds every wheel it
-   builds, of both projects, to the row, and stops before the upload if one is outside ([The
-   README's size row](../RELEASE-READINESS.md#the-readmes-size-row)). To
-   read this platform's wheel before then, build it with
-   `uv run maturin build --release` and run
-   `python3 scripts/wheel_size.py target/wheels/<wheel>`, which exits 1
-   when it is outside the row. A wheel of another platform shows only in
-   that job, and its fix is a new dispatch.
-10. **Check the version,** with
-    `uv run --no-project --python 3.12 python scripts/release_version.py --publish`.
-    It prints `version=`, `tag=` and `schema=` and exits 0 when all of
-    these hold, and otherwise prints what to fix:
-    - the six places agree.
-    - the CHANGELOG has the version's section, and nothing under
-      `[Unreleased]`.
-    - the example pin is on the version's minor.
-    - the tag is new.
-    - `SCHEMA_VERSION` is the last entry of `RELEASED_SCHEMA_VERSIONS`,
-      and `WINDOWS_VERSION` the last of `RELEASED_WINDOWS_VERSIONS`.
-    - no spec or kind in `tests/test_released_state.py`'s
-      `PARAMETER_INTRODUCED` or `INTRODUCED` names a newer version.
-11. **Run the suite on the floor of the Polars range, in a scratch copy of
+9. **Check the version,** with
+   `uv run --no-project --python 3.12 python scripts/release_version.py --publish`.
+   It prints `version=`, `tag=` and `schema=` and exits 0 when all of
+   these hold, and otherwise prints what to fix:
+   - the six places agree.
+   - the CHANGELOG has the version's section, and nothing under
+     `[Unreleased]`.
+   - the example pin is on the version's minor.
+   - the tag is new.
+   - `SCHEMA_VERSION` is the last entry of `RELEASED_SCHEMA_VERSIONS`,
+     and `WINDOWS_VERSION` the last of `RELEASED_WINDOWS_VERSIONS`.
+   - no spec or kind in `tests/test_released_state.py`'s
+     `PARAMETER_INTRODUCED` or `INTRODUCED` names a newer version.
+10. **Run the suite on the floor of the Polars range, in a scratch copy of
     the checkout,** since `uv sync --upgrade-package` rewrites `uv.lock`.
     The copy runs what the `floor-polars` job of `suites.yml` runs:
     1. Make the copy with `git worktree add <dir> HEAD`. It holds the last
-       commit, without the uncommitted edits of steps 1 to 10.
+       commit, without the uncommitted edits of steps 1 to 9.
     2. In a shell in `<dir>`, set `UV_PYTHON=3.12`, the Python the
        release's leg runs.
     3. Read the floor with `python3 scripts/polars_floor.py`.
@@ -178,9 +169,9 @@ Nothing leaves your checkout before step 13.
        oracle_grid"`. It passes, or shows first what the release would
        fail on.
     7. Remove the copy with `git worktree remove <dir>`.
-12. **Run the full suite,** with `bash scripts/gate.sh --extended`,
+11. **Run the full suite,** with `bash scripts/gate.sh --extended`,
     unpiped, until its last line says `gate: PASS` with the extended tier.
-13. **Commit on `main` itself and push,** not on a branch, and wait for CI
+12. **Commit on `main` itself and push,** not on a branch, and wait for CI
     on the pushed sha to pass. Then run the release's longest tests ahead
     of it, on the same sha:
     1. Dispatch both, with `gh workflow run ci.yml --ref main` and
@@ -193,7 +184,7 @@ Nothing leaves your checkout before step 13.
     for it ([A run that already
     passed](../RELEASE-READINESS.md#a-run-that-already-passed)). Without
     them it runs the same tests itself, and only takes longer.
-14. **Dispatch the release,** with
+13. **Dispatch the release,** with
     `gh workflow run release.yml --ref main -f publish=true`. The summary of
     its job `a run that passed on this commit` names each run it accepted,
     or says why it accepted none. Never push a
@@ -201,12 +192,12 @@ Nothing leaves your checkout before step 13.
     the upload. Push no change to `.github/workflows` until the tag
     exists: the tag job's token may not create a ref whose workflow files
     differ from `main`'s.
-15. **Approve the `publish to PyPI` job,** in the `Pypi` environment, once
+14. **Approve the `publish to PyPI` job,** in the `Pypi` environment, once
     every blocking job is green ([The release
     gate](../RELEASE-READINESS.md#the-release-gate)). It uploads
     `rheon-compat` and then `rheon`. The tag and the
     GitHub release follow the upload.
-16. **Read the `verify` job's six legs.** After the upload, on Linux,
+15. **Read the `verify` job's six legs.** After the upload, on Linux,
     macOS and Windows, it installs `rheon[polars]==<version>` and
     `rheon-compat[polars]==<version>` from PyPI, each into a fresh
     environment, retrying for up to ten minutes while the index
@@ -218,7 +209,7 @@ Nothing leaves your checkout before step 13.
     (`scripts/verify_release.py`). Then it installs the same project with no
     extra, and checks that `import rheon` runs without Polars and that
     `from rheon import polars` names the `polars` extra (`--bare`).
-17. **Hold the new release in `tests/test_released_state.py`.** From the
+16. **Hold the new release in `tests/test_released_state.py`.** From the
     upload on, the test reads the release from PyPI, saves its files with
     its wheel and holds each to this build's own continuation, with no
     edit to list it. The release's code is this build's, so its files
@@ -279,8 +270,9 @@ the same reason the job's is refused.
    `artifacts/budgets-baseline/budgets-baseline.json`, and each
    command-line binary renamed `<name>-<target>` (preserving `.exe`), as
    the `release` job names them. The `<target>` is the suffix of the
-   binary's directory, `artifacts/cli-<target>`. The notes are `notes.md`, a blank line, and the
-   run's `artifacts/wheel-sizes/sizes.md`.
+   binary's directory, `artifacts/cli-<target>`. The notes are what
+   `python3 scripts/release_notes.py <version> --wheels <wheels>` prints:
+   the version's section and the wheels' exact sizes.
 
 **A failed `verify` leg is re-run while PyPI's index lags.** A failure
 that is not the index is a release to fix with the next version, since

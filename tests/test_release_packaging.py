@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -75,14 +76,10 @@ def staged(tmp_path):
     for name in (SDIST, COMPAT_SDIST):
         (tmp_path / "artifacts" / f"sdist-{name}").mkdir(parents=True)
         (tmp_path / "artifacts" / f"sdist-{name}" / name).write_bytes(b"fake sdist")
-    # The budgets baseline is a release asset too; the wheels' sizes go
-    # into the notes, not the assets.
+    # The budgets baseline is a release asset too.
     baseline = tmp_path / "artifacts" / "budgets-baseline"
     baseline.mkdir(parents=True)
     (baseline / "budgets-baseline.json").write_text("{}", encoding="utf-8")
-    sizes = tmp_path / "artifacts" / "wheel-sizes"
-    sizes.mkdir(parents=True)
-    (sizes / "sizes.md").write_text("### Wheel sizes\n", encoding="utf-8")
     return tmp_path
 
 
@@ -334,12 +331,20 @@ def test_a_re_run_finds_the_release_and_finishes_it(tmp_path):
     assert [c.split()[1] for c in calls] == ["view", "upload", "edit"]
 
 
+def _wheel(path: Path, download: int, installed: int) -> Path:
+    """A wheel that unpacks to ``installed`` bytes, ``download`` of them
+    stored and the rest a deflated run of zeros."""
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(zipfile.ZipInfo("a.bin"), os.urandom(download))
+        z.writestr("b.bin", b"\0" * (installed - download), compress_type=zipfile.ZIP_DEFLATED)
+    return path
+
+
 def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(staged):
     """The release's body is the version's section where it fits in what
-    GitHub shows (scripts/release_notes.py), then the wheels' sizes."""
-    import os
-    import shutil
-
+    GitHub shows, then each wheel's exact sizes, of both projects: its file's
+    bytes and the sum of its members' unpacked bytes
+    (scripts/release_notes.py). The wheels are the ones the job collected."""
     repo = staged / "repo"
     (repo / "scripts").mkdir(parents=True)
     shutil.copy(REPO / "scripts" / "release_notes.py", repo / "scripts" / "release_notes.py")
@@ -347,6 +352,10 @@ def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(stage
         "# Changelog\n\n## [9.9.9] — 2099-01-01\n\n### Added\n\n- **a**\n\n## [9.9.8] — x\n",
         encoding="utf-8",
     )
+    wheels = staged / "artifacts" / "wheels"
+    default = _wheel(wheels / WHEEL, 1_260_000, 5_440_000).stat().st_size
+    compat = _wheel(wheels / COMPAT_WHEEL, 2_000_000, 7_000_000).stat().st_size
+    _collect(staged)
     res = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", _run("release", "the notes")],
         cwd=staged,
@@ -358,4 +367,21 @@ def test_the_release_notes_are_the_changelogs_section_then_the_wheel_sizes(stage
     )
     assert res.returncode == 0, res.stderr
     notes = (staged / "release-notes.md").read_text(encoding="utf-8")
-    assert notes == "rheon 9.9.9\n### Added\n\n- **a**\n\n### Wheel sizes\n"
+    head, table = notes.split("### Wheel sizes\n")
+    assert head == "rheon 9.9.9\n### Added\n\n- **a**\n\n"
+    assert table.splitlines()[-2:] == [
+        f"| `{WHEEL}` | {default:,} bytes (1.3 MB) | 5,440,000 bytes (5.4 MB) |",
+        f"| `{COMPAT_WHEEL}` | {compat:,} bytes (2.0 MB) | 7,000,000 bytes (7.0 MB) |",
+    ]
+
+
+def test_the_notes_of_no_wheel_have_no_table():
+    """`release_notes.py VERSION`, without the option."""
+    res = subprocess.run(
+        [sys.executable, str(REPO / "scripts" / "release_notes.py"), "2.3.0"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert res.stdout and "Wheel sizes" not in res.stdout

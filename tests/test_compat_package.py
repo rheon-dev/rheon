@@ -275,14 +275,6 @@ def test_both_projects_are_uploaded_from_their_own_folders_compat_first():
     assert job["permissions"] == {"id-token": "write"}
 
 
-def test_the_release_checks_the_compat_wheels_sizes_too():
-    job = JOBS["wheel-size"]
-    (download,) = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
-    # `wheel-*` is every wheel artifact, whichever variant.
-    assert download["with"]["pattern"] == "wheel-*"
-    assert "wheel-${{ matrix.target }}-${{ matrix.variant }}".startswith("wheel-")
-
-
 # --- the smoke test's checks ---------------------------------------------------------------
 
 
@@ -358,21 +350,6 @@ def test_a_checkout_is_smoke_tested_without_a_distribution():
     from rheon import polars as rp
 
     assert wheel_smoke.check(rp.__version__, installed=False).endswith(": ok")
-
-
-def test_the_wheel_size_check_reads_the_compat_wheels_like_any_other(tmp_path):
-    """Both projects' wheels go through the one check and one notes table."""
-    import zipfile
-
-    size = _script("wheel_size")
-    paths = []
-    for name in ("rheon-1-x.whl", "rheon_compat-1-x.whl"):
-        path = tmp_path / name
-        with zipfile.ZipFile(path, "w") as z:
-            z.writestr("a.bin", b"0" * 100)
-        paths.append(path)
-    table = size.notes([size.measure(p) for p in paths])
-    assert "`rheon-1-x.whl`" in table and "`rheon_compat-1-x.whl`" in table
 
 
 # --- the import path -------------------------------------------------------------------------
