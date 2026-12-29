@@ -457,6 +457,12 @@ const AUDIT: &[Entry] = &[
         note: "eigen-direction capped discount factor 2^(d/(2h)) compounds recursively across rows in P <- S P S^T",
     },
     Entry {
+        path: "rheon-core/src/kalman/discount/graded.rs",
+        case: Case::AccumulatesWithRows,
+        fns: &["exp2"],
+        note: "each slot's own discount factor 2^(d/(2h)), its whole powers of two held apart, compounds recursively across rows as discount.rs's does",
+    },
+    Entry {
         path: "rheon-core/src/kalman/innovation.rs",
         case: Case::DeferredOverlap,
         fns: &["log"],

@@ -237,13 +237,6 @@ why = """`svd_u` is only ever built square, `r_f` by `r_f`, so its two compariso
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/discount.rs"
 function = "Kalman::apply_discount_eigen"
-mutation = "replace += with -="
-line_has = "*dst += up * val;"
-why = """`u_row` starts at 0 and is read only by its norm, so its negation, exact in floating point, gives the same `pre`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
 mutation = "replace > with >="
 line_has = "if (0..r).any(|i| !(w.p_act[i * r + i] > 0.0 && w.p_act[i * r + i].is_finite())) {"
 why = """an active slot is a sized one, `p_ii != 0`, so `p_ii >= 0` and `p_ii > 0` agree"""
@@ -275,13 +268,6 @@ why = """`f` is 2 to a positive power, so `f2 > 0`. The step runs only under a f
 file = "crates/rheon-core/src/kalman/discount.rs"
 function = "Kalman::apply_discount_eigen"
 mutation = "replace > with >="
-line_has = "let f_lim = if row_max > 0.0 {"
-why = """at `row_max = 0` the other branch gives `1e280 / 0 = inf`, and its `min(1e140)` is the same 1e140"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace > with >="
 line_has = "&& f2 > 0.0"
 why = """`f` is 2 to a finite or infinite power above 0, so `f2` is above 0 and `>` and `>=` agree"""
 
@@ -295,23 +281,9 @@ why = """at a tie the branch assigns the value `inf_norm` already holds"""
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/discount.rs"
 function = "Kalman::apply_discount_eigen"
-mutation = "replace > with >="
-line_has = "} else if w.f_vec.iter().all(|&f| f.is_finite() && f > 0.0) {"
-why = """every `f` is 2 to a power above 0, so `> 0` and `>= 0` agree"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
 mutation = "replace || with &&"
 line_has = "if w.evd_a.nrows() != r_f || w.evd_a.ncols() != r_f {"
 why = """`evd_a` is only ever built square, `r_f` by `r_f`, so its two comparisons are equal"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace > with >="
-line_has = "let f_lim = if diag_max > 0.0 {"
-why = """at `diag_max = 0` the other branch gives `sqrt(1e280 / 0) = inf`, and its `min(1e70)` is the same 1e70"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/discount.rs"
