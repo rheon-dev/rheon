@@ -28,7 +28,7 @@ import polars as pl
 import pytest
 
 from rheon import polars as rp
-from test_outliers import BOTH, EKF, ESSENTIAL, FEATURES, TARGET, full
+from test_outliers import BOTH, EKF, ESSENTIAL, FEATURES, full
 from test_times_contract import frame
 
 TIER = "mixed"
@@ -99,6 +99,8 @@ FORMS: dict[str, tuple[str, dict]] = {
     "sgd epsilon_insensitive": ("sgd", rp.spec.sgd("m", loss="epsilon_insensitive", **STEPS)),
     "sgd logistic": ("ftrl", rp.spec.sgd("m", loss="logistic", **STEPS)),
     "sgd poisson": ("glm", rp.spec.sgd("m", loss="poisson", **STEPS)),
+    "fm logistic": ("ftrl", rp.spec.fm("m", loss="logistic", n_factors=3, **FIT)),
+    "fm fields": ("ewridge", rp.spec.fm("m", fields=["a", "b"], n_factors=3, **FIT)),
     "kalman binomial": (
         "ftrl",
         rp.spec.kalman("m", family="binomial", **{**FIT, **EKF, "q": [1e-4] * 3}),
@@ -108,9 +110,9 @@ FORMS: dict[str, tuple[str, dict]] = {
 
 def cases() -> list[Any]:
     out = []
-    for kind in sorted((BOTH | FEATURES | TARGET) - LAGS):
+    for kind in sorted((BOTH | FEATURES) - LAGS):
         for part in ("target", "feature"):
-            if kind in (FEATURES if part == "target" else TARGET):
+            if part == "target" and kind in FEATURES:
                 continue
             if part == "feature" and "x0" not in (full(kind).get("features") or []):
                 continue

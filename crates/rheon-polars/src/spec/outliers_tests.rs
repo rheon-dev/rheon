@@ -106,24 +106,6 @@ fn the_switch_is_refused_without_the_threshold() {
     );
 }
 
-/// `fm`'s features wait on its light rows: it judges the target alone.
-#[test]
-fn an_fm_judges_its_target_alone() {
-    let fm = || serde_json::json!({"type": "fm"});
-    let e = said(on(fm(), none()));
-    assert!(
-        e.contains("Set outlier_features to False to judge the target alone"),
-        "{e}"
-    );
-    let s = on(fm(), serde_json::json!({"outlier_features": false}));
-    assert_eq!(said(s.clone()), "");
-    let r = s.outlier_rule().unwrap();
-    assert_eq!((r.features, r.target), (false, true));
-    let logistic = serde_json::json!({"type": "fm", "loss": "logistic"});
-    let e = said(on(logistic, none()));
-    assert!(e.contains("outlier_threshold does not apply to fm"), "{e}");
-}
-
 /// Each target of a grid is judged, whatever the grid is of.
 #[test]
 fn a_grid_judges_its_targets_too() {
@@ -165,6 +147,9 @@ fn a_loss_or_a_family_picks_the_parts() {
         parts(serde_json::json!({"type": "ftrl"})),
         OutlierParts::Features(CLASS)
     );
+    assert_eq!(parts(serde_json::json!({"type": "fm"})), OutlierParts::Both);
+    assert_eq!(of("fm", "loss", "squared"), OutlierParts::Both);
+    assert_eq!(of("fm", "loss", "logistic"), OutlierParts::Features(CLASS));
     assert_eq!(
         of("glm", "family", "binomial"),
         OutlierParts::Features(CLASS)

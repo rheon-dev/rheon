@@ -133,9 +133,8 @@ LINE: dict[str, dict[str, Any]] = {
 }
 
 #: Kinds that judge the features alone, so a wild target is their loss's to
-#: bound; ``fm`` judges the target alone.
+#: bound.
 FEATURES_ONLY = {"huber", "quantile", "ftrl"}
-TARGET_ONLY = {"fm"}
 
 #: Where the wild values do the plain fit at least twice the clean stream's
 #: error. The rest are bounded already (a loss, a tree that splits on neither),
@@ -157,8 +156,6 @@ def build(kind: str, c: float | None) -> dict:
         del args["half_life"]
     if c is not None:
         args["outlier_threshold"] = c
-        if kind in TARGET_ONLY:
-            args["outlier_features"] = False
     if kind == "online_bagging_regressor":
         base = rp.spec.hoeffding_tree_regressor(
             "m", targets=["y"], features=["x0", "x1"], min_weight=0.0
@@ -172,8 +169,6 @@ def cases() -> list[Any]:
     out = []
     for kind in LINE:
         for wild in ("target", *SIDES):
-            if wild != "target" and kind in TARGET_ONLY:
-                continue
             marks = []
             if kind not in ESSENTIAL:
                 marks.append(pytest.mark.extended(reason="three streams a kind past two kinds"))
@@ -258,6 +253,9 @@ CURVED: dict[str, tuple[Any, str, dict[str, Any], str, float]] = {
         counts, "sgd", {"loss": "poisson", "learning_rate": 0.02, **DECAYED}, "pred_y", 1.2,
     ),
     "ftrl logistic": (probs, "ftrl", DECAYED, "pred_y", 1.2),
+    "fm logistic": (
+        probs, "fm", {"loss": "logistic", "n_factors": 3, **DECAYED}, "pred_y", 1.2,
+    ),
     "ordinal logit": (probs, "ordinal", {**CLASSED, **DECAYED}, "p_a", 1.2),
     "multinomial": (probs, "multinomial", {**CLASSED, **DECAYED}, "p_a", 1.2),
     "knn_classifier": (
@@ -361,6 +359,53 @@ def test_a_far_feature_adds_no_more_than_the_row_with_it_at_its_limit(form, side
     assert got["option at 100"] < (1 + 25 * share) * got["plain at the limit"], got
     assert got["option at 1e6"] == pytest.approx(got["option at 100"], rel=0.05), got
     assert got["plain at 100"] > 1.5 * got["option at 100"], got
+
+
+PAIRED: dict[str, dict[str, Any]] = {
+    "plain": {},
+    "fields": {"fields": ["a", "a", "b", "b"]},
+    "logistic": {"loss": "logistic"},
+}
+
+
+@pytest.mark.extended(reason="fifteen fits of 2,000 rows a case")
+@pytest.mark.parametrize("sides", [(1, 1), (-1, -1), (1, -1), (-1, 1), (1, 0), (-1, 0)])
+@pytest.mark.parametrize("form", PAIRED)
+def test_far_features_add_no_more_than_at_their_limits_through_a_pair(form, sides):
+    """``fm`` learns the products of its features, so two far ones of a row
+    make a far product. With ``x0``, or ``x0`` and ``x1``, at 30 to 1e6 on
+    every 50th row, the option's error is within 1.2 times the clean stream's
+    (the worst measured: 1.05), and under the plain fit's with the same values
+    at 5, their limit. ``fm`` draws its first latents from the spec's name, so
+    each arm is a bank of its own with one name."""
+    needs = {"n_factors": 3, "min_weight": 0.0, **DECAYED, **PAIRED[form]}
+    get = read("pred_y")
+    wild = np.arange(125, N, 50)
+    tame = np.setdiff1d(np.arange(N // 2, N), wild)
+    arms = {"clean": (None, None), "at the limit": (None, 5.0)}
+    arms |= {f"option at {d:g}": (5.0, d) for d in (30.0, 1e3, 1e6)}
+    errors: dict[str, list[float]] = {name: [] for name in arms}
+    for seed in range(3):
+        r = np.random.default_rng(seed)
+        x = r.normal(size=(N, 4))
+        mu = 1 + x[:, 0] - 0.5 * x[:, 1] + 0.8 * x[:, 0] * x[:, 1] + 0.6 * x[:, 2] * x[:, 3]
+        y = mu + 0.5 * r.normal(size=N)
+        if form == "logistic":
+            mu = 1 / (1 + np.exp(-mu))
+            y = (r.random(N) < mu).astype(float)
+        for name, (c, size) in arms.items():
+            bad = x.copy()
+            for j, side in enumerate(sides):
+                if size is not None and side:
+                    bad[wild, j] = side * size
+            df = pl.DataFrame({f"x{j}": bad[:, j] for j in range(4)} | {"y": y})
+            more = {} if c is None else {"outlier_threshold": c}
+            spec = rp.spec.fm("m", targets=["y"], features=list(df.columns[:4]), **needs, **more)
+            errors[name].append(rms(get(spec, df)[tame] - mu[tame]))
+    got = {k: float(np.median(v)) for k, v in errors.items()}
+    worst = max(v for k, v in got.items() if k.startswith("option"))
+    assert worst < 1.2 * got["clean"], got
+    assert worst < got["at the limit"], got
 
 
 #: The lag kinds, each with what it needs, and whether it decays.
