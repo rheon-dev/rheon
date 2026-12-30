@@ -608,6 +608,63 @@ fn a_light_row_enters_the_digits_test_at_its_own_weight() {
     }
 }
 
+/// The share a light row has in that test is of the memory of the target it
+/// is judged for, not of the features': a target back after 20 half-lives
+/// away has next to none left, so a row of weight `w` has the share
+/// `ν = min(u/(H + u), w/(λW + w))` of it, `W` the target's own weight. The
+/// edge `σ_0 Σ |v_i|² s_i² √ε = s_y`, longhand, `s_i²` with the row in it at
+/// `ν`; a value at `d² = s²/2ν` adds half of `s²` there.
+#[test]
+fn a_light_row_enters_the_digits_test_at_its_share_of_a_returning_target() {
+    let (data, _) = line(2100, 11);
+    let c = FmCfg {
+        n_targets: 2,
+        ..at(60.0)
+    };
+    let mut m = Fm::new(c).unwrap();
+    for (i, (x, y)) in data.iter().enumerate() {
+        m.step(x, &[Some(*y), (i < 900).then_some(-y)], 1.0, 1.0);
+    }
+    let lengths = [1.0, 0.3, 0.2];
+    for (v, by) in m.latent[1].as_chunks_mut::<3>().0.iter_mut().zip(lengths) {
+        *v = [by, 0.0, 0.0];
+    }
+    let lam = 0.5f64.powf(1.0 / 60.0);
+    let (features, own) = (lam * m.scaler.weight, lam * m.w_target[1]);
+    assert!(own < 1e-3 && features > 50.0, "{own} {features}");
+    let (mean, var) = moments(&m, 1);
+    for w in [1e-3, 1e-6, 1e-8, 1e-12] {
+        let share = f64::min(1.0 / (features + 1.0), w / (own + w));
+        let mut x = data[0].0.clone();
+        x[1] = mean + (0.5 * var / share).sqrt();
+        let y = m.target[1].mean;
+        let step = |v: f64| {
+            let mut m = m.clone();
+            m.latent[1][3] = v;
+            m.step(&x, &[None, Some(y)], 1.0, w);
+            m
+        };
+        let (no, yes) = edge(lengths[1], 1e12, |v| step(v).target[1].pair == 0.0);
+        let after = step(no);
+        assert_eq!(after.rows_passed_over(), 0, "inside the bound");
+        let span: f64 = (0..3)
+            .map(|i| {
+                let ((m, s2), v) = (moments(&m, i), if i == 1 { yes } else { lengths[i] });
+                v * v * (1.0 - share) * (s2 + share * (x[i] - m).powi(2))
+            })
+            .sum();
+        let t = &after.target[1];
+        let spread = t.var.sqrt();
+        let digits = if t.known() {
+            spread
+        } else {
+            spread.max(t.pair)
+        };
+        let edge = m.target[1].pair * span * f64::EPSILON.sqrt();
+        close(edge / digits, 1.0, 1e-9, &format!("{w:e}"));
+    }
+}
+
 /// Where a light row is far, longhand: `ν (x − m)² = s²` with
 /// `ν = min(u/(H + u), w/(h + w))`, `H` the features' history, never under
 /// one row's weight `u`, and `h` the least of it and of the history of each
