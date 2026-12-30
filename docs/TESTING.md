@@ -6,10 +6,10 @@ what the test suite proves and which tests hold each guarantee. [How the library
 tested](explanation/how-the-library-is-tested.md) explains the same
 guarantees for a user deciding whether to trust the numbers.
 
-**The suite has 14,323 Rust tests and 35,638 pytest cases, counted on
-2026-12-26.** The Rust count is the `#[test]` attributes across `crates/`.
+**The suite has 14,676 Rust tests and 37,200 pytest cases, counted on
+2026-12-30.** The Rust count is the `#[test]` attributes across `crates/`.
 The pytest count is what `uv run pytest --collect-only -q -m "not soak"`
-collects outside the soak tests (29,330 local cases and 6,308 `oracle_grid`
+collects outside the soak tests (30,892 local cases and 6,308 `oracle_grid`
 cases). Each model is held to a reference it cannot share a bug with. The
 bank is held to its core invariants: identical numbers across one chunk or
 many, one thread or eight, and mid-stream save and resume. The suite runs on
