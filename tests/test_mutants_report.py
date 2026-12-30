@@ -1,7 +1,8 @@
 """`scripts/mutants_report.py`, `scripts/mutants_equivalent/` and
 `scripts/mutants_tolerated/`: the report the mutation-testing jobs print,
 and the mutants it does not count (task 158). And
-`scripts/mutants_shards.py`, which sizes the changed lines' pass (task 219)."""
+`scripts/mutants_shards.py`, which sizes the changed lines' pass (task 219),
+and `scripts/mutants_listed.py`, which leaves the listed mutants out of it."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 
@@ -28,6 +30,8 @@ _spec = importlib.util.spec_from_file_location("mutants_shards", REPO / "scripts
 assert _spec and _spec.loader
 shards_mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(shards_mod)
+sys.path.insert(0, str(REPO / "scripts"))
+import mutants_listed as listed_mod  # noqa: E402
 
 
 def test_every_equivalent_still_finds_its_line():
@@ -665,3 +669,163 @@ def test_every_mutants_listing_in_ci_checks_its_exit_code():
         after = "\n".join(lines[i + 1 : i + 4])
         assert "code=$?" in after and 'exit "$code"' in after, lines[i]
     assert unchecked >= 2
+
+
+LOOP = {**EQUIVALENT, "mutation": "replace < with <=", "line_has": "y < z", "kind": "loop"}
+M = "src/m.rs"
+
+
+def _mutant(line: int, what: str, column: int = 9, **more: object) -> dict:
+    return {
+        "name": f"{M}:{line}:{column}: {what} in f",
+        "file": M,
+        "function": {"function_name": "f"},
+        "span": {"start": {"line": line, "column": column}},
+        "genre": "BinaryOperator",
+        **more,
+    }
+
+
+#: Which of `src/m.rs`'s mutants a list names, both sides of each condition
+#: `matching_entry` reads. Line 2 is the equivalent's, line 3 the loop's.
+MATCHES = [
+    (_mutant(2, "replace > with >="), "equivalent"),
+    (_mutant(3, "replace < with <="), "loop"),
+    (_mutant(2, "replace > with <"), None),  # another mutation
+    (_mutant(1, "replace > with >="), None),  # another line
+    (_mutant(2, "replace > with >=", function={"function_name": "g"}), None),
+    (_mutant(2, "replace > with >=", function=None), None),
+    (_mutant(2, "replace > with >=", file="src/n.rs"), None),
+    # cargo-mutants would run it whatever its configuration says.
+    (_mutant(2, "replace > with >=", genre="StructField"), None),
+]
+
+
+@pytest.mark.parametrize(("mutant", "kind"), MATCHES)
+def test_a_listed_mutant_is_left_out_and_any_other_runs(tmp_path, mutant, kind):
+    (tmp_path / "src").mkdir()
+    for file in ("m.rs", "n.rs"):
+        (tmp_path / "src" / file).write_text("a\nif w > 0.0 {\nlet x = y < z;\n", "utf-8")
+    name = mutant["name"]
+    run, out = listed_mod.split([mutant], [name], [EQUIVALENT], [LOOP], tmp_path)
+    if kind is None:
+        assert (run, out) == ([name], [])
+    else:
+        assert run == [] and [(m["name"], m["kind"]) for m in out] == [(name, kind)]
+        assert out[0]["why"] == "w is positive here"
+
+
+def test_a_listed_entry_holds_a_column_and_lapses_with_its_line(tmp_path):
+    """The two ways an entry comes to name one mutant and not its twin, and
+    the one in which it goes stale: each is the report's own match."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / M).write_text("a\nif w > 0.0 {\n", encoding="utf-8")
+    entry = {**EQUIVALENT, "columns": [9]}
+    twins = [_mutant(2, "replace > with >=", column=c) for c in (9, 15)]
+    names = [m["name"] for m in twins]
+    run, out = listed_mod.split(twins, names, [entry], [], tmp_path)
+    assert run == [names[1]] and [m["name"] for m in out] == [names[0]]
+    report_mod._lines.cache_clear()
+    listed_mod.mutants_report._lines.cache_clear()
+    (tmp_path / M).write_text("a\nif w > 1.0 {\n", encoding="utf-8")
+    assert listed_mod.split(twins, names, [entry], [], tmp_path) == (names, [])
+
+
+def test_empty_lists_and_names_outside_the_listing_leave_every_mutant_to_run(tmp_path):
+    names = ["src/m.rs:2:9: replace > with >= in f", "src/m.rs:7:9: not listed in f"]
+    mutants = [_mutant(2, "replace > with >=")]
+    assert listed_mod.split(mutants, names, [], [], tmp_path) == (names, [])
+    assert listed_mod.split([], [], [EQUIVALENT], [], tmp_path) == ([], [])
+
+
+def test_the_configuration_leaves_out_each_name_and_no_other():
+    """Read back as cargo-mutants reads it: every regular expression matches
+    its own name whole, and none of the names beside it."""
+    names = [
+        "crates/a.rs:12:3: replace * with + in <impl X for Y<'_>>::f",
+        "crates/a.rs:12:3: replace * with / in <impl X for Y<'_>>::f",
+        "crates/a.rs:12:3: replace f -> Option<(f64, [u8; 3])> with Some((0.0, [0; 3])) in f",
+        'crates/a.rs:12:3: replace f -> &str with "" in f',
+        "crates/a.rs:112:3: replace * with + in <impl X for Y<'_>>::f",
+        "crates/abrs:12:3: replace * with + in <impl X for Y<'_>>::f",
+        "crates/a.rs:12:3: replace * with + in <impl X for Y<'_>>::f2",
+        "crates/a.rs:9:3: replace | with ^ in f$g{x}\\",
+    ]
+    out = [{"name": n, "list": "equivalent", "kind": "equivalent", "why": ""} for n in names]
+    patterns = tomllib.loads(listed_mod.config(out))["exclude_re"]
+    assert [[n for n in names if re.search(p, n)] for p in patterns] == [[n] for n in names]
+    assert tomllib.loads(listed_mod.config([])) == {"exclude_re": []}
+
+
+def _listing(tmp_path: Path, monkeypatch, mutants: list[dict], *flags: str) -> Path:
+    """The listing job's step over these mutants, with `EQUIVALENT` listed."""
+    (tmp_path / "src").mkdir(exist_ok=True)
+    (tmp_path / M).write_text("a\nif w > 0.0 {\n", encoding="utf-8")
+    out = tmp_path / "pass"
+    out.mkdir(exist_ok=True)
+    listing = tmp_path / "listed.json"
+    # cargo-mutants writes no byte where the diff is empty.
+    listing.write_text(json.dumps(mutants) if mutants else "", encoding="utf-8")
+    names = report_mod.names(listing)
+    assert names == [m["name"] for m in mutants]
+    (out / "expected.txt").write_text("".join(f"{n}\n" for n in names), encoding="utf-8")
+    monkeypatch.setattr(listed_mod.mutants_report, "REPO", tmp_path)
+    monkeypatch.setattr(listed_mod.mutants_report, "load_equivalents", lambda: [EQUIVALENT])
+    monkeypatch.setattr(listed_mod.mutants_report, "load_tolerated", lambda: [])
+    argv = ["mutants_listed.py", str(listing), "--expected", str(out / "expected.txt")]
+    monkeypatch.setattr(sys, "argv", [*argv, "--out", str(out), *flags])
+    assert listed_mod.main() == 0
+    return out
+
+
+def test_a_pass_whose_every_mutant_is_listed_runs_none_and_reports_them(
+    tmp_path, monkeypatch, capsys
+):
+    """One shard, dealt nothing. The report passes, says the mutant was not
+    run, and counts none caught; the file is through."""
+    out = _listing(tmp_path, monkeypatch, [_mutant(2, "replace > with >=")])
+    assert (out / "to_run.txt").read_text(encoding="utf-8") == ""
+    assert _shards_cli(out / "to_run.txt").stdout == "mutants=0\nshards=1\nmatrix=[0]\n"
+    shard = tmp_path / "shards"
+    shard.mkdir()
+    (shard / "listed.txt").write_text("", encoding="utf-8")
+    argv = ["mutants_report.py", str(shard / "listed.txt"), "--expect-runs", "1"]
+    argv += ["--expected", str(out / "expected.txt"), "--not-run", str(out / "not_run.json")]
+    argv += ["--verdict", str(tmp_path / "v.json"), "--fail-on-missed", "--fail-on-incomplete"]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    capsys.readouterr()
+    assert report_mod.main() == 0
+    text = capsys.readouterr().out
+    assert "No mutant was run: 1 are listed, not run." in text and "caught" not in text
+    assert "- `src/m.rs:2:9` replace > with >= in f (equivalent): w is positive here" in text
+    files = json.loads((tmp_path / "v.json").read_text(encoding="utf-8"))["files"]
+    assert files == {M: {"mutants": 1, "untested": 0, "failed": 0, "done": True}}
+
+
+def test_the_backlog_pass_and_an_empty_listing_leave_nothing_out(tmp_path, monkeypatch):
+    out = _listing(tmp_path, monkeypatch, [_mutant(2, "replace > with >=")], "--run-listed")
+    assert (out / "to_run.txt").read_bytes() == (out / "expected.txt").read_bytes() != b""
+    for mutants in ([_mutant(2, "replace > with >=")], []):
+        flags = ["--run-listed"] if mutants else []
+        out = _listing(tmp_path, monkeypatch, mutants, *flags)
+        assert json.loads((out / "not_run.json").read_text(encoding="utf-8")) == []
+        assert tomllib.loads((out / "mutants.toml").read_text("utf-8")) == {"exclude_re": []}
+
+
+def test_a_listed_mutant_is_counted_apart_and_a_lost_one_is_still_untested(tmp_path):
+    """Beside a caught mutant: the one left out owes no outcome, another
+    without one is untested, and one left out that ran all the same is
+    counted by its outcome alone."""
+    run = _run(tmp_path, [])
+    caught = f"{M}:1:9: replace + with - in f"
+    out = [{"name": f"{M}:2:9: x in f", "list": "tolerated", "kind": "tie", "why": "a tie"}]
+    kwargs = {"root": tmp_path, "equivalents": [], "tolerated": [], "not_run": out}
+    text, missed = report_mod.report([run], **kwargs)
+    assert missed == 0 and "1 mutants: 1 caught" in text
+    assert "1 more are listed, not run." in text and "- `src/m.rs:2:9` x in f (tie): a tie" in text
+    lost = f"{M}:3:9: y in f"
+    text, _ = report_mod.report([run], expected=[lost], **kwargs)
+    assert f"`{lost}`: no shard reported an outcome" in text
+    text, _ = report_mod.report([run], **{**kwargs, "not_run": [{**out[0], "name": caught}]})
+    assert "1 mutants: 1 caught" in text and "listed, not run" not in text

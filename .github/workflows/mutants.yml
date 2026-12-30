@@ -58,6 +58,16 @@ name: Mutants
 #   properties take 4.9 s against 15.5 s.
 # - the selection itself.
 #
+# THE CHANGED LINES' PASS DOES NOT RUN A LISTED MUTANT, one that
+# scripts/mutants_equivalent/ or scripts/mutants_tolerated/ names. No test is
+# meant to catch it, so it runs the whole suite, or to the time limit where
+# it hangs, and the report then sets it apart: in run 52723717388, 19 took
+# 14.7 of the 100 hours its first 53 shards built and tested. The listing job
+# leaves them out by the report's own match (scripts/mutants_listed.py), so an
+# entry whose line has changed lapses there too and its mutant runs, and the
+# report counts them "listed, not run". They still run in every pass that
+# continues over the backlog (`continue=true`) and in the whole-crate pass.
+#
 # Every run skips the doctests, which CI and the gate still run: of the 67
 # seconds a test run of rheon-core took, they were 39 (task 155).
 #
@@ -364,13 +374,17 @@ jobs:
       # as a change with nothing to mutate.
       - name: list the mutants and size the pass
         id: size
+        env:
+          # A pass that continues over the backlog runs the listed mutants too.
+          RUN_LISTED: ${{ inputs.continue && '--run-listed' || '' }}
         run: |
           read -ra scope <<< "$CHANGED_SCOPE"
           bash scripts/memory_scope.sh "$MUTANTS_LIST_MEMORY_MAX" -- \
-            timeout 10m cargo mutants --list "${scope[@]}" > listed.txt \
+            timeout 10m cargo mutants --list --json "${scope[@]}" > listed.json \
             || { echo "::error::the listing failed or passed $MUTANTS_LIST_MEMORY_MAX (137: killed for memory, 124: timed out); a function returning a wide tuple makes a combinatorial number of mutants"; exit 1; }
-          python3 scripts/mutants_ledger.py select --out pass --listing listed.txt --most 1440
-          python3 scripts/mutants_shards.py pass/expected.txt --per-shard 30 >> "$GITHUB_OUTPUT"
+          python3 scripts/mutants_ledger.py select --out pass --listing listed.json --most 1440
+          python3 scripts/mutants_listed.py listed.json --expected pass/expected.txt --out pass $RUN_LISTED
+          python3 scripts/mutants_shards.py pass/to_run.txt --per-shard 30 >> "$GITHUB_OUTPUT"
       # The shards read this diff, and the report and the ledger this plan and
       # listing, so nothing that moves meanwhile can make them drift apart.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -380,6 +394,8 @@ jobs:
             pass/plan.json
             pass/changed.diff
             pass/expected.txt
+            pass/not_run.json
+            pass/mutants.toml
           if-no-files-found: error
 
   # The unmutated tree's tests, once for every shard (the top of this file):
@@ -539,7 +555,8 @@ jobs:
           # Slices, not round-robin: a shard's mutants are neighbours in few
           # files, so their modules' tests are few enough to start first. A
           # shard of one slow file is held by the count of thirty.
-          args=("${scope[@]}" --shard ${{ matrix.shard }}/${{ needs.changed-list.outputs.shards }} --sharding slice)
+          # The configuration leaves out the listed mutants, as the count did.
+          args=("${scope[@]}" --config pass/mutants.toml --shard ${{ matrix.shard }}/${{ needs.changed-list.outputs.shards }} --sharding slice)
           # The build copies on the runner's disk, not in /tmp (see the
           # top of this file).
           export TMPDIR="$RUNNER_TEMP/mutants-tmp"
@@ -619,7 +636,7 @@ jobs:
         run: |
           mkdir -p shards
           python3 scripts/mutants_report.py shards/* --expect-runs ${{ needs.changed-list.outputs.shards }} \
-            --expected pass/expected.txt --verdict verdict.json --fail-on-missed --fail-on-incomplete
+            --expected pass/expected.txt --not-run pass/not_run.json --verdict verdict.json --fail-on-missed --fail-on-incomplete
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

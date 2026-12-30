@@ -32,7 +32,11 @@ mutant in it needs, by name, an outcome that the run itself supports:
 - an unviable one shows the compiler's own error at a source line: a build the
   kernel killed for memory, or that ran out of disk, says nothing of the mutant.
 
-Any other is untested. `--verdict FILE` then writes, for each file of the
+Any other is untested. `--not-run FILE` names the mutants of that listing the
+pass left out because a list names them (`scripts/mutants_listed.py`): they
+owe no outcome, and are counted as "listed, not run", never as caught.
+
+`--verdict FILE` then writes, for each file of the
 listing, whether every one of its mutants was tested with none left surviving
 or timed out, which is what lets `scripts/mutants_ledger.py` advance it.
 
@@ -210,8 +214,17 @@ def listed(run: Path) -> int | None:
     return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
 
 
+def listed_json(listing: Path) -> list[dict]:
+    """The mutants of a `cargo mutants --list --json`, which writes nothing at
+    all where the diff is empty."""
+    return json.loads(listing.read_text(encoding="utf-8").strip() or "[]")
+
+
 def names(listing: Path) -> list[str]:
-    """The mutants a listing names, one a line, without the colours."""
+    """The mutants a listing names: one a line, without the colours, or, in a
+    `.json` one, the name of each."""
+    if listing.suffix == ".json":
+        return [m["name"] for m in listed_json(listing)]
     lines = (ANSI.sub("", ln).strip() for ln in listing.read_text(encoding="utf-8").splitlines())
     return [ln for ln in lines if ln]
 
@@ -314,12 +327,17 @@ def report(
     tolerated: list[dict] | None = None,
     expected: list[str] | None = None,
     failed: set[str] | None = None,
+    not_run: list[dict] | None = None,
 ) -> tuple[str, int]:
     """The Markdown report, and how many survivors are neither equivalent nor
-    tolerated. `failed`, where given, takes each of those mutants' names."""
+    tolerated. `failed`, where given, takes each of those mutants' names.
+    `not_run` holds the listed mutants the pass left out; `expected` is then
+    the mutants it did not."""
     equivalents = load_equivalents() if equivalents is None else equivalents
     tolerated = load_tolerated() if tolerated is None else tolerated
     results = outcomes(runs)
+    ran = {o["scenario"]["Mutant"]["name"] for o in results}
+    skipped = [m for m in not_run or [] if m["name"] not in ran]
     short = incomplete(runs, expect_runs, expected)
     failed = set() if failed is None else failed
     counts = Counter(o["summary"] for o in results)
@@ -375,9 +393,12 @@ def report(
         f"{missed - len(hung)} survived, {len(excused)} equivalent, {n_kept} tolerated, "
         + (f"{n_advisory} survived where only reported, " if n_advisory else "")
         + f"{counts['Timeout']} timed out ({len(hung)} untolerated), "
-        f"{counts['Unviable']} unviable.",
+        f"{counts['Unviable']} unviable."
+        + (f" {len(skipped)} more are listed, not run." if skipped else ""),
     ]
-    if not results and not short:
+    if not results and not short and skipped:
+        lines[-1] = f"No mutant was run: {len(skipped)} are listed, not run."
+    elif not results and not short:
         lines[-1] = "No mutants: the code examined has nothing cargo-mutants can change."
     if short:
         lines += [
@@ -411,6 +432,17 @@ def report(
             lines += [f"**{kind}** ({len(kept[kind])})", *sorted(kept[kind]), ""]
     if excused:
         lines += ["", "### Equivalent, not counted (scripts/mutants_equivalent/)", "", *excused]
+    if skipped:
+        lines += [
+            "",
+            "### Listed, not run: a list names each, so this pass did not test it",
+            "",
+            *(
+                f"- `{m['name'].split(': ', 1)[0]}` {m['name'].split(': ', 1)[-1]} "
+                f"({m['kind']}): {m['why']}"
+                for m in skipped
+            ),
+        ]
     return "\n".join(lines).rstrip() + "\n", missed
 
 
@@ -456,23 +488,36 @@ def main() -> int:
     ap.add_argument(
         "--expected", type=Path, help="the pass's whole listing: each mutant in it needs an outcome"
     )
+    ap.add_argument(
+        "--not-run",
+        type=Path,
+        help="with --expected: the listed mutants the pass left out (mutants_listed.py)",
+    )
     ap.add_argument("--verdict", type=Path, help="with --expected: write each file's verdict here")
     args = ap.parse_args()
     if args.verdict and not args.expected:
         ap.error("--verdict needs --expected")
+    if args.not_run and not args.expected:
+        ap.error("--not-run needs --expected")
     args.runs = run_dirs(args.runs)
     expected = names(args.expected) if args.expected else None
+    not_run = json.loads(args.not_run.read_text(encoding="utf-8")) if args.not_run else []
+    # What the runs owe an outcome: the listing, less what was left out of it.
+    left_out = {m["name"] for m in not_run}
+    owed = None if expected is None else [n for n in expected if n not in left_out]
     failed: set[str] = set()
-    text, missed = report(args.runs, expect_runs=args.expect_runs, expected=expected, failed=failed)
-    if args.verdict and expected is not None:
-        found = verdict(expected, failed, untested(args.runs, expected))
+    text, missed = report(
+        args.runs, expect_runs=args.expect_runs, expected=owed, failed=failed, not_run=not_run
+    )
+    if args.verdict and expected is not None and owed is not None:
+        found = verdict(expected, failed, untested(args.runs, owed))
         args.verdict.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write(text)
-    if args.fail_on_incomplete and incomplete(args.runs, args.expect_runs, expected):
+    if args.fail_on_incomplete and incomplete(args.runs, args.expect_runs, owed):
         return 1
     return 1 if args.fail_on_missed and missed else 0
 

@@ -1273,11 +1273,11 @@ class TestMutationTesting:
         expects that many runs, so a shard that sent nothing counts as untested."""
         listing = self.MUT["jobs"][self.LISTING]
         run = self._runs(listing)
-        assert 'timeout 10m cargo mutants --list "${scope[@]}" > listed.txt' in run
+        assert 'timeout 10m cargo mutants --list --json "${scope[@]}" > listed.json' in run
         assert "--shard" not in run, "the listing lists the whole pass"
-        assert "mutants_ledger.py select --out pass --listing listed.txt --most 1440" in run
+        assert "mutants_ledger.py select --out pass --listing listed.json --most 1440" in run
         size = re.search(
-            r"python3 scripts/mutants_shards\.py pass/expected\.txt --per-shard (\d+)"
+            r"python3 scripts/mutants_shards\.py pass/to_run\.txt --per-shard (\d+)"
             r' >> "\$GITHUB_OUTPUT"',
             run,
         )
@@ -1316,6 +1316,8 @@ class TestMutationTesting:
             "pass/plan.json",
             "pass/changed.diff",
             "pass/expected.txt",
+            "pass/not_run.json",
+            "pass/mutants.toml",
         ]
         for job in ("changed", "changed-report", "record"):
             downs = [s.get("with", {}) for s in self.MUT["jobs"][job]["steps"]]
@@ -1330,6 +1332,32 @@ class TestMutationTesting:
             assert 'read -ra scope <<< "$CHANGED_SCOPE"' in run
             for flag in ("--in-diff", "--package", "--file"):
                 assert flag not in run, f"{flag} is spelled in a job, not in CHANGED_SCOPE"
+
+    def test_a_listed_mutant_is_left_out_but_where_the_backlog_continues(self):
+        """The mutants the equivalents or the tolerated list names are not
+        run on the changed lines (`scripts/mutants_listed.py`): the count
+        that sizes the pass, the shards' listing and their run leave out the
+        same ones, by one configuration, and the report is told which. A pass
+        given `continue` runs them all, as the whole-crate pass does."""
+        step = self._step(self.LISTING, "mutants_listed.py")
+        assert step["env"]["RUN_LISTED"] == "${{ inputs.continue && '--run-listed' || '' }}"
+        select, leave, size = (
+            step["run"].index(part)
+            for part in (
+                "mutants_ledger.py select",
+                "mutants_listed.py listed.json --expected pass/expected.txt --out pass $RUN_LISTED",
+                "mutants_shards.py pass/to_run.txt",
+            )
+        )
+        assert select < leave < size
+        shard = self._mutants_step("changed")
+        assert 'args=("${scope[@]}" --config pass/mutants.toml --shard ' in shard
+        assert shard.count('"${args[@]}"') == 2 and shard.count("cargo mutants ") == 2
+        report = self._runs(self.MUT["jobs"]["changed-report"])
+        assert "--expected pass/expected.txt --not-run pass/not_run.json " in report
+        for job in ("weekly", "weekly-report"):
+            run = self._runs(self.MUT["jobs"][job])
+            assert "--config" not in run and "--not-run" not in run, job
 
     def test_cargo_mutants_is_one_pinned_version(self):
         """Every job installs the same cargo-mutants, by exact version, so
