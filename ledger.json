@@ -48,6 +48,24 @@
    "run": 52574527240,
    "untested": 0
   },
+  "crates/rheon-core/src/dynamic_factor/em.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 316
+  },
+  "crates/rheon-core/src/dynamic_factor/start.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 144
+  },
+  "crates/rheon-core/src/dynamic_factor/trial.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 110
+  },
   "crates/rheon-core/src/encoded_len.rs": {
    "failed": 4,
    "head": "bf979427b0fe8ed809249fcb5241e3921f5e7a2e",
@@ -90,17 +108,35 @@
    "run": 51349121879,
    "untested": 16
   },
+  "crates/rheon-core/src/ewclass.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 24
+  },
   "crates/rheon-core/src/ewcov.rs": {
    "failed": 2,
    "head": "bf979427b0fe8ed809249fcb5241e3921f5e7a2e",
    "run": 51349121879,
    "untested": 0
   },
+  "crates/rheon-core/src/ewcov/diag.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 48
+  },
   "crates/rheon-core/src/ewridge.rs": {
    "failed": 17,
    "head": "bf979427b0fe8ed809249fcb5241e3921f5e7a2e",
    "run": 51349121879,
    "untested": 7
+  },
+  "crates/rheon-core/src/ewridge/bounded.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 28
   },
   "crates/rheon-core/src/ewridge/inflation.rs": {
    "failed": 12,
@@ -150,6 +186,12 @@
    "run": 51349121879,
    "untested": 0
   },
+  "crates/rheon-core/src/gaps.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 21
+  },
   "crates/rheon-core/src/glm.rs": {
    "failed": 153,
    "head": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
@@ -180,6 +222,12 @@
    "run": 51349121879,
    "untested": 0
   },
+  "crates/rheon-core/src/gramfit/shard_merge.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 7
+  },
   "crates/rheon-core/src/hat/classifier.rs": {
    "failed": 3,
    "head": "bf979427b0fe8ed809249fcb5241e3921f5e7a2e",
@@ -191,6 +239,12 @@
    "head": "bf979427b0fe8ed809249fcb5241e3921f5e7a2e",
    "run": 51349121879,
    "untested": 0
+  },
+  "crates/rheon-core/src/health.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 12
   },
   "crates/rheon-core/src/held_median.rs": {
    "failed": 23,
@@ -215,6 +269,24 @@
    "head": "0ab74ae5b6ca8c920b3296d2f3074ae9f2e8396e",
    "run": 51745960145,
    "untested": 0
+  },
+  "crates/rheon-core/src/kalman/innovation.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 1
+  },
+  "crates/rheon-core/src/krls/kernel.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 1
+  },
+  "crates/rheon-core/src/lasso/settle.rs": {
+   "failed": 0,
+   "head": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+   "run": 52681463957,
+   "untested": 5
   },
   "crates/rheon-core/src/leaf_linear.rs": {
    "failed": 1,
@@ -427,6 +499,7 @@
   "crates/rheon-core/src/drift/adwin.rs": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
   "crates/rheon-core/src/drift/adwin_mutant_tests.rs": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
   "crates/rheon-core/src/drift/adwin_tests.rs": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
+  "crates/rheon-core/src/drift/calibrate.rs": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
   "crates/rheon-core/src/drift/calibrate_mutant_tests.rs": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
   "crates/rheon-core/src/drift/cusum.rs": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
   "crates/rheon-core/src/drift/cusum_mutant_tests.rs": "ce9dcc02ec0b83e1a88148a300aef27ecc4039f9",
