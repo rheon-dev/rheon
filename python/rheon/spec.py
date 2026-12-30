@@ -226,15 +226,26 @@ for guided examples.
 
     While few rows are in the range, the limit is wider than
     ``outlier_threshold`` scales, as Student's t is wider than a normal, so no
-    count of rows is waited for. A wild value among about the first ten rows a
-    limit is read from is therefore capped little or not at all, and what it
-    leaves in the fit and in the limit stays as long as the memory does, which
-    without a decay is the stream. The same holds after a gap in the clock that
-    leaves under about a row of memory. No value is changed, and each prediction
-    is made from its row as given: a model that reads past values (``ar``,
-    ``sarima``, ``vector_ar``, ``holt``, ``dynamic_factor``) reads a wild one as
-    a lag, and keeps a small bias from it. ``weight_sum``, ``min_weight``, and the residual
+    count of rows is waited for. No value is changed, and each prediction is
+    made from its row as given. ``weight_sum``, ``min_weight``, and the residual
     diagnostics follow the weight a row was learned at.
+
+    What it does not hold back:
+
+    - A wild target on a row up to and including the first one predicted: there
+      is no earlier residual to judge it by.
+    - A wild value among about the first ten rows of a range: its limit is still
+      too wide, and stays so for the length of the memory, which without a decay
+      is the stream.
+    - The same again where the ranges start over: after a clock gap that leaves
+      under about one row of memory, and after a restart of the fit itself.
+    - A wild value read back as a lag or a state (``ar``, ``sarima``,
+      ``vector_ar``, ``dynamic_factor``): the rows after it are predicted from
+      it, and it leaves a small bias.
+    - A wild target on the row that opens a rule of ``amrules``, or on the row
+      of ``isotonic`` with the lowest or highest feature: a level read from that
+      row alone, whatever it weighs.
+    - Another spec's fit, through ``prior_from``: set the option on both.
 
     ``5`` is a guard against wild values: it touches 1 normal value in 1.7
     million, and caps at most 4% of the memory, since values that far out in
@@ -245,7 +256,8 @@ for guided examples.
     under ``session_gap="reset"`` start with none.
 
     Models whose loss already bounds a far target (``huber``, ``quantile``),
-    classifiers, and models of counts judge the features alone. Where only the
+    classifiers, and count losses (``glm`` under ``family="negative_binomial"``,
+    ``sgd`` under ``loss="poisson"``) judge the features alone. Where only the
     features hold a row back and the loss grows with the square of the fit's
     distance from the label (``ordinal`` under ``link="probit"``, ``tobit``
     where the fit is past a censoring limit, the covariances of ``ew_class``), a

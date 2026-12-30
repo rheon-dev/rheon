@@ -43,8 +43,11 @@
 //! One sign of a wild feature says nothing of the other: a new kind is tried
 //! on both (`tests/test_outliers_every_kind.py`).
 //!
-//! `amrules` keeps the option though a row can open a rule: 1 wild target in
-//! 600 passed that way.
+//! `amrules` and `isotonic` keep the option though each can read a level from
+//! one row at any weight: 1 wild target in 600 passed that way on `amrules`,
+//! where it opened a rule, and none of 1,200 on `isotonic`, where the row has
+//! to lie past every other. `tests/test_outliers_light_rows.py` holds how much
+//! a row of weight `1e-30` moves on every kind.
 
 use rheon_core::Decay;
 use rheon_core::outlier::Threshold;

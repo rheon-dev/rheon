@@ -481,9 +481,13 @@ score of the loss, and which families and links fail it.
 **Check:** the match is exhaustive. `tests/test_outliers.py` holds each
 builder to one of its four lists, and runs the contracts (one chunk or
 many, a saved bank, a delay, a row of weight 0) on every model that takes a
-part. Add the model to `tests/test_outliers_every_kind.py`, which puts a wild
-feature on both sides of its range: a score can be bounded on one side and
-grow without bound on the other.
+part. `tests/test_outliers_light_rows.py` takes each of them from those lists
+and fails where a wild value on a row of weight 1e-30 moves a later
+prediction. A model that reads a split, a neighbor or a level from such a row
+goes in its `STRUCTURE` table, with the reason and how much may move. Add the
+model to `tests/test_outliers_every_kind.py`, which puts a wild feature on both
+sides of its range: a score can be bounded on one side and grow without bound
+on the other.
 
 #### Three arms nothing is exhaustive over
 
