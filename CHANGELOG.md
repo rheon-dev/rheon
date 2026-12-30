@@ -32,6 +32,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+## [2.4.0] — 2026-12-30
+
 ### Added
 
 - **`bank.check()` reports one value that holds most of a column's spread**, as
@@ -65,13 +67,17 @@ functions or window operators, outside the `Moves:` grammar.
   `link="cloglog"`, `amf_regressor` and `amf_classifier`, besides the models
   that measure or look for far values. `summary()` gains
   `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`
-  and `outlier_weight_target`, null without the option.
+  and `outlier_weight_target`, null without the option. What the option
+  costs, which threshold to use and where it stops:
+  [`outlier_threshold`](docs/explanation/outlier-threshold.md).
 
 ### Changed
 
 - **State files are schema 77**, which holds the ranges of
-  `outlier_threshold`. Files of every released schema load and go on to the
-  bit. An earlier version refuses a schema 77 file by its number.
+  `outlier_threshold`. Files of every released schema load, and the new
+  layout changes no number; what a loaded fit's numbers may move by is said
+  in the entries under *Fixed*. An earlier version refuses a schema 77 file
+  by its number.
 
 ### Removed
 
