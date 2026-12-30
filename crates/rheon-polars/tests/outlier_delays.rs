@@ -178,3 +178,165 @@ fn a_late_far_row_is_judged_in_a_window_that_lost_rows() {
         assert!(both >= 5, "{model}: {both}");
     }
 }
+
+/// A window that is empty when a row is learned predicts nothing, whatever
+/// prior the model has. The rows after the first 57, which are a unit apart
+/// from t = 0: each a time, how far its target is off, and the time its label
+/// is known.
+struct Tail<'a> {
+    rows: &'a [(f64, f64, f64)],
+    closed: &'a str,
+}
+
+/// The weight each row of `tail` but the last was learned at, read off
+/// `weight_sum` on the row that follows it, with the weight of the
+/// `inside` earlier rows in the window there taken out.
+fn learned(tail: &Tail<'_>, delay: &Value, min_weight: f64, inside: f64) -> (f64, Option<f64>) {
+    let n = 57 + tail.rows.len();
+    let a: Vec<f64> = (0..n)
+        .map(|i| ((i * i * 5) % 17) as f64 / 8.0 - 1.0)
+        .collect();
+    let (mut t, mut k) = (vec![], vec![]);
+    let mut y: Vec<f64> = a
+        .iter()
+        .enumerate()
+        .map(|(i, a)| 1.0 + 2.0 * a + 0.02 * (((i * 7) % 11) as f64 - 5.0))
+        .collect();
+    for (i, y) in y.iter_mut().enumerate() {
+        let (at, off, known) = match i.checked_sub(57) {
+            Some(j) => tail.rows[j],
+            None => (i as f64, 0.0, i as f64),
+        };
+        t.push(at);
+        k.push(known);
+        *y += off;
+    }
+    let mut df = df!("t" => t, "k" => k, "a" => a, "y" => y).unwrap();
+    let said = Series::new("".into(), [1.0, 2.0]);
+    df.with_column(Column::new("prior".into(), vec![said; n]))
+        .unwrap();
+    let mut v = json!({
+        "name": "m", "targets": ["y"], "features": ["a"], "clock": "t", "gap_cap": 100.0,
+        "model": {"type": "ewridge", "window_size": WINDOW, "closed": tail.closed,
+                  "coef_prior": "prior", "prior_weight": 5.0},
+        "half_life": "inf", "min_weight": min_weight, "max_error_inflation": "inf",
+        "outlier_threshold": THRESHOLD, "outlier_features": false,
+    });
+    for (key, value) in delay.as_object().unwrap() {
+        v[key] = value.clone();
+    }
+    let mut bank = Bank::new(vec![serde_json::from_value::<Spec>(v).unwrap()]).unwrap();
+    let out = DataFrame::new(n, bank.fit_predict(&df).unwrap())
+        .unwrap()
+        .unnest(["m"], None)
+        .unwrap();
+    let served = column(&out, "pred_y");
+    let weight = column(&out, "weight_sum")[n - 1].unwrap() - inside;
+    (weight, served[57])
+}
+
+/// The three ways a row is learned: at once, or at its label's time.
+fn delays(embargo: f64) -> [Value; 3] {
+    [
+        json!({}),
+        json!({"embargo": embargo}),
+        json!({"label_clock": "k"}),
+    ]
+}
+
+/// A far row whose window is empty when it is learned is not judged, not by
+/// what the prior says either: it is learned whole, delay or none.
+#[test]
+fn a_row_that_meets_an_empty_window_is_learned_whole() {
+    let tail = Tail {
+        rows: &[(100.0, OFF, 100.5), (101.0, 0.0, 101.0)],
+        closed: "right",
+    };
+    for delay in delays(0.5) {
+        for min_weight in [0.0, 10.0] {
+            let (weight, served) = learned(&tail, &delay, min_weight, 0.0);
+            assert_eq!(weight, 1.0, "{delay}, min_weight {min_weight}");
+            assert_eq!(served, None, "{delay}, min_weight {min_weight}");
+        }
+    }
+}
+
+/// With one row still inside the window when it is learned, the same far row
+/// is judged by the prior and that row.
+#[test]
+fn a_row_that_meets_one_row_in_its_window_is_judged() {
+    // The row at 56 is 28.5 old when the far row comes and 29.5 at the next.
+    let tail = Tail {
+        rows: &[(84.5, OFF, 85.0), (85.5, 0.0, 85.5)],
+        closed: "right",
+    };
+    for delay in delays(0.5) {
+        for min_weight in [0.0, 10.0] {
+            let (weight, _) = learned(&tail, &delay, min_weight, 1.0);
+            assert!(
+                weight > 0.0 && weight < 1e-2,
+                "{delay}, min_weight {min_weight}: {weight}"
+            );
+        }
+    }
+}
+
+/// A row exactly `window_size` old has left the window under
+/// `closed="right"` and is in it under `"both"`; one just younger is in it
+/// under either. The window is the one at the time the far row is learned:
+/// its own time, or under `label_clock` the next row's.
+#[test]
+fn the_windows_edge_decides_whether_a_late_row_is_judged() {
+    for (delay, at_its_own_time) in delays(0.5).into_iter().zip([true, true, false]) {
+        for (closed, age, empty) in [
+            ("right", WINDOW, true),
+            ("both", WINDOW, false),
+            ("right", WINDOW - 0.25, false),
+            ("both", WINDOW - 0.25, false),
+            ("right", WINDOW + 0.25, true),
+            ("both", WINDOW + 0.25, true),
+        ] {
+            let edge = 56.0 + age;
+            let far = if at_its_own_time { edge } else { edge - 4.0 };
+            let next = if at_its_own_time { edge + 4.0 } else { edge };
+            let tail = Tail {
+                rows: &[(far, OFF, far + 0.5), (next, 0.0, next)],
+                closed,
+            };
+            for min_weight in [0.0, 10.0] {
+                // Of the first 57 rows the last alone can be left at `next`.
+                let inside = f64::from(!at_its_own_time && !empty);
+                let (weight, _) = learned(&tail, &delay, min_weight, inside);
+                let what = format!("{delay}, closed {closed}, age {age}, min_weight {min_weight}");
+                if empty {
+                    assert_eq!(weight, 1.0, "{what}");
+                } else {
+                    assert!(weight > 0.0 && weight < 1e-2, "{what}: {weight}");
+                }
+            }
+        }
+    }
+}
+
+/// Two far rows released together into an empty window: the first is learned
+/// whole, and the second is judged, since the first is in the window by then.
+#[test]
+fn a_released_row_refills_the_window_for_the_next() {
+    let tail = Tail {
+        rows: &[
+            (100.0, OFF, 101.5),
+            (101.0, -OFF, 101.75),
+            (104.0, 0.0, 104.0),
+        ],
+        closed: "right",
+    };
+    for delay in delays(2.0) {
+        for min_weight in [0.0, 10.0] {
+            let (second, _) = learned(&tail, &delay, min_weight, 1.0);
+            assert!(
+                second > 0.0 && second < 1e-2,
+                "{delay}, min_weight {min_weight}: {second}"
+            );
+        }
+    }
+}

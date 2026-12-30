@@ -4147,6 +4147,12 @@ fn run_instance<const JUDGED: bool>(
         let w_given = w;
         let mut reduced = false;
         let (w, w_own) = if JUDGED && learn && !plan.outside && w > 0.0 {
+            // An empty window predicts nothing, whatever prior the model has,
+            // so there is nothing to judge the targets by. `row_cut` says it
+            // of a row read, and not of one released from its hold.
+            let emptied = row_cut.emptied
+                || (cuts && !plan.direct() && cuts::empty_at(inst.model.get(), plan.stamp))
+                || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win));
             let factors = judge_row(
                 inst.spec,
                 &mut inst.model,
@@ -4162,8 +4168,7 @@ fn run_instance<const JUDGED: bool>(
                     stamp: plan.stamp,
                     raw_clock,
                     prior: pre_row,
-                    emptied: row_cut.emptied
-                        || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win)),
+                    emptied,
                     floor: (min_top > 0.0).then(|| outliers::Floor {
                         top: min_top,
                         read: read_floor(inst.spec, min_weight, inst.bound_warmup),
