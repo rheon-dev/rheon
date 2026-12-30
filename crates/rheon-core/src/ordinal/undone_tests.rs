@@ -108,8 +108,8 @@ fn a_failed_factor_keeps_the_prior_s_pull() {
 
 /// One row of `1e16` times the others' weight leaves the feature no spread
 /// but its own rounding. At a ridge of `1e-14` the steps after it had no
-/// factor about 0; the reference moves to that row, and every later step is
-/// solved.
+/// factor about 0; the reference moves to that row, whose own step has none, and
+/// leaves what a step never tried leaves. Every later step is solved.
 #[test]
 fn a_row_that_outweighs_the_rest_stops_no_step() {
     for link in [
@@ -128,13 +128,16 @@ fn a_row_that_outweighs_the_rest_stops_no_step() {
         .unwrap();
         for i in 0..400 {
             let (x, c) = row(i, 1.0);
-            m.step(&[x], &[Some(c)], 1.0, if i == 200 { 1e16 } else { 1.0 });
             if i == 200 {
-                assert!(!m.about.is_empty(), "{link:?}");
-                m.solve_failures = 0;
+                let (never, stood) = both(&mut m, x, c, 1e16);
+                assert!(!stood && !m.about.is_empty(), "{link:?}");
+                assert_eq!(m.solve_failures, 1, "{link:?}");
+                assert!(m == never, "{link:?}: a step never tried");
+                continue;
             }
+            m.step(&[x], &[Some(c)], 1.0, 1.0);
         }
-        assert_eq!(m.solve_failures, 0, "{link:?}");
+        assert_eq!(m.solve_failures, 1, "{link:?}");
         assert!(m.start.done, "{link:?}");
     }
 }

@@ -384,71 +384,141 @@ fn a_state_saved_about_zero_moves_at_its_next_row() {
     }
 }
 
+/// The model with its sums about 0, as one saved before references were held.
+fn about_zero(m: &Ordinal) -> Ordinal {
+    let mut old = m.clone();
+    old.carry(Move {
+        x: m.about.x.iter().map(|v| -v).collect(),
+        t: 0.0,
+        line: Vec::new(),
+    });
+    assert!(old.about.is_empty());
+    old
+}
+
 /// A state saved about 0 so far out that its sums hold no digit of the far
-/// slope goes on: that slope's information is dropped, and new rows place it.
-/// As they were moved the sums were no information matrix, and every later
-/// step failed, or held the slope to a million rows' worth of rounding. A second feature some 40 spreads out keeps its own.
+/// slope goes on. Where its steps were being solved, that slope is held as
+/// firmly as its rows' spread says, and every row is served; where they were
+/// not, the slope's information is dropped and new rows place it. Either way
+/// every later step is solved. A second feature some 40 spreads out keeps its
+/// own sums, and one at 1e5 its own beside them.
 #[test]
 fn a_state_whose_sums_lost_a_slope_goes_on() {
     let all = data(41, 6000);
-    for (decay, far, side) in [
-        (Decay::Lam(1.0), 1e7, -1.0),
-        (Decay::Lam(1.0), 1e9, -1.0),
-        (Decay::Lam(1.0), 1e9, 1.0),
-        (Decay::Halflife(500.0), 1e9, -1.0),
+    for (decay, far, noise, stood) in [
+        // Short of the rounding's bound, and no information matrix.
+        (Decay::Lam(1.0), 1e6, -2e-12, true),
+        (Decay::Lam(1.0), 1e7, -1.2e-13, true),
+        (Decay::Lam(1.0), 1e9, -1e-6, false),
+        (Decay::Lam(1.0), 1e9, 1e-13, true),
+        (Decay::Halflife(500.0), 1e9, -1e-6, false),
+        (Decay::Halflife(500.0), 1e9, 1e-13, true),
     ] {
-        let mut m = Ordinal::new(cfg(decay)).unwrap();
-        for (x, y) in &all[..2000] {
-            m.step(&[x[0] + far, x[1] + 40.0], &[Some(*y as f64)], 1.0, 1.0);
-        }
-        let mut old = m.clone();
-        old.carry(Move {
-            x: m.about.x.iter().map(|v| -v).collect(),
-            t: 0.0,
-            line: Vec::new(),
-        });
-        // The noise of sums about 0, on either side.
-        lose(&mut old, side, far);
-        old.solve_failures = 0;
-        let mut loaded = Ordinal::restore(&old.state()).unwrap();
-        let mut served = 0;
-        for (i, (x, y)) in all[2000..].iter().enumerate() {
-            let x = [x[0] + far, x[1] + 40.0];
-            let y = [Some(*y as f64)];
-            let a = loaded.step(&x, &y, 1.0, 1.0);
-            let b = m.step(&x, &y, 1.0, 1.0);
-            served += usize::from(a.withheld == Reason::None);
-            if i == 0 {
-                assert_eq!(info(&loaded, 0), 0.0, "{far:e}: the far slope's");
-                assert!(
-                    info(&loaded, 1) > 0.5 * info(&m, 1),
-                    "{far:e}: the near one's"
-                );
+        for second in [40.0, 1e5] {
+            let what = format!("{decay:?} {far:e} {noise:e} {second:e}");
+            let at = |x: &[f64]| [x[0] + far, x[1] + second];
+            let mut m = Ordinal::new(cfg(decay)).unwrap();
+            for (x, y) in &all[..2000] {
+                m.step(&at(x), &[Some(*y as f64)], 1.0, 1.0);
             }
-            if i > 3500 {
-                // The class may differ where two are even.
-                for (a, b) in a.pred[1..].iter().zip(&b.pred[1..]) {
-                    assert!((a - b).abs() < 0.1, "{decay:?} {far:e} row {i}: {a} {b}");
+            // The noise of sums about 0, on either side.
+            let mut old = about_zero(&m);
+            lose(&mut old, noise);
+            old.solve_failures = 0;
+            let mut loaded = Ordinal::restore(&old.state()).unwrap();
+            assert_eq!(loaded.solvable(), stood, "{what}");
+            let mut served = 0;
+            for (i, (x, y)) in all[2000..].iter().enumerate() {
+                let y = [Some(*y as f64)];
+                let a = loaded.step(&at(x), &y, 1.0, 1.0);
+                let b = m.step(&at(x), &y, 1.0, 1.0);
+                served += usize::from(a.withheld == Reason::None);
+                if i == 0 {
+                    let share = info(&loaded, 0) / info(&m, 0);
+                    if stood {
+                        assert!((0.5..2.0).contains(&share), "{what}: {share}");
+                    } else {
+                        assert_eq!(share, 0.0, "{what}: the far slope's");
+                    }
+                    let share = info(&loaded, 1) / info(&m, 1);
+                    assert!((share - 1.0).abs() < 0.01, "{what}: {share}");
+                }
+                if i > 3500 {
+                    // The class may differ where two are even.
+                    for (a, b) in a.pred[1..].iter().zip(&b.pred[1..]) {
+                        assert!((a - b).abs() < 0.1, "{what} row {i}: {a} {b}");
+                    }
                 }
             }
+            let failed = loaded.solve_failures;
+            assert!(failed <= u64::from(!stood), "{what}: {failed}");
+            assert!(served > if stood { 3999 } else { 3800 }, "{what}: {served}");
         }
-        assert!(
-            loaded.solve_failures <= 1,
-            "{far:e}: {}",
-            loaded.solve_failures
-        );
-        assert!(served > 3800, "{far:e}: {served}");
     }
 }
 
-/// The state's information on feature `i`'s slope.
-fn info(m: &Ordinal, i: usize) -> f64 {
-    m.gram[fit::at(2 + i, 2 + i)]
+/// A state of a million rows about 0 and 1e5 spreads out holds its slope to
+/// some five digits: it is carried, and goes on as the model that held
+/// references all along.
+#[test]
+fn a_long_history_keeps_its_slope() {
+    let all = data(47, 2600);
+    for decay in DECAYS {
+        let far = |x: &[f64]| [x[0] + 1e5, x[1]];
+        let mut m = Ordinal::new(cfg(decay)).unwrap();
+        for (x, y) in &all[..2000] {
+            m.step(&far(x), &[Some(*y as f64)], 1.0, 1.0);
+        }
+        let held: f64 = m.class_w.iter().sum();
+        let by = 1e6 * m.class_w2 / (held * held);
+        repeat(&mut m, by);
+        let mut loaded = Ordinal::restore(&about_zero(&m).state()).unwrap();
+        for (i, (x, y)) in all[2000..].iter().enumerate() {
+            let y = [Some(*y as f64)];
+            let a = loaded.step(&far(x), &y, 1.0, 1.0);
+            let b = m.step(&far(x), &y, 1.0, 1.0);
+            same(&a, &b, 1e-6, &format!("{decay:?} row {i}"));
+            if i == 0 {
+                let share = info(&loaded, 0) / info(&m, 0);
+                assert!((share - 1.0).abs() < 1e-3, "{decay:?}: {share}");
+            }
+        }
+    }
 }
 
-/// Take from the far slope's sum about 0 what is a rounding of a long sum.
-fn lose(m: &mut Ordinal, side: f64, far: f64) {
-    m.gram[fit::at(2, 2)] *= 1.0 + side * (1e-13 + 2.0 / (far * far));
+/// Where no matrix had a factor before the move, and where none has one
+/// whichever far feature is stated again, the sums stay as they were carried.
+#[test]
+fn a_factor_the_move_did_not_take_costs_no_sums() {
+    let mut m = Ordinal::new(cfg(Decay::Lam(1.0))).unwrap();
+    for (x, y) in &data(53, 2000) {
+        m.step(&[x[0] + 1e3, x[1] - 200.0], &[Some(*y as f64)], 1.0, 1.0);
+    }
+    let mut stood = about_zero(&m);
+    assert!(stood.solvable());
+    let mut never = stood.clone();
+    never.gram[0] = -1.0;
+    assert!(!never.solvable());
+    stood.work.hook.no_factor_moved = true;
+    for (what, mut old) in [("none after", stood), ("none before", never)] {
+        let mut carried = old.clone();
+        carried.carry(Move::of_levels(&old.mean[..2], &old.spread));
+        old.move_levels();
+        assert!(!old.about.is_empty() && !old.solvable(), "{what}");
+        assert_eq!(old.gram, carried.gram, "{what}");
+    }
+}
+
+/// The state's information on feature `i`'s slope, the first threshold taken
+/// out.
+fn info(m: &Ordinal, i: usize) -> f64 {
+    let first = m.gram[fit::at(2 + i, 0)];
+    m.gram[fit::at(2 + i, 2 + i)] - first * first / m.gram[0]
+}
+
+/// The far slope's sum about 0 off by `noise` of itself.
+fn lose(m: &mut Ordinal, noise: f64) {
+    m.gram[fit::at(2, 2)] *= 1.0 + noise;
 }
 
 /// A fit that starts again after its history has faded starts with no

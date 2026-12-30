@@ -282,11 +282,11 @@ def ordinal(
     **A feature far from 0.** The fit does not depend on where a feature lies:
     once a feature's mean is more than 16 of its spreads from 0, the model
     reads it less a level near its rows, and moves the level when the mean has
-    gone as far again. Probabilities at 1e9 spreads from 0 are within 1e-8 of
+    gone as far again. Probabilities at 1e9 spreads from 0 are some 1e-8 from
     the same rows' near 0. The reported thresholds are those of the features as
     given, so at such a level they are large numbers and carry the slopes'
     errors times the level. A feature that holds one value for the whole
-    stream counts for nothing.
+    stream counts as a column of zeros, for nothing.
 
     **Cost and memory.** With ``k`` features and ``C`` classes, the parameter
     dimension is ``d = k + C - 1``: steady state stores the ``d x d``
