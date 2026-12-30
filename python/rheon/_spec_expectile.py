@@ -60,7 +60,7 @@ def expectile(
         Non-negative finite slope penalty ``ridge * W * sum(s_i * beta_i^2)``
         (with intercept unpenalized). Defaults to ``1e-6`` so solves are defined
         from the first row, even with duplicated or constant features; ``0``
-        waits for one row per coefficient.
+        waits for one row per coefficient, and fits exact duplicates as one.
     ``refit_rows``
         Positive-weight learned rows per target buffered for a one-time exact
         IRLS refit before continuing one-pass learning. When both ``refit_rows``
@@ -232,6 +232,20 @@ def expectile(
     weight, a fade spread over the rows since the last check rather than one gap
     in the clock, or until ``max_state_bytes`` fills, then rebuilds the running
     sums and frees the buffer. This cuts the 500-row no-decay gap fivefold.
+
+    **Dependent features.** A system whose diagonally scaled condition estimate
+    reaches ``3 * k * gamma_{3k+1} * ||H^-1||_1 >= 1`` (``gamma_m = m u / (1 -
+    m u)``, ``u = 2^-53``) keeps no digit. It is solved as ``A + eps *
+    diag(A)`` for the first ``eps`` of ``1e-12, 1e-9, 1e-6, 1e-3`` inside that
+    limit, so an exact duplicate is fitted as one feature. The one pass counts
+    each refused system in :meth:`rheon.polars.ModelBank.solve_failures`, a
+    window or a refit each fit it withholds. A window or a refit holds its
+    rows, and withholds the fit with ``withheld_reason = "ill_conditioned"``
+    where the raise costs more than a tenth of a standard error, as
+    :func:`ewridge` does. The one-pass sums hold no residual scale, so there a
+    raised fit is served only where the sums show no cost at all, as for an
+    exact duplicate, and features that are nearly but not exactly dependent
+    are withheld whether or not the target needs their difference.
 
     **State size, refit budget, and solve cadence.** Per-target running sums
     hold ``k(k + 1) / 2 + 2k + 4`` floats (about 0.4 KB at 5 features), centered

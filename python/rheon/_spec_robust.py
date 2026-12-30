@@ -258,6 +258,20 @@ def huber(
     level shift as outliers, set a shorter ``huber_scale_half_life`` when fast
     adaptation to level shifts matters.
 
+    **Dependent features.** A system whose diagonally scaled condition estimate
+    reaches ``3 * k * gamma_{3k+1} * ||H^-1||_1 >= 1`` (``gamma_m = m u / (1 -
+    m u)``, ``u = 2^-53``) keeps no digit. It is solved as ``A + eps *
+    diag(A)`` for the first ``eps`` of ``1e-12, 1e-9, 1e-6, 1e-3`` inside that
+    limit, and counted in :meth:`rheon.polars.ModelBank.solve_failures`, so an
+    exact duplicate is fitted as one feature. Rows are withheld with
+    ``withheld_reason = "ill_conditioned"`` where the raise moves the fit by
+    more than a tenth of a standard error: one step of refinement ``d = (A +
+    R)^-1 R beta``, ``R = eps * diag(A)``, lowers the weighted squares by
+    ``rise = sum_i R_ii d_i (beta_i + d_i)``, and the target is withheld where
+    ``rise * (n - p) > 0.01 * p * s^2``, ``n`` the Kish size of its rows,
+    ``p`` the unknowns, and ``s`` the residual scale. The model keeps learning
+    while it withholds.
+
     **Initial IRLS refit and memory.** Pure one-pass weights can lock in early
     outlier distortion when decay is off. When the adaptive check,
     ``huber_refit_rows``, or ``huber_refit_span`` finishes, IRLS refits the
@@ -567,6 +581,22 @@ def quantile(
     :class:`~rheon.ReadinessWarning` because it never reaches readiness. Under
     highly unequal weights, a single heavy row can briefly drop Kish's size
     below ``2k`` and emit a null row.
+
+    **Dependent features.** A system whose diagonally scaled condition estimate
+    reaches ``3 * k * gamma_{3k+1} * ||H^-1||_1 >= 1`` (``gamma_m = m u / (1 -
+    m u)``, ``u = 2^-53``) keeps no digit. It is solved as ``A + eps *
+    diag(A)`` for the first ``eps`` of ``1e-12, 1e-9, 1e-6, 1e-3`` inside that
+    limit, and counted in :meth:`rheon.polars.ModelBank.solve_failures`, so an
+    exact duplicate is fitted as one feature. Rows are withheld with
+    ``withheld_reason = "ill_conditioned"`` where the raise moves the fit by
+    more than a tenth of a standard error: one step of refinement ``d = (A +
+    R)^-1 R beta``, ``R = eps * diag(A)``, lowers the weighted squares by
+    ``rise = sum_i R_ii d_i (beta_i + d_i)``, and the target is withheld where
+    ``rise * (n - p) > 0.01 * p * V``, ``n`` the Kish size of its rows and
+    ``p`` the unknowns. ``V / n`` is a fitted value's variance per unit of
+    leverage, ``V = tau * (1 - tau) / f^2`` and at least ``s^2``, with ``f``
+    the residuals' density at the fit as the band reads it. The model keeps
+    learning while it withholds.
 
     **Initial refit, sketch trade-off, and memory.** While rows are buffered,
     ``Q_tau`` is computed exactly by scanning the buffer on each prediction

@@ -807,7 +807,7 @@ fn a_solve_in_any_working_space_gives_the_same_bits() {
             let ox: Vec<f64> = (0..5).map(|_| lcg(&mut t)).collect();
             other.step(&ox, &[Some(ox[0] - ox[3] + lcg(&mut t))], d, 1.0);
             std::mem::swap(&mut lent.scratch, &mut other.scratch);
-            spares += usize::from(!lent.scratch.spares.is_empty());
+            spares += usize::from(!lent.scratch.work.spares.is_empty());
             bands += usize::from(lent.scratch.band.is_some());
             if i % 7 == 3 {
                 lent.settle_readiness();
@@ -913,6 +913,7 @@ fn a_solve_writes_over_the_matrices_its_working_space_keeps() {
         let held = |m: &Robust| -> Vec<usize> {
             let mut at: Vec<usize> = m
                 .scratch
+                .work
                 .spares
                 .iter()
                 .chain(m.support.pending.iter().flatten().map(|p| &p.factor))
@@ -934,12 +935,13 @@ fn a_solve_writes_over_the_matrices_its_working_space_keeps() {
                 assert_eq!(held(&m), before, "{name}, row {i}: a factor was allocated");
                 written_over += 1;
             }
-            let mut orders: Vec<usize> = m.scratch.spares.iter().map(SpdFactor::order).collect();
+            let mut orders: Vec<usize> =
+                m.scratch.work.spares.iter().map(SpdFactor::order).collect();
             orders.sort_unstable();
             orders.dedup();
             assert_eq!(
                 orders.len(),
-                m.scratch.spares.len(),
+                m.scratch.work.spares.len(),
                 "{name}, row {i}: {orders:?}"
             );
             assert!(m.scratch.cols.len() <= 1, "{name}, row {i}");

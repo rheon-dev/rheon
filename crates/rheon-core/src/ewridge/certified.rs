@@ -37,28 +37,28 @@ use crate::solve::{SpdFactor, raises};
 /// which the sums must show a raised fit to miss least squares for it to be
 /// withheld: the size at which a bias counts as an error in the fit, whatever
 /// it bought.
-pub(super) const SE_SHARE: f64 = 0.1;
+pub(crate) const SE_SHARE: f64 = 0.1;
 
 /// What the sums show of one raised solution, in the system's units.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Certificate {
+pub(crate) struct Certificate {
     /// The drop in the residual sum of squares of the refinement step.
-    pub(super) rise: f64,
+    pub(crate) rise: f64,
     /// `b·β + Σ r_i β_i²`: `s_yy` less the residual sum of squares.
-    pub(super) explained: f64,
+    pub(crate) explained: f64,
     /// The step, a column at a time.
-    pub(super) step: Vec<StepAt>,
+    pub(crate) step: Vec<StepAt>,
 }
 
 /// Column `i` of the refinement step.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct StepAt {
+pub(crate) struct StepAt {
     /// `r_i |d_i|`, the residual the step leaves in the normal equations.
-    pub(super) left: f64,
+    pub(crate) left: f64,
     /// `|β_i + d_i|`.
-    pub(super) next: f64,
+    pub(crate) next: f64,
     /// `s_i`, the root of the system's diagonal.
-    pub(super) scale: f64,
+    pub(crate) scale: f64,
 }
 
 /// What a window's sums were subtracted from, in the system's units: `C_R =
@@ -66,7 +66,7 @@ pub(super) struct StepAt {
 /// `W`), `C_u` over those before the window, `g = W / W_R` and `d` between
 /// the two's means (`crate::window`).
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Subtracted<'a> {
+pub(crate) struct Subtracted<'a> {
     /// Kish's size of every row so far.
     pub(super) n: f64,
     pub(super) target: Wide,
@@ -75,9 +75,9 @@ pub(super) struct Subtracted<'a> {
 
 /// One column's part in the rounding of a difference of sums.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Wide {
+pub(crate) struct Wide {
     /// `√(g C_ii)`.
-    pub(super) scale: f64,
+    pub(crate) scale: f64,
     /// `√g |m_i|`, `m` the mean of every row so far.
     pub(super) mean: f64,
     /// `√g |m_R − m|`, how far the window's mean is from it: `(g − 1) d`.
@@ -89,7 +89,7 @@ impl Certificate {
     /// factor of `a` raised to rung `eps`, gave for the right-hand sides `b`.
     #[cold]
     #[inline(never)]
-    pub(super) fn of_into(
+    pub(crate) fn of_into(
         f: &SpdFactor,
         (a, b, sol): (&[f64], &[f64], &[f64]),
         (k, m): (usize, usize),
@@ -138,7 +138,7 @@ impl Certificate {
     /// least-squares one as far as they can say: a target with no noise has
     /// a residual sum of squares of rounding alone, and a ratio to that says
     /// nothing.
-    pub(super) fn shows_a_loss(
+    pub(crate) fn shows_a_loss(
         &self,
         square: f64,
         n: f64,
@@ -179,7 +179,12 @@ impl Certificate {
     /// rows would do. And every equation is allowed the largest one's rounding,
     /// though the residual is owed only that of the equations it sits in: a
     /// column at a far level speaks for a dependence it has no part in.
-    fn inside_rounding(&self, square: f64, n: f64, from: Option<Subtracted<'_>>) -> bool {
+    pub(crate) fn inside_rounding(
+        &self,
+        square: f64,
+        n: f64,
+        from: Option<Subtracted<'_>>,
+    ) -> bool {
         let rounding = |n: f64| (2.0 * n + 5.0).sqrt() * (0.5 * f64::EPSILON);
         let (mut left, mut reach) = (0.0f64, 0.0);
         for at in &self.step {

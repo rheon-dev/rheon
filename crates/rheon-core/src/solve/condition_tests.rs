@@ -735,3 +735,46 @@ fn the_estimate_is_lapacks_dpocon() {
         assert!(got <= exact(&a, k) * (1.0 + tol), "{name}");
     }
 }
+
+/// The pivots' shortcut answers "inside" only where the long way does, on
+/// correlations from none to past the limit, whatever the columns' scales;
+/// and it does answer on the ordinary ones.
+#[test]
+fn the_pivots_settle_only_what_the_long_way_does() {
+    let mut settled = 0;
+    for k in [1usize, 2, 3, 8, 20, 60] {
+        for e in 0..=60 {
+            // Two columns `gap` from one, the rest correlated at `rho`.
+            let gap = 10f64.powf(-0.25 * f64::from(e));
+            for rho in [0.0, 0.5, 0.95] {
+                let scale = |i: usize| 10f64.powi((i % 7) as i32 * 3 - 9);
+                let mut a = vec![0.0; k * k];
+                for i in 0..k {
+                    for j in 0..k {
+                        let c = match (i.min(j), i.max(j)) {
+                            (p, q) if p == q => 1.0,
+                            (0, 1) => 1.0 - gap * (1.0 - rho),
+                            _ => rho,
+                        };
+                        a[i * k + j] = c * scale(i) * scale(j);
+                    }
+                }
+                let Some(f) = SpdFactor::of(&a, k) else {
+                    continue;
+                };
+                if f.attempts() != 0 {
+                    continue;
+                }
+                let holds = pivots_hold((0..k).map(|i| (f.l[(i, i)], a[i * k + i])), k);
+                settled += usize::from(holds);
+                assert!(!(holds && f.carries_no_digit(&a)), "{k} {gap:e} {rho}");
+                assert_eq!(f.carries_no_digit_over(&a, None), f.carries_no_digit(&a));
+                assert!(holds || rho > 0.0 || gap < 1e-9, "{k} {gap:e} {rho}");
+            }
+        }
+    }
+    assert!(settled > 400, "{settled}");
+    // A pivot that is not a number, or infinite, settles nothing.
+    assert!(!pivots_hold([(f64::NAN, 1.0)].into_iter(), 1));
+    assert!(!pivots_hold([(1.0, 0.0)].into_iter(), 1));
+}

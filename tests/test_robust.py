@@ -818,58 +818,38 @@ class TestTheQuantilesOwnKeywords:
         dimensionless there) or with no ridge: every field to the bit, and
         ``x0``'s coefficient divided by ``2^k`` to the bit.
 
-        But one step under the plain solve at ``ridge = 0``: a factorization
-        that fails retries with ``eps * trace / k`` on the diagonal, a ridge
-        in the features' squared units. The second row's centred system has
-        rank 1, so its last pivot is rounding, of either sign; where it is
-        not positive the jitter picks one of the fits that pass through
-        both rows, and the pick moves with ``x0``'s units, in that row's
-        ``coef`` and ``support_coef``. Nothing reads it: the row's
-        prediction is withheld and the next solve starts from the sums.
-        Which sign the pivot takes follows the decay's last bit, the
-        platform's ``exp2``: seed 3 needs no jitter here (macOS, glibc and
-        windows-2025) and needed it on windows-2022, where one ulp up of
-        ``exp2`` reproduces it; over seeds 0-39 at five half-lives it fired
-        on 107 of 200 streams (macOS, 2026-10-27). From the third row the
-        system has full rank, far from a failed pivot, and every field is
-        exact there whatever the platform's ``exp2``."""
+        So is a system refused as given, as the second row's of rank 1 at
+        ``ridge = 0``: it is raised by a share of each column's own
+        diagonal, which scales with the column. (One amount on every
+        column made that row's ``coef`` and ``support_coef`` move with
+        ``x0``'s units.)"""
         df = self.stream()
         base = self.run(df, standardize=standardize, ridge=ridge)
-        # The rows whose system may have a failed pivot: the first two, under
-        # the plain solve (the docstring).
-        first = 0 if standardize else 2
-        coef = np.array(base["coef"].to_list())[first:]
+        coef = np.array(base["coef"].to_list(), dtype=float)
         for k in (10, -10, 30):
             out = self.run(
                 df.with_columns(pl.col("x0") * 2.0**k), standardize=standardize, ridge=ridge
             )
-            got = np.array(out["coef"].to_list())[first:]
-            assert (
-                out[first:]
-                .drop("coef", "x0")
-                .equals(base[first:].drop("coef", "x0"), null_equal=True)
-            ), k
+            got = np.array(out["coef"].to_list(), dtype=float)
+            assert out.drop("coef", "x0").equals(base.drop("coef", "x0"), null_equal=True), k
             np.testing.assert_array_equal(got[:, 1] * 2.0**k, coef[:, 1], err_msg=f"k = {k}")
             np.testing.assert_array_equal(got[:, [0, 2]], coef[:, [0, 2]], err_msg=f"k = {k}")
-            # The rows left out are withheld either way: nothing is predicted
-            # from a fit the jitter picked.
-            assert out["pred_y"][:first].is_null().all(), k
-            assert base["pred_y"][:first].is_null().all(), k
 
-    def test_a_jittered_plain_solve_has_the_features_units(self):
-        """The exception above, pinned: without decay seed 3's second-row
-        system needs the jitter on every platform (no ``exp2`` is called),
-        and scaling ``x0`` by ``2^10`` moves that row's coefficients and
-        data shares, and no other row's field."""
+    def test_a_raised_plain_solve_has_no_units(self):
+        """The refused system above, pinned: without decay seed 3's second-row
+        system is refused on every platform (no ``exp2`` is called), and
+        scaling ``x0`` by ``2^10`` moves none of the row's fields but
+        ``x0``'s coefficient."""
         df = self.stream()
         kw = {"ridge": 0.0, "half_life": float("inf")}
         base = self.run(df, **kw)
         out = self.run(df.with_columns(pl.col("x0") * 2.0**10), **kw)
-        assert out[2:].drop("coef", "x0").equals(base[2:].drop("coef", "x0"), null_equal=True)
-        assert out[0].drop("x0").equals(base[0].drop("x0"), null_equal=True)
-        a, b = base["support_coef"][1].to_list(), out["support_coef"][1].to_list()
-        assert abs(a[1] - b[1]) > 0.1, (a, b)
-        assert out["pred_y"][:2].is_null().all() and base["pred_y"][:2].is_null().all()
+        assert out.drop("coef", "x0").equals(base.drop("coef", "x0"), null_equal=True)
+        # The rows hold one direction of two: neither slope is its own.
+        shares = base["support_coef"][1].to_list()
+        assert shares[1] + shares[2] == pytest.approx(1.0, abs=1e-3)
+        a, b = base["coef"][1].to_list(), out["coef"][1].to_list()
+        assert [b[0], b[1] * 2.0**10, b[2]] == a
 
     def test_without_standardizing_a_ridge_has_units(self):
         """The contrast: under the plain solve a ridge of 1 is in squared

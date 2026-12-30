@@ -98,7 +98,7 @@ thread_local! {
 }
 
 mod ald;
-mod digits;
+pub(crate) mod digits;
 mod kernel;
 mod scale;
 mod window;
