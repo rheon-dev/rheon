@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::arrow::ClockCol;
 use crate::rows::FeatureRows;
 use crate::spec::Spec;
-use crate::stream::{ClockDtype, all_usable, usable, usable_weight};
+use crate::stream::{ClockDtype, Reduced, all_usable, usable, usable_weight};
 
 /// Count, nulls and moments of one input column over the rows fed.
 ///
@@ -835,6 +835,11 @@ pub struct SummaryRow<'a> {
     /// bound, summed over the stream's instances
     /// (`Stream::rows_passed_over`); `None` on every other model.
     pub passed_over: Option<u64>,
+    /// The rows learned at less than their weight for a feature, and for a
+    /// target, past `outlier_threshold`, and the weight taken from them,
+    /// summed over the stream's instances (`Stream::outliers_reduced`); each
+    /// `None` where the spec does not judge it.
+    pub outliers: (Option<Reduced>, Option<Reduced>),
     /// Where the stream stands on the readiness statistics
     /// (docs/WARMUP-AND-CONVERGENCE.md §3); `None` where a caller has no
     /// stream to read them from.
@@ -885,8 +890,9 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`, `refit_at_room`,
 /// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`,
 /// `label_window_inherited`, `groups_closed_idle`, `groups_closed_flag`,
-/// `close_flags_ignored`, `n_replaced`, `n_dropped`, `n_passed_over`, and the
-/// readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
+/// `close_flags_ignored`, `n_replaced`, `n_dropped`, `n_passed_over`,
+/// `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`,
+/// `outlier_weight_target`, and the readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
 /// `weight_sum_settled`, `error_inflation`, `support_coef_min`,
 /// `support_coef_min_feature` and `n_coef`. Every count is an `Int64`
 /// ([`count`]); the three clock columns are in `clock`'s dtype
@@ -970,6 +976,26 @@ pub fn summary_frame(
         counts("n_replaced", rows.iter().map(|r| r.drift_changes.0)),
         counts("n_dropped", rows.iter().map(|r| r.drift_changes.1)),
         counts("n_passed_over", rows.iter().map(|r| r.passed_over)),
+        counts(
+            "outlier_rows_feature",
+            rows.iter().map(|r| r.outliers.0.map(|o| o.rows)),
+        ),
+        Column::new(
+            "outlier_weight_feature".into(),
+            rows.iter()
+                .map(|r| r.outliers.0.map(|o| o.weight))
+                .collect::<Vec<Option<f64>>>(),
+        ),
+        counts(
+            "outlier_rows_target",
+            rows.iter().map(|r| r.outliers.1.map(|o| o.rows)),
+        ),
+        Column::new(
+            "outlier_weight_target".into(),
+            rows.iter()
+                .map(|r| r.outliers.1.map(|o| o.weight))
+                .collect::<Vec<Option<f64>>>(),
+        ),
         // The readiness statistics, NaN as null: a fraction that does not
         // exist (no decay), a ratio the model has not got, a share before
         // the first solve.

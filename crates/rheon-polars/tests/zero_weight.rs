@@ -1421,6 +1421,38 @@ fn every_drift_kind_flags_here() {
     }
 }
 
+/// Where `spec`'s run over the stream with its zero-weight rows parts from
+/// its run over the stream without them, on the weighted rows and in the
+/// state it leaves; or the bank's refusal.
+fn parts(
+    spec: &Spec,
+    with_df: &DataFrame,
+    without_df: &DataFrame,
+    weights: &[f64],
+) -> Result<Vec<String>, String> {
+    // The same chunks: those of the stream without the zero-weight
+    // rows end at the same rows of positive weight, so the last such
+    // row of each, which carries `coef`, is the same row.
+    let ends: Vec<usize> = (0..with_df.height()).step_by(CHUNK).collect();
+    let with_lens = vec![CHUNK; ends.len()];
+    let without_lens: Vec<usize> = ends
+        .iter()
+        .map(|&a| {
+            let b = (a + CHUNK).min(weights.len());
+            weights[a..b].iter().filter(|w| **w != 0.0).count()
+        })
+        .collect();
+    let (with, state_with) = try_run(spec, with_df, &with_lens)?;
+    let (without, state_without) = try_run(spec, without_df, &without_lens)?;
+    let mut found = parted(&with, weights, &without);
+    found.extend(first_difference(
+        &without_counts(&state_with),
+        &without_counts(&state_without),
+        "state",
+    ));
+    Ok(found)
+}
+
 /// Every kind, every clock: the weighted rows' outputs and the final state
 /// of the stream with zero-weight rows are those of the stream without them.
 /// `RHEON_ZERO_WEIGHT_AUDIT=1` reports every case that parts instead of
@@ -1439,39 +1471,15 @@ fn a_zero_weight_row_counts_in_no_clock_on_every_kind() {
             let text = spec_text(name, model, rest, clock);
             let spec = spec_of(&text);
             cases += 1;
-            // The same chunks: those of the stream without the zero-weight
-            // rows end at the same rows of positive weight, so the last such
-            // row of each, which carries `coef`, is the same row.
-            let ends: Vec<usize> = (0..with_df.height()).step_by(CHUNK).collect();
-            let with_lens = vec![CHUNK; ends.len()];
-            let without_lens: Vec<usize> = ends
-                .iter()
-                .map(|&a| {
-                    let b = (a + CHUNK).min(weights.len());
-                    weights[a..b].iter().filter(|w| **w != 0.0).count()
-                })
-                .collect();
-            let (with, without) = (
-                try_run(&spec, &with_df, &with_lens),
-                try_run(&spec, &without_df, &without_lens),
-            );
-            let (Ok((with, state_with)), Ok((without, state_without))) = (with, without) else {
-                let line = format!(
-                    "{name} on {clock:?}: refused: {:?}",
-                    try_run(&spec, &with_df, &with_lens).err()
-                );
-                assert!(audit, "{line}");
-                failures.push(line);
-                continue;
+            let found = match parts(&spec, &with_df, &without_df, &weights) {
+                Ok(found) => found,
+                Err(e) => {
+                    let line = format!("{name} on {clock:?}: refused: {e}");
+                    assert!(audit, "{line}");
+                    failures.push(line);
+                    continue;
+                }
             };
-            let mut found = parted(&with, &weights, &without);
-            if let Some(d) = first_difference(
-                &without_counts(&state_with),
-                &without_counts(&state_without),
-                "state",
-            ) {
-                found.push(d);
-            }
             if !found.is_empty() {
                 let line = format!("{name} on {clock:?}:\n  {}", found.join("\n  "));
                 if !audit {
@@ -2164,4 +2172,94 @@ fn a_weight_zero_row_that_begins_a_session_draws_a_fresh_banks_arm() {
         arms.insert(drawn);
     }
     assert_eq!(arms.len(), 2, "both arms drawn");
+}
+
+/// [`frame`] with values far outside their columns' ranges: on the rows of
+/// weight 0, and on a scatter of weighted ones.
+fn wild_streams() -> (DataFrame, DataFrame, Vec<f64>) {
+    let (mut df, _, w) = streams();
+    for (at, name) in ["x0", "x1", "y", "f0", "f1", "f2"].iter().enumerate() {
+        let col = df.column(name).unwrap().f64().unwrap().clone();
+        let wild: Vec<Option<f64>> = col
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let by = match (w[i] == 0.0, i % 53 == 11 + at) {
+                    (true, _) => 1e9,
+                    (_, true) => 1e3,
+                    _ => 1.0,
+                };
+                v.map(|v| v * by)
+            })
+            .collect();
+        df.replace(name, Column::new((*name).into(), wild)).unwrap();
+    }
+    let mask = BooleanChunked::from_iter_values("m".into(), w.iter().map(|&v| v != 0.0));
+    let without = df.filter(&mask).unwrap();
+    (df, without, w)
+}
+
+/// The rows a state's outlier ranges count, both parts'.
+fn reduced_rows(v: &Value) -> u64 {
+    match v {
+        Value::Map(m) => m
+            .iter()
+            .map(|(k, x)| match k.as_str() {
+                Some("by_feature" | "by_target") => x["rows"].as_u64().expect("a count of rows"),
+                _ => reduced_rows(x),
+            })
+            .sum(),
+        Value::Array(a) => a.iter().map(reduced_rows).sum(),
+        _ => 0,
+    }
+}
+
+/// `spec` with `outlier_threshold` at 3, judging what its kind takes; `None`
+/// where the kind takes no part.
+fn judged(spec: &Spec) -> Option<Spec> {
+    let mut spec = spec.clone();
+    spec.outlier_threshold = Some(3.0);
+    if Bank::new(vec![spec.clone()]).is_err() {
+        spec.outlier_features = false;
+    }
+    Bank::new(vec![spec.clone()]).is_ok().then_some(spec)
+}
+
+/// With `outlier_threshold` on, a row of weight 0 whose values are wild
+/// moves no range, no count and no fit; and one chunk, or rows of one, two
+/// and three hundred, give what chunks of [`CHUNK`] give, the state
+/// included. On every kind with a part, on every clock.
+#[test]
+fn a_wild_row_of_weight_zero_moves_nothing_while_outliers_are_judged() {
+    let (with_df, without_df, weights) = wild_streams();
+    let mut kinds = std::collections::BTreeSet::new();
+    let mut failures = Vec::new();
+    for (name, model, rest, clocks) in SPECS {
+        for clock in clocks.iter().copied() {
+            let text = spec_text(name, model, rest, clock);
+            let Some(spec) = judged(&spec_of(&text)) else {
+                continue;
+            };
+            kinds.insert(spec.model.kind_name());
+            let mut found =
+                parts(&spec, &with_df, &without_df, &weights).unwrap_or_else(|e| panic!("{e}"));
+            let (a, state_a) = run(&spec, &with_df);
+            let (b, state_b) = try_run(&spec, &with_df, &[1, 2, 300, N]).unwrap();
+            // `coef` and what rides with it are on a chunk's last row.
+            for ((col, x), (_, y)) in cells_of(&a).iter().zip(&cells_of(&b)) {
+                if !col.contains("coef") && x != y {
+                    found.push(format!("chunks: {col}"));
+                }
+            }
+            found.extend(first_difference(&state_a, &state_b, "chunks"));
+            if reduced_rows(&state_a) == 0 {
+                found.push("no row learned at less than its weight".into());
+            }
+            if !found.is_empty() {
+                failures.push(format!("{name} on {clock:?}:\n  {}", found.join("\n  ")));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(kinds.len() > 30, "{kinds:?}");
 }

@@ -145,7 +145,7 @@ pub(super) fn check(
 
 /// The form with the counts: every Lomb-Scargle `detrend` case without a
 /// window writes one a target, at least its own `A` (`G ≥ A` from a row
-/// on); every other case writes none, and no kept state holds any.
+/// on); every other case writes none, and no state kept before schema 76 does.
 #[test]
 fn spectral_keeps_each_targets_count() {
     if regenerating() {
@@ -176,7 +176,7 @@ fn spectral_keeps_each_targets_count() {
     for name in ["spectral", "spectral_window", "spectral_window_level"] {
         assert!(counts(&of(frozen::ALL, name)).is_none(), "{name}");
     }
-    for (schema, set) in previous_sets() {
+    for (schema, set) in previous_sets().into_iter().filter(|(s, _)| *s < 76) {
         for f in set.iter().filter(|f| f.name.starts_with("spectral")) {
             assert!(
                 counts(&decode(&f.bytes())).is_none(),
@@ -189,8 +189,8 @@ fn spectral_keeps_each_targets_count() {
 
 /// The form with a turn owed (PLAN 801): `spectral_ls_owed`, without a
 /// decay, its last row before the save null, writes a clock owed a target,
-/// that row's step; every other case owes none and writes none, as no kept
-/// state does.
+/// that row's step; every other case owes none and writes none, as no
+/// state kept before schema 76 does.
 #[test]
 fn spectral_keeps_each_targets_turn_owed() {
     if regenerating() {
@@ -212,7 +212,7 @@ fn spectral_keeps_each_targets_turn_owed() {
             assert!(owed(f).is_none(), "{}", f.name);
         }
     }
-    for (schema, set) in previous_sets() {
+    for (schema, set) in previous_sets().into_iter().filter(|(s, _)| *s < 76) {
         for f in set.iter().filter(|f| f.variant == "Spectral") {
             assert!(owed(f).is_none(), "v{schema}/{}", f.name);
         }

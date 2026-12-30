@@ -3530,6 +3530,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (67, 18),
     (72, 78),
     (75, 93),
+    (76, 104),
 ];
 
 /// The places a set lacks a case of the set before it. The first: the window
@@ -4403,8 +4404,8 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 /// The columns a frozen frame has gained since a kept schema: `summary()`'s
 /// label counts (task 341, PLAN 670), `label_max_age` (672),
 /// `label_window_inherited` (670), close counts (707), the trees' and the
-/// rules' changes on a drift (819), `refit_at_room` (815) and
-/// `n_passed_over` (983). A kept frame
+/// rules' changes on a drift (819), `refit_at_room` (815),
+/// `n_passed_over` (983) and the counts of `outlier_threshold` (976). A kept frame
 /// takes each from the current fixture's frame of the same name.
 const ADDED_SINCE: &[&str] = &[
     "refit_at_room",
@@ -4419,6 +4420,10 @@ const ADDED_SINCE: &[&str] = &[
     "n_replaced",
     "n_dropped",
     "n_passed_over",
+    "outlier_rows_feature",
+    "outlier_weight_feature",
+    "outlier_rows_target",
+    "outlier_weight_target",
 ];
 
 /// `want` with a `corrchange` spec's `flag` (and `n_flagged`) null on every
@@ -4609,6 +4614,8 @@ mod moved_since;
 mod naive_bayes;
 #[path = "state_fixtures_extra/old_horizon.rs"]
 mod old_horizon;
+#[path = "state_fixtures_extra/outliers.rs"]
+mod outliers;
 #[path = "state_fixtures_extra/own_size_788.rs"]
 mod own_size_788;
 #[path = "state_fixtures_extra/pit_seeded.rs"]

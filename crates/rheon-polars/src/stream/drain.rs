@@ -316,6 +316,10 @@ impl Stream {
             bound_warmup: self.persisted.bound_warmup,
             selection: super::selection::slots(&mut self.persisted.selection),
             selection_decay: self.shared.selection_decay,
+            outliers: super::outliers::judges(
+                &mut self.persisted.outliers,
+                shared.outliers.as_ref(),
+            ),
             group_hash: self.group_hash,
             held_rows: 0,
             inherited,

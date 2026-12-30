@@ -1482,6 +1482,8 @@ def _common(
     emit_se_coef: bool = False,
     emit_clocks: bool = False,
     emit_target_weight: bool = False,
+    outlier_threshold: float | None = None,
+    outlier_features: bool = True,
     coef_every: float | Duration | None = None,
     max_rows_between_coefs: int | None = None,
     emit_sigma: bool = False,
@@ -1680,6 +1682,10 @@ def _common(
     # is refused as `emit_clocks=1` is.
     if emit_target_weight is not False:
         spec["emit_target_weight"] = emit_target_weight
+    if outlier_threshold is not None:
+        spec["outlier_threshold"] = outlier_threshold
+    if outlier_features is not True:
+        spec["outlier_features"] = outlier_features
     put_given(
         spec,
         horizon_span=horizon_span,

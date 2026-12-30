@@ -21,7 +21,7 @@
   spec
   target(column: 'str | None' = None, *, name: 'str | None' = None, lower_bound: 'str | None' = None, upper_bound: 'str | None' = None) -> 'Target | BracketTarget'
   thread_pool_size(*, threads: 'int | None' = None) -> 'int'
-  schema_version = 76
+  schema_version = 77
 
 [rheon.polars]  # what `rheon.polars` adds to the names above, which it re-exports
   ConsumedSourceWarning
@@ -56,6 +56,8 @@
   emit_se_coef = False
   emit_clocks = False
   emit_target_weight = False
+  outlier_threshold = None
+  outlier_features = True
   coef_every = None
   max_rows_between_coefs = None
   emit_sigma = False
@@ -3382,6 +3384,10 @@
     n_replaced: Int64
     n_dropped: Int64
     n_passed_over: Int64
+    outlier_rows_feature: Int64
+    outlier_weight_feature: Float64
+    outlier_rows_target: Int64
+    outlier_weight_target: Float64
     settled_frac: Float64
     weight_sum_settled: Float64
     error_inflation: Float64
@@ -5745,6 +5751,8 @@
     model
     name
     on_step_back
+    outlier_features
+    outlier_threshold
     pinned
     resid_autocorr_lag
     resid_quantiles

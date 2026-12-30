@@ -283,6 +283,8 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "drift_kind",
             "drift_options",
             "emit_target_weight",
+            "outlier_threshold",
+            "outlier_features",
             "metric_quantiles",
             "conformal_symmetric",
             "emit_conformal_p",

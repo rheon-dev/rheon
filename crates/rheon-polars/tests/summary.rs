@@ -419,6 +419,12 @@ fn summary_and_describe_are_the_frame_s_numbers() {
                 "n_dropped",
                 // The rows `fm`'s bound held back; null elsewhere.
                 "n_passed_over",
+                // What `outlier_threshold` took out; null where it does not
+                // judge the features, or the targets.
+                "outlier_rows_feature",
+                "outlier_weight_feature",
+                "outlier_rows_target",
+                "outlier_weight_target",
                 // The readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3).
                 "settled_frac",
                 "weight_sum_settled",
@@ -741,7 +747,7 @@ fn predict_moves_nothing_and_an_unseen_group_or_empty_bank_is_empty() {
     let empty = Bank::new(specs).unwrap();
     let s = empty.summary(0, None).unwrap();
     assert_eq!(s.height(), 0);
-    assert_eq!(s.width(), 33);
+    assert_eq!(s.width(), 37);
     let d = empty.describe(0, None).unwrap();
     assert_eq!(d.height(), 0);
     assert_eq!(d.width(), 9);

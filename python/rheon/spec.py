@@ -203,6 +203,92 @@ for guided examples.
     shared ``weight_sum`` exceeds ``min_weight``. Equals ``weight_sum`` in
     ``seqtest``, ``hawkes``, and ``dcc``. Refused on models with no target and
     on ``marginal``.
+``outlier_threshold``
+    Distance, in scales, past which a row is learned at less than its weight;
+    a finite number above ``1``. Defaults to ``None``, learning every row at
+    its own weight. A target's distance is its residual from the model's own
+    prediction, made before the row is learned, over the decayed root mean
+    square of the residuals before it, each counted at its row's weight times
+    the decayed weight of the rows before that one, since the first residuals of
+    a fit measure how little it has learned. A feature's distance is from the
+    decayed mean of its values, over their decayed standard deviation. Each
+    value enters those sums no farther out than its own limit, so one wild value
+    does not widen the range it was judged by.
+
+    .. code-block:: text
+
+        factor of a value = min(1, (limit / distance)^2)
+        weight learned at = weight * (least factor over the row's features)
+                                   * (least factor over the row's targets)
+
+    The two multiply because a row far in a feature is far in its residual too:
+    under the product, what the row adds to the fit falls as the value grows.
+
+    While few rows are in the range, the limit is wider than
+    ``outlier_threshold`` scales, as Student's t is wider than a normal, so no
+    count of rows is waited for. No value is changed, and each prediction is
+    made from its row as given. ``weight_sum``, ``min_weight``, and the residual
+    diagnostics follow the weight a row was learned at.
+
+    What it does not hold back:
+
+    - A wild target on a row up to and including the first one predicted: there
+      is no earlier residual to judge it by.
+    - A wild value among about the first ten rows of a range: its limit is still
+      too wide, and stays so for the length of the memory, which without a decay
+      is the stream.
+    - The same again where the ranges start over: after a clock gap that leaves
+      under about one row of memory, and after a restart of the fit itself.
+    - A wild value read back as a lag or a state (``ar``, ``sarima``,
+      ``vector_ar``, ``dynamic_factor``): the rows after it are predicted from
+      it, and it leaves a small bias.
+    - A wild target on the row that opens a rule of ``amrules``, or on the row
+      of ``isotonic`` with the lowest or highest feature: a level read from that
+      row alone, whatever it weighs.
+    - Another spec's fit, through ``prior_from``: set the option on both.
+
+    ``5`` is a guard against wild values: it touches 1 normal value in 1.7
+    million, and caps at most 4% of the memory, since values that far out in
+    more of it widen the range until they are inside. ``3`` touches 0.27% of
+    normal values and caps at most 11%; a level a million scales away then
+    takes three memories to be believed. The ranges age at the model's own
+    ``half_life``, or with its window. A new group, a reset and a new session
+    under ``session_gap="reset"`` start with none.
+
+    Models whose loss already bounds a far target (``huber``, ``quantile``),
+    classifiers, and count losses (``glm`` under ``family="negative_binomial"``,
+    ``sgd`` under ``loss="poisson"``) judge the features alone. Where only the
+    features hold a row back and the loss grows with the square of the fit's
+    distance from the label (``ordinal`` under ``link="probit"``, ``tobit``
+    where the fit is past a censoring limit, the covariances of ``ew_class``), a
+    far value is learned as the same row would be with the value at its limit:
+    bounded, and no smaller as the value grows. A threshold of ``3`` leaves
+    about half of what ``5`` does.
+
+    Refused, with the reason, where less weight does not hold a far value back:
+    ``glm`` except under ``family="binomial"`` and
+    ``family="negative_binomial"`` (neither with ``link="identity"``),
+    ``kalman`` except under ``family="gaussian"`` and ``family="binomial"``, and
+    ``ordinal`` under ``link="cloglog"``, since a far feature moves their means
+    exponentially or to the edge of their range; ``amf_regressor`` and
+    ``amf_classifier``, whose cells take the first row in them at any weight.
+    Refused too on models where a far value is what they measure or look for
+    (volatility, covariance, quantile sketches, clustering, anomaly scores,
+    change points).
+
+    A grid of penalties or feature sets has one weight a row, which the grid
+    point of the least squared error so far decides, so with the option on a
+    grid point's fit need not equal the same spec fitted alone.
+    :meth:`~rheon.polars.ModelBank.summary` counts the rows learned at less than
+    their weight, and the weight taken from them.
+``outlier_features``
+    Whether ``outlier_threshold`` judges the features as well as the targets.
+    Defaults to ``True``. ``False`` judges the targets alone, and is refused
+    where the features are all a model has to judge. A far feature is then held
+    back through its row's residual alone: the row is learned as the same row
+    would be with the value brought in until its residual is at its limit,
+    bounded, and no smaller as the value grows. Where the residual stays small
+    (``tobit`` past a censoring limit) nothing holds it back.
 ``min_settled_frac``
     Minimum ``settled_frac`` required before emitting predictions, in
     ``[0, 1)``. Defaults to ``0`` (off), because weighted-mean fits are already

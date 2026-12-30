@@ -59,6 +59,8 @@ class CommonKwargs(TypedDict, total=False):
     emit_se_coef: bool
     emit_clocks: bool
     emit_target_weight: bool
+    outlier_threshold: float | None
+    outlier_features: bool
     coef_every: float | Duration | None
     max_rows_between_coefs: int | None
     emit_sigma: bool

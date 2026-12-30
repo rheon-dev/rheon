@@ -27,3 +27,20 @@ pub(super) fn drain_model_notice(spec: &Spec, model: &mut AnyModel, notified: &m
         _ => {}
     }
 }
+
+/// Raise the one-shot `kalman` `revert_half_life` underflow notice out of line
+/// so its formatting buffer never inflates [`run_instance`]'s stack frame.
+#[cold]
+#[inline(never)]
+pub(super) fn check_kalman_revert_underflow(model: &AnyModel, notified: &mut Notified) {
+    if let Some((step_d, rev_hl)) = model.kalman_revert_underflow() {
+        notified.revert_underflow.0 = true;
+        notified.raise(format!(
+            "revert_half_life={rev_hl} underflows 2^(-2*d/r) to 0 at clock step {step_d}, \
+             so reverting coefficients forget all state on every step (likely a clock-unit \
+             mismatch, such as seconds against nanoseconds). Under explicit q without obs_var \
+             this can keep the prior unsized (below_warm_rows). Raise revert_half_life to \
+             match the clock's units, or set revert_half_life=float(\"inf\") for a random walk."
+        ));
+    }
+}

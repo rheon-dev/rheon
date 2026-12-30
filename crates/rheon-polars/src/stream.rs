@@ -292,6 +292,12 @@ pub struct Persisted {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[allow(clippy::box_collection)]
     pub selection: Option<Box<Vec<Vec<selection::Score>>>>,
+    /// Per model instance, the ranges `outlier_threshold` judges its rows by
+    /// and what it has taken out (`stream/outliers.rs`). None, and not
+    /// written, with the option off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[allow(clippy::box_collection)]
+    pub outliers: Option<Box<Vec<outliers::Ranges>>>,
     /// Per model instance, the clock the rows held under `embargo` have
     /// covered and the model has not decayed by yet, which `settled_frac`
     /// adds (`Instance::pending_clock`). Kept, not rebuilt at each chunk:
@@ -405,9 +411,10 @@ pub struct Persisted {
     /// With [`Self::label_inherited`], under a `sigma` the window cuts: the
     /// stream's clock at the save, the newest row the earlier version
     /// served ([`label_delay::Inherited::holds_spread_at`]). One stamp a
-    /// stream, written only during the transition.
+    /// stream, written only during the transition; boxed, so that every
+    /// other stream pays a pointer for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label_inherited_served: Option<Stamp>,
+    pub label_inherited_served: Option<Box<Stamp>>,
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -1053,6 +1060,7 @@ mod hst_limits;
 mod krls_drift;
 mod model_notice;
 mod notified;
+mod outliers;
 mod pre_row_sigma;
 mod prior;
 mod ready_at;
@@ -1081,6 +1089,8 @@ mod window_prepass;
 use instance::{Kept, ModelRef, SpreadRef};
 use notified::span_name;
 pub use notified::{Notice, Notified};
+pub use outliers::Reduced;
+use outliers::judge_row;
 use pre_row_sigma::{pre_row_sigma, pre_row_sigma_pair};
 pub(crate) use prior::write_ready_coefs;
 pub use prior::{ParentCapture, PriorRows, PriorView};
@@ -1176,6 +1186,7 @@ impl Stream {
                 ungated_drift: spec.emit_drift && !spec.model.predicts_no_target(),
                 bound_warmup: spec.reads_inflation_form() && spec.inflation_form().is_bound(),
                 selection: Some(Box::new(selection::fresh(spec, &slots))).filter(|s| !s.is_empty()),
+                outliers: outliers::fresh(spec, shared.outliers.as_ref()),
                 // Only a delay ever holds rows: without one there is no
                 // clock to keep, and none is written.
                 pending_clock: if embargo.is_some() || spec.label_clock.is_some() {
@@ -1652,6 +1663,7 @@ impl Stream {
         // rebuilt it from the rows still held, until the minimum schema
         // passed it: docs/PLAN.md tasks 198 and 194-202.)
         let instances = fresh.decay_time.len();
+        p.outliers = outliers::restored(p.outliers.take(), fresh.outliers.clone())?;
         if p.pending_clock.len() != fresh.pending_clock.len() {
             return Err(format!(
                 "it is damaged, since the clock of the rows it holds to learn later has {} \
@@ -2413,6 +2425,7 @@ impl Stream {
             bound_warmup: self.persisted.bound_warmup,
             selection: selection::slots(&mut self.persisted.selection),
             selection_decay: self.shared.selection_decay,
+            outliers: outliers::judges(&mut self.persisted.outliers, shared.outliers.as_ref()),
             group_hash: self.group_hash,
             held_rows: 0,
             inherited,
@@ -2892,6 +2905,7 @@ impl Stream {
             bound_warmup: self.persisted.bound_warmup,
             selection: selection::slots(&mut selection),
             selection_decay: self.shared.selection_decay,
+            outliers: outliers::Judges::default(),
             group_hash: self.group_hash,
             held_rows: self.persisted.pending.len(),
             inherited,
@@ -2998,6 +3012,8 @@ struct Diagnostics<'a> {
     bound_warmup: bool,
     selection: &'a mut [Vec<selection::Score>],
     selection_decay: Option<Decay>,
+    /// [`Persisted::outliers`], none where the run learns nothing.
+    outliers: outliers::Judges<'a>,
     group_hash: u64,
     /// The rows the stream holds unlearned (`embargo`, `label_clock`) as a
     /// `predict` call scores: the draws of a model that draws per decision
@@ -3210,6 +3226,9 @@ pub struct Scratch {
     /// M-4; every model since task 285). Taken for the row and put back
     /// after it.
     step: rheon_core::Step,
+    /// The model's read of a row before it is learned, which
+    /// `outlier_threshold` judges the row's targets by.
+    ahead: rheon_core::Step,
     /// Each slot's own prediction before a readiness gate withheld it,
     /// and its residual, which the spread folds
     /// ([`Persisted::ungated_spread`]); filled only on a row a gate
@@ -3335,6 +3354,9 @@ struct Instance<'a> {
     bound_warmup: bool,
     selection: Option<&'a mut Vec<selection::Score>>,
     selection_decay: Option<Decay>,
+    /// What this instance's rows are judged by; `None` with
+    /// `outlier_threshold` off.
+    outliers: Option<outliers::Judge<'a>>,
     o_sel_score: &'a mut [f64],
     o_sel_rows: &'a mut [f64],
     /// Clock the rows held under `embargo` have covered and the models
@@ -3365,23 +3387,6 @@ fn rounding_steps(steps: u64, notified: &Notified) -> f64 {
 /// of them back. Scoring is the learning path with its updates switched off
 /// rather than a second loop, so the two cannot drift apart
 /// (docs/ENHANCEMENTS.md E31).
-/// Raise the one-shot `kalman` `revert_half_life` underflow notice out of line
-/// so its formatting buffer never inflates [`run_instance`]'s stack frame.
-#[cold]
-#[inline(never)]
-fn check_kalman_revert_underflow(model: &AnyModel, notified: &mut Notified) {
-    if let Some((step_d, rev_hl)) = model.kalman_revert_underflow() {
-        notified.revert_underflow.0 = true;
-        notified.raise(format!(
-            "revert_half_life={rev_hl} underflows 2^(-2*d/r) to 0 at clock step {step_d}, \
-             so reverting coefficients forget all state on every step (likely a clock-unit \
-             mismatch, such as seconds against nanoseconds). Under explicit q without obs_var \
-             this can keep the prior unsized (below_warm_rows). Raise revert_half_life to \
-             match the clock's units, or set revert_half_life=float(\"inf\") for a random walk."
-        ));
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn run_instance(
     inst: &mut Instance<'_>,
@@ -3598,6 +3603,7 @@ fn run_instance(
             AnyModel::EwRidge(m) if m.cfg().window.is_none() && m.cfg().prior_weight.is_none()
         );
     let starts_again = inst.model.get().may_start_again();
+    let learns_outliers = inst.outliers.is_some();
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
     let is_knn = matches!(
@@ -4129,6 +4135,56 @@ fn run_instance(
             }
         }
 
+        // `outlier_threshold`: the row judged as the model and its ranges
+        // stand before it, then learned, by the model and by every sum
+        // below, at the weight its distance leaves it. What was read above
+        // and the projections of the "not met" notices take the weight the
+        // row was given.
+        let w_given = w;
+        let mut reduced = false;
+        let (w, w_own) = if learns_outliers && learn && !plan.outside && w > 0.0 {
+            let factors = judge_row(
+                inst.spec,
+                &mut inst.model,
+                inst.outliers.as_mut(),
+                (&mut sc.ahead, &mut sc.target_kish, &mut sc.tn),
+                kept.then_some(sc.ungated.as_slice()),
+                outliers::ToJudge {
+                    xs,
+                    ys: &sc.ys,
+                    w: w_own,
+                    d_clock,
+                    age: late.then_some(plan.label),
+                    stamp: plan.stamp,
+                    raw_clock,
+                    prior: pre_row,
+                    emptied: row_cut.emptied
+                        || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win)),
+                    floor: (min_top > 0.0).then(|| outliers::Floor {
+                        top: min_top,
+                        read: read_floor(inst.spec, min_weight, inst.bound_warmup),
+                        kish: kish_min_weight,
+                        at_stamp: reads_at_stamp && !cuts,
+                    }),
+                },
+            );
+            reduced = factors != outliers::Factors::NONE;
+            (factors.of(w), factors.of(w_own))
+        } else {
+            (w, w_own)
+        };
+        // `kalman`'s own diagnostics of the row are of the value and the
+        // weight it was given, and its step reads the weight it learns at.
+        let given_extra = if reduced
+            && emit
+            && let AnyModel::Kalman(k) = inst.model.get()
+        {
+            k.predict_with_weight_into(xs, &sc.ys, d_clock, w_given, &mut sc.ahead);
+            sc.ahead.extra.take()
+        } else {
+            None
+        };
+
         // What the checks read of a robust fit, as the row is scored and
         // before its step moves it.
         let has_robust = inst.checks.is_some()
@@ -4195,6 +4251,9 @@ fn run_instance(
                 inst.model
                     .get_mut()
                     .step_sharded_into(xs, &sc.ys, step_d, w, inst.shards, step);
+                if given_extra.is_some() {
+                    step.extra = given_extra;
+                }
             }
             // A state the data sizes passed half of its cap on this row:
             // said once, with the group, by the bank.
@@ -4396,10 +4455,10 @@ fn run_instance(
                     && inst.notified.floor_withheld_for(tj, below, judged, now) >= half
                 {
                     let steps = rounding_steps(inst.steps, inst.notified);
-                    let ceiling = settled_weight(weight, w, learned, steps);
+                    let ceiling = settled_weight(weight, w_given, learned, steps);
                     let gate_ceiling = if kish_min_weight {
-                        if w > 0.0 && w.is_finite() {
-                            let ratio = ceiling / w;
+                        if w_given > 0.0 && w_given.is_finite() {
+                            let ratio = ceiling / w_given;
                             if kish_squares_decay {
                                 (2.0 * ratio - 1.0).max(0.0)
                             } else {
@@ -4425,7 +4484,7 @@ fn run_instance(
                                 gate_ceiling,
                                 gate_val,
                                 shared,
-                                if kish_min_weight { 1.0 } else { w },
+                                if kish_min_weight { 1.0 } else { w_given },
                                 learned,
                                 steps,
                             ),
@@ -4560,7 +4619,7 @@ fn run_instance(
             inst.notified.raise(unstable_rate_notice(inst.spec, target));
         }
         if is_kalman && !inst.notified.revert_underflow.0 {
-            check_kalman_revert_underflow(inst.model.get(), inst.notified);
+            model_notice::check_kalman_revert_underflow(inst.model.get(), inst.notified);
         }
         // The noise gate has not been met: the stream has all but settled,
         // the gate has withheld every row for a further half-life, and the
@@ -4582,10 +4641,10 @@ fn run_instance(
             && judged
             && waited >= half
             && let Some(need) = quantile_need
-            && w > 0.0
+            && w_given > 0.0
         {
             let steps = rounding_steps(inst.steps, inst.notified);
-            let kish = 2.0 * settled_weight(step.n_eff, w, learned, steps) / w - 1.0;
+            let kish = 2.0 * settled_weight(step.n_eff, w_given, learned, steps) / w_given - 1.0;
             unidentified(inst.notified, inst.spec, inst.decay, kish, need);
         }
         let unmet =
@@ -4595,7 +4654,7 @@ fn run_instance(
                     max: max_infl,
                     settled: learned,
                     weight: step.n_eff,
-                    row_weight: w,
+                    row_weight: w_given,
                     steps: rounding_steps(inst.steps, inst.notified),
                     // Under a prior the gate reads `edf / n` (the fit given
                     // the prior), the in-sample form's notice.
@@ -5432,6 +5491,9 @@ fn run_instance(
         }
         if began {
             inst.started_again();
+            if let Some(o) = inst.outliers.as_mut() {
+                o.first(inst.spec.features_of(xs), &inst.scratch.ys, w_own);
+            }
         }
         if reset_on_drift && row_drift {
             inst.scratch.read_copy = None;

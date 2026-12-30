@@ -473,6 +473,30 @@ fails on a builder missing from its `DIAGNOSTIC_READS` table. It fails
 when a model accepts a reading absent from the table, or refuses one the
 table grants.
 
+#### What `outlier_threshold` judges
+
+Give the model an arm in **`ModelKind::outlier_parts`**
+(`crates/rheon-polars/src/spec/outliers.rs`): its features, its targets,
+both, or neither with the reason a user reads in the refusal. Judge a
+target only where the model predicts its value and a far one would move the
+fit in proportion to its distance. A loss that bounds a far residual, a
+class and a count have their features judged alone. A model that measures
+or looks for far values takes neither. A model that takes a part must learn
+a row in proportion to its weight, since a far row is learned at a small
+one. The module docs of that file state the rule for the features, by the
+score of the loss, and which families and links fail it.
+
+**Check:** the match is exhaustive. `tests/test_outliers.py` holds each
+builder to one of its four lists, and runs the contracts (one chunk or
+many, a saved bank, a delay, a row of weight 0) on every model that takes a
+part. `tests/test_outliers_light_rows.py` takes each of them from those lists
+and fails where a wild value on a row of weight 1e-30 moves a later
+prediction. A model that reads a split, a neighbor or a level from such a row
+goes in its `STRUCTURE` table, with the reason and how much may move. Add the
+model to `tests/test_outliers_every_kind.py`, which puts a wild feature on both
+sides of its range: a score can be bounded on one side and grow without bound
+on the other.
+
 #### Three arms nothing is exhaustive over
 
 Three more arms in the same file are easy to miss, because nothing is

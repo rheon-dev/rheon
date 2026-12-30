@@ -45,8 +45,8 @@ const BOUND: f64 = 3e-3;
 /// weight where it was `ridge` rows of weight 1.
 const KRLS_BOUND: f64 = 5e-2;
 
-pub(crate) fn kept(_schema: u32, name: &str) -> bool {
-    KEPT.contains(&name)
+pub(crate) fn kept(schema: u32, name: &str) -> bool {
+    schema < 76 && KEPT.contains(&name)
 }
 
 /// Whether a leaf of a kept bank's state may differ from the current

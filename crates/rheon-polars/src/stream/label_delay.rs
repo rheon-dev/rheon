@@ -449,7 +449,7 @@ impl Stream {
             newest,
             window,
             edge,
-            served: self.persisted.label_inherited_served,
+            served: self.persisted.label_inherited_served.as_deref().copied(),
         })
     }
 
@@ -504,7 +504,8 @@ impl Stream {
             .persisted
             .label_inherited
             .and_then(|newest| served.or(Some(newest)))
-            .filter(|_| self.persisted.resid_win.iter().any(Option::is_some));
+            .filter(|_| self.persisted.resid_win.iter().any(Option::is_some))
+            .map(Box::new);
         Ok(())
     }
 

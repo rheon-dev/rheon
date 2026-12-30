@@ -47,6 +47,32 @@ functions or window operators, outside the `Moves:` grammar.
   ([data quality](docs/DATA-QUALITY.md#dominant_value)). It is heard only in
   `check()`: no warning is raised and no output field is added.
 
+- **`outlier_threshold` and `outlier_features` on every builder that can
+  judge a row.** With `outlier_threshold` set, a row whose target or feature
+  is farther than that many scales from what the rows before it say is
+  learned at less than its weight, `(limit / distance)^2` of it, the factor
+  of its farthest feature times that of its farthest target. One wild
+  value then no longer takes over a fit. No value is changed, the prediction
+  is made from the row as given, and `weight_sum` follows the weight learned.
+  `outlier_features=False` judges the targets alone. A grid of penalties or
+  feature sets has one weight a row, decided by the grid point of the least
+  squared error so far, so a grid point's fit need not equal the same spec
+  fitted alone. The default, `None`,
+  learns every row at its own weight, as before. Refused, with the reason,
+  where less weight does not hold a far value back: `glm` except under the
+  binomial and negative binomial families (neither with `link="identity"`),
+  `kalman` except under the gaussian and binomial families, `ordinal` under
+  `link="cloglog"`, `amf_regressor` and `amf_classifier`, besides the models
+  that measure or look for far values. `summary()` gains
+  `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`
+  and `outlier_weight_target`, null without the option.
+
+### Changed
+
+- **State files are schema 77**, which holds the ranges of
+  `outlier_threshold`. Files of every released schema load and go on to the
+  bit. An earlier version refuses a schema 77 file by its number.
+
 ### Removed
 
 - **A release carries no compiled `rheon` command line.** The GitHub release

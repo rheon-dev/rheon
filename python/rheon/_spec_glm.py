@@ -113,6 +113,9 @@ def glm(
         alpha * mu^2`` (NB2), given, not fitted: required with
         ``family="negative_binomial"`` and refused for every other family. A
         fit to past data (statsmodels' ``NegativeBinomial``) estimates it.
+        Under ``outlier_threshold`` a row's pull on the fit is bounded by about
+        ``1 / alpha``, so at a small ``alpha`` the fit behaves as the Poisson's
+        does and the option protects it little.
     ``ridge``
         Positive finite slope penalty ``R`` adding ``sum(R * s_i * beta_i^2 / 2)``
         to the half-deviance (intercept unpenalized), with ``s_i`` chosen by

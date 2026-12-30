@@ -99,9 +99,9 @@ negating both operands of a division gives the same quotient to the bit"""
 file = "crates/rheon-polars/src/stream.rs"
 function = "run_instance"
 mutation = "replace > with >="
-line_has = "&& w > 0.0"
-columns = [18]
-why = """the two differ only at `w == 0`, where `kish` is a division by \
+line_has = "&& w_given > 0.0"
+columns = [24]
+why = """the two differ only at `w_given == 0`, where `kish` is a division by \
 0: `settled_weight(n_eff, 0, ..)` is above 0 or 0, so `kish` is infinite or \
 not a number, and `unidentified` says nothing unless `kish < need`. A row of \
 weight 0 does not come here at all (`waited` is NaN for it); a late label's \

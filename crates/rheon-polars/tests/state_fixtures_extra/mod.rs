@@ -52,6 +52,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             run: close_ops::merge_close_run,
         },
         Kind {
+            name: "bank_outliers",
+            first: super::outliers::first,
+            run: super::outliers::run,
+        },
+        Kind {
             name: "bank_naive_bayes",
             first: super::naive_bayes::first,
             run: super::naive_bayes::run,
