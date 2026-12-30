@@ -39,3 +39,13 @@ kind = "input-bound"
 why = """the sum is read only for being finite, and each term is: a difference \
 in place of a sum differs only where `q`, `slope` or `size` is near the doubles' \
 end, past coefficients or weights of 1e307"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/fm.rs"
+function = "Fm::descend"
+mutation = "replace < with <="
+line_has = "|| weight < self.scaler.one()"
+kind = "rounding"
+why = """at one row's weight `span` reads every value at the share `T` has it at, so \
+the second reading is the first one summed in another order: the two part only \
+where the sum is within a few ulps of half a double's digits"""

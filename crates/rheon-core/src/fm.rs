@@ -137,7 +137,10 @@
 //!
 //! **The target's bound**, under the squared loss. With `m_y`, `s_y²` and
 //! `mad_y` the target's moments before the row, `h` their history's weight
-//! and `u` one row's, `ν = w'/(h + w')` and `w' = min(w, u)`: a target with
+//! and `u` one row's, `ν = w'/(h + w')` and `w' = min(w, u)`. `h` is never
+//! under `u`, or under all the weight the target has had where that is less,
+//! so that a row after a gap or an absence is read against half of what came
+//! before it. A target with
 //! `ν (y − m_y)² > s_y²` alone would more than double the variance, and is
 //! read, in the moments and the step alike, at
 //!
@@ -176,11 +179,12 @@
 //! `s_y`, so the length falls by only about `2 ρ² g² σ² / s_y` a row, `σ²` the
 //! noise's variance: from 1e4 at a half-life of 100 rows, millions of rows.
 //! So such a row teaches no coefficient. With `m_i` and `s_i²` before the
-//! row, and `ν` the row's share as for the target, the features' own history
-//! and row weight in it, a row where
+//! row, `H` their history's weight, never under one row's `u`, and `λW` the
+//! weight of each target the row carries, a row where
 //!
 //! ```text
 //! ν (x_i − m_i)² > s_i²            for a feature i whose N mad_i² / s_i² >= 1/0.3²
+//! ν = min( u/(H + u),  w/(min(H, λW) + w) )
 //! ```
 //!
 //! would alone more than double that feature's variance, which the step
@@ -188,14 +192,23 @@
 //! target's coefficients, and is predicted as given. The other features'
 //! moments, the targets' and every weight take it as any row.
 //!
+//! `ν` is the larger of the row's shares of the features' moments and of the
+//! targets', and at most an ordinary row's of the first, so that no row is
+//! held to less than one of weight `u`. A step is a share of a target's own
+//! memory, and that one decays to nothing in a gap or while the target is
+//! absent, where `H` does not. The first row after 60 half-lives takes a step
+//! as whole at a weight of 1e-6 as at 1, and one 1e3 spreads off, weighed
+//! against `H` alone, was inside the bound and ran the fit away.
+//!
 //! Feature `i`'s own moments take the first such row at
-//! `m_i + sign(x_i − m_i) s_i / √ν'`, `ν'` its share at its own weight, where
-//! the variance at most doubles; a column of rare events is then learned,
-//! each one raising the variance the next is held to. `N mad_i² / s_i²` is
-//! left as it was, the value being the bound's and no evidence of the spread.
-//! If the next row is past the bound too, the feature is at a new level or
-//! the run goes on, and only its length can tell them apart. The run is let
-//! in on its `r`-th row, from the second on, once
+//! `m_i + sign(x_i − m_i) s_i / √ν'`, `ν' = w/(H + w)` its share of them,
+//! where the variance at most doubles, or at `x_i` where that is nearer; a
+//! column of rare events is then learned, each one raising the variance the
+//! next is held to. `N mad_i² / s_i²` is left as it was, the value being the
+//! bound's and no evidence of the spread. If the next row is past the bound
+//! too, the feature is at a new level or the run goes on, and only its length
+//! can tell them apart. The run is let in on its `r`-th row, from the second
+//! on, once
 //!
 //! ```text
 //! ν (x_i − m_i)² <= 2^(r−1) s_i²,             s_i from before the run,
@@ -239,6 +252,20 @@
 //! row's score or step is not finite. Both take values many orders of
 //! magnitude past the stream's own, or a target whose spread falls that far
 //! for good.
+//!
+//! The test is of the latents and not of the row, which the step's divisor
+//! has in `s_i²` at one row's weight, whatever its own. A value `d` spreads
+//! out on a row of weight `w` adds `d²/H` there, up to `u/w` times its worth,
+//! and a row of weight 1e-12, which teaches nothing, started the target
+//! again. So a sum past the bound is read once more with the row at the share
+//! `ν` its step takes of target `j`'s memory, the `ν` above with that one
+//! target in it, and the target starts again where both are past. A row of
+//! weight `u` and over is not read twice: the two are one, as they are for a
+//! value past its feature's bound at that share, `ν (x_i − m_i)² > s_i²`. A
+//! row the bound holds never comes here. But a few rows after a gap a scale is
+//! in use that too few rows bear on for a bound, and there a target back after
+//! an absence takes a step of such a value that is not small, however light
+//! the row.
 //!
 //! The spread has to be known to say so (the test above, by Kish's count of
 //! the rows in the moments), and to be more than rounding: `s_y >= √ε |m_y|`.
@@ -1015,10 +1042,13 @@ impl Fm {
         let t = &mut self.target[j];
         let own = crate::own_size::own(weight, late);
         let first = t.level == 0.0;
+        let had = t.level;
         t.level += own;
-        // The spread's history keeps one row's weight, as the features'.
+        // The spread's history keeps one row's weight, as the features', or
+        // all the target has had where that is less: not what is left of it,
+        // which an absence, or a light row after a gap, takes to nothing.
         let aged = held;
-        let held = aged.max(unit.min(self.w_target[j]));
+        let held = aged.max(unit.min(had));
         let (old, new) = (held / (held + weight), weight / (held + weight));
         let (mut y, mut d) = (y, y - t.mean);
         let mut spread = crate::comp::resolved(d, y, t.mean);
@@ -1026,8 +1056,10 @@ impl Fm {
         let square = share * spread * spread;
         // A gap that leaves its history under one row's weight ends a run.
         let bar = std::mem::take(&mut t.run) * f64::from(aged >= unit);
-        // The count of the rows in the moments, decayed as they are: `σ_0`'s
-        // below runs without decay, as it is taken once.
+        // The count of the rows in the moments, decayed without their floor:
+        // after a gap it says one row where the spread is still half of what
+        // came before, so the target's bound waits for new rows to bear on
+        // it. `σ_0`'s below runs without decay, as it is taken once.
         let (past, now) = (aged / (aged + weight), weight / (aged + weight));
         let crowd = past * past * t.crowd + now * now;
         let was = (t.var, t.mad / t.crowd.sqrt());
@@ -1079,7 +1111,15 @@ impl Fm {
     /// score's sums beside it: every parameter or, where one would not be
     /// finite or the pairs' sum is lost to rounding, none and `false`.
     #[must_use]
-    fn descend(&mut self, j: usize, g: &Gains, scored: bool, work: &mut Work) -> bool {
+    fn descend(
+        &mut self,
+        j: usize,
+        g: &Gains,
+        scored: bool,
+        lam: f64,
+        weight: f64,
+        work: &mut Work,
+    ) -> bool {
         let Work {
             row,
             pairs,
@@ -1090,6 +1130,7 @@ impl Fm {
             ..
         } = work;
         let (l2, l2v, rho) = (self.cfg.l2, self.cfg.l2_latent, self.cfg.latent_rate);
+        let held = lam * self.w_target[j];
         let shape = kernels::Shape {
             f: self.read.len() / self.cfg.n_features,
             k: self.cfg.n_factors,
@@ -1105,7 +1146,17 @@ impl Fm {
         let mut q = whole(0.0, l2);
         let mut resolved = true;
         if latents {
-            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.digits);
+            // The latents' lengths are judged, not the row's: in `T` a light
+            // row is at one row's weight, as the step divides by it, and a
+            // far one would be nearly all of it. Either reading is enough. At
+            // one row's weight and over they are one number summed in two
+            // orders, and `T` alone decides.
+            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.digits)
+                || weight < self.scaler.one()
+                    && resolves(
+                        g.pair * self.scaler.span(lam, weight, held, row, &pairs.n),
+                        g.digits,
+                    );
             let mut steep = |bound, partners: &mut Vec<f64>| {
                 crate::shrink::dispatch_simd(kernels::Steep {
                     shape,
@@ -1304,11 +1355,14 @@ impl OnlineModel for Fm {
             self.scaler.read(x, lam, &mut work.row);
             // Past a feature's bound the row teaches the moments alone; the
             // score reads the values as given.
-            let far = weight > 0.0
-                && (work.row.far || self.scaler.runs())
-                && self
-                    .scaler
-                    .bound(x, lam, weight, &mut work.row, &mut work.held);
+            let far = weight > 0.0 && (work.row.far || self.scaler.runs()) && {
+                let present = y.iter().zip(&self.w_target);
+                let lightest = present
+                    .filter(|(y, _)| y.is_some_and(f64::is_finite))
+                    .fold(f64::INFINITY, |least, (_, w)| least.min(lam * w));
+                self.scaler
+                    .bound(x, lam, weight, lightest, &mut work.row, &mut work.held)
+            };
             let mut held_back = false;
             for (j, &yj) in y.iter().enumerate().take(m) {
                 let r = self.score(j, &work.row, &mut work.pairs);
@@ -1325,7 +1379,7 @@ impl OnlineModel for Fm {
                 let scored = self.pair(j) > 0.0;
                 if let Some(g) = self.gains(j, p, yj, lam, weight, late, &mut held_back)
                     && !far
-                    && !(r.is_finite() && self.descend(j, &g, scored, work))
+                    && !(r.is_finite() && self.descend(j, &g, scored, lam, weight, work))
                 {
                     self.restart(j);
                 }

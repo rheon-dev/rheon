@@ -48,3 +48,4 @@ include!("model_contract/dynamic_factor.rs");
 include!("model_contract/multinomial.rs");
 include!("model_contract/tobit.rs");
 include!("model_contract/ordinal.rs");
+include!("model_contract/light_rows.rs");

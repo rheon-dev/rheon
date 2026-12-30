@@ -339,9 +339,17 @@ Add a `#[test] fn <model>_predict_is_the_step()` beside them, through
 `predict_is_the_step_without_the_step`. It holds `predict` to `step`'s
 predictions, weight and `extra`, row by row.
 
-**Check:** the test in step 3, and
+Add the kind to `light_all` in `tests/model_contract/light_rows.rs`, or to
+`light_trees` where its counts do not decay. It holds that a value far out on
+a row of next to no weight moves the later outputs by at most a hundredth of
+their spread. A model whose definition reads a row whole whatever it weighs
+goes in `READS_ANY_WEIGHT` there, with the reason.
+
+**Check:** the test in step 3,
+`a_far_row_of_next_to_no_weight_teaches_next_to_nothing`, which fails for a
+kind in `PROBED` that neither list runs, and
 `every_model_with_a_recovery_test_has_a_predict_parity_test`, which reads
-this file. It fails for a model with a `fn <model>()` but no
+this file. The last fails for a model with a `fn <model>()` but no
 `fn <model>_predict_is_the_step()`.
 
 ### Step 5 — `tests/golden.rs`

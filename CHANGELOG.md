@@ -57,6 +57,80 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`fm`: a far feature value on a light row no longer throws the fit away.**
+  Two rules read such a row at a weight that its step did not have.
+  - A target starts again once its latents are so long that their products
+    keep under half a double's digits. That test had the row in the features'
+    variances at one ordinary row's weight, whatever its own. One row of
+    weight 1e-12 with a feature 1e6 standard deviations off was read as
+    latents about 60,000 times too long, and the target went back to its
+    first draws: an error of 1.44 against 0.031 over the next 300 rows at a
+    `half_life` of 200. Such a row no longer starts the target again.
+  - A row with a feature past its bound teaches no coefficient. The bound
+    weighed a light row against the features' memory, which a gap leaves at
+    one row's weight or more, and the row's step is a share of the target's
+    memory, which a gap or an absence takes to nothing. So the first row after
+    a gap of 30 half-lives, or a target's first row back, took a whole step at
+    a weight of 1e-6, and one 1,000 standard deviations off left an error of
+    250 against 0.23. The bound now takes the larger of the two shares, and at
+    most an ordinary row's.
+
+  By these two rules rows of the mean weight or more keep their bits, and so
+  do lighter ones on a stream with no gap whose targets are never null, where
+  the first test did not fail. Where a target is sometimes null, a row lighter
+  than the mean is held to a tighter bound, as its step is a larger share of
+  that target's memory, and more rows are passed over: 47.5 of 3,000 against
+  39.4 with log-normal features and weights, a `half_life` of 30 and a target
+  on half the rows. Over 432 such streams the error against the truth was
+  0.3% lower in the mean. A saved state loads as it is and goes on under the
+  new rules.
+
+  One case stays as it was. After a gap of some 4 half-lives or more, too few
+  rows bear on a feature's spread for a bound from the 2nd row to about the
+  15th. A far value there is learned as any other, at the share its step has:
+  whole on a target's first row back. A light one whose value outweighs the
+  rows before it still starts the target again there. At a `half_life` of 5 to
+  7 rows the first row after the gap is such a row too. A `gap_cap` of 3
+  half-lives kept all of it away on every stream tried.
+
+  The diagnostics read from the residuals move with them, as in the next entry,
+  and so can `summary()`'s `n_passed_over`.
+  Moves: `fm.pred_*`, `fm.resid_*`, `fm.log_loss_*`, `fm.coef*`.
+
+- **`fm`: a target keeps its spread over an absence.** The spread's history is
+  weighed at one row's weight at least, so that a row after a gap is read
+  against what came before it and not against itself alone. The floor was the
+  lesser of one row's weight and the target's stored weight. That weight decays
+  while the target is null, and a light row after a gap leaves it at next to
+  nothing. A target back after 15 half-lives kept 0.3% of its variance on its
+  first row, and the row after a gap of 40 half-lives and a row of weight 1e-12
+  kept none of it. With `fields`, whose latents step in units of that spread,
+  19 of 40 such streams ran away, the worst to an error of 3,400 against 0.4;
+  now none does. The floor is the lesser of one row's weight and all the weight
+  the target has had.
+
+  Against the truth, the error of a target back after an absence fell by 9% in
+  the mean over 36 streams. It was level, within 0.01% in the mean, on 405
+  streams with no gap and no null target, 32 of which moved, and on 432 streams
+  with a second target null on half the rows.
+
+  It costs accuracy in one case, without `fields`. From the 2nd to about the
+  10th row after a gap of 4 half-lives or more, no bound holds a far value of a
+  feature. On a target's first row back there, such a value is now learned as a
+  steady target learns it. The spread that was lost had shielded the target by
+  accident: more of the step went to the far feature's latents, and less to the
+  weights. Over 40 seeds, 21 of 2,520 combinations of gap, row, far value and
+  target were 4% to 14% worse than 2.3.0 in the mean, on rows of weight 1 or 10
+  with a feature 30 or 1,000 standard deviations off, and 983 were better. A
+  `gap_cap` of 3 half-lives avoids it.
+
+  The logistic loss keeps no spread and does not move. A saved state loads as
+  it is and goes on under the new floor. The diagnostics read from the
+  residuals move with them, and so can `summary()`'s `n_passed_over`.
+  Moves: `fm.pred_*`, `fm.resid_*`, `fm.coef*`, `fm.sigma_*`, `fm.zscore_*`,
+  `fm.lo_*`, `fm.hi_*`, `fm.coverage_*`, `fm.ic_*`, `fm.r2_*`,
+  `fm.hit_rate_*`, `fm.abs_resid_*`, `fm.autocorr_*`.
+
 - **`dist_fit(family="weibull", resolution=...)` keeps a cell's width far from
   `floc`** (PLAN 1054). A row's likelihood is that of its cell `y ± h/2`, whose
   length on the log scale was the difference of two logarithms that agree to

@@ -146,7 +146,7 @@ impl Scaler {
     }
 
     /// One row's weight of the stream; 1 before any.
-    fn one(&self) -> f64 {
+    pub(super) fn one(&self) -> f64 {
         if self.rows > 0.0 {
             self.weight / self.rows
         } else {
@@ -159,6 +159,14 @@ impl Scaler {
     /// came before it and not against itself alone.
     fn held(&self, lam: f64) -> f64 {
         (lam * self.weight).max(self.one().min(self.weight))
+    }
+
+    /// `ν`, the share a row of `weight` is judged at ([`super`]'s *A
+    /// feature's bound*), `target` the decayed weight of the lightest target it
+    /// carries, infinite where it carries none.
+    fn share(&self, lam: f64, weight: f64, target: f64) -> f64 {
+        let (held, one) = (self.held(lam), self.one());
+        (one / (held + one)).min(weight / (held.min(target) + weight))
     }
 
     /// Kish's count `(Σω)² / Σω²`, or 1 when `Σω²` underflowed to 0 (e.g., a
@@ -219,20 +227,22 @@ impl Scaler {
 
     /// Whether some value is past its feature's bound ([`super`]'s *A
     /// feature's bound*), and in `held` what [`Self::learn`] takes then: the
-    /// first value of a run at the bound, a later one not at all.
+    /// first value of a run at the bound, a later one not at all. `target` as
+    /// [`Self::share`] takes it.
     #[inline(never)]
     pub(super) fn bound(
         &mut self,
         x: &[f64],
         lam: f64,
         weight: f64,
+        target: f64,
         row: &mut Row,
         held: &mut Held,
     ) -> bool {
-        let (history, one) = (self.held(lam), weight.min(self.one()));
-        // Its share at one row's weight at most says whether it is far, and
-        // at its own weight where the variance doubles.
-        let (share, own) = (one / (history + one), weight / (history + weight));
+        // The share it is judged at says whether it is far, and its own of
+        // the moments where the variance doubles.
+        let share = self.share(lam, weight, target);
+        let own = weight / (self.held(lam) + weight);
         let rows = self.kish();
         // A gap that leaves its history under one row's weight ends a run.
         let on = f64::from(lam * self.weight >= self.one());
@@ -255,7 +265,7 @@ impl Scaler {
                 }
             } else if borne(rows * mad * mad, var) {
                 self.run[i] = 2.0 * var;
-                *d = (var / own).sqrt().copysign(*d);
+                *d = (var / own).sqrt().min(d.abs()).copysign(*d);
                 held.x[i] = if self.centred() {
                     self.center[i] + (self.offset[i] + *d)
                 } else {
@@ -269,6 +279,35 @@ impl Scaler {
             self.run.clear();
         }
         any
+    }
+
+    /// `Σ_i |v_i|² s_i²`, `|v_i|²` the sum of feature `i`'s part of `n`, with
+    /// the row [`Self::read`] read in `s_i²` at the share it is judged at,
+    /// where [`Row::u2`] has it at one row's, and at that one too for a value
+    /// past the feature's bound. `target` as [`Self::share`] takes it.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn span(&self, lam: f64, weight: f64, target: f64, row: &Row, n: &[f64]) -> f64 {
+        let (light, whole) = (
+            self.share(lam, weight, target),
+            self.share(lam, self.one(), target),
+        );
+        n.chunks_exact(n.len() / row.d.len())
+            .zip(&row.d)
+            .enumerate()
+            .map(|(i, (n, d))| {
+                let var = if self.is_known(i) {
+                    let var = self.var[i];
+                    let new = if light * d * d > var { whole } else { light };
+                    let old = 1.0 - new;
+                    let own = if self.centred() { old * new } else { new };
+                    old * var + own * d * d
+                } else {
+                    1.0
+                };
+                var * n.iter().sum::<f64>()
+            })
+            .sum()
     }
 
     /// The decay alone: a step of weight 0 across `lam`.

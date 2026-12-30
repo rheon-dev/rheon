@@ -529,3 +529,448 @@ fn a_state_saved_about_a_wild_row_goes_on_to_the_bit() {
         }
     }
 }
+
+/// A target starts again on a light row where the features' variances with
+/// the row in them at its own weight say so: `σ_0 ΣT √ε = s_y`, longhand from
+/// the moments the row leaves, found by moving one latent's length a bit at a
+/// time through the step. At weights from one row's down to 1e-100, the row
+/// at `d² = s² / 2ν` of its own share `ν`, inside its feature's bound. At one
+/// row's weight in them, a value `1/√w` spreads out read the latents `1/√w`
+/// times too long. In the field-aware form too, whose blocks each feature sums
+/// but the one no pair reads, and with a feature whose scale is not known,
+/// whose variance in its latents' units is 1.
+#[test]
+fn a_light_row_enters_the_digits_test_at_its_own_weight() {
+    let (data, _) = line(900, 11);
+    // Each block's length, the features' in turn; the blocks no pair reads.
+    let plain: &[f64] = &[1.0, 0.3, 0.2];
+    let by_field: &[f64] = &[1e9, 1.0, 0.3, 0.1, 0.2, 0.05];
+    for (fields, fit_intercept, unknown) in [
+        (None, true, None),
+        (None, false, None),
+        (Some(vec![0, 1, 1]), true, None),
+        (Some(vec![0, 1, 1]), false, None),
+        (None, true, Some(2)),
+        (Some(vec![0, 1, 1]), true, Some(2)),
+    ] {
+        let lengths = if fields.is_some() { by_field } else { plain };
+        let c = FmCfg {
+            fields: fields.clone(),
+            fit_intercept,
+            ..at(60.0)
+        };
+        let (_, mut m) = run(&c, &data, |_| 1.0);
+        for (v, &by) in m.latent[0].as_chunks_mut::<3>().0.iter_mut().zip(lengths) {
+            *v = [by, 0.0, 0.0];
+        }
+        if let Some(i) = unknown {
+            m.scaler.known[i] = 0.0;
+        }
+        let blocks = lengths.len() / 3;
+        let held = 0.5f64.powf(1.0 / 60.0) * m.scaler.weight;
+        let (mean, var) = moments(&m, 1);
+        for w in [1.0, 1.0 - 1e-9, 0.5, 1e-3, 1e-6, 1e-12, 1e-100] {
+            let mut x = data[0].0.clone();
+            x[1] = mean + (0.5 * var * (held + w) / w).sqrt();
+            // The target at its mean: a residual of the row's own, and no
+            // more, in the spread.
+            let y = m.target[0].mean;
+            for (block, far) in [(blocks - 1, false), (blocks, true)] {
+                let step = |v: f64| {
+                    let mut m = m.clone();
+                    m.latent[0][3 * block] = v;
+                    m.step(&x, &[Some(y)], 1.0, w);
+                    m
+                };
+                let (no, yes) = edge(lengths[block], 1e12, |v| step(v).target[0].pair == 0.0);
+                let after = step(no);
+                assert_eq!(after.rows_passed_over(), 0, "inside the bound");
+                let span: f64 = (0..lengths.len())
+                    .filter(|&b| !(fields.is_some() && b == 0))
+                    .map(|b| {
+                        let (v, i) = (if b == block { yes } else { lengths[b] }, b / blocks);
+                        let s2 = if unknown == Some(i) {
+                            1.0
+                        } else {
+                            after.scaler.var[i]
+                        };
+                        v * v * s2
+                    })
+                    .sum();
+                let digits = after.target[0].var.sqrt() / f64::EPSILON.sqrt();
+                // An ordinary feature's variance is the same at either weight
+                // but for the row's share; the far one's is not.
+                let within = if far { 1e-9 } else { 1.0 / held };
+                let what = format!("{fields:?}, {fit_intercept}, {unknown:?}, {w:e}, {block}");
+                close(m.target[0].pair * span / digits, 1.0, within, &what);
+            }
+        }
+    }
+}
+
+/// Where a light row is far, longhand: `ν (x − m)² = s²` with
+/// `ν = min(u/(H + u), w/(h + w))`, `H` the features' history, never under
+/// one row's weight `u`, and `h` the least of it and of the history of each
+/// target the row carries. On a stream without a gap, after one, and with a
+/// target absent for a while, one that has had no row, and one that is
+/// lighter but that the row does not carry. Past it every target keeps its
+/// fit, and the moments take the value as it is where it would not double the
+/// variance at the row's own weight.
+#[test]
+fn a_light_row_is_far_at_the_share_its_step_takes() {
+    let (data, _) = line(900, 11);
+    let c = FmCfg {
+        n_targets: 2,
+        ..at(60.0)
+    };
+    let mut m = Fm::new(c).unwrap();
+    for (i, (x, y)) in data.iter().enumerate() {
+        m.step(x, &[Some(*y), Some(-y)], f64::from(u8::from(i > 0)), 1.0);
+    }
+    // The target's, which no floor held up on the first rows.
+    let (features, whole) = (m.scaler.weight, m.w_target[0]);
+    let (mean, var) = moments(&m, 1);
+    for (gap, second, carried) in [
+        (1.0, whole, true),
+        (1.0, 1.0, true),
+        (1.0, 1e-9, true),
+        (1.0, 0.0, true),
+        (1.0, 1e-9, false),
+        (600.0, whole, true),
+        (2400.0, whole, true),
+        (2400.0, whole, false),
+        (6e5, whole, true),
+    ] {
+        let mut m = m.clone();
+        m.w_target[1] = second;
+        let lam = 0.5f64.powf(gap / 60.0);
+        for w in [4.0, 1.0, 0.5, 1e-3, 1e-6, 1e-12, 1e-100] {
+            let step = |by: f64| {
+                let mut m = m.clone();
+                let mut x = data[0].0.clone();
+                x[1] = mean + by * var.sqrt();
+                m.step(&x, &[Some(1.0), carried.then_some(1.0)], gap, w);
+                m
+            };
+            let over = |by: f64| step(by).rows_passed_over() > 0;
+            let what = format!("{gap}, {second:e}, {carried}, {w:e}");
+            let (no, yes) = edge(0.5, 1e60, over);
+            let held = f64::max(lam * features, 1.0);
+            let least = held.min(lam * if carried { whole.min(second) } else { whole });
+            let share = f64::min(1.0 / (held + 1.0), w / (least + w));
+            close(share * yes * yes, 1.0, 1e-9, &what);
+            let (inside, past) = (step(no), step(yes));
+            let kept = |now: &Fm, j: usize| now.latent[j] == m.latent[j];
+            // A scale that too few rows bear on after the gap goes out of use,
+            // and the coefficients into the values' own units.
+            let units = (0..3).all(|i| past.scaler.is_known(i) == m.scaler.is_known(i));
+            assert!(!units || kept(&past, 0) && kept(&past, 1), "{what}: past");
+            assert!(units || gap > 1.0, "{what}: units");
+            assert!(!kept(&inside, 0) || w < 1e-3, "{what}: inside");
+            // The moments, at the row's own share of them.
+            let own = w / (held + w);
+            for by in [yes, 1e3 * yes] {
+                let square = f64::min(by * by, 1.0 / own);
+                let got = moments(&step(by), 1).1;
+                let want = var * (1.0 - own) * (1.0 + own * square);
+                close(
+                    got / want,
+                    1.0,
+                    1e-9,
+                    &format!("{what}: {by:e}, the variance"),
+                );
+            }
+        }
+    }
+}
+
+/// What a row teaches goes to nothing with its weight, however far out it
+/// is: at each weight from one row's down to 1e-100 the error of the 300 rows
+/// after a wild one is the stream's without it, in each form of the machine,
+/// with a pair in the truth and long latents for it. And from `w d² < 1` down,
+/// the fit goes to that of the same row at an ordinary value. At weights of
+/// 1e-12 and less a row inside its feature's bound started the target again:
+/// an error 20 to 50 times the clean one's.
+#[test]
+fn a_wild_row_teaches_nothing_as_its_weight_goes_to_nothing() {
+    let (line, mean) = line(1100, 1);
+    let pair = |x: &[f64]| x[0] * x[1];
+    let data: Data = line.iter().map(|(x, y)| (x.clone(), y + pair(x))).collect();
+    let truth: Vec<f64> = line
+        .iter()
+        .zip(&mean)
+        .map(|(d, m)| m + pair(&d.0))
+        .collect();
+    let rms = |p: &[f64], q: &[f64]| {
+        let all = (801..1100).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>();
+        (all / 299.0).sqrt()
+    };
+    for (fields, fit_intercept) in [(None, true), (Some(vec![0, 1, 1]), true), (None, false)] {
+        let c = FmCfg {
+            fields,
+            fit_intercept,
+            ..at(200.0)
+        };
+        let after = |by: f64, w: f64| {
+            let mut data = data.clone();
+            data[800].0[0] += by;
+            run(&c, &data, |i| if i == 800 { w } else { 1.0 }).0
+        };
+        let clean = rms(&after(0.0, 0.0), &truth);
+        for w in [
+            1.0, 1e-3, 1e-6, 1e-8, 1e-9, 1e-10, 1e-11, 1e-12, 1e-14, 1e-20, 1e-50, 1e-100,
+        ] {
+            let plain = after(0.0, w);
+            for by in [1e3, -1e6, 1e9, 1e30, 1e49] {
+                let what = format!("{:?}, {fit_intercept}: {by:e} at {w:e}", c.fields);
+                let got = after(by, w);
+                let (err, moved) = (rms(&got, &truth), rms(&got, &plain));
+                assert!(err < 1.2 * clean, "{what}: {err} against {clean}");
+                let worth = w * by * by;
+                assert!(moved < 1e-3 * worth + 1e-9, "{what}: moved by {moved}");
+            }
+        }
+    }
+}
+
+/// A target's mean and spread are of its own rows and their times: a stretch
+/// without it leaves them as it does where rows that carry another target come
+/// between, to the rounding of one decay a row for one decay in all. Back
+/// after 15 half-lives, one that rows had come between kept 0.3% of its
+/// variance.
+#[test]
+fn a_targets_spread_does_not_depend_on_the_rows_without_it() {
+    let (data, _) = line(1700, 11);
+    let c = FmCfg {
+        n_targets: 2,
+        ..at(40.0)
+    };
+    let mut m = Fm::new(c).unwrap();
+    for (x, y) in &data[..600] {
+        m.step(x, &[Some(*y), Some(-y)], 1.0, 1.0);
+    }
+    for absent in [80, 200, 600, 1000] {
+        let (mut gap, mut between) = (m.clone(), m.clone());
+        for (x, y) in &data[600..600 + absent] {
+            between.step(x, &[Some(*y), None], 1.0, 1.0);
+        }
+        let mut clock = 1.0 + absent as f64;
+        for (x, y) in &data[1690..1692] {
+            gap.step(x, &[Some(*y), Some(-y)], clock, 1.0);
+            between.step(x, &[Some(*y), Some(-y)], 1.0, 1.0);
+            clock = 1.0;
+            let (a, b) = (&gap.target[1], &between.target[1]);
+            for (a, b) in [(a.mean, b.mean), (a.var, b.var), (a.mad, b.mad)] {
+                close(b, a, absent as f64 * f64::EPSILON, &format!("{absent}"));
+            }
+        }
+    }
+}
+
+/// A gap, a row of next to no weight at an ordinary value, and a row: the
+/// target's variance is `old (s² + new d²)` with `old = u/(u + 1)`, `u` the
+/// rows' mean weight with the row in it. It kept 1e-10 of `s²`, the light
+/// row's weight and what the gap left being all the history there was.
+#[test]
+fn the_row_after_a_gap_and_a_light_row_keeps_the_targets_spread() {
+    let (data, _) = line(900, 11);
+    let (_, before) = run(&at(60.0), &data, |_| 1.0);
+    let decay = |clock: f64| 0.5f64.powf(clock / 60.0);
+    for light in [1e-12, 1e-100] {
+        let mut m = before.clone();
+        m.step(&data[0].0, &[Some(data[0].1)], 40.0 * 60.0, light);
+        let (mean, var) = (m.target[0].mean, m.target[0].var);
+        let left = decay(40.0 * 60.0) * before.w_target[0];
+        let (weight, rows) = (left + light, left + 1.0);
+        let unit = (decay(1.0) * weight + 1.0) / (decay(1.0) * rows + 1.0);
+        let d = 0.5 * var.sqrt();
+        m.step(&data[1].0, &[Some(mean + d)], 1.0, 1.0);
+        let (old, new) = (unit / (unit + 1.0), 1.0 / (unit + 1.0));
+        let want = old * (var + new * d * d);
+        close(m.target[0].var / want, 1.0, 1e-12, &format!("{light:e}"));
+    }
+}
+
+/// The first rows are weighed as they are: a history lighter than one row of
+/// the stream has all the weight there has been, and no floor.
+#[test]
+fn a_history_lighter_than_one_row_is_weighed_as_it_is() {
+    let decay = 0.5f64.powf(1.0 / 60.0);
+    for (first, second) in [(1e-6, 1.0), (1.0, 1e-6)] {
+        let mut m = Fm::new(at(60.0)).unwrap();
+        m.step(&[0.1, 0.2, 0.3], &[Some(2.0)], 0.0, first);
+        m.step(&[0.3, -0.2, 0.1], &[Some(5.0)], 1.0, second);
+        // The history counts for all it weighed where that is under the
+        // rows' mean weight, a half here.
+        let held = f64::max(decay * first, f64::min(first, 0.5));
+        let new = second / (held + second);
+        let (mean, var) = (m.target[0].mean, m.target[0].var);
+        close((mean - 2.0) / (3.0 * new), 1.0, 1e-9, "the mean");
+        close(var / (9.0 * new * (1.0 - new)), 1.0, 1e-9, "the variance");
+    }
+}
+
+/// The rows of [`after_light_rows`], and where its light ones begin.
+const GAP_ROWS: usize = 1600;
+const GAP_AT: usize = 1300;
+
+/// A line with two pairs in two targets, both of the same row, the second
+/// absent from row 200 to `back`; the rows from [`GAP_AT`] on are `run` light
+/// ones, `(w, by)` far, and a gap of `gap` half-lives comes before row `after`.
+/// Each target's root mean square error over the rows after them, and the
+/// model.
+fn after_light_rows(
+    c: &FmCfg,
+    (after, gap): (usize, f64),
+    back: usize,
+    run: usize,
+    (w, by): (f64, f64),
+) -> ([f64; 2], Fm) {
+    let half_life = 40.0;
+    let c = FmCfg {
+        n_targets: 2,
+        decay: Decay::Halflife(half_life),
+        ..c.clone()
+    };
+    let (mut s, unit) = (5, 3f64.sqrt());
+    let mut m = Fm::new(c.clone()).unwrap();
+    let mut sums = [0.0; 2];
+    for i in 0..GAP_ROWS {
+        let mut x: Vec<f64> = (0..3).map(|_| unit * lcg(&mut s)).collect();
+        let mean = 1.0 + 2.0 * x[0] - x[1] + 0.7 * x[0] * x[1] - 0.4 * x[1] * x[2];
+        let noise = lcg(&mut s);
+        let (y, truth) = match c.loss {
+            FmLoss::Squared => (mean + 0.5 * unit * noise, mean),
+            FmLoss::Logistic => {
+                let p = sigmoid(mean);
+                (f64::from(2.0 * p > 1.0 + noise), p)
+            }
+        };
+        let light = (GAP_AT..GAP_AT + run).contains(&i);
+        if light {
+            x[0] += by;
+        }
+        let present = (i < 200 || i >= back).then_some(y);
+        let gap = if i == after { gap * half_life } else { 0.0 };
+        let clock = if i == 0 { 0.0 } else { 1.0 + gap };
+        let p = m.step(&x, &[Some(y), present], clock, if light { w } else { 1.0 });
+        if i >= GAP_AT + run {
+            for (sum, p) in sums.iter_mut().zip(&p.pred) {
+                *sum += (p - truth).powi(2) / (GAP_ROWS - GAP_AT - run) as f64;
+            }
+        }
+    }
+    (sums.map(f64::sqrt), m)
+}
+
+/// The three forms the light rows after a gap are held in.
+fn forms() -> [FmCfg; 3] {
+    let c = at(40.0);
+    [
+        c.clone(),
+        FmCfg {
+            fields: Some(vec![0, 1, 1]),
+            ..c.clone()
+        },
+        FmCfg {
+            loss: FmLoss::Logistic,
+            ..c
+        },
+    ]
+}
+
+/// Weights, and spreads off, of a far value on a light row.
+const LIGHT: [(f64, f64); 5] = [
+    (1e-12, 1e6),
+    (1e-12, -1e3),
+    (1e-6, 1e3),
+    (1e-3, 30.0),
+    (1e-100, 1e49),
+];
+
+/// A wild light row first after a gap of 10 to 60 half-lives, alone or in a
+/// run, on the first rows a target has after an absence, or later: the error
+/// after it is that of the same row at an ordinary value. (That one's presence
+/// is in the fit: it is the first row of the new memory, and one of the rows
+/// their mean weight is of, for up to 1.4 times the error of the stream where
+/// it weighs nothing.) A step is a
+/// share of the target's memory, which decays to nothing, and the bound read
+/// the row against the features' history, which keeps one row's weight: a row
+/// of weight 1e-6 at 1e3 spreads was inside the bound and its step whole, for
+/// an error up to 1e4 times the clean one's. A `gap_cap` of 10 half-lives
+/// hands the model the first of these gaps for any longer one.
+#[test]
+fn a_wild_light_row_after_a_gap_leaves_the_fit_where_it_was() {
+    let mut wrong = Vec::new();
+    for c in forms() {
+        let mut cases = Vec::new();
+        for gap in [10.0, 20.0, 30.0, 40.0, 60.0] {
+            // The first rows after it, and rows some way into the new memory.
+            cases.extend([
+                (GAP_AT, gap, 0, 1),
+                (GAP_AT, gap, 0, 3),
+                (GAP_AT - 9, gap, 0, 1),
+            ]);
+        }
+        // No gap, and the second target back on the light row or just before.
+        cases.extend([
+            (0, 0.0, GAP_AT, 1),
+            (0, 0.0, GAP_AT, 3),
+            (0, 0.0, GAP_AT - 4, 1),
+        ]);
+        for (after, gap, back, run) in cases {
+            let go = |row| after_light_rows(&c, (after, gap), back, run, row).0;
+            let without = go((0.0, 0.0));
+            for row in LIGHT {
+                let (got, plain) = (go(row), go((row.0, 0.0)));
+                for j in 0..2 {
+                    if !(got[j] < 1.25 * plain[j] && got[j] < 2.0 * without[j]) {
+                        let form = (&c.fields, c.loss);
+                        wrong.push(format!(
+                            "{form:?}: {row:?}, {run} after {gap} half-lives at {after}, back at \
+                             {back}, target {j}: {} against {} and {}",
+                            got[j], plain[j], without[j]
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// Where no bound holds, the lost-digits test reads a light row's far value
+/// at one row's weight, as any row's: 3 to 13 rows after a gap a feature's
+/// scale is still in use and too few rows bear on it for a bound, so a target
+/// that is back on a wild light row there takes a step of it that is not
+/// small, and starts again. Read at the row's own weight, a millionth of a
+/// millionth, or at the share its step takes, the test let the long latents
+/// stand, for errors of 1e6 to 1e8. The target the row says next to nothing
+/// to keeps its fit.
+#[test]
+fn a_wild_light_row_that_no_bound_holds_starts_the_returning_target_again() {
+    let (mut wrong, mut unheld) = (Vec::new(), 0);
+    for c in &forms()[..2] {
+        for gap in [4.0, 5.0, 7.0, 10.0, 20.0, 40.0] {
+            for after in [3, 6, 10, 11, 13] {
+                let go = |row| after_light_rows(c, (GAP_AT - after, gap), GAP_AT, 1, row);
+                let (clean, plain, got) = (go((0.0, 0.0)), go((1e-12, 0.0)), go((1e-12, 1e6)));
+                let what = format!(
+                    "{:?}, {after} rows after {gap}: {:?} {:?} {:?}",
+                    c.fields, clean.0, plain.0, got.0
+                );
+                unheld += u32::from(got.1.rows_passed_over() == plain.1.rows_passed_over());
+                if !(got.0[1] < 4.0 * clean.0[1].max(plain.0[1]) && got.0[0] < 1.5 * plain.0[0]) {
+                    wrong.push(what);
+                }
+            }
+        }
+    }
+    assert!(unheld > 20, "no bound: {unheld}");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
