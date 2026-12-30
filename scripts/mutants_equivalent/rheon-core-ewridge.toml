@@ -450,3 +450,28 @@ mutation = "replace + with *"
 line_has = "if crate::variance_is_usable(v, cov.raw(i + 1, i + 1)) {"
 why = """as in the standardized solve: both `+` index `cov.raw`, which \
 `variance_is_usable` is passed and does not read; `i` is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::run_solve"
+mutation = "replace > with >="
+line_has = "if judged.raise > 0.0 {"
+why = """the rung is 0 for a system solved as given and one of `RAISE` otherwise, \
+so the two part only at 0, where the mutant writes the certificates of a solve \
+that was not raised. Their one reader, `judge_raised`, runs only on a solve whose \
+rung is above 0, right after the `run_solve` that cleared the list and wrote its \
+own. Writing them changes nothing else (the factor and the solution are read, not \
+written) and does not panic: every raise is 0 times a diagonal entry, and `k` is \
+at least 1, as a config of no features and an empty feature set are refused and \
+the solves that drop columns return before this one where none is left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_centred_unstd_prior"
+mutation = "replace match guard !ill with true"
+line_has = "Some(f) if !ill => {"
+why = """with a factor the solve is ill only where its equality could not be met, \
+and the guard then saves a solve whose result nobody reads: `edf0` has one reader, \
+`record_solved_into`, which on an ill solve withholds the fit and takes the lists \
+back without it. The form the mutant computes needs only the factor and the means, \
+both of the system's order, so it does not panic"""

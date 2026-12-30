@@ -793,6 +793,20 @@ fn a_forgotten_far_centre_becomes_the_row() {
     assert!((r.m - 1.0).abs() < 1e-15, "{:e}", r.m);
 }
 
+/// On both sides of the share the centre changes form at, `2^-52`: a centre of
+/// `2^60`, whose doubles are 256 apart, and a row at 1. Under it the centre is
+/// the weighted mean, `1 + (2^60 − 1)/(2^52 + 1)`; at it, `m + a·d`, which has
+/// that mean's 257 to a rounding of the old centre.
+#[test]
+fn a_far_centre_changes_form_under_a_rounding_of_the_rows_share() {
+    let (m, step) = (2.0_f64.powi(60), 2.0_f64.powi(52));
+    for (w, want) in [(step, 257.0), (step - 1.0, 256.0)] {
+        let mut r = range_of(1.0, m, 0.0);
+        assert_eq!(r.learn(c(5.0), 1.0, w, 1.0), 1.0);
+        assert!((r.m - want).abs() < 1e-12, "{w:e}: {:e}", r.m);
+    }
+}
+
 /// Squares at and past the largest double (about `1.34e154` squared).
 #[test]
 fn a_square_past_the_largest_double_leaves_every_sum_finite() {
@@ -908,6 +922,68 @@ fn far_values_are_capped_while_they_are_rare() {
     };
     assert_eq!(capped(32), 4_000 / 32);
     assert_eq!(capped(12), 0);
+}
+
+/// A saved state read back is told from a damaged one by its numbers: a sum
+/// below 0 and any number that is not finite are none a scale or a range can
+/// hold, and a centre or a candidate below 0 is one.
+#[test]
+fn a_loaded_state_is_valid_unless_a_number_is_none_it_can_hold() {
+    let (mut t, mut r) = (TargetScale::default(), FeatureRanges::new(2));
+    for i in 0..20 {
+        t.learn(c(3.0), quiet(i) - 5.0, 0.0, 1.5, 0.9);
+        r.learn(c(3.0), &[quiet(i), quiet(i) - 5.0], 1.5, 0.9);
+    }
+    let held = |t: &TargetScale| {
+        let bytes = rmp_serde::to_vec(t).unwrap();
+        rmp_serde::from_slice::<TargetScale>(&bytes)
+            .unwrap()
+            .is_valid()
+    };
+    let ranges = |r: &FeatureRanges| {
+        let bytes = rmp_serde::to_vec(r).unwrap();
+        rmp_serde::from_slice::<FeatureRanges>(&bytes)
+            .unwrap()
+            .is_valid()
+    };
+    assert!(t.majority < 0.0 && held(&t) && held(&TargetScale::default()));
+    assert!(r.columns[1].center < 0.0 && r.columns[1].majority < 0.0 && ranges(&r));
+    assert!(ranges(&FeatureRanges::new(0)));
+    let sums: [fn(&mut TargetScale) -> &mut f64; 5] = [
+        |t| &mut t.given,
+        |t| &mut t.weight,
+        |t| &mut t.weight_sq,
+        |t| &mut t.scale_sq,
+        |t| &mut t.majority_net,
+    ];
+    let shared: [fn(&mut FeatureRanges) -> &mut f64; 4] = [
+        |r| &mut r.weight,
+        |r| &mut r.weight_sq,
+        |r| &mut r.columns[1].variance,
+        |r| &mut r.columns[1].majority_net,
+    ];
+    let signed: [fn(&mut FeatureRanges) -> &mut f64; 2] =
+        [|r| &mut r.columns[1].center, |r| &mut r.columns[1].majority];
+    for bad in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for (i, at) in sums.iter().enumerate() {
+            let mut t = t;
+            *at(&mut t) = bad;
+            assert!(!held(&t), "a target's sum {i}: {bad}");
+        }
+        for (i, at) in shared.iter().enumerate() {
+            let mut r = r.clone();
+            *at(&mut r) = bad;
+            assert!(!ranges(&r), "a range's sum {i}: {bad}");
+        }
+        let mut t = t;
+        t.majority = bad;
+        assert_eq!(held(&t), bad == -1.0, "a target's candidate: {bad}");
+        for (i, at) in signed.iter().enumerate() {
+            let mut r = r.clone();
+            *at(&mut r) = bad;
+            assert_eq!(ranges(&r), bad == -1.0, "a range's {i}: {bad}");
+        }
+    }
 }
 
 #[test]

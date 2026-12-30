@@ -165,6 +165,9 @@ fn each_clause_of_the_verdict_has_two_sides() {
     assert!(!loss(&large, 5.0, 4.0, 4.0));
     assert!(!loss(&large, 5.0, 3.0, 4.0));
     assert!(!loss(&large, 5.0, f64::NAN, 4.0));
+    // Nor for a rise under 0, which times a count under 0 would read as a
+    // loss. (The rise is a square, and no solve was seen to round it under.)
+    assert!(!loss(&c(-1.0), 5.0, 3.0, 4.0));
     // The step's residual over its column's scale, 2, against the rounding of
     // the sums: `√(2n + 5) u` of the root of the target's square, 2, and the
     // two columns' reach, 1 each.
@@ -477,6 +480,38 @@ fn a_target_is_withheld_alone() {
     assert_eq!([m.slot_ill(0), m.slot_ill(1)], [false, true]);
 }
 
+/// Of a grid of ridges, the one that leaves the system singular withholds the
+/// target that loads on the pair, at that ridge alone: that target's fit at
+/// the other ridge, and both fits of the target that does not, are what they
+/// are without it.
+#[test]
+fn a_target_is_withheld_at_its_own_ridge() {
+    let (loads, not) = (near(300, 1e-7, 0.6, 0.3, 8), near(300, 1e-7, 0.0, 0.3, 8));
+    let ridges = |ridge: &[f64]| EwRidgeCfg {
+        ridge: ridge.to_vec(),
+        ..cfg(3)
+    };
+    let of = |ridge: f64, rows: &Rows| {
+        let (m, _) = fit(ridges(&[ridge]), rows);
+        assert_eq!(
+            m.ill_conditioned(),
+            ridge == 0.0 && std::ptr::eq(rows, &loads)
+        );
+        (m.coefficients().unwrap()[0].clone(), m.ready.edf_at(0))
+    };
+    for grid in [[1.0, 0.0], [0.0, 1.0]] {
+        let m = two(ridges(&grid), &not, &loads, |_| false);
+        let slots = [&not, &loads].map(|rows| grid.map(|ridge| of(ridge, rows)));
+        for (slot, (coef, edf)) in slots.iter().flatten().enumerate() {
+            let what = format!("{grid:?} slot {slot}");
+            let bits = |v: &[f64]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(m.slot_ill(slot), coef[0].is_nan(), "{what}");
+            assert_eq!(bits(&m.coefficients().unwrap()[slot]), bits(coef), "{what}");
+            assert_eq!(m.ready.edf_at(slot).to_bits(), edf.to_bits(), "{what}");
+        }
+    }
+}
+
 /// A saved model holds what was withheld, and reads and goes on as the one
 /// that was saved.
 #[test]
@@ -576,10 +611,20 @@ fn a_bounded_fit_stands_where_the_unbounded_one_is_withheld() {
 /// parent's prior, and both, in each form of the solve, against the objective
 /// summed over the rows at the coefficients served. The centres are far off
 /// and the penalties small, so that each is seen in the sum and none makes
-/// the system one solved as given.
+/// the system one solved as given. The forms about the means are held to it for
+/// a target at a level of its parent's own size too, which its values hold to
+/// 1e-7; in the others such a level's square is in the sums.
 #[test]
 fn a_penalised_fits_residual_is_its_objective() {
-    let data = rows(200, 2, 13, |d| vec![d[0] + 0.5, 4.0 * d[1], d[0] + 0.5]);
+    let about_0 = rows(200, 2, 13, |d| vec![d[0] + 0.5, 4.0 * d[1], d[0] + 0.5]);
+    residual_is_the_objective(&about_0, false, 1e-9);
+    let up = |(x, y): &(Vec<f64>, f64)| (x.clone(), y + 1e9);
+    residual_is_the_objective(&about_0.iter().map(up).collect(), true, 1e-6);
+}
+
+/// [`a_penalised_fits_residual_is_its_objective`] on `data`, in every form
+/// or in those about the means alone.
+fn residual_is_the_objective(data: &Rows, centred: bool, within: f64) {
     let n = data.len() as f64;
     let centres = [3e8, -2e8, 5e7, -2e8];
     let parent = [1.5e9, 2.5e9, -1e8, 2.5e9];
@@ -594,6 +639,9 @@ fn a_penalised_fits_residual_is_its_objective() {
         (true, false, true, false),
         (false, false, true, false),
     ] {
+        if centred && (!intercept || sum) {
+            continue;
+        }
         for (own, given, pooled, keep) in [
             (true, false, false, true),
             (true, false, false, false),
@@ -620,7 +668,7 @@ fn a_penalised_fits_residual_is_its_objective() {
             if given {
                 m.set_dynamic_prior_flat(Some(&parent[skip..]));
             }
-            assert!(fed(&mut m, &data) > 0, "{what}: solved as given");
+            assert!(fed(&mut m, data) > 0, "{what}: solved as given");
             assert!(!m.ill_conditioned(), "{what}");
             let (residual, size, unknowns) = super::certified::LAST_JUDGED.get();
             assert_eq!((size, unknowns), (n, (4 - skip) as f64), "{what}");
@@ -671,7 +719,7 @@ fn a_penalised_fits_residual_is_its_objective() {
                     want += rho * of_ridge * beta[i].powi(2);
                 }
             }
-            assert_close(residual, want, 1e-9 * want, &what);
+            assert_close(residual, want, within * want, &what);
         }
     }
 }
