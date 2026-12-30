@@ -273,3 +273,35 @@ fn the_factors_rows_are_the_covariances() {
         }
     }
 }
+
+/// Rows nearly along one another, a pair of features a hair apart: the first
+/// turn leaves the second a row of that hair's length, and the rounding of
+/// the first's length is far more than its own. The pair is turned until
+/// they are orthogonal to the rounding of both lengths, `r ε |b_i| |b_j|` for
+/// `r` rows, with 2 more for the sum's own.
+#[test]
+fn a_pair_a_hair_apart_is_turned_until_both_are_settled() {
+    for apart in [1e-3, 1e-5, 1e-7] {
+        for e in [0.0, 1.0, 6.0] {
+            for order in [false, true] {
+                let near = [0.8, 0.6 + apart, 0.3 - 0.7 * apart];
+                let (one, other) = ((&[0.8, 0.6, 0.3], e), (&near, 0.0));
+                let rows: [(&[f64], f64); 2] = if order {
+                    [(other.0, other.1), (one.0, one.1)]
+                } else {
+                    [(one.0, one.1), (other.0, other.1)]
+                };
+                let mut g = graded(&rows);
+                assert!(g.orthogonalize(MOST_SWEEPS));
+                let of = |i: usize, j: usize| {
+                    crate::oracle::dot(g.row(i).iter().copied().zip(g.row(j).iter().copied()))
+                };
+                let cos = of(0, 1) / (of(0, 0) * of(1, 1)).sqrt();
+                assert!(
+                    cos.abs() <= 4.0 * f64::EPSILON,
+                    "{apart:e} {e} {order}: {cos:e}"
+                );
+            }
+        }
+    }
+}

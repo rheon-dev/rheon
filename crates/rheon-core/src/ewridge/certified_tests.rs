@@ -11,7 +11,7 @@ use crate::{CoefVariance, LinearConstraints, OnlineModel, State, oracle};
 
 /// `n` rows of two columns and a third `gap · z` from the first, the target
 /// `a − b/2 + load · z` with `noise` around it.
-fn near(n: usize, gap: f64, load: f64, noise: f64, seed: u64) -> Rows {
+pub(super) fn near(n: usize, gap: f64, load: f64, noise: f64, seed: u64) -> Rows {
     let mut s = seed;
     (0..n)
         .map(|_| {

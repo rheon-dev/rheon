@@ -6244,6 +6244,9 @@ mod judged_ladder_tests;
 mod certified_tests;
 
 #[cfg(test)]
+mod certified_window_tests;
+
+#[cfg(test)]
 mod iteration_limit_tests;
 
 #[cfg(test)]
