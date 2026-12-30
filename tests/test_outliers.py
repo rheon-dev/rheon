@@ -39,28 +39,33 @@ from test_times_contract import (
     delayed,
     fit,
     frame,
-    full,
     t1,
     unnest,
+)
+from test_times_contract import (
+    full as fullest,
 )
 
 TIER = "mixed"
 
 #: The kinds that take each part, in their plain form. ``sgd`` and ``ftrl``
-#: with their losses, ``kalman`` and ``glm`` with their families, and the
-#: wrappers with their bases move between them (``FORMS``).
+#: with their losses, ``kalman`` and ``glm`` with their families and links,
+#: ``ordinal`` with its link, and the wrappers with their bases move between
+#: them (``FORMS``, ``REFUSED``). ``glm`` is here in a family that takes the
+#: option (``TAKEN_AS``), which its default, the Poisson, does not.
 BOTH = {
     "ewridge", "rls", "lasso", "kalman", "sgd", "pa", "krls", "knn_regressor", "isotonic",
-    "hoeffding_tree_regressor", "hat_regressor", "sgt_regressor", "amrules", "amf_regressor",
+    "hoeffding_tree_regressor", "hat_regressor", "sgt_regressor", "amrules",
     "arf_regressor", "expectile", "tobit", "holt", "ar", "sarima", "vector_ar", "dynamic_factor",
 }  # fmt: skip
 FEATURES = {
     "huber", "quantile", "ftrl", "glm", "ew_class", "multinomial", "ordinal", "knn_classifier",
-    "hoeffding_tree_classifier", "hat_classifier", "sgt_classifier", "amf_classifier",
-    "arf_classifier",
+    "hoeffding_tree_classifier", "hat_classifier", "sgt_classifier", "arf_classifier",
 }  # fmt: skip
 TARGET = {"fm"}
 NEITHER = {
+    "amf_regressor",
+    "amf_classifier",
     "ew_cov",
     "ewm_moments",
     "pca",
@@ -95,7 +100,16 @@ BOTH |= {"online_bagging_regressor"}  # fmt: skip
 #: Kinds that take the features' part and are fitted to none here.
 NO_FEATURES = {"holt", "ar", "sarima", "vector_ar", "dynamic_factor"}
 
+#: The model keys of a kind whose plain form refuses the option.
+TAKEN_AS: dict[str, dict[str, Any]] = {"glm": {"family": "negative_binomial", "alpha": 0.5}}
+
 ESSENTIAL = ("ewridge", "kalman")
+
+
+def full(kind: str) -> dict:
+    """The kind's fullest spec, in a form that takes the option if one does."""
+    spec = fullest(kind)
+    return {**spec, "model": {**spec["model"], **TAKEN_AS.get(kind, {})}}
 
 
 def on(spec: dict, c: float = 5.0, **more: Any) -> dict:
@@ -176,7 +190,7 @@ def test_a_kind_takes_the_parts_of_its_list(kind):
     else:
         quiet_bank([alone])
     if kind in TARGET:
-        with pytest.raises(ValueError, match="does not cover the features of fm, since"):
+        with pytest.raises(ValueError, match=f"does not cover the features of {kind}, since"):
             quiet_bank([{**spec, "outlier_threshold": 5.0}])
 
 
@@ -188,17 +202,20 @@ def fit_warned(bank: rp.ModelBank, df: pl.DataFrame) -> pl.DataFrame:
         return bank.fit_predict(df)
 
 
+EKF: dict[str, Any] = {"q": [1e-4, 1e-4], "filter": "ekf"}
+
 #: Forms of a kind that take other parts than its plain one, and why.
 FORMS = {
     "sgd huber": (rp.spec.sgd, {"learning_rate": 0.01, "loss": "huber"}, "loss already bounds"),
     "sgd logistic": (rp.spec.sgd, {"learning_rate": 0.01, "loss": "logistic"}, "a class has no"),
     "sgd poisson": (rp.spec.sgd, {"learning_rate": 0.01, "loss": "poisson"}, "with their mean"),
-    "kalman poisson": (
-        rp.spec.kalman,
-        {"q": [1e-4, 1e-4], "family": "poisson", "filter": "ekf"},
+    "kalman binomial": (rp.spec.kalman, {"family": "binomial", **EKF}, "a class has no"),
+    "glm binomial": (rp.spec.glm, {"family": "binomial"}, "a class has no"),
+    "glm negative_binomial": (
+        rp.spec.glm,
+        {"family": "negative_binomial", "alpha": 0.5},
         "with their mean",
     ),
-    "glm binomial": (rp.spec.glm, {"family": "binomial"}, "a class has no"),
 }
 
 
@@ -209,6 +226,106 @@ def test_a_loss_or_a_family_decides_the_target(form):
     builder("m", **common, **kw)
     with pytest.raises(ValueError, match=re.escape(why)):
         builder("m", **common, **kw, outlier_features=False)
+
+
+EXPONENTIAL = "moves the predicted mean exponentially, up or down"
+EDGE = "takes the predicted mean to the edge of its range"
+BINOMIALS = 'set a family that takes it: "binomial" or "negative_binomial"'
+GAUSSIAN = 'set a family that takes it: "gaussian" or "binomial"'
+#: Forms refused where another form of the kind takes the option: the words
+#: that name the form, the reason, and the forms that take it.
+REFUSED: dict[str, tuple[str, dict[str, Any], str, str, str]] = {
+    "glm": ("glm", {}, 'family="poisson"', EXPONENTIAL, BINOMIALS),
+    "glm poisson": ("glm", {"family": "poisson"}, 'family="poisson"', EXPONENTIAL, BINOMIALS),
+    "glm gamma": ("glm", {"family": "gamma"}, 'family="gamma"', EXPONENTIAL, BINOMIALS),
+    "glm inverse_gaussian": (
+        "glm", {"family": "inverse_gaussian"}, 'family="inverse_gaussian"', EXPONENTIAL, BINOMIALS,
+    ),
+    **{
+        f"glm tweedie {p}": (
+            "glm", {"family": "tweedie", "var_power": p}, 'family="tweedie"',
+            EXPONENTIAL, BINOMIALS,
+        )
+        for p in (1.2, 1.9, 2.1, 3.0)
+    },
+    "glm poisson sqrt": (
+        "glm", {"family": "poisson", "link": "sqrt"}, 'family="poisson"', EDGE, BINOMIALS,
+    ),
+    "glm gamma inverse": (
+        "glm", {"family": "gamma", "link": "inverse"}, 'family="gamma"', EDGE, BINOMIALS,
+    ),
+    "glm binomial identity": (
+        "glm", {"family": "binomial", "link": "identity"}, 'link="identity"', EDGE,
+        'set a link that takes it: "logit", "probit" or "cloglog"',
+    ),
+    "glm negative_binomial identity": (
+        "glm", {"family": "negative_binomial", "alpha": 0.5, "link": "identity"},
+        'link="identity"', EDGE, 'set a link that takes it: "log"',
+    ),
+    "kalman poisson": (
+        "kalman", {"family": "poisson", **EKF}, 'family="poisson"', EXPONENTIAL, GAUSSIAN,
+    ),
+    "kalman gamma": (
+        "kalman", {"family": "gamma", **EKF}, 'family="gamma"', EXPONENTIAL, GAUSSIAN,
+    ),
+    "kalman gamma inverse": (
+        "kalman", {"family": "gamma", "link": "inverse", **EKF}, 'family="gamma"', EDGE, GAUSSIAN,
+    ),
+    **{
+        f"kalman tweedie {p}": (
+            "kalman", {"family": "tweedie", "var_power": p, **EKF}, 'family="tweedie"',
+            EXPONENTIAL, GAUSSIAN,
+        )
+        for p in (1.5, 3.0)
+    },
+    "ordinal cloglog": (
+        "ordinal", {"link": "cloglog"}, 'link="cloglog"', "pulls on the fit exponentially",
+        'set a link that takes it: "logit" or "probit"',
+    ),
+}  # fmt: skip
+
+
+def refusal(kind: str, kw: dict[str, Any]) -> str:
+    """What the option is refused with, over a spec that is taken without it."""
+    fit: dict[str, Any] = {"features": ["x0"], "half_life": 50.0, **kw}
+    if kind == "ordinal":
+        fit |= {"label": "y", "classes": ["a", "b", "c"]}
+    else:
+        fit["targets"] = ["y"]
+    builder = getattr(rp.spec, kind)
+    quiet_bank([builder("m", **fit)])
+    with pytest.raises(ValueError, match="outlier_threshold") as e:
+        quiet_bank([builder("m", **fit, outlier_threshold=5.0)])
+    return str(e.value)
+
+
+@pytest.mark.parametrize("form", REFUSED)
+def test_a_family_or_a_link_the_option_does_not_protect_is_refused(form):
+    """The message names the form, why, and which forms take the option."""
+    kind, kw, word, why, takes = REFUSED[form]
+    said = refusal(kind, kw)
+    assert f"does not apply to {kind} with {word}, since" in said
+    assert why in said and takes in said, said
+
+
+@pytest.mark.parametrize(
+    ("kind", "why"),
+    [
+        ("amf_regressor", "the first row in a cell sets the cell's prediction"),
+        ("amf_classifier", "a class has no distance from its prediction to judge, and less weight"),
+    ],
+)
+def test_the_mondrian_forests_say_why_they_refuse(kind, why):
+    with pytest.raises(ValueError, match=why):
+        quiet_bank([{**full(kind), "outlier_threshold": 5.0}])
+
+
+def test_a_wrapper_of_a_refused_family_names_its_base():
+    base = rp.spec.glm("m", targets=["y"], features=["x0"], half_life=50.0)
+    with pytest.raises(
+        ValueError, match='does not apply to online_bagging_regressor of glm with family="poisson"'
+    ):
+        quiet_bank([{**rp.spec.online_bagging(base), "outlier_threshold": 5.0}])
 
 
 def test_a_wrapper_takes_its_bases_parts():

@@ -3,10 +3,48 @@
 //!
 //! The option has two parts ([`rheon_core::outlier`] has the equations). The
 //! **target** part judges a row's residual from the model's own prediction,
-//! the **feature** part each feature from the range it has kept to. A model
-//! takes a part where a row of a small weight teaches it a small amount, and
-//! where the distance the part reads means something for it.
-//! [`ModelKind::outlier_parts`] says which, for every kind, and why not.
+//! the **feature** part each feature from the range it has kept to.
+//! [`ModelKind::outlier_parts`] says which a kind takes, and why not.
+//!
+//! # Which kinds take a part
+//!
+//! The target part: where the model predicts the target's value, a far one
+//! would move the fit in proportion to its distance, and one scale fits every
+//! row.
+//!
+//! The feature part: where the factor `L²/d²`, `d` the feature's distance and
+//! `L` its limit, caps what a far row adds. The cap is what the same row would
+//! add with its far value at the limit. What the row adds fades below it, as
+//! the value grows, only where something else shrinks too: a second factor,
+//! the target's, or a bounded score.
+//!
+//! - **Refused where the cap fails**, which is where a row adds more than in
+//!   proportion to `d²`. The score under the log link and a variance of `μ^p`
+//!   is `y μ^(1−p) − μ^(2−p)` with `μ = exp(x'β)`. The second term grows
+//!   exponentially with the mean for `p < 2`, and the first as the mean falls
+//!   for `p > 1`, so no `p` has the cap (1 is the Poisson, 2 the gamma, 3 the
+//!   inverse Gaussian). The complementary log-log's score is exponential on
+//!   one side, and `fm` multiplies its features.
+//! - **Refused where the part is inert**: the first row in a cell of an
+//!   aggregated Mondrian forest sets the cell's prediction at any weight.
+//! - **Refused where the option does harm**: `glm` under the identity link,
+//!   where one wild row in 50 left every later prediction outside the link's
+//!   range, and the fit without the option still predicted.
+//! - **Kept, and stated in the option's docstring, where the cap holds and
+//!   nothing makes it fade**: `ordinal` under the probit, `tobit` where the
+//!   fit is past a censoring limit (its prediction stops there, so the
+//!   residual stays small), and the covariances of `ew_class`.
+//!
+//! The negative binomial's score, `(y − μ)/(1 + αμ)`, is bounded by the
+//! larger of `y` and `1/α`. At a small `α` that bound is far away, and it
+//! behaves as the Poisson does. `sgd`'s Poisson step is capped by the row's
+//! own curvature, `max(μ, y)`, which bounds it.
+//!
+//! One sign of a wild feature says nothing of the other: a new kind is tried
+//! on both (`tests/test_outliers_every_kind.py`).
+//!
+//! `amrules` keeps the option though a row can open a rule: 1 wild target in
+//! 600 passed that way.
 
 use rheon_core::Decay;
 use rheon_core::outlier::Threshold;
@@ -24,6 +62,21 @@ pub enum OutlierParts {
     /// The target alone.
     Target(&'static str),
     Neither(&'static str),
+    /// Neither, in this form of a kind that takes the option in others.
+    Form(RefusedForm),
+}
+
+/// A family or a link the option is refused for, where the kind's other
+/// families or links take it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefusedForm {
+    /// The setting, `"family"` or `"link"`.
+    pub key: &'static str,
+    /// Its refused value.
+    pub value: &'static str,
+    pub why: &'static str,
+    /// The values that take the option.
+    pub takes: &'static str,
 }
 
 /// What a spec's option judges a row by: the threshold, and the parts it
@@ -56,10 +109,93 @@ const JUMPS: &str = "a jump is part of what it measures";
 const ORDERED: &str = "it describes the values' own distribution, far values among them";
 const FAR_POINTS: &str = "a point far from the others is what it looks for";
 const SEQUENCE: &str = "it reads the values as evidence, each as it comes";
+const FIRST_IN_CELL: &str = "the first row in a cell sets the cell's prediction, however little \
+                             that row weighs";
+const CLASS_FIRST_IN_CELL: &str = "a class has no distance from its prediction to judge, and less \
+                                   weight on a row with a far feature value does not change what \
+                                   its trees learn";
+const EXPONENTIAL: &str = "a far feature value moves the predicted mean exponentially, up or down, \
+                           so a row of little weight still moves the fit";
+const EDGE: &str = "a far feature value takes the predicted mean to the edge of its range, where a \
+                    row of little weight still moves the fit";
+const EXPONENTIAL_SCORE: &str = "under it a far feature value pulls on the fit exponentially, so a \
+                                 row of little weight still moves the fit";
 /// The one place `fm`'s features are refused: a wild feature on a row of a
 /// tiny weight moves its fit. Once a light row teaches `fm` lightly, its two
 /// arms become `Both` and `Features(CLASS)`.
 const FM_FEATURES: &str = "a wild feature value still moves its fit on a row of little weight";
+
+/// Why a family of a mean that is not its linear predictor is refused under
+/// `link`, `None` its default, the log.
+fn far_mean(link: Option<&str>) -> &'static str {
+    match link {
+        None | Some("log") => EXPONENTIAL,
+        Some(_) => EDGE,
+    }
+}
+
+/// `glm`'s parts: the binomial under a link that keeps its mean inside
+/// `(0, 1)`, and the negative binomial under the log.
+fn glm_parts(family: Option<&str>, link: Option<&str>) -> OutlierParts {
+    let refused = |value| {
+        OutlierParts::Form(RefusedForm {
+            key: "family",
+            value,
+            why: far_mean(link),
+            takes: "\"binomial\" or \"negative_binomial\"",
+        })
+    };
+    let identity = |takes| {
+        OutlierParts::Form(RefusedForm {
+            key: "link",
+            value: "identity",
+            why: EDGE,
+            takes,
+        })
+    };
+    match (family, link) {
+        (None | Some("poisson"), _) => refused("poisson"),
+        (Some("gamma"), _) => refused("gamma"),
+        (Some("tweedie"), _) => refused("tweedie"),
+        (Some("inverse_gaussian"), _) => refused("inverse_gaussian"),
+        (Some("binomial"), Some("identity")) => identity("\"logit\", \"probit\" or \"cloglog\""),
+        (Some("binomial"), _) => OutlierParts::Features(CLASS),
+        (Some(_), Some("identity")) => identity("\"log\""),
+        // The negative binomial, or a name `check` refuses.
+        (Some(_), _) => OutlierParts::Features(COUNTS),
+    }
+}
+
+fn kalman_parts(family: Option<&str>, link: Option<&str>) -> OutlierParts {
+    let refused = |value| {
+        OutlierParts::Form(RefusedForm {
+            key: "family",
+            value,
+            why: far_mean(link),
+            takes: "\"gaussian\" or \"binomial\"",
+        })
+    };
+    match family {
+        Some("binomial") => OutlierParts::Features(CLASS),
+        Some("poisson") => refused("poisson"),
+        Some("gamma") => refused("gamma"),
+        Some("tweedie") => refused("tweedie"),
+        // The gaussian, or a name `check` refuses.
+        None | Some(_) => OutlierParts::Both,
+    }
+}
+
+fn ordinal_parts(link: Option<&str>) -> OutlierParts {
+    match link {
+        Some("cloglog") => OutlierParts::Form(RefusedForm {
+            key: "link",
+            value: "cloglog",
+            why: EXPONENTIAL_SCORE,
+            takes: "\"logit\" or \"probit\"",
+        }),
+        _ => OutlierParts::Features(CLASS),
+    }
+}
 
 impl ModelKind {
     /// Which parts of the outlier option this kind takes, every kind in one
@@ -77,7 +213,6 @@ impl ModelKind {
             | ModelKind::HatRegressor(_)
             | ModelKind::SgtRegressor(_)
             | ModelKind::AmRules(_)
-            | ModelKind::AmfRegressor(_)
             | ModelKind::ArfRegressor(_)
             | ModelKind::Isotonic { .. }
             | ModelKind::Expectile { .. }
@@ -87,11 +222,11 @@ impl ModelKind {
             | ModelKind::Sarima { .. }
             | ModelKind::VectorAr(_)
             | ModelKind::DynamicFactor(_) => Both,
-            ModelKind::Kalman { family, .. } => match family.as_deref() {
-                None | Some("gaussian") => Both,
-                Some("binomial") => Features(CLASS),
-                Some(_) => Features(COUNTS),
-            },
+            ModelKind::AmfRegressor(_) => Neither(FIRST_IN_CELL),
+            ModelKind::AmfClassifier(_) => Neither(CLASS_FIRST_IN_CELL),
+            ModelKind::Kalman { family, link, .. } => {
+                kalman_parts(family.as_deref(), link.as_deref())
+            }
             ModelKind::Sgd { loss, .. } => match loss.as_deref() {
                 None | Some("squared") => Both,
                 Some("logistic") => Features(CLASS),
@@ -107,18 +242,14 @@ impl ModelKind {
                 _ => Target(FM_FEATURES),
             },
             ModelKind::Huber { .. } | ModelKind::Quantile { .. } => Features(BOUNDED),
-            ModelKind::Glm { family, .. } => match family.as_deref() {
-                Some("binomial") => Features(CLASS),
-                _ => Features(COUNTS),
-            },
+            ModelKind::Glm { family, link, .. } => glm_parts(family.as_deref(), link.as_deref()),
+            ModelKind::Ordinal(o) => ordinal_parts(o.link.as_deref()),
             ModelKind::EwClass { .. }
             | ModelKind::Multinomial(_)
-            | ModelKind::Ordinal(_)
             | ModelKind::KnnClassifier(_)
             | ModelKind::HoeffdingTreeClassifier(_)
             | ModelKind::HatClassifier(_)
             | ModelKind::SgtClassifier(_)
-            | ModelKind::AmfClassifier(_)
             | ModelKind::ArfClassifier(_) => Features(CLASS),
             // A wrapper's members are its base, and it learns as they do. A
             // base that does not read is refused in its own words.
@@ -168,7 +299,7 @@ impl Spec {
             OutlierParts::Both => (true, true),
             OutlierParts::Features(_) => (true, false),
             OutlierParts::Target(_) => (false, true),
-            OutlierParts::Neither(_) => return None,
+            OutlierParts::Neither(_) | OutlierParts::Form(_) => return None,
         };
         let features = features && self.outlier_features && self.k() > 0;
         (features || target).then_some(OutlierRule {
@@ -228,6 +359,24 @@ impl Spec {
             no.refuse(format!(
                 "spec {name:?}: outlier_threshold does not apply to {kind}, since {why}. Leave \
                  out outlier_threshold."
+            ));
+            return;
+        }
+        if let OutlierParts::Form(f) = parts {
+            // A wrapper's members are its base, whose family or link it is.
+            let kind = match self.model.wrapper_parts().map(|(_, base, _)| base.model()) {
+                Some(Some(base)) => format!("{kind} of {}", base.kind_name()),
+                _ => kind.to_string(),
+            };
+            let RefusedForm {
+                key,
+                value,
+                why,
+                takes,
+            } = f;
+            no.refuse(format!(
+                "spec {name:?}: outlier_threshold does not apply to {kind} with {key}={value:?}, \
+                 since {why}. Leave out outlier_threshold, or set a {key} that takes it: {takes}."
             ));
             return;
         }

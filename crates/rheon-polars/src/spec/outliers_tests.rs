@@ -166,12 +166,12 @@ fn a_loss_or_a_family_picks_the_parts() {
         OutlierParts::Features(CLASS)
     );
     assert_eq!(
-        parts(serde_json::json!({"type": "glm"})),
-        OutlierParts::Features(COUNTS)
-    );
-    assert_eq!(
         of("glm", "family", "binomial"),
         OutlierParts::Features(CLASS)
+    );
+    assert_eq!(
+        of("glm", "family", "negative_binomial"),
+        OutlierParts::Features(COUNTS)
     );
     assert_eq!(
         parts(serde_json::json!({"type": "kalman"})),
@@ -182,10 +182,84 @@ fn a_loss_or_a_family_picks_the_parts() {
         of("kalman", "family", "binomial"),
         OutlierParts::Features(CLASS)
     );
+}
+
+/// The families and links whose score a far feature moves faster than its
+/// weight falls are refused, each under its own name and reason.
+#[test]
+fn a_family_or_a_link_a_far_feature_runs_away_with_is_refused() {
+    let form = |m: serde_json::Value| match spec(m.clone(), none()).model.outlier_parts() {
+        OutlierParts::Form(f) => (f.key, f.value, f.why),
+        other => panic!("{m}: {other:?}"),
+    };
+    let glm = |family: &str, link: Option<&str>| {
+        let mut m = serde_json::json!({"type": "glm", "family": family});
+        if let Some(l) = link {
+            m["link"] = l.into();
+        }
+        m
+    };
     assert_eq!(
-        of("kalman", "family", "poisson"),
+        form(serde_json::json!({"type": "glm"})),
+        ("family", "poisson", EXPONENTIAL)
+    );
+    for family in ["poisson", "gamma", "tweedie", "inverse_gaussian"] {
+        assert_eq!(form(glm(family, None)), ("family", family, EXPONENTIAL));
+        assert_eq!(
+            form(glm(family, Some("log"))),
+            ("family", family, EXPONENTIAL)
+        );
+        assert_eq!(
+            form(glm(family, Some("identity"))),
+            ("family", family, EDGE)
+        );
+    }
+    for family in ["binomial", "negative_binomial"] {
+        assert_eq!(
+            form(glm(family, Some("identity"))),
+            ("link", "identity", EDGE)
+        );
+    }
+    let glm_parts = |f, l| spec(glm(f, Some(l)), none()).model.outlier_parts();
+    for link in ["logit", "probit", "cloglog"] {
+        assert_eq!(glm_parts("binomial", link), OutlierParts::Features(CLASS));
+    }
+    assert_eq!(
+        glm_parts("negative_binomial", "log"),
         OutlierParts::Features(COUNTS)
     );
+    for family in ["poisson", "gamma", "tweedie"] {
+        let m = serde_json::json!({"type": "kalman", "family": family});
+        assert_eq!(form(m), ("family", family, EXPONENTIAL));
+    }
+    let m = serde_json::json!({"type": "kalman", "family": "gamma", "link": "inverse"});
+    assert_eq!(form(m), ("family", "gamma", EDGE));
+    let ordinal = |link: &str| serde_json::json!({"type": "ordinal", "classes": ["a", "b", "c"], "link": link});
+    assert_eq!(
+        form(ordinal("cloglog")),
+        ("link", "cloglog", EXPONENTIAL_SCORE)
+    );
+    for link in ["logit", "probit"] {
+        let parts = spec(ordinal(link), none()).model.outlier_parts();
+        assert_eq!(parts, OutlierParts::Features(CLASS));
+    }
+    // The rule is none, as for a kind that takes neither part.
+    assert_eq!(on(glm("poisson", None), none()).outlier_rule(), None);
+}
+
+/// The message names the form and the ones that take the option; a wrapper's
+/// names its base.
+#[test]
+fn a_refused_form_is_named() {
+    let glm = serde_json::json!({"type": "glm"});
+    let takes = "set a family that takes it: \"binomial\" or \"negative_binomial\".";
+    let e = said(on(glm.clone(), none()));
+    let named = "outlier_threshold does not apply to glm with family=\"poisson\", since a far";
+    assert!(e.contains(named) && e.contains(takes), "{e}");
+    let bag = serde_json::json!({"type": "online_bagging_regressor", "base": glm, "n_models": 2});
+    let e = said(on(bag, none()));
+    let named = "does not apply to online_bagging_regressor of glm with family=\"poisson\"";
+    assert!(e.contains(named) && e.contains(takes), "{e}");
 }
 
 /// A wrapper takes what its base does, and its members judge nothing again.

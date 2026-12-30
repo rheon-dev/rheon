@@ -475,12 +475,15 @@ fit in proportion to its distance. A loss that bounds a far residual, a
 class and a count have their features judged alone. A model that measures
 or looks for far values takes neither. A model that takes a part must learn
 a row in proportion to its weight, since a far row is learned at a small
-one.
+one. The module docs of that file state the rule for the features, by the
+score of the loss, and which families and links fail it.
 
 **Check:** the match is exhaustive. `tests/test_outliers.py` holds each
 builder to one of its four lists, and runs the contracts (one chunk or
 many, a saved bank, a delay, a row of weight 0) on every model that takes a
-part.
+part. Add the model to `tests/test_outliers_every_kind.py`, which puts a wild
+feature on both sides of its range: a score can be bounded on one side and
+grow without bound on the other.
 
 #### Three arms nothing is exhaustive over
 
