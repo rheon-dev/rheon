@@ -4026,9 +4026,9 @@ class ModelBank:
 
         .. rubric:: Notes
 
-        Near-singular solves retry with increasing diagonal jitter and retain
-        prior coefficients if every retry fails, so solves never silently emit
-        NaN. On ``lasso``, each full pass shrinks error by roughly
+        Near-singular solves retry with increasing diagonal jitter, each refused
+        try counted, and retain prior coefficients if no try factorizes, so
+        solves never silently emit NaN. On ``lasso``, each full pass shrinks error by roughly
         ``1 - 2 * lmin``, where ``lmin = (1 - sqrt(k / dof)) ** 2`` for
         independent features; cap hits past the corresponding effective-row
         threshold indicate correlated features or insufficient window size.

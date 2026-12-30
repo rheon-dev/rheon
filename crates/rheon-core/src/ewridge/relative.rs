@@ -249,6 +249,7 @@ impl EwRidge {
             kept_s,
             mean,
             quads,
+            raised,
             ..
         } = &mut *parts;
         let b = &*b;
@@ -275,6 +276,7 @@ impl EwRidge {
                 centred: false,
                 shift: ridge,
                 shift_diag: Vec::new(),
+                raise: 0.0,
                 scale: 1.0,
                 ill,
                 intercept_weight: None,
@@ -303,11 +305,11 @@ impl EwRidge {
                 }
             }
         }
-        let (factor, mut ill) = Self::run_solve(failures, work, quads, a, bs, kk, m, None, sol)?;
-        let proj = if !ill && let Some(lc) = constraints {
-            Self::project_scaled_constraints(
-                &factor, lc, cols, scale, kk, m, sol, failures, &mut ill,
-            )
+        let Ran { factor, raise } =
+            Self::run_solve(failures, work, quads, a, bs, kk, m, None, raised, sol)?;
+        let mut ill = factor.is_none();
+        let proj = if let (Some(f), Some(lc)) = (&factor, constraints) {
+            Self::project_scaled_constraints(f, lc, cols, scale, kk, m, sol, failures, &mut ill)
         } else {
             None
         };
@@ -336,7 +338,7 @@ impl EwRidge {
         };
         Some(Solved {
             sol: std::mem::take(out),
-            factor: Some(factor),
+            factor,
             proj,
             a: std::mem::take(a),
             keep: std::mem::take(pos),
@@ -345,6 +347,7 @@ impl EwRidge {
             centred: false,
             shift: ridge,
             shift_diag: Vec::new(),
+            raise,
             scale: 1.0,
             ill,
             intercept_weight: None,

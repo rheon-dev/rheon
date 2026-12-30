@@ -5194,8 +5194,8 @@ fn a_solve_that_fails_keeps_the_last_fit_or_says_nan() {
     m.solve();
     assert_eq!(
         m.solve_failures,
-        failed + 2,
-        "both ridges of the second target failed"
+        failed + 10,
+        "both ridges of the second target failed, as given and at four rungs"
     );
     let after = m.coefficients().unwrap();
     for ci in 0..2 {

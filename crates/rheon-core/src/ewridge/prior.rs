@@ -42,7 +42,7 @@ use crate::qp::{Gram, QpStatus, QpWork, solve_qp};
 use crate::solve::{FactorWork, SpdFactor};
 use crate::{EwCov, TargetGaps};
 
-use super::{EwRidge, Parts, Solved};
+use super::{EwRidge, Parts, Ran, Solved};
 
 /// Scale a data weight or decayed `prior_scale` by `read_lam` (`1.0` leaves
 /// the bits untouched).
@@ -165,6 +165,7 @@ impl EwRidge {
                 centred,
                 shift: tau,
                 shift_diag: Vec::new(),
+                raise: 0.0,
                 scale: 0.0,
                 ill,
                 intercept_weight: (centred && inc_int).then_some(0.0),
@@ -254,6 +255,7 @@ impl EwRidge {
             kept_s,
             mean,
             quads,
+            raised,
             ..
         } = &mut *parts;
 
@@ -301,15 +303,17 @@ impl EwRidge {
             }
         }
 
-        let (f, mut ill) = Self::run_solve(failures, work, quads, asub, bsub, kf, mr, None, sol)?;
+        let Ran { factor, raise } =
+            Self::run_solve(failures, work, quads, asub, bsub, kf, mr, None, raised, sol)?;
+        let mut ill = factor.is_none();
         let mut proj = None;
-        if !ill && let Some(lc) = &self.cfg.constraints {
+        if let (Some(f), Some(lc)) = (&factor, &self.cfg.constraints) {
             let q = lc.n_constraints();
             let mut c_mat = vec![0.0; q * kf];
             for (row_i, row) in lc.matrix.iter().enumerate() {
                 c_mat[row_i * kf..(row_i + 1) * kf].copy_from_slice(row);
             }
-            match ConstraintProj::from_spd_factor(&f, c_mat, lc.rhs.clone(), kf, q) {
+            match ConstraintProj::from_spd_factor(f, c_mat, lc.rhs.clone(), kf, q) {
                 Some(p) => {
                     for jj in 0..mr {
                         p.project_solution(&mut sol[jj * kf..(jj + 1) * kf]);
@@ -347,16 +351,19 @@ impl EwRidge {
         } else {
             mean.extend_from_slice(&mj);
         }
-        let edf0 = if ill {
-            f64::NAN
-        } else if inc_int {
-            let q_form = match &proj {
-                Some(p) => p.projected_quad_spd(&f, mean),
-                None => f.quad_forms(mean, kf, 1)[0],
-            };
-            (w_ratio - tau * q_form).clamp(0.0, 1.0)
-        } else {
-            1.0
+        let edf0 = match &factor {
+            Some(f) if !ill => {
+                if inc_int {
+                    let q_form = match &proj {
+                        Some(p) => p.projected_quad_spd(f, mean),
+                        None => f.quad_forms(mean, kf, 1)[0],
+                    };
+                    (w_ratio - tau * q_form).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                }
+            }
+            _ => f64::NAN,
         };
 
         kept_s.clear();
@@ -366,7 +373,7 @@ impl EwRidge {
 
         Some(Solved {
             sol: std::mem::take(out),
-            factor: Some(f),
+            factor,
             proj,
             a: std::mem::take(asub),
             keep: std::mem::take(pos),
@@ -375,6 +382,7 @@ impl EwRidge {
             centred: true,
             shift,
             shift_diag,
+            raise,
             scale: wj,
             ill,
             intercept_weight: inc_int.then_some(w_ratio),
@@ -431,6 +439,7 @@ impl EwRidge {
             kept_s,
             mean,
             quads,
+            raised,
             ..
         } = &mut *parts;
 
@@ -461,6 +470,7 @@ impl EwRidge {
         }
 
         let mut factor = None;
+        let mut raise = 0.0;
         let mut proj = None;
         let mut ill = false;
 
@@ -500,9 +510,11 @@ impl EwRidge {
                     bsub[jj * kk + i2] = v;
                 }
             }
-            let (f, past) = Self::run_solve(failures, work, quads, asub, bsub, kk, mr, None, sol)?;
-            ill = past;
-            if !ill && let Some(lc) = &self.cfg.constraints {
+            let ran =
+                Self::run_solve(failures, work, quads, asub, bsub, kk, mr, None, raised, sol)?;
+            ill = ran.factor.is_none();
+            raise = ran.raise;
+            if let (Some(f), Some(lc)) = (&ran.factor, &self.cfg.constraints) {
                 let q = lc.n_constraints();
                 let mut c_mat = vec![0.0; q * kk];
                 for (row_i, row) in lc.matrix.iter().enumerate() {
@@ -511,7 +523,7 @@ impl EwRidge {
                     }
                 }
                 if kk == kf {
-                    match ConstraintProj::from_spd_factor(&f, c_mat, lc.rhs.clone(), kk, q) {
+                    match ConstraintProj::from_spd_factor(f, c_mat, lc.rhs.clone(), kk, q) {
                         Some(p) => {
                             for jj in 0..mr {
                                 p.project_solution(&mut sol[jj * kk..(jj + 1) * kk]);
@@ -537,7 +549,7 @@ impl EwRidge {
                                 }
                             }
                         }
-                        match ConstraintProj::from_spd_factor(&f, c_mat.clone(), rhs_adj, kk, q) {
+                        match ConstraintProj::from_spd_factor(f, c_mat.clone(), rhs_adj, kk, q) {
                             Some(p) => {
                                 p.project_solution(&mut sol[jj * kk..(jj + 1) * kk]);
                                 if jj == 0 {
@@ -561,7 +573,7 @@ impl EwRidge {
                     }
                 }
             }
-            factor = Some(f);
+            factor = ran.factor;
         }
 
         if !ill {
@@ -605,6 +617,7 @@ impl EwRidge {
             centred: true,
             shift,
             shift_diag: Vec::new(),
+            raise,
             scale: wj,
             ill,
             intercept_weight: inc_int.then_some(w_ratio),
@@ -779,6 +792,7 @@ impl EwRidge {
             kept_s,
             mean,
             quads,
+            raised,
             ..
         } = &mut *parts;
 
@@ -826,6 +840,7 @@ impl EwRidge {
                 centred: false,
                 shift,
                 shift_diag: Vec::new(),
+                raise: 0.0,
                 scale: wj,
                 ill,
                 intercept_weight: None,
@@ -859,9 +874,11 @@ impl EwRidge {
             }
         }
 
-        let (factor, mut ill) = Self::run_solve(failures, work, quads, a, bs, kk, mr, None, sol)?;
+        let Ran { factor, raise } =
+            Self::run_solve(failures, work, quads, a, bs, kk, mr, None, raised, sol)?;
+        let mut ill = factor.is_none();
         let mut proj = None;
-        if !ill && let Some(lc) = &self.cfg.constraints {
+        if let (Some(f), Some(lc)) = (&factor, &self.cfg.constraints) {
             let q = lc.n_constraints();
             let mut c_mat = vec![0.0; q * kk];
             for (row_i, row) in lc.matrix.iter().enumerate() {
@@ -870,7 +887,7 @@ impl EwRidge {
                 }
             }
             if kk == kc {
-                match ConstraintProj::from_spd_factor(&factor, c_mat, lc.rhs.clone(), kk, q) {
+                match ConstraintProj::from_spd_factor(f, c_mat, lc.rhs.clone(), kk, q) {
                     Some(p) => {
                         for jj in 0..mr {
                             p.project_solution(&mut sol[jj * kk..(jj + 1) * kk]);
@@ -894,7 +911,7 @@ impl EwRidge {
                             }
                         }
                     }
-                    match ConstraintProj::from_spd_factor(&factor, c_mat.clone(), rhs_adj, kk, q) {
+                    match ConstraintProj::from_spd_factor(f, c_mat.clone(), rhs_adj, kk, q) {
                         Some(p) => {
                             p.project_solution(&mut sol[jj * kk..(jj + 1) * kk]);
                             if jj == 0 {
@@ -927,7 +944,7 @@ impl EwRidge {
 
         Some(Solved {
             sol: std::mem::take(out),
-            factor: Some(factor),
+            factor,
             proj,
             a: std::mem::take(a),
             keep: std::mem::take(pos),
@@ -936,6 +953,7 @@ impl EwRidge {
             centred: false,
             shift,
             shift_diag: Vec::new(),
+            raise,
             scale: wj,
             ill,
             intercept_weight: None,

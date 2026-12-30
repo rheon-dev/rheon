@@ -7,7 +7,7 @@ When a streaming model starts from zero history, its first predictions rest on t
 
 | non-gate `withheld_reason` | when it fires |
 |---|---|
-| `ill_conditioned` | an `ewridge` solve is too close to singular to preserve a digit, or a `gmm` covariance fails Cholesky factorization (which also resets the model to re-seed) |
+| `ill_conditioned` | an `ewridge` solve is too close to singular to give the least-squares fit: distinct features are nearly dependent, and the target depends on what the running sums lose (an exact duplicate or sum is served, and counted in `solve_failures`), or a `gmm` covariance fails Cholesky factorization (which also resets the model to re-seed) |
 | `unstable_rate` | an `sgd` learning rate exceeds its stability bound |
 | `not_identified` | a `garch` start cannot yet distinguish time-varying variance from constant variance, a `quantile` target has too few rows for its least-squares warm-up to predict to within the noise, or a `multinomial` or `ordinal` row's probabilities are too uncertain ([below](#the-classifiers-gate-what-a-rows-probabilities-are-expected-to-cost)) |
 | `scale_ratio_moved` | a `corrchange` span where the two columns' scale ratio shifted |

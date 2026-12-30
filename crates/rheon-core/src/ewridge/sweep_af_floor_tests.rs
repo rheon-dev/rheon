@@ -158,16 +158,19 @@ fn a_constant_column_has_no_support() {
 }
 
 /// Two equal columns with all but no penalty share one direction: each has
-/// half of it, whatever the factorization added to its diagonal to stand.
+/// half of it, whatever the solve added to its diagonal to stand.
 ///
-/// Sixteen rows of ones: the root of 16 is exact, so the second pivot is
-/// exactly 0, fused or not, and the factor needs its jitter on every
-/// processor. At another count the rounding of the root decides it: with
-/// three columns seven rows leave every pivot above 0, and the solve is
-/// withheld as ill-conditioned; eight do so only where nothing is fused.
+/// After sixteen rows of ones the root of 16 is exact, so the second pivot
+/// is exactly 0 and the system does not factorize. After seven the rounding
+/// of the root leaves every pivot above 0 with three columns, and after
+/// eight only where nothing is fused; such a system is refused for its
+/// condition, and solved from the same rung.
 #[test]
-fn equal_columns_share_their_support_under_a_jittered_factor() {
-    for relative in [true, false] {
+fn equal_columns_share_their_support_whatever_the_rows() {
+    for (relative, n) in [true, false]
+        .into_iter()
+        .flat_map(|r| [7, 8, 16].map(|n| (r, n)))
+    {
         let mut c = cfg(2, 1);
         c.decay = Decay::Halflife(f64::INFINITY);
         c.prior_weight = Some(1e-280);
@@ -186,11 +189,11 @@ fn equal_columns_share_their_support_under_a_jittered_factor() {
         let k = if relative { 2 } else { 3 };
         m.set_dynamic_prior_flat(Some(&vec![0.0; k]));
         let mut before = 0;
-        for i in 0..16 {
+        for i in 0..n {
             before = m.solve_failures;
             m.step(&[1.0, 1.0], &[Some(0.5 + f64::from(i % 2))], 1.0, 1.0);
         }
-        assert_eq!(m.solve_failures - before, 1, "{relative}: one jitter");
+        assert_eq!(m.solve_failures - before, 1, "{relative} {n}: one refusal");
         assert!(!m.ill_conditioned(), "{relative}");
         // Three equal columns, or two, are one direction.
         assert_close(m.ready.edf_at(0), 1.0, 1e-2, &format!("{relative} edf"));

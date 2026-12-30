@@ -179,14 +179,13 @@ fn collinear(n: usize, eps: f64) -> DataFrame {
     df!("x0" => x0, "x1" => x1, "x2" => x2, "y" => y).unwrap()
 }
 
-/// A fit whose normal equations are past the condition at which a solve
-/// keeps a digit is withheld and names it, `ill_conditioned` (task 278
-/// (d4)): every row predicted from such a fit is null and says so, the
-/// same in chunks of 3 rows, and its solves are counted. The noise gate,
-/// on by default here, reads such a fit as not a number and leaves the row
-/// to this reason. Inside the limit (`eps = 1e-4`) no row says it.
+/// A pair of columns closer than their Gram resolves is fitted as one: no
+/// row past the warm-up is withheld, the same in chunks of 3 rows, and each
+/// solve is counted. Which of those systems factorize is the platform's
+/// rounding, and no row says. Inside the limit (`eps = 1e-4`) nothing is
+/// counted once the rows outnumber the features.
 #[test]
-fn ewridge_rows_of_a_fit_past_its_condition_name_ill_conditioned() {
+fn ewridge_rows_of_a_pair_past_the_grams_resolution_are_served() {
     let s = spec(
         r#"{"name": "m", "model": {"type": "ewridge", "ridge": 0.0, "max_rows_between_solves": 1},
             "targets": ["y"], "features": ["x0", "x1", "x2"], "lam": 1.0}"#,
@@ -196,20 +195,14 @@ fn ewridge_rows_of_a_fit_past_its_condition_name_ill_conditioned() {
     for (i, (n, r)) in null.iter().zip(&reason).enumerate() {
         assert_eq!(*n, !r.is_empty(), "row {i} null {n}, reason {r:?}");
     }
-    let ill = reason.iter().filter(|r| *r == "ill_conditioned").count();
-    // Measured 2026-10-25 on aarch64: 116 of the 300 rows. Which solves
-    // rounding lets through past `1/u` is the platform's arithmetic's, so
-    // the count is held loosely.
-    assert!(ill > 30, "{ill} rows named ill_conditioned");
+    assert!(reason[10..].iter().all(|r| r.is_empty()), "{reason:?}");
+    assert!(reason.iter().all(|r| r != "ill_conditioned"), "{reason:?}");
     let (_, chunked) = run(&s, &df, 3);
     assert_eq!(chunked, reason, "in chunks");
     let mut bank = Bank::new(vec![s.clone()]).unwrap();
     bank.fit_predict(&df).unwrap();
     let failures: u64 = bank.solve_failures()[0].iter().map(|(_, n)| n).sum();
-    assert!(
-        failures >= ill as u64,
-        "{failures} failures for {ill} withheld rows"
-    );
+    assert!(failures >= 290, "{failures} failures in 300 solves");
 
     let (_, reason) = run(&s, &collinear(300, 1e-4), 300);
     assert!(

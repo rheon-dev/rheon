@@ -33,7 +33,7 @@ def test_a_solve_that_needed_jitter_is_a_warning_with_its_count():
     assert row["severity"] == "warning"
     assert row["value"] == float(failed) and row["threshold"] == 0.0
     assert row["message"].startswith(
-        f"The stream needed jitter or kept the previous fit {failed} times: the features are "
+        f"The stream met a singular system {failed} times: the features are "
         "constant, collinear or too few rows for their number"
     )
 

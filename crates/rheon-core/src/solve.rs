@@ -30,6 +30,40 @@ use serde::{Deserialize, Serialize};
 /// given first, then escalating.
 const JITTER: [f64; 5] = [0.0, 1e-12, 1e-9, 1e-6, 1e-3];
 
+/// The rungs [`FactorWork::factor_judged`] climbs past a system as given:
+/// [`JITTER`]'s own, past its first, each a multiple of every column's own
+/// diagonal entry rather than of `trace/k`. In the system scaled to a unit
+/// diagonal a rung is the plain ridge `eps · I`, so what it solves does not
+/// depend on the columns' units. A share of the mean diagonal does: beside
+/// two equal columns of variance 1, `1e-12 · trace/k` is some fifty times
+/// the whole variance of a column of scale `1e-7`, and shrank its
+/// identified coefficient to a fiftieth.
+pub(crate) const RAISE: [f64; 4] = [JITTER[1], JITTER[2], JITTER[3], JITTER[4]];
+
+/// What rung `eps` of [`RAISE`] adds to each entry of the diagonal
+/// `diag(0..k)`: `eps · a_ii`, or `eps` times the mean of the entries that
+/// are finite and above 0 where `a_ii` is not one of them (a column with no
+/// spread), 1 standing for that mean where there is none.
+pub(crate) fn raises(k: usize, diag: impl Fn(usize) -> f64, eps: f64) -> impl Iterator<Item = f64> {
+    let usable = |v: f64| v > 0.0 && v.is_finite();
+    let count = (0..k).filter(|&i| usable(diag(i))).count();
+    let base = if count == 0 {
+        1.0
+    } else {
+        // Each over the count first, so that a sum past the largest double
+        // stays a number.
+        (0..k)
+            .map(&diag)
+            .filter(|&v| usable(v))
+            .map(|v| v / count as f64)
+            .sum()
+    };
+    (0..k).map(move |i| {
+        let v = diag(i);
+        eps * if usable(v) { v } else { base }
+    })
+}
+
 /// The jitter ladder, once for every solve here: factorize `A` (row-major
 /// `k*k`) as given, then with `eps · trace/k` added to the diagonal for each
 /// `eps` in [`JITTER`], returning the lower factor `L` (`L Lᵀ` the matrix
@@ -415,12 +449,129 @@ pub(crate) struct FactorWork {
     spares: Vec<SpdFactor>,
 }
 
+/// What [`FactorWork::factor_judged`] made of a system.
+#[derive(Debug)]
+pub(crate) struct Judged {
+    /// The factor of the first system that factorized and carries a digit,
+    /// or `None` where none did.
+    pub(crate) factor: Option<SpdFactor>,
+    /// The rung of [`RAISE`] that system was raised by ([`raises`]), 0 for
+    /// the system as given.
+    pub(crate) raise: f64,
+    /// The systems refused before it, by the factorization or by the
+    /// condition test.
+    pub(crate) refused: u32,
+    /// Whether any system factorized: with no `factor`, whether the systems
+    /// were past the limit or not positive definite at all.
+    pub(crate) factorized: bool,
+}
+
 impl FactorWork {
     /// [`SpdFactor::of`] of `a` (row-major `k*k`), written over a kept
     /// factor of order `k` where there is one.
     pub(crate) fn factor(&mut self, a: &[f64], k: usize) -> Option<SpdFactor> {
         let spare = self.spare(k);
         SpdFactor::of_in(a, k, spare, &mut self.chol)
+    }
+
+    /// [`Self::factor`]'s first rung alone: the factor of `a` with nothing
+    /// added to its diagonal, which is [`Self::factor`]'s to the bit
+    /// wherever that one needed no jitter, or `None` where `a` does not
+    /// factorize. The matrix a failed one was written into is kept.
+    pub(crate) fn factor_as_given(&mut self, a: &[f64], k: usize) -> Option<SpdFactor> {
+        let mut l = self.spare(k).map_or_else(Mat::new, |f| f.l);
+        let fits = factorize_as_given(a, k, &mut l, &mut self.chol);
+        let f = SpdFactor {
+            l,
+            log_det: OnceLock::new(),
+            attempts: 0,
+            jitter: 0.0,
+            moves: 0,
+        };
+        if fits {
+            return Some(f);
+        }
+        self.give(f);
+        None
+    }
+
+    /// The factor of `a` where it factorizes as given and its solve carries
+    /// a digit ([`SpdFactor::carries_no_digit_over`], `over` as it takes
+    /// it); refused either way, the factor of the first of [`RAISE`]'s
+    /// systems, `a` with [`raises`] on its diagonal, that factorizes and
+    /// carries a digit by the same test.
+    ///
+    /// A system singular up to its rounding is refused as given in either
+    /// way, and which one is decided by how the rounding of its last pivots
+    /// fell: at 0 or below, the factorization fails; above, it succeeds and
+    /// the test refuses it. So the two take one path, or a design with an
+    /// exact dependence is served on one row and withheld on the next. Each
+    /// rung is judged as the system it solves: a rung past the limit, as
+    /// `1e-12` is from about 32 columns, is refused as `a` was and the next
+    /// one tried.
+    ///
+    /// `raised` is the space a rung's system is written in, untouched where
+    /// `a` is solved as given. A refused factor is kept to be written over.
+    #[inline]
+    pub(crate) fn factor_judged(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        over: Option<OverMoments>,
+        raised: &mut Vec<f64>,
+    ) -> Judged {
+        let mut factorized = false;
+        if let Some(f) = self.factor_as_given(a, k) {
+            if !f.carries_no_digit_over(a, over) {
+                return Judged {
+                    factor: Some(f),
+                    raise: 0.0,
+                    refused: 0,
+                    factorized: true,
+                };
+            }
+            self.give(f);
+            factorized = true;
+        }
+        self.climb(a, k, factorized, raised)
+    }
+
+    /// [`Self::factor_judged`] past the system as given, which was refused:
+    /// `factorized` says whether it factorized.
+    #[cold]
+    #[inline(never)]
+    fn climb(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        mut factorized: bool,
+        raised: &mut Vec<f64>,
+    ) -> Judged {
+        raised.clear();
+        raised.extend_from_slice(a);
+        for (eps, refused) in RAISE.into_iter().zip(1..) {
+            for (i, add) in raises(k, |i| a[i * k + i], eps).enumerate() {
+                raised[i * k + i] = a[i * k + i] + add;
+            }
+            if let Some(f) = self.factor_as_given(raised, k) {
+                if !f.carries_no_digit(raised) {
+                    return Judged {
+                        factor: Some(f),
+                        raise: eps,
+                        refused,
+                        factorized: true,
+                    };
+                }
+                self.give(f);
+                factorized = true;
+            }
+        }
+        Judged {
+            factor: None,
+            raise: 0.0,
+            refused: 1 + RAISE.len() as u32,
+            factorized,
+        }
     }
 
     /// [`Self::factor`] of `C + ridge·I`, `C` given as its lower triangle
@@ -1632,11 +1783,11 @@ thread_local! {
     pub(crate) static FACTORS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The first rung of [`factorize_kept`]'s ladder alone, `A` with no jitter:
-/// whether it factorizes. A caller that refuses a jittered system knows its
+/// The first rung of [`factorize_into`]'s ladder alone, `A` with no jitter,
+/// into `l`: whether it factorizes. A caller that refuses a jittered system knows its
 /// answer here, and a singular one is not factorized a second time.
-fn factorize_as_given(a: &[f64], k: usize, work: &mut SolveWork) -> bool {
-    let l = &mut work.l;
+fn factorize_as_given(a: &[f64], k: usize, l: &mut Mat<f64>, work: &mut CholWork) -> bool {
+    debug_assert_eq!(a.len(), k * k);
     if l.nrows() == k && l.ncols() == k {
         for j in 0..k {
             for (i, v) in l.col_as_slice_mut(j).iter_mut().enumerate() {
@@ -1649,7 +1800,7 @@ fn factorize_as_given(a: &[f64], k: usize, work: &mut SolveWork) -> bool {
         *l = Mat::from_fn(k, k, move |i, j| rung_entry(a, k, 0.0, i, j));
     }
     let threads = crate::pieces::degree();
-    let fits = cholesky_in_place(l.as_mut(), threads, (LEAF, TILE), Some(&mut work.chol)).is_ok();
+    let fits = cholesky_in_place(l.as_mut(), threads, (LEAF, TILE), Some(work)).is_ok();
     if fits {
         clear_upper(l);
     }
@@ -1678,7 +1829,7 @@ pub(crate) fn solve_definite_in(
     } else {
         kept_work(solves, k, m)
     };
-    if !factorize_as_given(a, k, work) {
+    if !factorize_as_given(a, k, &mut work.l, &mut work.chol) {
         return false;
     }
     let definite = (0..k).all(|i| {

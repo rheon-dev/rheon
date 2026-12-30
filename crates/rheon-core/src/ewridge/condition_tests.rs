@@ -1,7 +1,8 @@
-//! A solve past the condition at which it keeps a digit is withheld and
-//! counted (docs/PLAN.md task 278, D4): `ewridge`'s side, where the
-//! estimate (`crate::solve::SpdFactor::carries_no_digit`) meets the fit,
-//! the readiness statistics and the state.
+//! A solve past the condition at which it keeps a digit is refused and
+//! counted (docs/PLAN.md task 278, D4), and the fit withheld where every
+//! rung it is raised to is: `ewridge`'s side, where the estimate
+//! (`crate::solve::SpdFactor::carries_no_digit`) meets the fit, the
+//! readiness statistics and the state.
 
 use super::*;
 
@@ -79,73 +80,95 @@ fn stream(model: &mut EwRidge, rows: &[([f64; 3], f64)]) -> Vec<Seen> {
         .collect()
 }
 
-/// Past `1/u` some factorizations succeed, and each of those is withheld:
-/// no coefficients, no data shares, no estimation variance, no prediction,
-/// and one failure counted for its solve. The rest needed jitter, and are
-/// counted and reported as before. Inside the limit nothing is withheld.
+/// Past `1/u` some factorizations succeed and some fail, by the rounding of
+/// the last pivot. Both are refused, counted once, and solved from the first
+/// rung: a pair closer than the Gram resolves is one column, whose slope is
+/// the pair's sum and whose support each has half of, on every row. Inside the limit
+/// nothing is refused.
 #[test]
-fn a_solve_past_the_limit_is_withheld_counted_and_said() {
+fn a_solve_past_the_limit_is_served_from_a_rung_and_counted() {
     let data = rows(800, 1e-11);
     let mut model = EwRidge::new(cfg(0.0)).unwrap();
-    let seen = stream(&mut model, &data);
-    let (mut ill, mut jittered) = (0, 0);
-    for (i, s) in seen.iter().enumerate().skip(10) {
-        if s.ill {
-            ill += 1;
-            assert_eq!(
-                s.added, 1,
-                "row {i}: an ill-conditioned solve is one failure"
-            );
-            assert!(s.coef.iter().all(|v| v.is_nan()), "row {i}: {:?}", s.coef);
-        } else {
-            jittered += usize::from(s.added > 0);
-            assert!(
-                s.coef.iter().all(|v| v.is_finite()),
-                "row {i}: {:?}",
-                s.coef
-            );
+    model.set_keep_factor(true);
+    let (mut stood, mut fell) = (0, 0);
+    for (i, (x, y)) in data.iter().enumerate() {
+        let before = model.solve_failures;
+        model.step(x, &[Some(*y)], f64::from(u8::from(i > 0)), 1.0);
+        if i < 10 {
+            continue;
+        }
+        assert!(!model.ill_conditioned(), "row {i}");
+        assert_eq!(model.solve_failures - before, 1, "row {i}");
+        let coef = &model.coefficients().unwrap()[0];
+        // One effect, `x₀ − 2 x₁` on a pair the Gram holds as one column.
+        assert!((coef[1] + coef[2] + 1.0).abs() < 0.2, "row {i}: {coef:?}");
+        let support = &model.support_coef().unwrap()[0];
+        for (s, want) in support[1..].iter().zip([0.5, 0.5, 1.0]) {
+            assert!((s - want).abs() < 1e-2, "row {i}: {support:?}");
+        }
+        let given = model.ready.systems.as_slice()[0]
+            .as_ref()
+            .unwrap()
+            .a
+            .to_full();
+        match crate::solve::FactorWork::default().factor_as_given(&given, 3) {
+            Some(f) => {
+                assert!(f.carries_no_digit(&given), "row {i}");
+                stood += 1;
+            }
+            None => fell += 1,
         }
     }
-    // Evidence that both paths ran (measured 2026-10-25: of rows 10 to
-    // 799, 696 withheld and 94 jittered).
-    // Which solves rounding lets through past `1/u` is the platform's
-    // arithmetic's, so the counts are held loosely.
+    // Which solves rounding lets through is the platform's arithmetic's, so
+    // the counts are held loosely.
     assert!(
-        ill > 50 && jittered > 10,
-        "withheld {ill}, jittered {jittered}"
+        stood > 50 && fell > 10,
+        "{stood} factorized as given, {fell} did not"
     );
-    // A withheld fit, as the stream reads it: the model stopped at the last
-    // row whose solve was withheld.
-    let at = (0..800).rev().find(|&i| seen[i].ill).unwrap();
-    let mut model = EwRidge::new(cfg(0.0)).unwrap();
-    stream(&mut model, &data[..=at]);
-    assert!(model.ill_conditioned());
-    let x = [2.0, 2.0, -1.0];
-    assert!(model.predict(&x, 1.0).pred[0].is_nan());
-    let mut infl = Vec::new();
-    assert!(model.error_inflation_into(&mut infl));
-    assert!(infl[0].is_nan(), "{infl:?}");
-    model.set_keep_factor(true);
-    let mut row = Vec::new();
-    assert!(model.row_error_inflation_into(&x, 1.0, &mut row));
-    assert!(row[0].is_nan(), "{row:?}");
-    let support = model.support_coef().unwrap();
-    assert!(support[0].iter().all(|v| v.is_nan()), "{support:?}");
 
     // Inside the limit -- a correlation of `1 - 1e-8`, or the same design
-    // under a ridge -- nothing is withheld and nothing counted once the rows
-    // outnumber the features. Before that the centred system is singular,
-    // and a factorization that rounding lets through is withheld too (row
-    // 2 at `1e-4`: three rows, three slopes), as it should be.
+    // under a ridge -- nothing is refused once the rows outnumber the
+    // features. Before that the centred system is singular.
     for (eps, ridge) in [(1e-4, 0.0), (1e-11, 1e-6)] {
         let mut model = EwRidge::new(cfg(ridge)).unwrap();
         let seen = stream(&mut model, &rows(800, eps));
-        assert!(seen[10..].iter().all(|s| !s.ill), "eps {eps} ridge {ridge}");
+        assert!(seen.iter().all(|s| !s.ill), "eps {eps} ridge {ridge}");
         assert!(
             seen[10..].iter().all(|s| s.added == 0),
             "eps {eps} ridge {ridge}"
         );
     }
+}
+
+/// `n` rows, then a solve of a system no rung of which carries a digit.
+fn withheld(n: usize) -> EwRidge {
+    let mut model = EwRidge::new(cfg(0.0)).unwrap();
+    model.set_keep_factor(true);
+    stream(&mut model, &rows(n, 1e-2));
+    let g = model.acc.grams.of[0];
+    super::judged_ladder_tests::leave_no_rung(&mut model, g);
+    model.solve();
+    model
+}
+
+/// A withheld fit, as the stream reads it: no coefficients, no data shares,
+/// no estimation variance and no prediction.
+#[test]
+fn a_withheld_fit_has_no_number_and_says_why() {
+    let model = withheld(50);
+    assert!(model.ill_conditioned());
+    let x = [2.0, 2.0, -1.0];
+    assert!(model.predict(&x, 1.0).pred[0].is_nan());
+    let coef = model.coefficients().unwrap();
+    assert!(coef[0].iter().all(|v| v.is_nan()), "{coef:?}");
+    let mut infl = Vec::new();
+    assert!(model.error_inflation_into(&mut infl));
+    assert!(infl[0].is_nan(), "{infl:?}");
+    let mut row = Vec::new();
+    assert!(model.row_error_inflation_into(&x, 1.0, &mut row));
+    assert!(row[0].is_nan(), "{row:?}");
+    let support = model.support_coef().unwrap();
+    assert!(support[0].iter().all(|v| v.is_nan()), "{support:?}");
 }
 
 /// A withheld fit is told from a missing one by what the state already
@@ -154,35 +177,26 @@ fn a_solve_past_the_limit_is_withheld_counted_and_said() {
 /// to the bit.
 #[test]
 fn a_withheld_fit_survives_a_state_round_trip() {
-    let data = rows(800, 1e-11);
-    let mut model = EwRidge::new(cfg(0.0)).unwrap();
-    let seen = stream(&mut model, &data[..600]);
-    let at = (0..600)
-        .rev()
-        .find(|&i| seen[i].ill)
-        .expect("a withheld row");
-    let mut model = EwRidge::new(cfg(0.0)).unwrap();
-    stream(&mut model, &data[..=at]);
-    assert!(model.ill_conditioned());
+    let mut model = withheld(50);
     let bytes = rmp_serde::to_vec(&model.state()).unwrap();
     let state: State = rmp_serde::from_slice(&bytes).unwrap();
     let mut restored = EwRidge::restore(&state).unwrap();
     assert!(
         restored.ill_conditioned(),
-        "row {at}: the load forgot the withheld fit"
+        "the load forgot the withheld fit"
     );
-    let a = stream(&mut model, &data[at + 1..]);
-    let b = stream(&mut restored, &data[at + 1..]);
+    let more = rows(100, 1e-2);
+    let a = stream(&mut model, &more);
+    let b = stream(&mut restored, &more);
     for (i, (p, q)) in a.iter().zip(&b).enumerate() {
-        assert_eq!(p.ill, q.ill, "row {}", at + 1 + i);
-        assert_eq!(p.added, q.added, "row {}", at + 1 + i);
+        assert_eq!(p.ill, q.ill, "row {i}");
+        assert_eq!(p.added, q.added, "row {i}");
         assert!(
             p.coef
                 .iter()
                 .zip(&q.coef)
                 .all(|(u, v)| u.to_bits() == v.to_bits()),
-            "row {}",
-            at + 1 + i
+            "row {i}"
         );
     }
 }
@@ -210,52 +224,42 @@ fn a_missing_fit_is_not_a_withheld_one() {
 /// A withheld system is one `(Gram, combo)` of several, and only its slots
 /// are withheld: two targets, the second absent from every third row, so
 /// each has a Gram of its own (`own_rows`), under a grid of two ridges, the
-/// unpenalized one second. Every slot of the penalized combo keeps its fit
-/// and its kept system (its leverage is a number), every withheld slot is
-/// the unpenalized combo's, and the withheld fits of both Grams are seen.
+/// unpenalized one second and the first past what the last rung would add.
+/// Whichever Gram no rung solves without a penalty, its penalized combo keeps its fit and its kept system (its leverage is a
+/// number), and so does all of the other Gram.
 #[test]
 fn only_the_withheld_systems_slots_are_withheld() {
     let mut c = cfg(0.0);
     c.n_targets = 2;
-    c.ridge = vec![1e-6, 0.0];
-    let mut model = EwRidge::new(c).unwrap();
-    model.set_keep_factor(true);
+    // A ridge under the last rung's 1e-3 leaves the made-up system singular
+    // still, and what it is raised by then costs the target more than the
+    // sums allow: that combo would be withheld too.
+    c.ridge = vec![1e-2, 0.0];
+    let mut fitted = EwRidge::new(c).unwrap();
+    fitted.set_keep_factor(true);
     let (nc, x0) = (2, [2.0, 2.0, -1.0]);
-    let mut withheld = [0usize; 2];
-    let mut row = Vec::new();
-    for (i, (x, y)) in rows(400, 1e-11).iter().enumerate() {
+    for (i, (x, y)) in rows(60, 1e-2).iter().enumerate() {
         let second = (i % 3 != 0).then_some(-*y);
-        model.step(x, &[Some(*y), second], f64::from(u8::from(i > 0)), 1.0);
-        if i < 20 {
-            continue;
-        }
-        let coef = model.coefficients().unwrap();
-        assert!(model.row_error_inflation_into(&x0, 1.0, &mut row));
-        for (j, count) in withheld.iter_mut().enumerate() {
-            let (penalized, free) = (j * nc, j * nc + 1);
-            assert!(
-                coef[penalized].iter().all(|v| v.is_finite()),
-                "row {i} target {j}"
-            );
-            assert!(row[penalized].is_finite(), "row {i} target {j}: {row:?}");
-            if coef[free].iter().all(|v| v.is_nan()) {
-                *count += 1;
-                assert!(row[free].is_nan(), "row {i} target {j}: {row:?}");
-            } else {
-                assert!(
-                    coef[free].iter().all(|v| v.is_finite()),
-                    "row {i} target {j}"
-                );
-                assert!(row[free].is_finite(), "row {i} target {j}: {row:?}");
-            }
-        }
-        assert_eq!(
-            model.ill_conditioned(),
-            (0..2).any(|j| coef[j * nc + 1].iter().all(|v| v.is_nan())),
-            "row {i}"
-        );
+        fitted.step(x, &[Some(*y), second], f64::from(u8::from(i > 0)), 1.0);
     }
-    assert!(withheld[0] > 20 && withheld[1] > 20, "{withheld:?}");
+    assert!(!fitted.ill_conditioned());
+    for lost in 0..2 {
+        let mut model = fitted.clone();
+        let g = model.acc.grams.of[lost];
+        super::judged_ladder_tests::leave_no_rung(&mut model, g);
+        model.solve();
+        assert!(model.ill_conditioned(), "target {lost}");
+        let mut row = Vec::new();
+        assert!(model.row_error_inflation_into(&x0, 1.0, &mut row));
+        for (slot, coef) in model.coefficients().unwrap().iter().enumerate() {
+            let withheld = slot == lost * nc + 1;
+            assert!(
+                coef.iter().all(|v| v.is_nan() == withheld),
+                "target {lost} slot {slot}: {coef:?}"
+            );
+            assert_eq!(row[slot].is_nan(), withheld, "target {lost}: {row:?}");
+        }
+    }
 }
 
 /// A configuration of `k` features for the ridge's shortcut (task 306): a

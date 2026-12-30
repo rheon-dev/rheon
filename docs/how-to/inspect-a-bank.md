@@ -17,7 +17,7 @@ You need rheon with Polars and a bank that has learned from rows:
 A bank's properties and `groups()` report its specs, active groups, row counts, output fields, and solve health without reshaping any table.
 
 1. **Print `repr(bank)`** to see its spec names, active group count, and total rows fed.
-2. **Read `bank.rows_fed` and `bank.solve_failures()`.** `solve_failures()` counts, per group, solves that needed numerical jitter or fell back to the previous fit.
+2. **Read `bank.rows_fed` and `bank.solve_failures()`.** `solve_failures()` counts, per group, solves that met a singular system or fell back to the previous fit.
 3. **Read `bank.output_fields[name]`** to list the fields in a spec's output column.
 4. **List active groups with `bank.groups()`.** It returns one row per `(spec, group)` with each group's row count and last clock value, and whether the group is `ready` and how old its last row is (`age`) at the clock you read it at (see "Read readiness at a clock" below).
 
@@ -50,7 +50,7 @@ ridge b2 100 398.0
 ridge b3 100 399.0
 ```
 
-Zero solves needed jitter here. To recover the exact spec dictionaries the bank was built with, read `bank.specs`.
+No solve met a singular system here. To recover the exact spec dictionaries the bank was built with, read `bank.specs`.
 
 **`bank.specs` returns a read-only copy.** Because the bank runs from the state it was built from, mutating a live spec list could drift from internal state and mislabel `coef()`. Build and fit a new bank whenever you change a spec.
 
@@ -140,7 +140,7 @@ Each column of `summary()` (all integer counts are `Int64`):
 | `weight_sum` | undecayed sum of accepted row weights (1 per row without a weight column) |
 | `clock_min`, `clock_max`, `clock_last` | clock range and latest value, in the clock column's own dtype |
 | `session_changes`, `clock_backwards`, `resets` | clock-policy events encountered |
-| `solve_failures` | solves that needed jitter or kept the previous fit (returned alone by `bank.solve_failures()`) |
+| `solve_failures` | solves that met a singular system or kept the previous fit (returned alone by `bank.solve_failures()`) |
 | `refit_given_up` | targets that skipped their initial refit because of `refit_budget` or buffer age (0 on non-refitting specs) |
 | `refit_at_room` | `glm`, `expectile`, `multinomial`, `ordinal`, and `tobit` targets whose adaptive refit filled the room `max_state_bytes` gives it before the one-pass fit agreed with the batch fit within a quarter of a standard error; the refit keeps the room and freezes its oldest rows until the two agree, or, under a `half_life`, until the last try's rows fade to 7.5% of their weight (under `glm`'s `"inverse"`, `"power"`, `"identity"`, and `"sqrt"` links, refitting ends there) (0 elsewhere) |
 | `labels_missing`, `labels_dropped` | under `label_clock`, rows whose target was never learned because `label_clock` was null or the held row was dropped (0 on other specs) |
