@@ -32,7 +32,15 @@
 //! - **Quantile**: a band row enters at `ω / (2 h/s)`, so the band's weight
 //!   over the rows', `f̂ = W_J / W`, is the errors' density at the quantile in
 //!   units of `1/s`, and `V = s² τ(1 − τ) / f̂²`. The rows of the warm-up
-//!   are least-squares ones, for which `V = s²`: the larger is taken.
+//!   are least-squares ones, for which `V` is the errors' variance: the
+//!   larger of the two is taken, with `s²` for it. A median's `s²` is under
+//!   the variance at heavy tails, so there a near pair the target does not
+//!   need is withheld more often than its noise asks, until the refit or the
+//!   decay lets those rows go. The running mean of the squared residuals is
+//!   no better: it is taken about the predicted quantile, before each row, so
+//!   it also holds the quantile's distance from the mean and what the first
+//!   fits miss by, and in the place of `s²` it served rows wrong whose target
+//!   needs the difference.
 //!
 //! The scale is of the rows' out-of-sample residuals, so it holds the loss the
 //! raise makes: what is withheld is a loss that shows beside itself, as
@@ -180,8 +188,9 @@ impl Robust {
         };
         let centred = self.cfg.fit_intercept && !self.cfg.ridge_scale;
         let p = (k + usize::from(centred)) as f64;
-        let square = c.explained + unit * v;
-        sys.ill = c.shows_a_loss(square, self.target_kish_obs(j), p, None);
+        let rss = unit * v;
+        let sums = (c.explained + rss, rss);
+        sys.ill = c.shows_a_loss(sums, self.target_kish_obs(j), p, None);
     }
 
     /// `V` of the module docs: `n` times the variance of a fitted value, over

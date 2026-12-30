@@ -45,13 +45,26 @@ functions or window operators, outside the `Moves:` grammar.
     residual was 0.49 and 0.53 where the fit without the copy leaves 0.30. The
     system is now solved with `eps * diag(A)` added, for the first `eps` of
     1e-12, 1e-9, 1e-6 and 1e-3 that passes the condition test, and the
-    predictions are those of the fit without the copy.
+    predictions are those of the fit without the copy to within a fraction of a
+    standard error (a root mean square difference of 0.001 on `huber` and 0.004
+    on the median, where the fit's standard error is 0.024).
+  - The same raise takes the place of a jitter on the whole diagonal for every
+    system refused as given, so the early rows of a stream whose features are
+    not dependent, only too few rows for them, move as well: on random walks of 30
+    features without an intercept, `huber` moved on 11 of 30 seeds, on early
+    rows alone, and the median on 9, by up to 1.60.
   - On `expectile` a pair that became one column kept the fit of the last rows
     on which it was two, whatever the target did after: 2.08 against 0.30 once
     the slope had moved, with `solve_failures` at 0. It now follows. A pair
     that was one column from the start, never served before and with no reason
     given, is fitted as the one; so is a feature of a scale 1e-6 of another's
     or less under `fit_intercept=False`, which left the model without a fit.
+    At a level near 0 or 1 and without decay such a pair is fitted less well
+    than the one column: the adaptive refit does not finish on dependent
+    features at `ridge=0`, and the first rows, learned by least squares, weigh
+    more than the later ones. At `expectile=0.02` the predictions end 0.058
+    from the batch fit, against 0.014 for the column alone (noise 0.30, 1,500
+    rows). An explicit `refit_rows` gives both the same fit.
   - Where the target needs a difference between features that the sums do not
     hold, the row is null with `withheld_reason` `ill_conditioned`; such rows
     were served at up to four times the residual on `huber` and `quantile`,
@@ -62,7 +75,10 @@ functions or window operators, outside the `Moves:` grammar.
     cannot solve as given, needed or not.
   - `solve_failures` counts each refused system, on the one pass of
     `expectile` too; its windows and refits count the fits withheld. A saved
-    state loads as it did, and its next solve is judged so. Moves:
+    state loads as it did, and its next solve is judged so. A `huber` or
+    `quantile` state saved by 1.3 or earlier still learns from the predictions
+    it emits, so it serves the raised fit and never withholds one as
+    `ill_conditioned`. Moves:
     `huber.pred_*`, `huber.resid_*`, `huber.coef`, `huber.support_coef`,
     `huber.withheld_reason`, `quantile.pred_*`, `quantile.resid_*`,
     `quantile.coef`, `quantile.support_coef`, `quantile.withheld_reason`,

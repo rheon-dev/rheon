@@ -129,8 +129,9 @@ impl Certificate {
 
     /// Whether the sums show the solution to be more than [`SE_SHARE`]
     /// standard errors from least squares: `square` the target's second
-    /// moment in the system's units, `n` Kish's size of its rows, `p` the
-    /// unknowns solved for and `from` what a window's sums were formed from.
+    /// moment in the system's units and `rss` its residual sum of squares, `n`
+    /// Kish's size of its rows, `p` the unknowns solved for and `from` what a
+    /// window's sums were formed from.
     ///
     /// With no degree of freedom left there is no standard error to measure
     /// by, and the gates on a fit of too few rows judge it. And where the
@@ -140,7 +141,7 @@ impl Certificate {
     /// nothing.
     pub(crate) fn shows_a_loss(
         &self,
-        square: f64,
+        (square, rss): (f64, f64),
         n: f64,
         p: f64,
         from: Option<Subtracted<'_>>,
@@ -149,8 +150,12 @@ impl Certificate {
         if nu.is_nan() || nu <= 0.0 || self.inside_rounding(square, n, from) {
             return false;
         }
-        let rss = (square - self.explained).max(0.0);
         self.rise * nu > SE_SHARE * SE_SHARE * p * rss
+    }
+
+    /// `(square, rss)` of a target of second moment `square`.
+    pub(crate) fn of_square(&self, square: f64) -> (f64, f64) {
+        (square, (square - self.explained).max(0.0))
     }
 
     /// Whether the residual the step leaves is one the rounding of the sums
@@ -311,7 +316,7 @@ impl EwRidge {
                         + self.penalty_at_its_centres(solved, j, zidx, held.cross, parts);
                     #[cfg(test)]
                     LAST_JUDGED.set((square - c.explained, n, p));
-                    c.shows_a_loss(square, n, p, from(tm, live_n, j))
+                    c.shows_a_loss(c.of_square(square), n, p, from(tm, live_n, j))
                 }),
         );
         let any = withheld.contains(&true);

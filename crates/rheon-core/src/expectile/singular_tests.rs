@@ -256,6 +256,94 @@ fn a_system_holds_a_digit_up_to_the_limit() {
     assert!(singular::holds_a_digit(&a, &l, k));
 }
 
+/// At a level near 0 a refit's pass weighs next to nothing but the rows under
+/// the fit before, here fewer than the coefficients, though the features are
+/// independent. Such a system is never raised nor its fit withheld for a
+/// condition: it is solved as it is, past the limit too, or the pass fails.
+/// With a copied feature the same passes are solved raised and judged.
+#[test]
+fn a_system_starved_by_its_sides_alone_is_not_dependent() {
+    let (mut refused, mut past, mut judged) = (0, 0, 0);
+    for (k, icpt) in [(3usize, true), (3, false), (31, true), (31, false)] {
+        let p = k + usize::from(icpt);
+        for copied in [false, true] {
+            for e in 0..=32 {
+                let tau = 10f64.powf(-16.0 + 0.25 * f64::from(e));
+                let mut s = 17;
+                let mut fit = Fit {
+                    icpt,
+                    ..Fit::default()
+                };
+                // The fit before is 0, and two rows are under it.
+                for i in 0..4 * k {
+                    let mut x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+                    if copied {
+                        x[1] = x[0];
+                    }
+                    let size = 1.0 + x[0] + 0.1 * lcg(&mut s).abs();
+                    fit.y.push(if i < 2 { -size } else { size });
+                    fit.z.extend(icpt.then_some(1.0));
+                    fit.z.extend(x);
+                    fit.v.push(1.0);
+                }
+                fit.set_penalty(p);
+                let (before, mut out) = (vec![0.0; p], Vec::new());
+                // As a refit does first, which finds a copy.
+                assert!(fit.wls(None, p, tau, &mut out));
+                let done = fit.wls(Some(&before), p, tau, &mut out);
+                let what = format!("{k} {icpt} {copied} {tau:e}");
+                if copied {
+                    judged += usize::from(done || fit.ill);
+                    continue;
+                }
+                assert!(!fit.ill, "{what}");
+                let (mut l, mut x) = (Vec::new(), Vec::new());
+                let solved = chol_solve(&fit.g, &fit.c, p, &mut l, &mut x);
+                if !icpt {
+                    assert_eq!(done, solved, "{what}");
+                    assert!(!done || out == x, "{what}");
+                }
+                assert!(done || !solved, "{what}");
+                refused += usize::from(!done);
+                past += usize::from(solved && !singular::holds_a_digit(&fit.g, &l, p));
+            }
+        }
+    }
+    assert!(
+        refused > 20 && past > 0 && judged > 20,
+        "{refused} {past} {judged}"
+    );
+}
+
+/// The refit whose pass fails so keeps the best fit it had, which loses no
+/// more than the least-squares one it starts from.
+#[test]
+fn a_refit_starved_by_its_sides_keeps_its_best_fit() {
+    let rows = rows(300, |_| 1.0, |_| 1.0, 0.6, 13);
+    let tau = 1e-15;
+    for intercept in [true, false] {
+        let mut c = windowed(cfg(3), 40);
+        c.fit_intercept = intercept;
+        c.expectile = 0.5;
+        let (squares, _) = fed(&c, &rows);
+        c.expectile = tau;
+        let (m, steps) = fed(&c, &rows);
+        for (i, s) in steps.iter().enumerate().skip(60) {
+            assert!(s.pred[0].is_finite(), "{intercept}, row {i}");
+            assert_eq!(s.withheld, Reason::None, "{intercept}, row {i}");
+        }
+        let loss = |m: &Expectile| -> f64 {
+            let b = &m.coefficients()[0];
+            let of = |(x, y): &Row| {
+                let r = y - dot_aug(b, x, intercept);
+                side_weight(r, tau) * r * r
+            };
+            rows[260..].iter().map(of).sum()
+        };
+        assert!(loss(&m) < loss(&squares), "{intercept}");
+    }
+}
+
 /// After a gap that leaves nothing but the last rows, the fit before stands
 /// until the rows say more of the newest than it does.
 #[test]

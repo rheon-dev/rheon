@@ -595,8 +595,11 @@ def quantile(
     ``rise * (n - p) > 0.01 * p * V``, ``n`` the Kish size of its rows and
     ``p`` the unknowns. ``V / n`` is a fitted value's variance per unit of
     leverage, ``V = tau * (1 - tau) / f^2`` and at least ``s^2``, with ``f``
-    the residuals' density at the fit as the band reads it. The model keeps
-    learning while it withholds.
+    the residuals' density at the fit as the band reads it. The first rows are
+    learned by least squares, whose variance is above ``s^2`` when errors are
+    heavy-tailed, so until the initial refit nearly dependent features are
+    then withheld more often than the errors require. The model keeps learning
+    while it withholds.
 
     **Initial refit, sketch trade-off, and memory.** While rows are buffered,
     ``Q_tau`` is computed exactly by scanning the buffer on each prediction

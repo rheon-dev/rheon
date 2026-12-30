@@ -247,6 +247,16 @@ def expectile(
     exact duplicate, and features that are nearly but not exactly dependent
     are withheld whether or not the target needs their difference.
 
+    At ``ridge=0`` the adaptive refit reads the rows' leverages, which
+    dependent features do not have, so it never finishes and the one pass
+    stands. Its first rows are learned by least squares and weigh up to ``1 /
+    (2 * min(tau, 1 - tau))`` times the later ones. Without decay that is slow
+    to wash out at a level near 0 or 1: at ``expectile=0.02``, 1,500 rows and
+    errors of standard deviation 0.3, a design with an exact duplicate ends
+    0.058 from the batch fit where the same design without it ends 0.014 from
+    it (root mean square). An explicit ``refit_rows``, or the default
+    ``ridge``, gives both designs the same fit.
+
     **State size, refit budget, and solve cadence.** Per-target running sums
     hold ``k(k + 1) / 2 + 2k + 4`` floats (about 0.4 KB at 5 features), centered
     around running feature means to preserve precision. Each buffered refit row

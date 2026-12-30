@@ -123,6 +123,36 @@ def test_a_copied_pair_is_the_batch_fit_of_the_one_column(
     assert gap < noise * np.sqrt((k + 1) / n), (gap, noise)
 
 
+@pytest.mark.parametrize("tau", [0.02, 0.98])
+def test_a_copied_pair_at_an_extreme_expectile_waits_for_a_refit(
+    tau: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At `ridge=0` the adaptive refit does not finish on a copied pair, so
+    the one pass stands: its first rows, learned by least squares, weigh up to
+    `1 / (2 min(tau, 1 - tau))`, here 25, times the later ones, and leave it
+    about a fifth of the noise from the batch fit after 1,500 rows. A refit of
+    a given size, or a ridge, gives what the one column has."""
+    monkeypatch.setitem(TAU, "expectile", tau)
+    n = 1500
+    tail = slice(n - n // 10, n)
+    for seed in (0, 5, 9):
+        x, y = design(n, 3, 0.0, 0.0, 1e-7, seed)
+        one = np.delete(x, 1, axis=1)
+        one[:, -1] *= 1e7
+        want = batch("expectile", one, y, np.ones(n))
+        level = np.linalg.lstsq(sm.add_constant(one), y, rcond=None)[0]
+        noise = np.std(y - sm.add_constant(one) @ level)
+
+        def gap(x: Floats, want: Floats = want, y: Floats = y, **options: Any) -> float:
+            pred = fit("expectile", x, y, **options)[0]["pred_y"].to_numpy()[tail]
+            return float(np.sqrt(np.mean((pred - want[tail]) ** 2)))
+
+        assert gap(x) < 0.35 * noise
+        for options in ({"refit_rows": 200}, {"ridge": 1e-6}):
+            assert gap(x, **options) < 0.12 * noise, options
+            assert gap(x, **options) == pytest.approx(gap(one, **options), abs=0.01 * noise)
+
+
 @pytest.mark.parametrize("model", ["huber", "quantile", "expectile"])
 @pytest.mark.parametrize(
     "options",

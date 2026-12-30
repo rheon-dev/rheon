@@ -170,7 +170,7 @@ impl Fit {
         };
         if past
             .cost
-            .is_some_and(|c| c.shows_a_loss(square, size, p as f64, None))
+            .is_some_and(|c| c.shows_a_loss(c.of_square(square), size, p as f64, None))
         {
             self.ill = true;
             return false;

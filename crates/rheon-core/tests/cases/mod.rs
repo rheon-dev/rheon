@@ -7177,6 +7177,7 @@ pub fn all() -> Vec<Case> {
     .chain(ensemble_bases::cases())
     .chain(knn::cases())
     .chain(hmm_switching::cases())
+    .chain(singular::cases())
     .collect()
 }
 
@@ -7776,6 +7777,7 @@ mod rv_bocpd_gmm;
 mod sarima;
 mod sgt;
 mod shrink_diag;
+mod singular;
 mod smooth_span;
 mod spectral_owed;
 mod tiny_weights;
