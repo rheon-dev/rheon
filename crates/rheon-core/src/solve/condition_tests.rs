@@ -735,3 +735,105 @@ fn the_estimate_is_lapacks_dpocon() {
         assert!(got <= exact(&a, k) * (1.0 + tol), "{name}");
     }
 }
+
+/// Where the pivots answer "inside", `‖H⁻¹‖₁` by an LU is under a quarter of
+/// the limit, up to the last bit of what they hold: on systems moved along one
+/// parameter to the largest value at which they answer, by a pair (two unit
+/// columns `c` apart), by every correlation at once, and by a column against
+/// the sum of the others.
+#[test]
+fn the_pivots_answer_inside_a_quarter_of_the_limit_by_an_lu() {
+    type System = fn(usize, f64) -> Vec<f64>;
+    // The LU's own error there: the condition is about `1 / (36 k² u)`.
+    let near = 1.0 + 1e-2;
+    let forms: [System; 3] = [
+        |k, c| unit(k, |i, j| if (i, j) == (0, 1) { c } else { 0.0 }),
+        |k, c| unit(k, |_, _| c),
+        |k, c| {
+            let share = c / ((k - 1) as f64).sqrt();
+            unit(k, |_, j| if j == k - 1 { share } else { 0.0 })
+        },
+    ];
+    for (at, form) in forms.iter().enumerate() {
+        for k in [2usize, 3, 6, 12, 20] {
+            let holds = |c: f64| {
+                let a = form(k, c);
+                SpdFactor::of(&a, k).is_some_and(|f| {
+                    f.attempts() == 0 && pivots_hold((0..k).map(|i| (f.l[(i, i)], a[i * k + i])), k)
+                })
+            };
+            let (mut lo, mut hi) = (0.5f64.to_bits(), 1f64.to_bits());
+            assert!(holds(0.5) && !holds(1.0), "form {at}, {k}");
+            while hi - lo > 1 {
+                let mid = lo + (hi - lo) / 2;
+                *(if holds(f64::from_bits(mid)) {
+                    &mut lo
+                } else {
+                    &mut hi
+                }) = mid;
+            }
+            let inv = oracle::inverse(&form(k, f64::from_bits(lo)));
+            let norm = (0..k)
+                .map(|j| (0..k).map(|i| inv[i * k + j].abs()).sum::<f64>())
+                .fold(0.0, f64::max);
+            let share = norm / digit_limit(k);
+            assert!(share < 0.25 * near, "form {at}, {k}: {share} of the limit");
+            // And no more cautious than the bound: `4 e √k` is within `4 e k`
+            // of a norm of at least `1 / λ_min / √k` where one eigenvalue is
+            // small and the others about 1.
+            if at != 1 {
+                let least = 1.0 / (4.0 * std::f64::consts::E * k as f64);
+                assert!(share > least / near, "form {at}, {k}: {share}");
+            }
+        }
+    }
+}
+
+/// A unit diagonal and `of(i, j)`, `i < j`, off it, row-major.
+fn unit(k: usize, of: impl Fn(usize, usize) -> f64) -> Vec<f64> {
+    let entry = |(i, j): (usize, usize)| if i == j { 1.0 } else { of(i.min(j), i.max(j)) };
+    (0..k * k).map(|e| entry((e / k, e % k))).collect()
+}
+
+/// The pivots' shortcut answers "inside" only where the long way does, on
+/// correlations from none to past the limit, whatever the columns' scales;
+/// and it does answer on the ordinary ones.
+#[test]
+fn the_pivots_settle_only_what_the_long_way_does() {
+    let mut settled = 0;
+    for k in [1usize, 2, 3, 8, 20, 60] {
+        for e in 0..=60 {
+            // Two columns `gap` from one, the rest correlated at `rho`.
+            let gap = 10f64.powf(-0.25 * f64::from(e));
+            for rho in [0.0, 0.5, 0.95] {
+                let scale = |i: usize| 10f64.powi((i % 7) as i32 * 3 - 9);
+                let mut a = vec![0.0; k * k];
+                for i in 0..k {
+                    for j in 0..k {
+                        let c = match (i.min(j), i.max(j)) {
+                            (p, q) if p == q => 1.0,
+                            (0, 1) => 1.0 - gap * (1.0 - rho),
+                            _ => rho,
+                        };
+                        a[i * k + j] = c * scale(i) * scale(j);
+                    }
+                }
+                let Some(f) = SpdFactor::of(&a, k) else {
+                    continue;
+                };
+                if f.attempts() != 0 {
+                    continue;
+                }
+                let holds = pivots_hold((0..k).map(|i| (f.l[(i, i)], a[i * k + i])), k);
+                settled += usize::from(holds);
+                assert!(!(holds && f.carries_no_digit(&a)), "{k} {gap:e} {rho}");
+                assert_eq!(f.carries_no_digit_over(&a, None), f.carries_no_digit(&a));
+                assert!(holds || rho > 0.0 || gap < 1e-9, "{k} {gap:e} {rho}");
+            }
+        }
+    }
+    assert!(settled > 400, "{settled}");
+    // A pivot that is not a number, or infinite, settles nothing.
+    assert!(!pivots_hold([(f64::NAN, 1.0)].into_iter(), 1));
+    assert!(!pivots_hold([(1.0, 0.0)].into_iter(), 1));
+}

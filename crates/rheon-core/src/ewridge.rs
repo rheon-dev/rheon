@@ -6138,7 +6138,7 @@ impl OnlineModel for EwRidge {
 
 mod bounded;
 mod bread_penalty;
-mod certified;
+pub(crate) mod certified;
 mod evidence;
 mod inflation;
 mod readiness;

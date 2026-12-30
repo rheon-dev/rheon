@@ -446,7 +446,7 @@ impl std::fmt::Debug for CholWork {
 #[derive(Default)]
 pub(crate) struct FactorWork {
     chol: CholWork,
-    spares: Vec<SpdFactor>,
+    pub(crate) spares: Vec<SpdFactor>,
 }
 
 /// What [`FactorWork::factor_judged`] made of a system.
@@ -1984,6 +1984,15 @@ impl SpdFactor {
     /// move.
     pub const MAX_MOVES: u32 = 64;
 
+    /// Mark a factor of a raised system ([`FactorWork::factor_judged`]) as one:
+    /// after `refused` systems, at rung `eps` of [`RAISE`], which stands where
+    /// a jitter does. It is no longer the factor of a mean-form Gram's system,
+    /// so no row moves it ([`Self::can_move`]).
+    pub(crate) fn mark_raised(&mut self, refused: u32, eps: f64) {
+        self.attempts = refused;
+        self.jitter = eps;
+    }
+
     /// Factorize `A` (row-major `k*k`), or `None` if every jitter fails.
     pub fn of(a: &[f64], k: usize) -> Option<Self> {
         let (l, attempts, jitter) = factorize(a, k)?;
@@ -3021,7 +3030,7 @@ pub(crate) fn dot_aug_inline(beta: &[f64], x: &[f64], fit_intercept: bool) -> f6
 }
 
 mod condition;
-pub(crate) use condition::{OverMoments, digit_limit, norm1_estimate};
+pub(crate) use condition::{OverMoments, digit_limit, norm1_estimate, pivots_hold};
 mod inverse_columns;
 pub(crate) use inverse_columns::WIDE_SHARES;
 /// The wide systems the tests of the columns' diagonal are run on, and how

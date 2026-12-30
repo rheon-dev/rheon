@@ -455,8 +455,8 @@ impl Robust {
                 self.scratch = sc;
                 break;
             };
-            if let Some((f, _)) = shares {
-                sc.give(f);
+            if let Some(sys) = shares {
+                sc.give(sys.factor);
             }
             self.scratch = sc;
             solved = true;

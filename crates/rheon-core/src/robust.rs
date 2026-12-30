@@ -215,17 +215,19 @@
 //! docs/WARMUP-AND-CONVERGENCE.md §2.2). The ridge is mean-form: each solve
 //! inverts `A = G + λI`, `G` the band Gram -- the rows as the loss weighs
 //! them, centred and scaled as the solve scales them, or raw through the
-//! origin -- and `λ` the ridge plus any jitter the factor needed. So
+//! origin -- and `λ` the ridge, with the share of its own diagonal a column
+//! of a system too near singular was raised by (`raised`'s module docs). So
 //! `S = G A⁻¹ = I − λ A⁻¹` is the shrinkage matrix, and
 //!
 //! ```text
-//! support_coef_j = S_jj = 1 − λ (A⁻¹)_jj    in [0, 1]
+//! support_coef_j = S_jj = 1 − λ_j (A⁻¹)_jj    in [0, 1]
 //! ```
 //!
 //! is the share of coefficient `j` the data, as the robust loss weighs it,
 //! determined rather than the ridge: `ewridge`'s statistic on the system
 //! this model solves. Taken at each solve, `O(k³)`, and kept per target;
-//! NaN in the intercept's slot, 0 for a column the solve dropped.
+//! NaN in the intercept's slot, 0 for a column the solve dropped, and NaN
+//! throughout for a fit withheld as `ill_conditioned`.
 
 use serde::{Deserialize, Serialize};
 
@@ -238,7 +240,7 @@ use crate::huber_refit::{
 };
 use crate::model::{Fit, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::since::Since;
-use crate::solve::{CholWork, QuadWork, dot_aug_inline};
+use crate::solve::{FactorWork, QuadWork, dot_aug_inline};
 use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFactor};
 
 mod bread_penalty;
@@ -249,9 +251,11 @@ mod own_curvature;
 mod quantile_band;
 mod quantile_centre;
 mod quantile_level;
+mod raised;
 pub use norms::HuberNorm;
 pub(crate) use quantile_band::{Drawn, QuantileBand};
 use quantile_level::{HeldResiduals, LevelStore, held_level};
+use raised::{Solved, SolvedSystem};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1568,9 +1572,12 @@ struct SolveScratch {
     reuse_scales: bool,
     a: Vec<f64>,
     to: Vec<usize>,
-    chol: CholWork,
+    /// faer's scratch and the spare factors.
+    work: FactorWork,
+    /// A raised system ([`FactorWork::factor_judged`]): empty while every
+    /// system is solved as given.
+    raised: Vec<f64>,
     cols: Vec<QuadWork>,
-    spares: Vec<SpdFactor>,
     beta: Vec<Vec<f64>>,
     band: Option<BandSystem>,
     held: HeldSteps,
@@ -1580,17 +1587,11 @@ struct SolveScratch {
 }
 
 impl SolveScratch {
-    /// A spare factor of order `k`, if one is kept.
-    fn spare(&mut self, k: usize) -> Option<SpdFactor> {
-        let i = self.spares.iter().position(|f| f.order() == k)?;
-        Some(self.spares.swap_remove(i))
-    }
-
     /// Keep `f`, a factor its holder has done with, as a spare, unless one
     /// of its order is kept already.
     fn give(&mut self, f: SpdFactor) {
-        if self.spares.iter().all(|g| g.order() != f.order()) {
-            self.spares.push(f);
+        if self.work.spares.iter().all(|g| g.order() != f.order()) {
+            self.work.give(f);
         }
     }
 }
@@ -1652,8 +1653,12 @@ impl std::ops::DerefMut for RowBuf {
 #[derive(Debug, Clone)]
 struct PendingShares {
     factor: SpdFactor,
-    /// The ridge plus the jitter the factor needed.
+    /// The ridge.
     lam: f64,
+    /// What a raised system's diagonal took besides ([`raises`]), a kept
+    /// column at a time; empty, and unallocated, for a system solved as
+    /// given.
+    raised: Vec<f64>,
     /// Per kept column, in the factor's order, the coefficient slot its
     /// share goes to.
     to: Vec<usize>,
@@ -1690,29 +1695,25 @@ impl PendingShares {
         }
     }
 
-    /// `1 − λ (A⁻¹)_jj` for each kept column, in its slot (the module doc).
+    /// `1 − λ_j (A⁻¹)_jj` for each kept column, `λ_j` the ridge and what the
+    /// system was raised by there, in its slot (the module doc).
     fn shares(&self) -> &[f64] {
         self.shares.get_or_init(|| {
             let mut out = vec![0.0; self.k];
             Self::fill_base(&mut out, self.intercept, self.set.as_deref());
             let inv = self.factor.inverse_diagonal(self.to.len());
-            for (&slot, inv) in self.to.iter().zip(inv) {
+            for (i, (&slot, inv)) in self.to.iter().zip(inv).enumerate() {
                 // NaN in the base is no share: the intercept, which the
                 // sum-scale system solves with the slopes.
                 if !out[slot].is_nan() {
-                    out[slot] = (1.0 - self.lam * inv).clamp(0.0, 1.0);
+                    let lam = self.lam + self.raised.get(i).copied().unwrap_or(0.0);
+                    out[slot] = (1.0 - lam * inv).clamp(0.0, 1.0);
                 }
             }
             out
         })
     }
 }
-
-/// What a slot's solve leaves beside the coefficients it writes: the factor
-/// of the system it solved and the `λ` its data shares read -- the ridge
-/// plus the factor's jitter -- with the coefficient slots the shares go to
-/// in [`SolveScratch`]'s `to`; `None` where no column was kept.
-type Solved = Option<(SpdFactor, f64)>;
 
 /// Each target's data shares (`support_coef`): the ones stored, and per
 /// target the last solve's while nothing has read them. A save writes the
@@ -1740,6 +1741,14 @@ impl Shares {
     fn unfit(&mut self, j: usize) {
         self.stored[j].fill(f64::NAN);
         self.pending[j] = None;
+    }
+
+    /// Whether slot `j` has no shares: no fit, or one withheld
+    /// ([`Robust::slot_ill`]).
+    #[inline]
+    fn none_of(&self, j: usize) -> bool {
+        self.pending.get(j).is_none_or(Option::is_none)
+            && (self.stored.get(j)).is_some_and(|v| v.iter().all(|s| s.is_nan()))
     }
 
     /// Every target's shares, a pending solve's taken.
@@ -2684,11 +2693,13 @@ impl Robust {
             return refused;
         }
         let n_eff = self.w_raw;
+        let mut ill = false;
         let pred = if self.withheld() {
             vec![f64::NAN; self.cfg.n_targets * self.cfg.n_sets()]
         } else {
             let mut p = self.slot_predictions(x, floor);
             self.mask_kish_withheld(&mut p);
+            ill = self.mask_ill(&mut p);
             p
         };
         // Each target's scale as it stands: a row scored and not learned
@@ -2708,13 +2719,17 @@ impl Robust {
             target_n_eff: Vec::new(),
             target_kish: Vec::new(),
         };
+        if ill {
+            out.withhold(crate::Reason::IllConditioned);
+        }
         self.serve(&mut out, &servings);
         out
     }
 
     /// [`Self::predict_at`]'s `pred` and `n_eff` for a row whose features
     /// are usable, written over `out`; the step sets `extra` itself.
-    /// Returns whether any target was withheld by `min_weight`.
+    /// Returns whether any target was withheld, by `min_weight` or for its
+    /// fit's condition.
     fn predict_at_into(&self, x: &[f64], floor: u32, out: &mut Step) -> bool {
         let any_withheld = if self.min_weight_kish {
             if self.cfg.min_weight <= 0.0 {
@@ -2748,7 +2763,11 @@ impl Robust {
             false
         };
         out.n_eff = self.w_raw;
-        any_withheld
+        let ill = self.mask_ill(&mut out.pred);
+        if ill {
+            out.withhold(crate::Reason::IllConditioned);
+        }
+        any_withheld || ill
     }
 
     pub fn sigma2(&self) -> &[f64] {
@@ -2911,13 +2930,18 @@ impl Robust {
     /// fit's own ([`Self::coefficients`]), and under the quantile loss, while
     /// its rows are least-squares rows, the level it is served with in the
     /// intercept ([`Self::coef_level`]). `false`, with `dst` untouched, where
-    /// there is no fit or `dst` is not a row long.
+    /// there is no fit or `dst` is not a row long; NaN for one withheld
+    /// ([`Self::slot_ill`]).
     pub fn served_row_into(&self, slot: usize, dst: &mut [f64]) -> bool {
         let Some(row) = self.coefficients().and_then(|b| b.get(slot)) else {
             return false;
         };
         if row.len() != dst.len() {
             return false;
+        }
+        if self.slot_ill(slot) {
+            dst.fill(f64::NAN);
+            return true;
         }
         dst.copy_from_slice(row);
         let level = self.coef_level(slot / self.cfg.n_sets());
@@ -3095,8 +3119,8 @@ impl Robust {
                     self.scratch = sc;
                     break;
                 };
-                if let Some((f, _)) = shares {
-                    sc.give(f);
+                if let Some(sys) = shares {
+                    sc.give(sys.factor);
                 }
                 self.scratch = sc;
                 solved = true;
@@ -3140,8 +3164,8 @@ impl Robust {
                     self.scratch = sc;
                     break;
                 };
-                if let Some((f, _)) = shares {
-                    sc.give(f);
+                if let Some(sys) = shares {
+                    sc.give(sys.factor);
                 }
                 self.scratch = sc;
                 let done = converged(&rows, intercept, warm_beta.as_deref(), &next, scale);
@@ -3188,8 +3212,8 @@ impl Robust {
                     self.scratch = sc;
                     break;
                 };
-                if let Some((f, _)) = shares {
-                    sc.give(f);
+                if let Some(sys) = shares {
+                    sc.give(sys.factor);
                 }
                 self.scratch = sc;
                 solved = true;
@@ -3678,7 +3702,7 @@ impl Robust {
                 self.support.unfit(slot);
                 continue;
             }
-            // `None` is a solve that failed at every jitter: counted, and
+            // `None` is a solve refused at every rung: counted, and
             // the previous fit kept. It returned through `?` before the
             // count (review 2026-09-12, S13).
             let solved = if self.cfg.ridge_scale {
@@ -3689,7 +3713,13 @@ impl Robust {
                 self.solve_through_origin(sc, j, c, &mut beta[slot])
             };
             match solved {
-                Some(Some((f, lam))) => self.keep_shares(sc, slot, f, lam, k, c),
+                // A finite fit with no shares: learned from, not served.
+                Some(Some(sys)) if sys.ill => {
+                    self.solve_failures += 1;
+                    self.support.unfit(slot);
+                    sc.give(sys.factor);
+                }
+                Some(Some(sys)) => self.keep_shares(sc, slot, sys, k, c),
                 Some(None) => {
                     // No column kept: nothing to invert, every slope 0.
                     if let Some(p) = self.support.pending[slot].take() {
@@ -3713,54 +3743,6 @@ impl Robust {
         sc.reuse_scales = false;
     }
 
-    /// Slot `slot`'s data shares, to be taken when something reads them
-    /// ([`PendingShares`]): of the system `f` factorizes, `λ` the ridge plus
-    /// the jitter the factor needed, since that is what it carries, and the
-    /// coefficient slot each kept column's share goes to in `sc.to`. Written
-    /// into the slot's pending shares where it holds some, whose factor goes
-    /// back to `sc` as a spare: the same shares as new ones, without their
-    /// lists.
-    fn keep_shares(
-        &mut self,
-        sc: &mut SolveScratch,
-        slot: usize,
-        f: SpdFactor,
-        lam: f64,
-        k: usize,
-        c: usize,
-    ) {
-        let set = self.cfg.set_of(c);
-        let intercept = self.cfg.fit_intercept;
-        match &mut self.support.pending[slot] {
-            Some(p) => {
-                sc.give(std::mem::replace(&mut p.factor, f));
-                p.lam = lam;
-                p.to.clone_from(&sc.to);
-                p.k = k;
-                p.intercept = intercept;
-                match (set, &mut p.set) {
-                    (Some(set), Some(held)) => {
-                        held.clear();
-                        held.extend_from_slice(set);
-                    }
-                    (set, held) => *held = set.map(<[usize]>::to_vec),
-                }
-                p.shares = OnceLock::new();
-            }
-            empty => {
-                *empty = Some(PendingShares {
-                    factor: f,
-                    lam,
-                    to: sc.to.clone(),
-                    k,
-                    intercept,
-                    set: set.map(<[usize]>::to_vec),
-                    shares: OnceLock::new(),
-                });
-            }
-        }
-    }
-
     /// The solve with an intercept, plain or standardized, on the centred
     /// system, as [`crate::EwRidge`]'s `solve_centred`: the slopes from the
     /// accumulator's centred co-moments over the features and the target's
@@ -3769,7 +3751,7 @@ impl Robust {
     /// with an unpenalized intercept define; standardized, the co-moments
     /// are scaled to correlation form and a ~zero-variance feature is
     /// dropped (coefficient 0). Nothing level-sized is subtracted from
-    /// anything on the way (S2). `None` when every jitter failed.
+    /// anything on the way (S2). `None` when every rung was refused.
     fn solve_centred(
         &mut self,
         sc: &mut SolveScratch,
@@ -3781,30 +3763,39 @@ impl Robust {
         let kf = k - 1;
         self.band_system_into(j, c, sc);
         let kk = sc.keep.len();
-        let mut jitter = 0u32;
         let mut solved = None;
         if kk > 0 {
-            // The factor's own solve is `solve_spd`'s, to the bit; it is kept
-            // for the nudges that follow (`Self::nudge_movement`).
-            let spare = sc.spare(kk);
-            let Some(f) = SpdFactor::of_in(&sc.a, kk, spare, &mut sc.chol) else {
+            let judged = self.factor_band(j, sc);
+            let Some(f) = judged.factor else {
                 *self.systems.slot(self.cfg.n_targets, j) = None;
                 return None;
             };
+            self.solve_failures += u64::from(judged.refused);
             out.fill(0.0);
             let (keep, s, cross) = (&sc.keep, &sc.s, &self.cross[j]);
-            let sol = f.solve_one(col_of(&mut sc.cols, kk), |i2| {
-                cross[keep[i2] + 1] / s[keep[i2]]
-            });
+            let rhs = |i2: usize| cross[keep[i2] + 1] / s[keep[i2]];
+            let sol = f.solve_one(col_of(&mut sc.cols, kk), rhs);
             for (i2, &i) in keep.iter().enumerate() {
                 out[i + 1] = sol[i2] / s[i];
             }
-            jitter = f.attempts();
+            let mut sys = SolvedSystem::as_given(f, self.cfg.ridge);
+            if judged.raise > 0.0 {
+                let sol: Vec<f64> = (0..kk).map(|i2| sol[i2]).collect();
+                let b: Vec<f64> = (0..kk).map(rhs).collect();
+                self.judge_raised(
+                    j,
+                    &mut sys,
+                    judged.refused,
+                    judged.raise,
+                    (&sc.a, &b, &sol),
+                    1.0,
+                );
+            }
             sc.to.clear();
             sc.to.extend(sc.keep.iter().map(|&i| i + 1));
-            self.keep_band_system(j, sc, Some(&f));
-            let lam = self.cfg.ridge + f.jitter();
-            solved = Some((f, lam));
+            // Kept for the nudges that follow (`Self::nudge_movement`).
+            self.keep_band_system(j, sc, Some(&sys.factor));
+            solved = Some(sys);
         } else {
             out.fill(0.0);
             self.keep_band_system(j, sc, None);
@@ -3815,7 +3806,6 @@ impl Robust {
             b0 -= cov.mean(i + 1) * out[i + 1];
         }
         out[0] = b0;
-        self.solve_failures += u64::from(jitter);
         Some(solved)
     }
 
@@ -4364,7 +4354,7 @@ impl Robust {
     /// first nudge after it makes the `O(k³)` factorization again. A kept
     /// feature with no spread in the band, on which the row deviates, has no
     /// curvature to lean on: the movement is unbounded and the step 0 (G2),
-    /// as for a system no jitter factorizes, and for a form that is not a
+    /// as for a system no rung factorizes, and for a form that is not a
     /// number (task 181).
     fn nudge_movement(&mut self, j: usize) -> f64 {
         self.flush_spread_scale_target(j);
@@ -4377,11 +4367,14 @@ impl Robust {
             self.band_system_into(j, 0, &mut sc);
             let kk = sc.keep.len();
             let factor = if kk > 0 {
-                let spare = sc.spare(kk);
-                let Some(f) = SpdFactor::of_in(&sc.a, kk, spare, &mut sc.chol) else {
+                let judged = self.factor_band(j, &mut sc);
+                let Some(mut f) = judged.factor else {
                     self.scratch = sc;
                     return f64::INFINITY;
                 };
+                if judged.raise > 0.0 {
+                    f.mark_raised(judged.refused, judged.raise);
+                }
                 Some(f)
             } else {
                 None
@@ -4484,7 +4477,7 @@ impl Robust {
     /// else dropped for the next nudge to build again. Unstandardized the
     /// scales and columns cannot change; standardized, a column the Gram
     /// now keeps or no longer keeps changes the system's shape, which no
-    /// move makes. A factor that refuses its move -- jittered, at its cap of
+    /// move makes. A factor that refuses its move -- raised, at its cap of
     /// moves, or left with a pivot that is not a positive number -- is
     /// dropped too (`SpdFactor::updated`).
     fn move_band_system(&mut self, j: usize, a: f64, step: Option<Vec<f64>>) {
@@ -4547,8 +4540,8 @@ impl Robust {
     /// W·E[z·y]` (`m` the rows' mean weight, [`Self::sum_unit`]), with `E[z·y] = c + m·ȳ` one step from what is kept, as
     /// [`Self::solve_through_origin`] forms it. `ewridge`'s `ridge_scale`
     /// solve, on this target's own sums. The data shares read `λ = p·ridge`
-    /// plus the factor's jitter, as `ewridge`'s do; the intercept's is NaN.
-    /// `None` when every jitter failed.
+    /// and what the system was raised by, as `ewridge`'s do; the intercept's is
+    /// NaN. `None` when every rung was refused.
     fn solve_sum(
         &mut self,
         sc: &mut SolveScratch,
@@ -4579,21 +4572,34 @@ impl Robust {
             }
         }
         let ybar = self.ybar[j];
-        let spare = sc.spare(kk);
-        let f = SpdFactor::of_in(&sc.a, kk, spare, &mut sc.chol)?;
+        let judged = sc.work.factor_judged(&sc.a, kk, None, &mut sc.raised);
+        let f = judged.factor?;
         let (keep, cross) = (&sc.keep, &self.cross[j]);
-        let sol = f.solve_one(col_of(&mut sc.cols, kk), |p| {
+        let rhs = |p: usize| {
             let i = keep[p];
             w * (cross[i] + cov.mean(i) * ybar)
-        });
-        self.solve_failures += u64::from(f.attempts());
+        };
+        let sol = f.solve_one(col_of(&mut sc.cols, kk), rhs);
+        self.solve_failures += u64::from(judged.refused);
         out.fill(0.0);
         for (p, &i) in keep.iter().enumerate() {
             out[i] = sol[p];
         }
+        let mut sys = SolvedSystem::as_given(f, prior);
+        if judged.raise > 0.0 {
+            let sol: Vec<f64> = (0..kk).map(|p| sol[p]).collect();
+            let b: Vec<f64> = (0..kk).map(rhs).collect();
+            self.judge_raised(
+                j,
+                &mut sys,
+                judged.refused,
+                judged.raise,
+                (&sc.a, &b, &sol),
+                w,
+            );
+        }
         sc.to.clone_from(&sc.keep);
-        let lam = prior + f.jitter();
-        Some(Some((f, lam)))
+        Some(Some(sys))
     }
 
     /// The solve through the origin, on the raw system: every slot is a
@@ -4605,7 +4611,7 @@ impl Robust {
     /// diagonals (a slot with none is dropped): this centred the Gram and
     /// kept the raw right-hand side once, the hybrid system C8 found in
     /// `lasso`, least squares only when every feature has mean zero (review
-    /// 2026-09-12, C11). `None` when every jitter failed.
+    /// 2026-09-12, C11). `None` when every rung was refused.
     fn solve_through_origin(
         &mut self,
         sc: &mut SolveScratch,
@@ -4616,36 +4622,47 @@ impl Robust {
         let ybar = self.ybar[j];
         self.band_system_into(j, c, sc);
         let kk = sc.keep.len();
-        let mut jitter = 0u32;
         let mut solved = None;
         if kk > 0 {
-            // Kept for the nudges that follow, as in `Self::solve_centred`.
-            let spare = sc.spare(kk);
-            let Some(f) = SpdFactor::of_in(&sc.a, kk, spare, &mut sc.chol) else {
+            let judged = self.factor_band(j, sc);
+            let Some(f) = judged.factor else {
                 *self.systems.slot(self.cfg.n_targets, j) = None;
                 return None;
             };
+            self.solve_failures += u64::from(judged.refused);
             out.fill(0.0);
             // The right-hand side is the uncentred `E[z·y] = c + m·ȳ`, each
             // entry scaled as it is formed.
             let (keep, s, cross, cov) = (&sc.keep, &sc.s, &self.cross[j], &self.cov[j]);
-            let sol = f.solve_one(col_of(&mut sc.cols, kk), |i2| {
+            let rhs = |i2: usize| {
                 let i = keep[i2];
                 (cross[i] + cov.mean(i) * ybar) / s[i]
-            });
+            };
+            let sol = f.solve_one(col_of(&mut sc.cols, kk), rhs);
             for (i2, &i) in keep.iter().enumerate() {
                 out[i] = sol[i2] / s[i];
             }
-            jitter = f.attempts();
+            let mut sys = SolvedSystem::as_given(f, self.cfg.ridge);
+            if judged.raise > 0.0 {
+                let sol: Vec<f64> = (0..kk).map(|i2| sol[i2]).collect();
+                let b: Vec<f64> = (0..kk).map(rhs).collect();
+                self.judge_raised(
+                    j,
+                    &mut sys,
+                    judged.refused,
+                    judged.raise,
+                    (&sc.a, &b, &sol),
+                    1.0,
+                );
+            }
             sc.to.clone_from(&sc.keep);
-            self.keep_band_system(j, sc, Some(&f));
-            let lam = self.cfg.ridge + f.jitter();
-            solved = Some((f, lam));
+            // Kept for the nudges that follow, as in `Self::solve_centred`.
+            self.keep_band_system(j, sc, Some(&sys.factor));
+            solved = Some(sys);
         } else {
             out.fill(0.0);
             self.keep_band_system(j, sc, None);
         }
-        self.solve_failures += u64::from(jitter);
         Some(solved)
     }
 }
@@ -5828,6 +5845,9 @@ mod served_tests;
 #[path = "robust/summed_steps_tests.rs"]
 mod summed_steps_tests;
 
+#[cfg(test)]
+#[path = "robust/raised_tests.rs"]
+mod raised_tests;
 #[cfg(test)]
 #[path = "robust/still_feature_tests.rs"]
 mod still_feature_tests;

@@ -52,8 +52,10 @@
 //! solve defined from the first row, a duplicated feature included; a
 //! feature constant over the rows has no spread, takes a penalty of `r
 //! W/S` and a slope of 0. With `r = 0` the fit is the exact loss's, and
-//! waits for `p` rows of positive weight and a pivot of `C` above 1e-12 of
-//! its own diagonal. Without an intercept the sums are the mean-form `G =
+//! waits for `p` rows of positive weight. A system too near singular to solve
+//! as given is solved with a share of its own diagonal added, and the fit
+//! withheld where that shows (`singular`'s module docs). Without an
+//! intercept the sums are the mean-form `G =
 //! E[x x']` and `c = E[x y]`, and `s_i` each feature's mean square. The
 //! refits minimise the same penalized loss, `W` the weight of the rows they
 //! hold and `s_i` each feature's spread at those rows' raw weights, and the
@@ -248,6 +250,9 @@ use crate::since::Since;
 use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
+mod singular;
+use singular::holds_a_digit;
+
 #[cfg(test)]
 mod accessor_tests;
 #[cfg(test)]
@@ -272,6 +277,8 @@ mod review_tests;
 mod run_tests;
 #[cfg(test)]
 mod schedule_tests;
+#[cfg(test)]
+mod singular_tests;
 #[cfg(test)]
 mod slide_tests;
 #[cfg(test)]
@@ -319,7 +326,8 @@ pub const DEFAULT_EXPECTILE_REFIT_ROWS: u32 = 200;
 /// `max_state_bytes`: 256 KB.
 pub const EXPECTILE_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 
-/// A pivot of `G` below this share of its largest diagonal is no fit.
+/// A pivot of `G` below this share of its largest diagonal is not solved as
+/// given ([`singular`]).
 const PIVOT_FLOOR: f64 = 1e-12;
 
 /// The refit's relative stop on the fitted values, in residual scales.
@@ -1203,6 +1211,10 @@ struct Work {
     l: Vec<f64>,
     d: Vec<f64>,
     fit: Fit,
+    /// Per target, the asymmetric weight the newest row entered at, or would
+    /// have at most where it did not carry the target
+    /// ([`Expectile::solve_past_floor`]). Written on every row that can solve.
+    newest: Vec<f64>,
     /// The targets' weights a windowed row is gated on.
     weights: Vec<f64>,
     /// Tests only: a replay that always passes, for a test of the
@@ -1249,6 +1261,12 @@ struct Fit {
     step: Vec<f64>,
     /// [`Fit::set_penalty`]'s moments, scratch kept between refits.
     mom: Vec<f64>,
+    /// Whether the last [`Fit::wls`] was refused for what its raise cost.
+    ill: bool,
+    /// Whether the rows' features are dependent, once a pass has asked: their
+    /// least-squares system was refused. One that only the sides' weights
+    /// starve is not raised ([`singular`]).
+    dependent: Option<bool>,
     /// A sliding buffer's frozen rows ([`Refit`]'s `frozen_gram` and
     /// `frozen_cross`), entering every pass's sums and the loss as the
     /// rows they stand for; empty where none are frozen.
@@ -1533,10 +1551,60 @@ impl Fit {
             }
             counted += p;
         }
+        self.ill = false;
+        if sides_at.is_none() {
+            self.dependent = Some(false);
+        }
         let enough = if self.ridge > 0.0 { 1 } else { p };
-        counted >= enough
-            && (chol_solve(&self.g, &self.c, p, &mut self.l, out)
-                || (self.icpt && p > 1 && self.centred_wls(sides_at, p, tau, out)))
+        if counted < enough {
+            return false;
+        }
+        let solved = chol_solve(&self.g, &self.c, p, &mut self.l, out);
+        // The frozen rows of a sliding buffer have no system but this one.
+        if solved && (!self.frozen_g.is_empty() || holds_a_digit(&self.g, &self.l, p)) {
+            return true;
+        }
+        if solved {
+            return self.past_limit(sides_at, p, tau, out);
+        }
+        if self.icpt {
+            p > 1 && self.centred_wls(sides_at, p, tau, out)
+        } else {
+            self.origin_past_floor(sides_at, p, tau, out)
+        }
+    }
+
+    /// [`Self::wls`] without an intercept, where its system failed the pivot
+    /// floor ([`singular`]).
+    #[cold]
+    #[inline(never)]
+    fn origin_past_floor(
+        &mut self,
+        sides_at: Option<&[f64]>,
+        p: usize,
+        tau: f64,
+        out: &mut Vec<f64>,
+    ) -> bool {
+        // As in `centred_wls`: frozen rows are not held, nor their squares.
+        if !self.frozen_g.is_empty() {
+            return false;
+        }
+        self.found_dependent(sides_at);
+        let (mut s, mut s2, mut square) = (0.0, 0.0, 0.0);
+        for i in 0..self.n() {
+            let a = match sides_at {
+                Some(b) => side_weight(self.y[i] - dot(&self.z[i * p..(i + 1) * p], b), tau),
+                None => 0.5,
+            };
+            let c = self.v[i] * a;
+            s += c;
+            s2 += c * c;
+            square += c * self.y[i] * self.y[i];
+        }
+        let (a, b) = (std::mem::take(&mut self.g), std::mem::take(&mut self.c));
+        let done = self.past_floor((&a, &b), (square, s * (s / s2), p), out);
+        (self.g, self.c) = (a, b);
+        done
     }
 
     /// [`Self::wls`] about the rows' own weighted means, where the raw
@@ -1611,8 +1679,17 @@ impl Fit {
             a[at(t, t)] += self.pen[t + 1];
         }
         let (mut l, mut x) = (Vec::new(), Vec::new());
-        if !chol_solve_floor::<true>(&a, &b, q, &mut l, &mut x) {
-            return false;
+        if !chol_solve_floor::<true>(&a, &b, q, &mut l, &mut x)
+            || (!holds_a_digit(&a, &l, q) && (sides_at.is_none() || self.rows_dependent(p, tau)))
+        {
+            self.found_dependent(sides_at);
+            let square = (cw.iter().zip(&self.y))
+                .map(|(c, y)| c * (y - ybar) * (y - ybar))
+                .sum();
+            let size = s * (s / cw.iter().map(|c| c * c).sum::<f64>());
+            if !self.past_floor((&a, &b), (square, size, p), &mut x) {
+                return false;
+            }
         }
         out.clear();
         out.push(ybar - m.iter().zip(&x).map(|(mi, xi)| mi * xi).sum::<f64>());
@@ -1624,6 +1701,7 @@ impl Fit {
     /// `warm` (the module docs): `None` where the rows determine no fit.
     fn refit(&mut self, p: usize, tau: f64, warm: Option<&[f64]>) -> Option<Refitted> {
         self.set_penalty(p);
+        self.dependent = None;
         if tau == 0.5 {
             let mut b = std::mem::take(&mut self.b);
             let ok = self.wls(None, p, tau, &mut b);
@@ -1675,6 +1753,9 @@ impl Fit {
                 // squares, or determine no fit.
                 if pass == 1 && warm.is_some() {
                     return self.refit(p, tau, None);
+                }
+                if self.ill {
+                    return None;
                 }
                 return Some(Refitted {
                     beta: best.1,
@@ -2295,6 +2376,13 @@ impl Expectile {
                     if self.fitted[j] {
                         self.solve_failures += 1;
                     }
+                    // The mark of a fit withheld ([`singular`]), taken off
+                    // where the rows left determine none at all.
+                    if fit.ill {
+                        self.beta[j].fill(f64::NAN);
+                    } else if self.beta[j].iter().any(|b| b.is_nan()) {
+                        self.beta[j].fill(0.0);
+                    }
                     self.fitted[j] = false;
                 }
             }
@@ -2399,7 +2487,8 @@ impl Expectile {
     /// sums form that is `S C + r W D`, the penalty `r W s_i` of the module
     /// docs. From its first row under a ridge and
     /// once it has a row per coefficient without one; where the system is
-    /// not positive definite -- a history forgotten to its last row -- the
+    /// not positive definite it is judged ([`Self::solve_past_floor`]), and
+    /// where it holds too few rows -- a history forgotten to its last -- the
     /// fit before stands.
     fn solve(&mut self, j: usize) {
         let k = self.cfg.k_total();
@@ -2437,7 +2526,7 @@ impl Expectile {
             }
             b.clear();
             b.extend_from_slice(&c[1..]);
-            if chol_solve_floor::<true>(a, b, q, l, d) {
+            if chol_solve_floor::<true>(a, b, q, l, d) && holds_a_digit(a, l, q) {
                 let level = c[0] - (0..q).map(|i| g[at(i + 1, 0)] * d[i]).sum::<f64>();
                 if level.is_finite() {
                     let beta = &mut self.beta[j];
@@ -2445,6 +2534,8 @@ impl Expectile {
                     beta[1..].copy_from_slice(d);
                     self.fitted[j] = true;
                 }
+            } else {
+                self.solve_past_floor(j);
             }
         } else {
             a.clear();
@@ -2455,9 +2546,13 @@ impl Expectile {
                         pen * self.raw_moments.get(j).map_or(1.0, |r| penalty_scale(r[i]));
                 }
             }
-            if chol_solve(a, c, k, l, d) {
+            if chol_solve(a, c, k, l, d) && holds_a_digit(a, l, k) {
                 self.beta[j].copy_from_slice(d);
                 self.fitted[j] = true;
+            } else {
+                b.clear();
+                b.extend_from_slice(c);
+                self.solve_past_floor(j);
             }
         }
     }
@@ -2734,6 +2829,11 @@ impl Expectile {
         for (j, &weight) in weights.iter().enumerate() {
             out.pred.push(self.read(j, x, weight, floor));
         }
+        if (weights.iter().enumerate())
+            .any(|(j, &w)| self.withheld_fit(j) && self.floor_met(j, w, floor))
+        {
+            out.withhold(crate::Reason::IllConditioned);
+        }
         out.n_eff = n_eff;
         out.extra = None;
         out.target_n_eff.clear();
@@ -2997,6 +3097,8 @@ impl Expectile {
         if self.kish.is_on() {
             self.kish.age(|j| y[j].is_some(), lam, weight);
         }
+        self.work.newest.clear();
+        self.work.newest.resize(m, weight * tau.max(1.0 - tau));
         let adaptive = self.cfg.adaptive_refit;
         for (j, &yj) in y.iter().enumerate().take(m) {
             let Some(t) = yj else {
@@ -3013,11 +3115,12 @@ impl Expectile {
                 continue;
             };
             // The side at the fit before the row, unmasked by `min_weight`.
-            let a = if self.fitted[j] {
+            let a = if self.fitted[j] || self.withheld_fit(j) {
                 side_weight(t - dot_aug(&self.beta[j], x, self.cfg.fit_intercept), tau)
             } else {
                 0.5
             };
+            self.work.newest[j] = weight * a;
             self.learn_moments(j, weight);
             self.learn(j, t, weight * a, lam);
             if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {

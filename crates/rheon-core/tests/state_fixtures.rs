@@ -2819,6 +2819,8 @@ mod rls_long_step;
 mod sarima_level;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
+#[path = "state_fixtures_parts/singular.rs"]
+mod singular;
 #[path = "state_fixtures_parts/smooth_span.rs"]
 mod smooth_span;
 #[path = "state_fixtures_parts/spectral_counts.rs"]

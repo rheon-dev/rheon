@@ -89,7 +89,8 @@
 //! is. [`crate::EwRidge`]'s solves climb on from there: a rung is judged as
 //! a system of its own, raised by a share of each column's own diagonal, and
 //! the first inside the limit is solved
-//! ([`crate::solve::FactorWork::factor_judged`]).
+//! ([`crate::solve::FactorWork::factor_judged`]); [`crate::Robust`]'s and
+//! [`crate::Expectile`]'s climb the same rungs.
 //!
 //! **The ridge's shortcut.** A solve whose matrix is known to be a ridge
 //! over a semidefinite matrix -- `A = C + ρI`, `C` the centred co-moments,
@@ -175,7 +176,8 @@
 //!
 //! Which systems take it: [`crate::EwRidge`]'s centred solve, where `C` is
 //! a live Gram built row by row since it was empty, or a blocked Gram
-//! (`gram_block_rows`) whose merges carried the bound of items 6 to 9. Not
+//! (`gram_block_rows`) whose merges carried the bound of items 6 to 9; and
+//! [`crate::Robust`]'s centred solves, whose Gram is a live one. Not
 //! a window's truncated Gram, a difference of two accumulators whose
 //! rounding is relative to each of them rather than to their difference;
 //! and not beside `session_shrink`'s twin, whose blend rewrites `C`
@@ -538,6 +540,10 @@ impl SpdFactor {
             count_shortcut();
             return false;
         }
+        let k = self.order();
+        if self.jitter == 0.0 && pivots_hold((0..k).map(|i| (self.l[(i, i)], a[i * k + i])), k) {
+            return false;
+        }
         self.carries_no_digit(a)
     }
 
@@ -556,6 +562,34 @@ impl SpdFactor {
         }
         ridge_holds((0..k).map(|i| a[i * k + i]), k, over, self.jitter)
     }
+}
+
+/// Whether the pivots alone put an order-`k` system inside the limit, from
+/// each `(l_ii, a_ii)` of its factor and its diagonal: `k` products, against
+/// the long way's `k²` passes.
+///
+/// `H = D⁻¹AD⁻¹`, `D² = diag A`, has eigenvalues that sum to `k`, so the
+/// largest `k − 1` multiply to at most `(k/(k − 1))^{k−1} < e`, and
+///
+/// ```text
+/// λ_min(H) > det(H) / e,   det(H) = Π l_ii² / a_ii,   ‖H⁻¹‖₁ ≤ √k / λ_min(H).
+/// ```
+///
+/// It asks for a quarter of the limit: there the estimate's own solves are
+/// off by at most a third of `‖H⁻¹‖₁`, so it would read under half the
+/// limit, and the answer is always the long way's. `false`, as for many
+/// correlated features, says only that the long way decides.
+#[inline]
+pub(crate) fn pivots_hold(pivots: impl Iterator<Item = (f64, f64)>, k: usize) -> bool {
+    #[cfg(test)]
+    if SHORTCUT_OFF.with(std::cell::Cell::get) {
+        return false;
+    }
+    let mut det = 1.0;
+    for (l, a) in pivots {
+        det *= l * l / a;
+    }
+    det.is_finite() && det * digit_limit(k) >= 4.0 * std::f64::consts::E * (k as f64).sqrt()
 }
 
 /// [`SpdFactor::ridge_settles`] from the system's diagonal `diag` (its `k`

@@ -531,7 +531,7 @@ Exponentially weighted Huber regression on running sums that down-weights rows w
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`, optional `huber_scale_<t>` (`emit_huber_scale=True`). |
 | **Cost & state** | $O(k^2)$ per-target weighted Gram update + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
 | **Decay & window** | `half_life` decays per-target sums and MAD/RMS scale (or `huber_scale_half_life`); refuses `window_size`. |
-| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit of the first rows, by default once their leverages settle the fit (within `max_state_bytes`), or at `huber_refit_rows`. |
+| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit of the first rows, by default once their leverages settle the fit (within `max_state_bytes`), or at `huber_refit_rows`; `ill_conditioned` withholds nearly dependent features as [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) does, and exact duplicates are fitted as one. |
 
 Use `huber` instead of [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when heavy outliers would pull ordinary least squares off course. Use [`quantile`](#quantile--robust-regression) for conditional medians or tail quantiles, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="huber"` when `O(k)` per-row updates are required instead of `O(k²)`.
 
@@ -635,7 +635,7 @@ Exponentially weighted quantile regression targeting the conditional `quantile` 
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`. |
 | **Cost & state** | $O(k^2)$ per-target Newton step + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
 | **Decay & window** | `half_life` decays per-target sums and centered MAD scale; refuses `window_size`. |
-| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); withholds `not_identified` until about two rows a coefficient by Kish's size of the decayed weights, and takes least-squares rows, served at the level of their residuals, until the rows carry a band (more of them at a tail level); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
+| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); withholds `not_identified` until about two rows a coefficient by Kish's size of the decayed weights, and takes least-squares rows, served at the level of their residuals, until the rows carry a band (more of them at a tail level); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features); `ill_conditioned` withholds nearly dependent features as [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) does, and exact duplicates are fitted as one. |
 
 Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
 
@@ -807,7 +807,7 @@ Asymmetric least-squares expectile regression that weights positive residuals by
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`. |
 | **Cost & state** | $O(k^3)$ per-row Cholesky solve per target (or exact IRLS over window rows), or $O(k^2)$ per row between solves under `solve_every`; $O(k^2)$ state (+ optional window ring). |
 | **Decay & window** | `half_life` decays asymmetric sums; supports exact `window_rows` and `window_size` (checked against `max_state_bytes`). |
-| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); adaptive initial exact refit when `tau != 0.5`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); adaptive initial exact refit when `tau != 0.5`; `ill_conditioned` withholds nearly dependent features, under a window or during the refit only where the target needs their difference, and exact duplicates are fitted as one. |
 
 Use `expectile` when a conditional tail summary should reflect *how far* observations fall into the tail rather than only their count—for instance, the `0.9` expectile of losses, latency, or demand. At `expectile=0.5`, the objective equals ordinary least squares. Use [`quantile`](#quantile--robust-regression) when you want a rank-based tail that extreme values cannot pull.
 
