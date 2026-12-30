@@ -70,10 +70,11 @@ why = """`g` is a longer scratch: the triangle is indexed by `at`, and its tail 
 file = "crates/rheon-core/src/expectile.rs"
 function = "Fit::wls"
 mutation = "replace > with >="
-line_has = "|| (self.icpt && p > 1 && self.centred_wls(sides_at, p, tau, out)))"
+line_has = "p > 1 && self.centred_wls(sides_at, p, tau, out)"
 why = """at `p = 1` the raw system is the intercept alone, which fails only where the sum \
 of the weights is not positive or the mean overflows, and `centred_wls` sums the same \
-numbers in the same order and fails there too"""
+numbers in the same order and fails there too, at its sum or at its level, which is \
+not finite"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/expectile.rs"

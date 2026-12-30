@@ -762,9 +762,11 @@ fn a_refit_that_fails_or_does_not_converge_counts_once() {
         assert!(status.done);
         (m.solve_failures(), status.failed, status.passes)
     };
-    // Rows `[x, y, weight]`. One feature value: no slope is determined.
+    // Rows `[x, y, weight]`. One row: no slope is determined.
+    assert_eq!(run(&[3.0, 2.0, 1.0], [7.0, -7.0]), (1, true, 0));
+    // One feature value is the intercept's own column: a fit, its slope 0.
     let flat = [3.0, 2.0, 1.0, 3.0, -1.0, 1.0, 3.0, -1.0, 1.0];
-    assert_eq!(run(&flat, [7.0, -7.0]), (1, true, 0));
+    assert_eq!(run(&flat, [7.0, -7.0]), (0, false, 1));
     // Two rows at one point, which the passes never settle beside: they
     // stop at their cap.
     let cycling = [3.0, 2.0, 1.0, -4.0, -1.0, 1.0, -4.0, -1.0, 1.0];

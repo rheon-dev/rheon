@@ -342,13 +342,6 @@ tests, a commit naming its number, and one line in
       no second bank in memory, no save/load refresh loop, and no
       refusal to retry on timing.
 
-- [ ] 1166. **`huber`, `quantile` and `expectile` serve wrong predictions from a
-      singular system, silently** (`robust.rs`: an unjittered factor is never
-      judged; the defect `ewridge` was cured of). A copied pair's coefficients
-      reach 154 and 453; beside a column of scale 1e-7 the residual rms rises
-      from 0.29 to 0.44 and 0.48. Apply `ewridge`'s rule or say why not.
-      Outputs move. First in line.
-
 - [ ] 1167. **`ewridge`'s condition test asks whether the solve keeps a digit,
       not whether the sums hold one** (as in 2.3.0). A direction inside the
       sums' rounding can pass `3k γ ‖H⁻¹‖₁ < 1`, is solved as given and the
@@ -552,6 +545,42 @@ tests, a commit naming its number, and one line in
 - [ ] 1197. **The Windows memory check asks for a tightening on one read**
       (`rss.ewridge_window.windows` 111.66 against 141.629 MiB, one low sample).
       Take a second read before saying "tighten".
+- [ ] 1201. **`quantile`'s variance while its Gram mixes two kinds of row**
+      (from 1166). The warm-up's rows are least-squares ones, whose part of
+      the variance is `σ²`, not `s²`; at 90% errors of sd 0.03 and 10% of 0.9,
+      `s²` is about 1/75 of it, and a pair `3e-7` apart that the target does
+      not need (k = 10) is withheld on 0.55 of the rows at the median and 0.61
+      at 0.9, `ewridge` on 0.23, until the refit. Hold `L`, the decayed Gram
+      weight of the least-squares rows, one f64 a target, at `Robust`'s next
+      layout change, and judge by `V = (L σ̂² + Q s² τ(1 − τ)) W_obs / W_J²`,
+      `Q` the raw weight of the rest. `σ̂²` cannot be `sig2`: it is the mean
+      square about the predicted quantile, one step ahead. Tried for the pure
+      warm-up in 1166, on 40 seeds of each of 12 designs at two levels, it
+      served 839 rows whose target needed the difference, at 2.11 rms where
+      a fit handed the difference misses by 0.57, to free 145 rightly.
+- [ ] 1202. **A residual scale for `expectile`'s one pass** (from 1166). It
+      holds none, so at `ridge=0` it withholds every near pair, needed or not:
+      a float32 copy of a float64 column on every row, one rounded to 9
+      decimals on 0.99, where a window, `huber`, `quantile` and `ewridge`
+      serve them. Hold the target's weighted second moment, one f64 a target,
+      at the next `expectile` layout change, and judge by a tenth of a
+      standard error as the others do.
+- [ ] 1203. **`expectile`'s adaptive refit never commits on dependent
+      features at `ridge=0`** (from 1166): `refit_rule::leverage` has no factor
+      and answers `None`, so every try is thrown away, the rows are held to
+      `max_state_bytes`, and the one pass stands, its rows before the first
+      fit at least squares' weight. With a copy, k = 5, 1,500 rows, no decay:
+      0.058 rms from scipy's batch fit at 0.02 and 0.056 at 0.98, 0.014
+      without the copy; `refit_rows=200` gives 0.017 with and without it, and
+      with the refit off both are at 0.054 to 0.058. Read the leverages from
+      the judged, raised system. `huber`'s check answers the same; its fit
+      with a copy was no worse (0.0084 against 0.0088).
+- [ ] 1204. **The ridge's `O(k)` shortcut for `expectile`'s centred one pass**
+      (from 1166). On strongly correlated features (0.95, 0.999) the condition
+      is estimated on every row, 7 to 9% of a row at k = 30, the default ridge
+      included. `solve::condition::ridge_holds` settles it from the diagonal:
+      about 15 lines and an unsaved flag, true while the Gram is built row by
+      row; not for a slid buffer's sums or a fit through the origin.
 
 ## 11a. Decisions in force
 

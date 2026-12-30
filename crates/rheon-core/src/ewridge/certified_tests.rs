@@ -105,7 +105,7 @@ fn verdict(rows: &Rows) -> (bool, Certificate, f64) {
     let (a, b, square) = system(rows);
     let (_, _, c) = certified(&a, &b, k);
     let n = rows.len() as f64;
-    let loss = c.shows_a_loss(square, n, (k + 1) as f64, None);
+    let loss = c.shows_a_loss(c.of_square(square), n, (k + 1) as f64, None);
     (loss, c, square)
 }
 
@@ -151,7 +151,9 @@ fn each_clause_of_the_verdict_has_two_sides() {
         explained: 4.0,
         step: vec![step(2.0)],
     };
-    let loss = |c: &Certificate, square: f64, n: f64, p: f64| c.shows_a_loss(square, n, p, None);
+    let loss = |c: &Certificate, square: f64, n: f64, p: f64| {
+        c.shows_a_loss(c.of_square(square), n, p, None)
+    };
     assert!(loss(&c(1.001 * line), 5.0, 104.0, 4.0));
     assert!(!loss(&c(0.999 * line), 5.0, 104.0, 4.0));
     // The same share at more rows is more standard errors, at more unknowns
@@ -184,7 +186,7 @@ fn each_clause_of_the_verdict_has_two_sides() {
     let still = [level(2.0), level(2.0)];
     let judged = |n: f64, target: Wide, columns: &[Wide], left: f64| {
         let from = Subtracted { n, target, columns };
-        at(left).shows_a_loss(4.0, 104.0, 4.0, Some(from))
+        at(left).shows_a_loss(at(left).of_square(4.0), 104.0, 4.0, Some(from))
     };
     for (what, n, target, columns, times) in [
         ("its own", 104.0, level(2.0), still, 1.0),

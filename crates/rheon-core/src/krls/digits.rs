@@ -233,7 +233,7 @@ pub(super) fn ridge_certifies(rho: f64, m: usize, rows_max: usize, c_k: f64) -> 
 /// and whose diagonal, as formed, is `a` (`m` entries) is past the limit,
 /// the long way (the module docs: a pivot, the comparison bound, Hager's
 /// estimate). `work` holds at least `3m`. `false` for an empty system.
-pub(super) fn carries_no_digit(l: &[f64], a: &[f64], work: &mut [f64]) -> bool {
+pub(crate) fn carries_no_digit(l: &[f64], a: &[f64], work: &mut [f64]) -> bool {
     let m = a.len();
     if m == 0 {
         return false;

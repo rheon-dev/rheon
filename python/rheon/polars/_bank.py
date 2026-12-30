@@ -3972,10 +3972,10 @@ class ModelBank:
         ``DataFrame`` with columns ``spec``, ``group``, and
         ``solve_failures`` (``Int64``) in spec order and :meth:`groups` order:
 
-        ``ewridge``, ``huber``, ``quantile``
+        ``ewridge``, ``huber``, ``quantile``, ``expectile``
             Solves needing diagonal jitter or retaining prior coefficients,
-            plus targets hitting the 200-pass refit limit on ``huber`` and
-            ``quantile``.
+            plus refits hitting their pass limit (200 on ``huber`` and
+            ``quantile``, 50 on ``expectile``).
         ``sgd(loss="huber")``, ``marginal``
             Targets whose initial Huber or bin refit hit its 200-pass limit.
         ``lasso``
