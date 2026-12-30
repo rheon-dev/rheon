@@ -1030,7 +1030,12 @@ window's weight.
       `window_size` old when it is released is learned and then cut out under
       `embargo`, and never learned under `label_clock`. Skip it under
       `embargo` too, counted in `labels_outside_window`, if solves and saved
-      states allow it; it moves last digits. S.
+      states allow it. It moves last digits, and under `outlier_threshold` the
+      ranges too, which such a row now teaches under `embargo` alone. The row's
+      clock step, and a break that waits with it, must then reach the next row
+      learned: mark the row `outside` at both release sites
+      (`stream/label_delay.rs`, `stream/drain.rs`), and settle what a
+      `drain_to` that leaves no row held does with the step. S to M.
 - [ ] 1085. **A bet for `quantile`'s level that is fair under dependent rows** (left by 889). The bet that lets go of old rows takes successive rows' sides as independent. Where each noise value keeps 0.8 of the last, a prediction is 2 to 6 times as far from the long-run quantile as 2.2.0's, its check loss 0.3 to 1.5% lower. Find a bet that allows for the dependence and answers a level shift as fast. M.
 - [ ] 1086. **`quantile`'s heaviest weight is never forgotten without a half-life** (left by 889). The bet's stake is `v/max(top, v)`, `top` the heaviest weight taken, decayed as the rows are. With no half-life one row of weight 1,000 slows the bet a thousandfold for good. Try a scale that falls with that row's share of the store. S.
 - [ ] 1087. **`quantile`'s row leverage from the fit's own factor** (left by 889). The share of a row its level takes reads the leverage feature by feature, from the Gram's diagonal, which is too low for correlated features: a row far out across their common direction is taken whole. The fit's factor gives it whole, for one solve a row. Measure the loss on correlated features and the cost. S.
