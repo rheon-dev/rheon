@@ -370,17 +370,19 @@ tests, a commit naming its number, and one line in
       where `ewridge` now serves (`ar.rs`, `DEFINITE = 1e-10`): it reads orders
       and standard errors from the same system, so it stays. Docs only.
 
-- [ ] 1170. **`tobit` loses its fit on sums about 0** (in 2.3.0). The squares of
-      integer or dyadic data round one way: at 8,000 spreads and 3e6 rows the
-      fit is 1.2 standard errors off (decimal ticks about 100 times less), and
-      3.3 with `fit_intercept=False`; so is a target that follows a feature
-      whose spread is thousands of residual sds. Build once: sums about
-      references moved when a mean passes 16 spreads, and the target as a
-      residual about a reference line (8(k+1)+8k bytes a target). Not the
-      reverted pivot test (7c1ea53eb). A schema bump with a loader, and a rule
-      5 exception if a kept fixture moves; whether saved far states carry over
-      is the user's (recommended: yes). Also test a feature gone constant and a
-      long gap, which the move changes near 0.
+- [ ] 1170. **`tobit` keeps its sums about references near its rows** (built,
+      schema 78, `crates/rheon-core/src/reference.rs`, for 1173 and 1179 to
+      use). A level a column moved past 16 spreads, and a line in the features
+      moved where they leave the target under 1/257 of its diagonal. Open, the
+      user's: (a) a saved far state carries its sums over (as built) or starts
+      again (`Tobit::take_up_sums_about_0` is the one place); (b) a rule 5
+      exception for the kept `tobit` and `tobit_gap` fixtures, whose target
+      passes the line's or the level's test, without which
+      `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`
+      fails. Left out: a line at the start, which would need a guard at the
+      rounding to tell a near line from an exact one; a target that swings by
+      more than 8,000 to 11,600 `sigma`s along its features over the start's
+      rows is still `not_identified`.
 
 - [ ] 1171. **`kalman`'s definition under unequal `coef_half_life` makes
       correlated coefficients over-certain** on ordinary rows (slow one's rms z

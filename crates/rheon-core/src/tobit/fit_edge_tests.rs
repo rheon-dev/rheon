@@ -31,6 +31,7 @@ fn the_likelihood_is_read_only_at_a_theta_above_zero() {
         nf: 0,
         icpt: true,
         two: false,
+        about: None,
     };
     let rows = [1.0, LEFT, 1.0, -0.5, RIGHT, 2.0];
     let mut wk = Work::default();
@@ -51,6 +52,7 @@ fn the_yardstick_is_the_information_of_the_rows_seen_exactly() {
         nf: 1,
         icpt: true,
         two: true,
+        about: None,
     };
     // Rows `[x, t, t₂, kind, weight]`.
     let rows = [
@@ -101,6 +103,7 @@ fn the_frozen_rows_add_their_quadratic_its_gradient_and_its_information() {
         nf: 1,
         icpt: true,
         two: false,
+        about: None,
     };
     let rows = [0.5, 1.0, EXACT, 2.0, -1.0, 0.25, LEFT, 1.5];
     let psi = [0.3, -0.4, 1.7];
@@ -151,6 +154,7 @@ fn a_likelihood_or_derivative_past_a_double_is_no_reading() {
         nf: 1,
         icpt: true,
         two: false,
+        about: None,
     };
     let mut wk = Work::default();
     // The value and the score are numbers, `x²` in the information is not.
@@ -184,6 +188,7 @@ fn a_start_reads_only_rows_of_weight_and_sets_no_slope() {
         nf: 1,
         icpt: false,
         two: false,
+        about: None,
     };
     let rows = [0.3, 2.0, EXACT, 1.0, -1.0, 6.0, EXACT, 1.0];
     let got = start(&d, &rows, 1.0);
@@ -205,6 +210,7 @@ fn a_factor_on_every_weight_leaves_every_step_of_a_batch_fit() {
         nf: 1,
         icpt: true,
         two: true,
+        about: None,
     };
     let mut s = 11_u64;
     let mut uniform = move || {
@@ -270,6 +276,7 @@ fn the_likelihood_never_falls_from_one_pass_of_a_batch_fit_to_the_next() {
         nf: 1,
         icpt: true,
         two: true,
+        about: None,
     };
     // Rows `[x, t, t₂, kind, weight]`.
     let streams: [&[f64]; 2] = [
@@ -367,6 +374,7 @@ fn leverages_need_weights_that_sum_to_a_number_above_zero() {
         nf: 0,
         icpt: true,
         two: false,
+        about: None,
     };
     // The information of one exact row at `ψ = (0, 1)`, packed lower.
     let (psi, info) = ([0.0, 1.0], [1.0, 0.0, 1.0]);

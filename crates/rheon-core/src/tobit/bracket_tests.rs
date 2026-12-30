@@ -18,6 +18,7 @@ fn a_brackets_score_and_information_are_its_likelihoods_derivatives() {
         nf: 2,
         icpt: true,
         two: true,
+        about: None,
     };
     let x = [0.7, -1.3];
     let ll =
@@ -122,6 +123,7 @@ fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
         nf: 2,
         icpt: true,
         two: true,
+        about: None,
     };
     let x = [0.7, -1.3];
     let theta = 1.1;
@@ -215,6 +217,7 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
         nf: 2,
         icpt: true,
         two: true,
+        about: None,
     };
     let np = d.np();
     let p = d.p();
@@ -463,6 +466,7 @@ fn a_batch_fit_crossing_the_narrow_bracket_cut_converges() {
         nf: 1,
         icpt: true,
         two: true,
+        about: None,
     };
     let mut wk = fit::Work::default();
 
@@ -829,6 +833,7 @@ fn brackets_a_line_threads_have_no_maximum() {
         nf: 1,
         icpt: true,
         two: true,
+        about: None,
     };
     let mut wk = fit::Work::default();
     for n in [3usize, 4, 6, 10, 40] {

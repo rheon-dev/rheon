@@ -3,7 +3,8 @@
 //! (the module docs of [`super`], *The start* and *The refit*).
 
 use super::fit::{self, Design, Fit, Frozen};
-use super::{Start, Tobit, Wait};
+use super::{Start, Tobit, Wait, held};
+use crate::reference::Move;
 
 /// What a try came to, for the tests.
 #[cfg(test)]
@@ -226,6 +227,24 @@ impl Tobit {
         at == n
     }
 
+    /// Move target `j`'s references to the levels of the rows its buffer
+    /// holds ([`fit::levels`]), its fit and sums carried across.
+    fn level_on_rows(&mut self, j: usize, d: &Design<'_>) {
+        let s = &self.start[j];
+        let to = fit::levels(d, &s.rows, s.decay);
+        let from = held(&self.about, j).cloned().unwrap_or_default();
+        if to == from {
+            return;
+        }
+        let x: Vec<f64> = (0..d.nf).map(|i| to.level(i) - from.level(i)).collect();
+        let by = Move {
+            t: to.t - from.t - from.rise(&x),
+            line: (0..d.nf).map(|i| -from.slope(i)).collect(),
+            x,
+        };
+        self.carry(j, by);
+    }
+
     /// A try of target `j`'s buffer (the module docs, *The refit*).
     pub(super) fn try_fit(&mut self, j: usize) {
         if self.cfg.decay.decays() {
@@ -244,6 +263,12 @@ impl Tobit {
             s.kept = 1.0;
             s.kept_mid = 1.0;
         }
+        // While every row is held the sums are formed again from them here, and
+        // so are the references: a few rows close together, 16 of their own
+        // spreads from 0 by chance, leave none behind.
+        if self.started(j) && self.start[j].frozen == 0 {
+            self.level_on_rows(j, &d);
+        }
         let unit = self.unit(j);
         let s = &self.start[j];
         let decay = s.decay;
@@ -258,7 +283,16 @@ impl Tobit {
             score: &s.frozen_score,
             exact: s.frozen_exact,
         });
-        let result = fit::fit(&d, &s.rows, decay, frozen, scale, &mut self.work.fit);
+        // A target with a fit is read about the references its sums are; one
+        // without takes them from the rows it holds, and keeps them only
+        // with a fit.
+        let about = if self.started(j) {
+            held(&self.about, j).cloned().unwrap_or_default()
+        } else {
+            fit::levels(&d, &s.rows, decay)
+        };
+        let near = d.about(&about);
+        let result = fit::fit(&near, &s.rows, decay, frozen, scale, &mut self.work.fit);
         let at_room = self.start[j].held(d.width()) >= room;
         match result {
             Fit::Converged { psi, info, passes } => {
@@ -269,7 +303,7 @@ impl Tobit {
                     true
                 } else {
                     let n = s.held(d.width()) as usize;
-                    fit::leverage(&d, &s.rows, s.decay, &psi, &info, &mut self.work.fit)
+                    fit::leverage(&near, &s.rows, s.decay, &psi, &info, &mut self.work.fit)
                         .is_some_and(|lev| lev.settled(n))
                 };
                 let replay = if had {
@@ -290,7 +324,16 @@ impl Tobit {
                     commit,
                     replay,
                 });
+                if !self.started(j) {
+                    self.hold(j, about);
+                }
                 self.install(j, &d, psi);
+                // Rows are about to leave the buffer: where the target's line
+                // moves, the sums are formed again from them about it.
+                if (commit || at_room) && self.settle_line(j) {
+                    let b = self.psi[j].clone();
+                    self.install(j, &d, b);
+                }
                 let s = &mut self.start[j];
                 s.wait = Wait::Warm;
                 if commit {
@@ -321,6 +364,7 @@ impl Tobit {
                     // frozen at it.
                     if at_room {
                         self.reached_room(j);
+                        self.settle_line(j);
                         let b = self.psi[j].clone();
                         self.slide(j, &d, &b);
                     }
@@ -355,7 +399,7 @@ impl Tobit {
     /// and the target's weight sums (`w_target`, `w2`, `kish`, `exact_w`,
     /// `exact_w2`) rebuilt from the surviving rows (the only rows a future fit
     /// can be read from), leaving `wait` on the true failure reason.
-    fn drop_oldest(&mut self, j: usize, d: &Design, block: usize) {
+    fn drop_oldest(&mut self, j: usize, d: &Design<'_>, block: usize) {
         let width = d.width();
         let s = &mut self.start[j];
         let decay = s.decay;
@@ -405,8 +449,12 @@ impl Tobit {
     /// at `b`: the rows held and the frozen rows' ([`fit::sums`]), whose
     /// maximum is `b` itself (the gradient of the sums' quadratic at `b`
     /// is the rows' score there, 0 at the try's maximum).
-    fn install(&mut self, j: usize, d: &Design, b: Vec<f64>) {
+    fn install(&mut self, j: usize, d: &Design<'_>, b: Vec<f64>) {
         let np = d.np();
+        let d = &Design {
+            about: held(&self.about, j),
+            ..*d
+        };
         let s = &self.start[j];
         let mut gram = s.frozen_gram.clone();
         let mut score = s.frozen_score.clone();
@@ -441,8 +489,12 @@ impl Tobit {
     /// take a sum past the largest double is left out and counted a solve
     /// failure, as the recursion leaves it out ([`Tobit::recurse`]). The
     /// sums stay finite, which every later try and the saved state need.
-    pub(super) fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
+    pub(super) fn slide(&mut self, j: usize, d: &Design<'_>, b: &[f64]) {
         let np = d.np();
+        let d = &Design {
+            about: held(&self.about, j),
+            ..*d
+        };
         let width = d.width();
         let block = crate::refit_rule::slide_block(self.cfg.room_rows()) as usize;
         let s = &mut self.start[j];

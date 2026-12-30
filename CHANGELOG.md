@@ -32,6 +32,52 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Changed
+
+- **State files are schema 78**, which holds `tobit`'s references. Files of
+  every released schema load. An earlier version refuses a schema 78 file by
+  its number.
+
+### Fixed
+
+- **`tobit` keeps its fit where the target or a feature lies many of its
+  spreads from 0, and where the target follows its features closely**
+  (PLAN 1170). Its sums were of products of the values as given, and `sigma` is
+  read from what is left of the target's once the other columns are taken out:
+  `1/(1 + r^2)` of it at `r` spreads, so their roundings counted `1 + r^2` times
+  over, one way on a tick. Each target now keeps its sums about references near
+  its own rows, a level a column and a line in its features, each 0 until a mean
+  passes 16 spreads or the features leave under 1/257 of the target.
+  - *Measured* against the same rows at 0, in standard errors, in 2.4.0 and now.
+    A target at 50,000 with a `sigma` of 5 on a tick of 0.25, a million rows:
+    0.74 and under 1e-10. With `fit_intercept=False` at 40,000, three million
+    rows: 3.3 and under 1e-8. A target that follows a feature over 8,000
+    `sigma`s, three million rows: 1.2 and under 1e-8. Under a half-life of 100
+    rows, a feature that stands still and varies again: 3.1, with 10,921 rows
+    the steps could not solve, and under 1e-12, with none.
+  - *Starts that were refused* as `not_identified` for as long as they ran are
+    taken: a target past about 11,600 `sigma`s from 0, or a feature past 8,200
+    of its spreads. Still refused is a target that swings along its features by
+    more than that many `sigma`s over the start's rows.
+  - *A stream that passes neither test* reports the bits it did. One that passes
+    moves by rounding where 2.4.0 was right.
+  - *State*: 8 bytes a number for a target that holds references, up to
+    `8 (2k + 1)` at `k` features, and none for one that holds none.
+  - *A saved bank* carries its sums over as they are. A target far from 0 moves
+    its references at its next learned row. The error its sums had gathered
+    stays in them: it fades with a half-life, and without one it remains, so
+    refit such a stream.
+  Moves: `tobit.*`.
+
+### Performance
+
+- **`tobit` reads two tests a learned row**, and forms a row about its
+  references where it holds them. By the instructions retired on arm64, for a
+  bank's fit on one thread at a half-life of 1,000 rows, a row takes 4.6% more
+  at 1 feature, 4.4% at 3 and 1.4% at 20 where no reference is held, and 5.8%,
+  6.4% and 3.0% where the levels are. The time a row moved by -1% to 4% in the
+  first case and by 1% to 7% in the second.
+
 ## [2.4.0] — 2026-12-30
 
 ### Added

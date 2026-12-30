@@ -315,6 +315,7 @@ fn all_one_sided_streams_never_take_a_runaway_start() {
             nf: 1,
             icpt: false,
             two: false,
+            about: None,
         };
         let mut wk = fit::Work::default();
         let mut s = 8565_u64;

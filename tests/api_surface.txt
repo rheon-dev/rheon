@@ -21,7 +21,7 @@
   spec
   target(column: 'str | None' = None, *, name: 'str | None' = None, lower_bound: 'str | None' = None, upper_bound: 'str | None' = None) -> 'Target | BracketTarget'
   thread_pool_size(*, threads: 'int | None' = None) -> 'int'
-  schema_version = 77
+  schema_version = 78
 
 [rheon.polars]  # what `rheon.polars` adds to the names above, which it re-exports
   ConsumedSourceWarning

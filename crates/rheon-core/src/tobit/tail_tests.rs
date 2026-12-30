@@ -126,6 +126,7 @@ fn a_brackets_information_keeps_its_digits_at_every_distance() {
         nf: 0,
         icpt: true,
         two: true,
+        about: None,
     };
     for m in [
         3.0, 5.0, 5.2, 7.9, 8.0, 8.2, 30.0, 1e3, 1e5, 1e6, 1e7, 1e8, 1e9,

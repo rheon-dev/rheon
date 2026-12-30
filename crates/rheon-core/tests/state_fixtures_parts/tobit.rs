@@ -57,6 +57,8 @@ fn the_tobit_forms_are_written() {
         ("tobit_sliding", true, false, "warm"),
         ("tobit_gap", true, false, "warm"),
         ("tobit_brackets", true, false, "warm"),
+        ("tobit_far", true, true, "warm"),
+        ("tobit_far_sliding", true, false, "warm"),
     ];
     for (name, started, done, waits) in forms {
         let v = decoded(name);
@@ -120,6 +122,29 @@ fn the_tobit_forms_are_written() {
     assert!(start(&s, 0, "frozen_score").is_some_and(|g| held(g) > 0));
     assert!(start(&s, 0, "frozen_w").is_some_and(|g| held(g) > 0));
     assert!(start(&s, 0, "frozen_exact").is_some_and(|g| held(g) > 0));
+    // Far from 0: each target its own levels, the committed fit's line, and
+    // the frozen sums about them; near 0 no level.
+    for name in ["tobit_far", "tobit_far_sliding"] {
+        let f = decoded(name);
+        for j in ["0", "1"] {
+            let own = at(model(&f, "about").expect("references"), &[j]).unwrap();
+            assert!(at(own, &["x"]).is_some_and(|x| held(x) > 0), "{name}: ρ_x");
+            let t = at(own, &["t"]).and_then(rmpv::Value::as_f64);
+            assert!(t.is_some_and(|t| t > 1e6), "{name}: ρ_t {t:?}");
+            // The second target, twice the first's slopes on the same noise.
+            if name == "tobit_far" && j == "1" {
+                assert!(
+                    at(own, &["line"]).is_some_and(|b| held(b) == 2),
+                    "{name}: b"
+                );
+            }
+        }
+    }
+    let fs = decoded("tobit_far_sliding");
+    assert!(count(start(&fs, 0, "frozen")) > 0, "far: rows frozen");
+    for name in ["tobit_first_rows", "tobit_buffering", "tobit_sliding"] {
+        assert!(model(&decoded(name), "about").is_none(), "{name}: near 0");
+    }
     // A bracket: its target's rows of every kind but crossed, and the
     // buffer's rows a second end wide, a bracket's kind among them.
     let br = decoded("tobit_brackets");
