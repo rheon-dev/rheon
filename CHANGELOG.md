@@ -297,14 +297,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **`kalman` with unequal `coef_half_life`s, on the steps that reach the prior's
-  variance**: on arm64, a stream whose every row does took 0.96 µs a row and takes
-  0.63 at 3 features, 3.6 and 3.5 at 8, and 20 and 31 at 20 (1.54 times); with
-  `covariance_form="square_root"`, 1.37 and 0.67, 6.0 and 3.7, and 34 and 32.
-  Averaged over a stream with one night every 390 rows, 20 features take 15% more in
-  the default form, and every other case the same or less. The slower case is the
-  price of the variances above: each pair of coefficients is turned to its own
-  rounding. A row that reaches no prior, and one half-life for all, are unchanged.
+- **`kalman` with unequal `coef_half_life`s costs more at about 20 features, and
+  less at 3, on the steps that reach the prior's variance.** It is the price of the
+  variances above: each pair of coefficients is turned to its own rounding. Each
+  figure is a row's time in 2.3.0 and now, on arm64, one thread, in
+  the default form unless named. A row that reaches no prior, and one half-life for
+  all, are unchanged.
+  - *Every row reaches the prior's variance* (one coefficient at half a row's
+    half-life, the rest from 50 to 4,000 rows): 0.87 and 0.57 µs at 3 features, 3.4
+    and 3.2 at 8, and 19 and 28 at 20, 1.5 times. A second such stream, with 20
+    correlated features and a bank's own work in the row, took 20 and 35 µs, 1.7
+    times, and 3.7 and 4.0 at 8. With `covariance_form="square_root"`: 1.2 and 0.6
+    µs at 3, 5.4 and 3.3 at 8, and 30 and 29 at 20 (33 and 36 on the second
+    stream).
+  - *One night every 390 rows*, 20 features, half-lives spread from the shortest to
+    the longest: a night of 1,050 clock units costs 55% more at half-lives of 30 to
+    390, 25% at 60 to 1,440 (34% with a weekend of 3,000 every fifth night) and 17%
+    at 50 to 4,000. A night of 5,000 at 60 to 1,440 costs 56% more. It costs 2% or
+    less where the night is 200, where the half-lives are 390 to 3,900, on a stream
+    with no night, and at 8 features (a night of 1,050, half-lives of 60 to 1,440).
+- **`ewridge` at `ridge=0` costs more on features that depend on each other** (a
+  duplicated column, a full set of dummies). Such a system is now tried as given,
+  raised in steps and then judged (see *Fixed*). On arm64, one thread, with 10
+  features, a row took 285 ns with one duplicated feature and takes 320 (12% more),
+  and 280 and 317 with a full set of dummies (13%). With `solve_every=0`, which
+  solves at every row, the duplicate took 1.4 µs and takes 1.9 (37%), and at 40
+  features 1.2 and 1.6 (41%). With `ridge` at its default the same data cost what
+  they did.
+- **`outlier_threshold`, when it is on, adds the cost of judging each row.** Against
+  the same spec without it, on a stream with 0.5% wild rows, arm64, one thread, at 5
+  and at 20 features: a row of `ewridge` takes 1.25 and 1.29 times as long (267 and
+  437 ns), of `rls` 1.31 and 1.28 times (271 and 546 ns), and of `kalman` 1.66 and
+  1.87 times (419 ns and 1.35 µs). A spec that leaves it off costs what it did in
+  2.3.0.
 
 ## [2.3.0] — 2026-12-29
 

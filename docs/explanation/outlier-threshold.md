@@ -126,6 +126,8 @@ Take the logarithm of such a feature first, or set `outlier_features=False`. A m
 
 **Clean normal data is nearly untouched.** At 5 no row of 32,000 was capped, and every prediction equaled the plain fit's. At 3, 0.3% of targets and 0.3% of feature values were capped, and the error moved by under 0.3%. The cost is larger on `krls` (error up 2% at 5 and 10% at 3) and on `amrules` (3 to 6% at 3).
 
+**With the option on, a row takes longer:** about 1.3 times as long in `ewridge` and `rls`, and 1.7 to 1.9 times in `kalman`, at 5 and 20 features.
+
 ## Which threshold to set
 
 **Set 5 to guard against wild values, and 3 to treat more rows as far.** A normal value is past 5 scales once in 1.7 million draws, so clean data is left nearly alone. It is past 3 scales 0.27% of the time.

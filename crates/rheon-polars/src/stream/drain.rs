@@ -349,7 +349,7 @@ impl Stream {
                     if let Some(m) = inst.model.learning() {
                         m.set_step_priors_flat(None, Some(post));
                     }
-                    seen |= run_instance(
+                    seen |= run_model_rows(
                         inst,
                         &plans[pi..=pi],
                         &features,
@@ -378,7 +378,7 @@ impl Stream {
             for pi in 0..plans.len() {
                 let mut seen = false;
                 for inst in insts.iter_mut() {
-                    seen |= run_instance(
+                    seen |= run_model_rows(
                         inst,
                         &plans[pi..=pi],
                         &features,
@@ -401,7 +401,7 @@ impl Stream {
         } else if insts.len() > 1 {
             use rayon::prelude::*;
             let run = |inst: &mut Instance| {
-                run_instance(
+                run_model_rows(
                     inst,
                     &plans,
                     &features,
@@ -422,7 +422,7 @@ impl Stream {
                 insts.par_iter_mut().for_each(run);
             }
         } else if let Some(inst) = insts.first_mut() {
-            run_instance(
+            run_model_rows(
                 inst,
                 &plans,
                 &features,
