@@ -1280,10 +1280,18 @@ impl Acc {
             // level of 1e8 where the rows give 1e-95 (docs/PLAN.md task
             // 217). The rows' slopes are at most the target's spread
             // over the feature's, so 0 moves a prediction by less than
-            // the spread the window cannot resolve.
+            // the spread the window cannot resolve. A covariance above
+            // every rounding it can hold says that the target did move, and
+            // that its variance alone lost its digits, to a value far off
+            // that has left the window: the covariances are then kept
+            // ([`Self::target_moved`]; docs/PLAN.md task 981).
             if let Some(tm) = tm.as_ref() {
                 for (j, p) in per.iter().enumerate() {
-                    if p.is_some() && tm.vars()[j] == 0.0 {
+                    if p.is_none() || tm.vars()[j] != 0.0 {
+                        continue;
+                    }
+                    let gram = grams.get(self.grams.of[j]);
+                    if !gram.is_some_and(|g| self.target_moved(old, j, g, wj[j], &cross.c[j])) {
                         cross.c[j].iter_mut().for_each(|c| *c = 0.0);
                     }
                 }
@@ -1303,6 +1311,40 @@ impl Acc {
             }
         }
         true
+    }
+
+    /// Whether target `j`, whose variance over the window cannot be
+    /// resolved, still moved inside it: whether its covariance `c` with any
+    /// slot is above every rounding it can hold
+    /// ([`crate::window::covariance_resolved`]; docs/PLAN.md task 981).
+    /// `held` is the window of the Gram the target reads and `wr` the
+    /// target's weight in it. Read only where the variance is 0, so an
+    /// ordinary window never asks.
+    #[cold]
+    fn target_moved(&self, old: &AccSnap, j: usize, held: &EwCov, wr: f64, c: &[f64]) -> bool {
+        use crate::window::{Side, covariance_resolved};
+        let live = &self.grams.grams[self.grams.of[j]];
+        let (now, then) = (&self.cross, &old.cross);
+        let y = Side {
+            mean: now.my[j],
+            then: then.my[j],
+            live: self.tm.vars()[j],
+            left: 0.0,
+        };
+        // The Gram's rows hold the target's, so by weight its scatter is no
+        // less than the slot's over the target's rows, under either
+        // `target_gaps`.
+        let (more, more_left) = (live.n_eff() / self.wj[j], held.n_eff() / wr);
+        let (g, rows) = (self.wj[j] / wr, self.window_rows_of(old, j));
+        c.iter().enumerate().any(|(i, &c)| {
+            let z = Side {
+                mean: now.mj[j][i],
+                then: then.mj[j][i],
+                live: more * live.var(i),
+                left: more_left * held.var(i),
+            };
+            covariance_resolved(c, g, z, y, rows)
+        })
     }
 
     /// The window's weights alone, as [`Self::window`] computes them -- over
@@ -2420,6 +2462,9 @@ mod held_tests;
 
 #[cfg(test)]
 mod bytes_tests;
+
+#[cfg(test)]
+mod moved_tests;
 
 #[cfg(test)]
 mod tests {

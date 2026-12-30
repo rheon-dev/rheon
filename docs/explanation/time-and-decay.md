@@ -151,6 +151,13 @@ S_{(u, t]} = S(t) - 2^{-(t - u) / H} S(u)
 
 Models keep a ring buffer of snapshots (every row by default) and evict up to the oldest snapshot inside the window. Setting a coarser `snapshot_every` trades tiny extra eviction for lower memory (discarding slightly more than $W$, never less). Subtraction loses floating-point precision when discarded weight dominates retained weight: precision loss is negligible for windows around three half-lives, and grows as `window_size` shrinks toward `half_life`.
 
+**One value far off leaves its rounding in the sums after its row has left the window.** A value $d$ spreads from the rest adds about $d^2$ to its own column's sum of squares, and a double then holds the other rows' share to about $d^2 \cdot 10^{-16}$. Subtracting the row later takes out $d^2$ and leaves that rounding. From about $10^8$ spreads, nothing of the column's variance is left. What this costs depends on the column that held the value:
+
+- **A target of `ewridge`, `lasso` or `marginal`.** The slopes are read from products of two columns, where the rounding is only $d \cdot 10^{-16}$. They stay those of the rows inside the window: after a value $10^{12}$ spreads off, the predictions of `ewridge` and `lasso` were about $10^{-5}$ from those of the same stream without it. The target's own variance is lost, and with it `sigma`, `marginal`'s `corr` and the noise that `evidence=True` estimates.
+- **A feature, or a series of `ar` or `vector_ar`, whose past values are features.** The fit needs the lost variance. `ewridge`, `ar` and `vector_ar` withhold their predictions, `lasso` drops the feature, `ew_class` reads the feature as having no spread, and `ew_cov` reports its variance as 0. `marginal` keeps `cov` and loses `beta` and `corr`.
+
+At `half_life=inf` the rounding stays for good. A finite half-life fades it with the sums: under a 200-row window, the variance after a value $10^9$ spreads off was right to 0.1% again 525 rows after the row left at a half-life of 50, and 2,455 rows after at a half-life of 200. Set [`outlier_threshold`](outlier-threshold.md), where the model takes it, to learn such a row at a small weight, which leaves no rounding behind.
+
 **Under a hard window, `weight_sum` counts only active weight inside the window, capping below the unbounded ceiling.** Any `min_weight` gate checks that lower windowed ceiling. This example compares `ew_cov` with and without a 150-unit hard window at `half_life=50` and `snapshot_every=10` on `df` ([Example data](../EXAMPLE-DATA.md)). Unbounded weight approaches 72.6, while the window retains fraction $1 - 2^{-\text{edge} / 50}$ for an active edge between 140 and 150 units back:
 
 ```python

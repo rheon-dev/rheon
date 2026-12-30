@@ -5702,3 +5702,65 @@ fn default_bin_warm_rows_matches_quantile_edge_se_formula() {
     assert!((64..16_000).contains(&capped), "got {capped}");
     assert!(crate::margbins::hold_bytes(capped, 10, 2) <= 64 * 1024);
 }
+
+/// Past a far value that has left the window, a pair's covariance and slope
+/// are its rows' (docs/PLAN.md task 981): the far column's variance alone is
+/// lost to it. Both were 0 from there on, on either side, without a
+/// half-life. A column held over the window still has a covariance of 0.
+#[test]
+fn a_far_value_that_has_left_the_window_leaves_the_pairs_covariance() {
+    for far in [1e7, 1e9, 1e11] {
+        for on_target in [true, false] {
+            for h in [f64::INFINITY, 30.0] {
+                let mut c = cfg(2, 1);
+                c.decay = Decay::Halflife(h);
+                c.window = Some(50.0);
+                let mut m = Marginal::new(c).unwrap();
+                let (mut s, mut rows) = (5u64, Vec::new());
+                for i in 0..600 {
+                    let (mut x, e) = (2.0 + lcg(&mut s), lcg(&mut s));
+                    let mut y = 7.0 + 0.6 * x + 0.3 * e;
+                    if i == 200 {
+                        *(if on_target { &mut y } else { &mut x }) += far;
+                    }
+                    let (w, d) = (1.0 + 0.5 * e.sin(), if i == 0 { 0.0 } else { 1.0 });
+                    m.step(&[x, if i < 400 { e } else { 0.3 }], &[Some(y)], d, w);
+                    rows.push((x, y, w));
+                }
+                let held = &rows[550..];
+                let age = |i: usize| 0.5f64.powf((49 - i) as f64 / h);
+                let each = || held.iter().enumerate().map(|(i, r)| (r, r.2 * age(i)));
+                let total: f64 = each().map(|(_, w)| w).sum();
+                let mean = |f: fn(&(f64, f64, f64)) -> f64| {
+                    each().map(|(r, w)| f(r) * w).sum::<f64>() / total
+                };
+                let (mx, my) = (mean(|r| r.0), mean(|r| r.1));
+                let cov = each()
+                    .map(|(r, w)| w * (r.0 - mx) * (r.1 - my))
+                    .sum::<f64>()
+                    / total;
+                let var = each().map(|(r, w)| w * (r.0 - mx).powi(2)).sum::<f64>() / total;
+                let case = format!("{far:e}, on the target {on_target}, half-life {h}");
+                let (got, tol) = (m.pair(0, 0), 1e-9 + 1e-15 * far);
+                assert!(
+                    (got.cov - cov).abs() <= tol,
+                    "{case}: {} against {cov}",
+                    got.cov
+                );
+                if on_target {
+                    assert!(
+                        (got.beta - cov / var).abs() <= tol / var,
+                        "{case}: {}",
+                        got.beta
+                    );
+                }
+                if far >= 1e9 && h.is_infinite() {
+                    let lost = if on_target { got.var_y } else { got.var_x };
+                    assert_eq!(lost, 0.0, "{case}: the far column's variance is lost");
+                }
+                let held = m.pair(0, 1);
+                assert_eq!((held.var_x, held.cov), (0.0, 0.0), "{case}: held");
+            }
+        }
+    }
+}

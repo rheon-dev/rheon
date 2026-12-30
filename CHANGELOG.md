@@ -32,6 +32,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A target value far off no longer costs a windowed fit its slopes after
+  its row has left the window.** Under `window_size`, a value `d` spreads
+  from the rest leaves a rounding of about `1e-16 d^2` in its own column's
+  variance, all of the variance from about `1e8` spreads on, and only
+  `1e-16 d` in the covariances. With the variance lost, the covariances were
+  set to 0 with it, so `ewridge` and `lasso` predicted the target's mean:
+  for good at `half_life=inf`, and until the rounding faded under a
+  half-life. The covariances are now kept wherever they are above every
+  rounding the subtraction can leave in them, a bound computed from the sums
+  themselves. With one target `1e9` spreads off and a window of 200 rows, the
+  mean squared error after the row had left was 1.21 and is 0.264, as on the
+  stream without it; the predictions differ from that stream's by a root mean
+  square of `1e-8`, and of `1e-5` after a value `1e12` spreads off.
+  `marginal`'s `cov` is kept the same way after a far value in either column,
+  and its `beta` after one in the target; both were 0. A target held at one
+  value over the window still has slopes of exactly 0, and a stream with no
+  such value does not move by a bit. Not cured: the far column's own variance, and what is read from it. A
+  far *feature* still makes `ewridge`, `ar` and `vector_ar` withhold, and
+  `sigma`, `corr`, `var_*` and `evidence=True`'s noise are still lost after a
+  far target ([a hard window](docs/explanation/time-and-decay.md#a-hard-window)).
+  Moves: `ewridge.pred_*`, `ewridge.resid_*`, `ewridge.coef`,
+  `ewridge.sigma_*`, `ewridge.se_coef`, `ewridge.pred_std_*`,
+  `ewridge.support_coef`, `lasso.pred_*`, `lasso.resid_*`, `lasso.coef`,
+  `lasso.penalty_selected_*`, `ar.pred_*`, `ar.resid_*`, `vector_ar.pred_*`,
+  `vector_ar.resid_*`, `marginal.cov`, `marginal.beta`.
+
 ## [2.4.0] — 2026-12-30
 
 ### Added

@@ -2719,6 +2719,66 @@ pub(crate) fn rounding_floor(terms: f64) -> f64 {
     64.0 * (f64::EPSILON * terms).max(f64::from_bits(1))
 }
 
+/// One column of a window's covariance, as [`covariance_resolved`] reads it.
+#[derive(Clone, Copy)]
+pub(crate) struct Side {
+    /// Its live mean, and its mean in the snapshot.
+    pub mean: f64,
+    pub then: f64,
+    /// Its live variance.
+    pub live: f64,
+    /// Its variance over the window, as the subtraction leaves it.
+    pub left: f64,
+}
+
+/// Whether a window's covariance `cov` of the columns `a` and `b` is above
+/// every rounding its subtraction can hold, asked where a column's
+/// *variance* is not (docs/PLAN.md task 981). An unresolved variance says no
+/// digit of it is left, not that it is 0: a value `δ` leaves `ε δ²` in its
+/// own column's variance once its row is out of the window, and only `ε δ`
+/// times the other column's spread in the covariance. Read as 0, the
+/// variance took the covariance with it (Cauchy-Schwarz), and a windowed
+/// regression whose target had once been `1e8` spreads off predicted its
+/// mean from then on.
+///
+/// The bound on the rounding, with `g = W/W_R` the live weight over the
+/// window's and `rows` the rows learned since the snapshot, is the sum of:
+///
+/// ```text
+/// 4 ε · rows · M     M = g·√(C_aa C_bb): in sum form a row's step
+///                    S' = S + w a d_a d_b leaves at most 4 ε |S'|, and
+///                    every partial sum has |S| ≤ √(W C_aa · W C_bb)
+///                    (Cauchy-Schwarz; the scatters only grow with rows)
+/// 64 ε · 2 M         the subtraction's two terms ([`rounding_floor`])
+/// 64 ε · g² (|d_a| L_b + |d_b| L_a)
+///                    d = m_u − m, and L = |m| + |m_u| the level it is
+///                    rounded at: ratio·g of it in the term ratio·g·d_a·d_b,
+///                    and g of it in the rows' own deviations, whose mean
+///                    over the window is at most g·|d| from the running one
+/// 64 ε · (s_a L_b + s_b L_a)
+///                    the rows' deviations about the window's mean, each
+///                    rounded at the other column's level; s is the
+///                    window's spread, no less than what the subtraction
+///                    can resolve
+/// ```
+///
+/// `rows` is that bound's count of additions, not a threshold on the data.
+/// A column held at one value over the window has a covariance of 0, so what
+/// is left of it is inside the bound and this is `false`; so it is for a
+/// NaN.
+pub(crate) fn covariance_resolved(cov: f64, g: f64, a: Side, b: Side, rows: u64) -> bool {
+    let of = |s: Side| {
+        let live = g * s.live;
+        let spread = s.left.max(rounding_floor(2.0 * live)).sqrt();
+        let off = g * g * (s.then - s.mean).abs() + spread;
+        (live.sqrt(), off, s.mean.abs() + s.then.abs())
+    };
+    let ((sa, off_a, level_a), (sb, off_b, level_b)) = (of(a), of(b));
+    let most = sa * sb;
+    let floor = rounding_floor(2.0 * most + off_a * level_b + off_b * level_a);
+    cov.abs() > floor + 4.0 * f64::EPSILON * rows as f64 * most
+}
+
 /// One mean-form accumulator's worth of subtraction: `(w, mean)` truncated
 /// against a snapshot, for the per-target sums that sit beside a Gram.
 /// `None` when nothing is left inside the window.
@@ -2766,6 +2826,8 @@ mod late_growth_tests;
 #[cfg(test)]
 #[path = "window/mutant_tests.rs"]
 mod mutant_tests;
+#[cfg(test)]
+mod resolved_tests;
 #[cfg(test)]
 #[path = "window/shadow_tests.rs"]
 mod shadow_tests;

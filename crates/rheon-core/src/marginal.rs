@@ -1703,6 +1703,39 @@ impl Marginal {
         Some((wn, a, b, cut, resolved))
     }
 
+    /// Whether pair `i` of target `t`, a side of which has a variance the
+    /// window cannot resolve, still has a covariance `sxy` above every
+    /// rounding it can hold ([`crate::window::covariance_resolved`];
+    /// docs/PLAN.md task 981). `w` is the target's weight in the window and
+    /// `left` the two variances there. A snapshot with no count of rows
+    /// bounds the rounding by every row.
+    #[cold]
+    fn moved_together(
+        &self,
+        old: &MarginalMoments,
+        (t, i): (usize, usize),
+        w: f64,
+        left: (f64, f64),
+        sxy: f64,
+    ) -> bool {
+        use crate::window::{Side, covariance_resolved};
+        let x = Side {
+            mean: self.mx[i],
+            then: old.mx[i],
+            live: self.sxx[i],
+            left: left.0,
+        };
+        let y = Side {
+            mean: self.my[t],
+            then: old.my[t],
+            live: self.syy[t],
+            left: left.1,
+        };
+        let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
+        let rows = self.rows_t[t].saturating_sub(then.unwrap_or(0));
+        covariance_resolved(sxy, self.wt[t] / w, x, y, rows)
+    }
+
     /// The accumulated weight the pairs are read from: under a `window`, the
     /// weight inside it. The remainder is zeroed below the same
     /// `EMPTY_FRACTION` the pairs use, so after a gap that empties the window
@@ -1881,16 +1914,6 @@ impl Marginal {
                         };
                         let (mut mx, mut my, mut sxx, mut syy, mut sxy) =
                             (mx, my, sxx.max(0.0), syy.max(0.0), sxy);
-                        // A variance no larger than the subtraction's
-                        // rounding is no spread ([`Self::cut`]), and a side
-                        // with none has no covariance (Cauchy-Schwarz), as
-                        // `crate::truncated` zeroes a slot's row (task 217).
-                        if !x_spread {
-                            (sxx, sxy) = (0.0, 0.0);
-                        }
-                        if !y_spread {
-                            (syy, sxy) = (0.0, 0.0);
-                        }
                         // A slot that held one value over every row inside
                         // the window has no spread there, and the subtraction
                         // cannot say so; its run can, when it started at or
@@ -1905,6 +1928,31 @@ impl Marginal {
                             }
                             if let Some(value) = self.y_runs.started_by(n, t, first) {
                                 (my, syy, sxy) = (value, 0.0, 0.0);
+                            }
+                        }
+                        // A variance no larger than the subtraction's
+                        // rounding is no spread ([`Self::cut`]), and a side
+                        // with none has no covariance (Cauchy-Schwarz), as
+                        // `crate::truncated` zeroes a slot's row (task 217):
+                        // unless the covariance is above every rounding it
+                        // can hold, where the side moved and its variance
+                        // alone lost its digits, to a value far off that has
+                        // left the window (docs/PLAN.md task 981). Read after
+                        // the runs, which leave no covariance to ask about
+                        // where a side is held.
+                        if !(x_spread && y_spread) {
+                            let left = (
+                                if x_spread { sxx } else { 0.0 },
+                                if y_spread { syy } else { 0.0 },
+                            );
+                            if sxy != 0.0 && !self.moved_together(old, (t, i), w, left, sxy) {
+                                sxy = 0.0;
+                            }
+                            if !x_spread {
+                                sxx = 0.0;
+                            }
+                            if !y_spread {
+                                syy = 0.0;
                             }
                         }
                         (w, n_kish, mx, my, sxx, syy, sxy)
