@@ -4115,6 +4115,8 @@ fn run_instance<const JUDGED: bool>(
             // weights before it say, so it is read below its floor on
             // every row: which rows have left by the stamp is the
             // model's read to decide, not a second reading of it here.
+            // A model that `cuts` has been brought to the stamp already:
+            // every row that comes here is one that `begin_row` read.
             // The state's Kish sizes before the row, read here alone:
             // the step reports them for its gate below.
             let short = (reads_at_stamp && !cuts)
@@ -4166,7 +4168,10 @@ fn run_instance<const JUDGED: bool>(
                         top: min_top,
                         read: read_floor(inst.spec, min_weight, inst.bound_warmup),
                         kish: kish_min_weight,
-                        at_stamp: reads_at_stamp && !cuts,
+                        // `cuts` brings the model to a row learned where it
+                        // sits, and not to one released from its hold, whose
+                        // window may have lost rows since the last read.
+                        at_stamp: reads_at_stamp && (!cuts || !plan.direct()),
                     }),
                 },
             );
