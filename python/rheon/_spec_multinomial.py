@@ -266,6 +266,15 @@ def multinomial(
     current fit, it can underestimate excess loss along a rare class's slope
     until enough observations of that class arrive.
 
+    **A feature far from 0.** The slope's ridge grows with a feature's distance
+    from 0, so a feature whose mean is many times its spread has its slope
+    pulled toward 0. Over 60,000 rows without decay the pull is 0.3 of the
+    slope's standard error at 10,000 spreads from 0 and about 19 of them at
+    100,000. A feature that holds one value other than 0 for the whole stream
+    stops the fit for good without decay, after about 2 million rows at the
+    default ``ridge`` and within some 20 rows at ``ridge=1e-4``. Subtract a
+    typical value from such a feature, which cures both.
+
     **Cost and memory.** With ``n`` features, ``k`` coefficients per class, and
     ``f = (C - 1) k``, steady state takes
     ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (plus ``8 C`` with offsets),

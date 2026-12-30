@@ -399,26 +399,35 @@ tests, a commit naming its number, and one line in
       2.3.0's time at k = 20 on rows that reach the cap, to tune after 1171, whose
       uncapped step needs no eigen-solve.
 
-- [ ] 1173. **`multinomial`, `ordinal`: the factor should decide the hold.** A
-      refused step adds its row to the information and drops its score: rows
-      are served from a fit that learned nothing then (up to 0.16 mean gap in
-      probability for half-lives after a feature sticks; at 1e6 spreads a slope
-      50 SE off). On a refusal hold by the wider share, factor again, and have
-      the gate read a slope held so at its own prior. Also
-      `2·PIVOT_FLOOR·W` suffices for the constant's hold, where `1e-6·W` stops
-      a starting slope for up to 800 rows. Outputs move near the edge only.
+- [ ] 1173. **A centred information matrix for `multinomial` and `ordinal`.**
+      The recursion and the start factor an uncentred matrix, which loses a far
+      feature's own spread to rounding, and the ridge is made to read the mean
+      square so that it factors. So a slope is pulled to 0 (0.3 to 0.4 SE at
+      1e4 spreads from 0, about 20 at 1e5), and one constant non-zero feature
+      stops the fit for good after 2 to 4 million undecayed rows (within 20 at
+      `ridge=1e-4`). Tried and left (2026-12-29): the ridge read at the
+      feature's own spread, with a hold for an unreadable feature. The hold in
+      the gradient lets a slope run away (1e236) and must sit in the matrix
+      only; a refused step keeps its information and drops its score, so a
+      stuck feature paused the fit and what followed was served stale (0.16 in
+      probability after a drift); a pair at correlation 0.9999 and 1e5 spreads
+      never started. Must pass: that pair from the first row, a feature that
+      sticks and one that varies again, both at any level, a column order that
+      moves no prediction, and 2.3.0's bits near 0 or a measured bound. A saved
+      layout. A hold as small as `2·PIVOT_FLOOR·W` is under the pivot's own
+      rounding (2.3e-10 at 1e7 rows).
 
-- [ ] 1174. **A centred information matrix for `multinomial` and `ordinal`**:
-      past about 5e5 spreads the uncentred Gram cannot read the slope (refused
-      steps from 7e5; from 1.4e6 a slope of 0 is served). A saved layout.
+- [ ] 1174. **A `multinomial` or `ordinal` start that commits later beside a
+      constant feature** than without it. Measure by how many rows and cure
+      with 1173.
 
 - [ ] 1175. **`check()` and `docs/DATA-QUALITY.md` state no level limit for
       `multinomial` and `ordinal`**: add them to `_check.py`'s limits at 1e5
       spreads, with what happens past a million. No outputs move.
 
 - [ ] 1176. **`multinomial`, `ordinal`: a constant non-zero feature without an
-      intercept, and two constant features together**, are outside the grown
-      hold: measure from which row or ridge they withhold for good, and cure.
+      intercept, and two constant features together**, are cases of 1173's
+      to measure: from which row or ridge they withhold for good.
 
 - [ ] 1177. **`ordinal`'s start depends on a feature's level at a ridge of 100
       and above**, from about 4,096 spreads (coefficients part from the same

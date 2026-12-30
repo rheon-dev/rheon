@@ -279,6 +279,15 @@ def ordinal(
     until enough rare-class rows identify the slope; with three or more
     classes, the common classes identify the shared slopes earlier.
 
+    **A feature far from 0.** The slope's ridge grows with a feature's distance
+    from 0, so a feature whose mean is many times its spread has its slope
+    pulled toward 0. Over 60,000 rows without decay the pull is 0.4 of the
+    slope's standard error at 10,000 spreads from 0 and about 23 of them at
+    100,000. A feature that holds one value other than 0 for the whole stream
+    stops the fit for good without decay, after about 4 million rows at the
+    default ``ridge`` and within some 20 rows at ``ridge=1e-4``. Subtract a
+    typical value from such a feature, which cures both.
+
     **Cost and memory.** With ``k`` features and ``C`` classes, the parameter
     dimension is ``d = k + C - 1``: steady state stores the ``d x d``
     information matrix and its Cholesky factor (``O(d^2)`` bytes) plus the
