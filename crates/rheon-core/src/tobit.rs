@@ -61,6 +61,40 @@
 //! half-lives at a limit of 0, whose rows carry nothing on `θ`) leaves `ψ`
 //! where it was; the sums keep the row.
 //!
+//! **Far from 0.** A pivot of `G̃` is what is left of its diagonal once the
+//! columns before it are taken out, `1/(1 + r²)` of it for a column whose mean
+//! is `r` of its spreads from 0, so the roundings of `G̃` would count `1 + r²`
+//! times over in `θ`. Each target therefore keeps its sums about references
+//! near its own rows ([`crate::reference`]), levels `ρ_x`, `ρ_t` and a line
+//! `b`:
+//!
+//! ```text
+//! x_c = x − ρ_x        t_c = (t − ρ_t) − b'x_c        w̃ = (1, x_c, −t_c)
+//! G̃_c = S G̃ S'         h_c = S h         ψ_c = S⁻ᵀψ         w̃_c'ψ_c = w̃'ψ
+//! β = b + γ_c/θ        β₀ = ρ_t + γ₀_c/θ − β'ρ_x
+//! ```
+//!
+//! `S` unit lower triangular with its last column `e_θ`, so `nₑ ln θ`, the
+//! solve, every score and information, and the likelihood are the same in
+//! either coordinates, and a move of the references carries the fit across
+//! exactly but for its roundings. All are 0, and none is stored, until a row
+//! learned leaves one of two tests passed:
+//!
+//! - a **level**, with an intercept: a column's mean `m` in `G̃` more than 16
+//!   of its spreads, `m² > 256 (G̃_ii/G̃_00 − m²)`, moves its reference by `m`;
+//! - the **line**, where `θ`'s pivot in the factor of `G̃` is under `1/(1 +
+//!   16²)` of its diagonal: the target runs along its features by more than
+//!   16 of what they leave of it. `b` moves by the least-squares slopes that
+//!   pivot is measured about, `−L_zz'⁻¹L_θz'`, and `ρ_t` by their intercept,
+//!   which leaves the diagonal its pivot. Without an intercept the line is
+//!   the only reference, since a level is then no change of coordinates.
+//!
+//! The slopes are the ones of the fit where every row is exact, and near them
+//! otherwise. A bracket keeps the width of its ends as given. The start reads
+//! the rows it buffers about their own weighted means where those pass the
+//! first test, taken afresh at each try, and tests the line once rows have left the buffer for sums,
+//! since until then each try forms the sums again from the rows.
+//!
 //! **The start.** Before a target has a fit it predicts nothing. Its
 //! learned rows are buffered, and fitted to convergence by Newton's method
 //! with step halving at their decayed weights (from `θ = 1/s` and the
@@ -227,13 +261,17 @@
 //! 2) + 1)` bytes, the frozen sums' as many again while the buffer slides,
 //! the gate's three sums, the rows by kind, and the buffer until the start
 //! commits: `8 (k + 3)` bytes a row (`8 (k + 4)` where a target is a
-//! bracket), within the room `max_state_bytes` leaves.
+//! bracket), within the room `max_state_bytes` leaves. A target that holds
+//! references adds 8 bytes a number: `k` where a feature's level has moved, 1
+//! where its own has, `k` where its line has, so at most `8 (2k + 1)`,
+//! taken off its own rows' room while its start buffers.
 
 use serde::{Deserialize, Serialize};
 
 use crate::Decay;
 use crate::huber_refit::RefitStatus;
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
+use crate::reference::{FAR, Move, Reference, far};
 
 mod fit;
 mod gate;
@@ -260,6 +298,9 @@ use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT};
 /// The double below `2^970`, half the last place of `f64::MAX`: a finite
 /// double plus a number under it rounds to a finite double.
 const HALF_LAST_PLACE: f64 = f64::MAX * f64::EPSILON / 4.0;
+
+/// The first schema whose states may hold references ([`Tobit::about`]).
+const REFERENCES: u32 = 78;
 
 /// The settings of a [`Tobit`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -318,11 +359,12 @@ impl Default for TobitCfg {
 }
 
 impl TobitCfg {
-    fn design(&self) -> Design {
+    fn design(&self) -> Design<'static> {
         Design {
             nf: self.n_features,
             icpt: self.fit_intercept,
             two: self.brackets.iter().any(|&b| b),
+            about: None,
         }
     }
 
@@ -434,7 +476,9 @@ impl TobitCfg {
         (f, o, lo, hi)
     }
 
-    /// The bytes a group's state takes besides the start's buffers.
+    /// The bytes a group's state takes besides the start's buffers and the
+    /// references, which only a target that needs them holds, out of its own
+    /// buffer's room (`Tobit::room_of`).
     pub fn fixed_bytes(&self) -> Option<u64> {
         let np = self.n_params() as u64;
         let packed = np.checked_mul(np + 1)? / 2;
@@ -456,8 +500,8 @@ impl TobitCfg {
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
     }
 
-    /// The rows a target's start may hold: what the cap leaves past the
-    /// fixed part, shared by the targets.
+    /// The rows a target's start may hold beside no reference: what the cap
+    /// leaves past the fixed part, shared by the targets.
     pub fn room_rows(&self) -> u32 {
         let fixed = self.fixed_bytes().unwrap_or(u64::MAX);
         let per = (self.design().width() as u64)
@@ -704,6 +748,11 @@ pub struct Tobit {
     score: Vec<Vec<f64>>,
     exact: Vec<f64>,
     start: Vec<Start>,
+    /// Per target the references `ψ`, `G̃` and `h`, and the frozen sums, are
+    /// about (the module docs, *Far from 0*); empty, and not written, while
+    /// no target holds one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    about: Vec<Reference>,
     /// The weight before the row, decayed: `n_eff`.
     w_sum: f64,
     /// Per target, the weight of the rows that carried it.
@@ -750,6 +799,7 @@ pub struct Tobit {
 struct Work {
     w: Vec<f64>,
     a: Vec<f64>,
+    x: Vec<f64>,
     extra: Vec<f64>,
     fac: Vec<Vec<f64>>,
     fac_ok: Vec<bool>,
@@ -780,6 +830,7 @@ impl PartialEq for Tobit {
             && self.score == o.score
             && self.exact == o.exact
             && self.start == o.start
+            && self.about == o.about
             && self.exact_w == o.exact_w
             && self.exact_w2 == o.exact_w2
             && self.w2 == o.w2
@@ -903,6 +954,12 @@ fn ordered(lo: Option<f64>, hi: Option<f64>) -> bool {
     }
 }
 
+/// Target `j`'s references, where it holds any.
+#[inline]
+fn held(about: &[Reference], j: usize) -> Option<&Reference> {
+    about.get(j).filter(|r| !r.is_empty())
+}
+
 impl Tobit {
     pub fn new(cfg: TobitCfg) -> Result<Self, String> {
         cfg.validate()?;
@@ -913,6 +970,7 @@ impl Tobit {
             score: vec![Vec::new(); m],
             exact: vec![0.0; m],
             start: vec![Start::new(); m],
+            about: Vec::new(),
             exact_w: vec![0.0; m],
             exact_w2: vec![0.0; m],
             w2: vec![0.0; m],
@@ -978,6 +1036,18 @@ impl Tobit {
         for (d, g) in dst.iter_mut().zip(&psi[..np - 1]) {
             *d = g * sigma;
         }
+        if let Some(r) = held(&self.about, j) {
+            // `β = b + γ/θ` and `β₀ = ρ_t + γ₀/θ − β'ρ_x`.
+            let (first, slopes) = dst.split_at_mut(usize::from(self.cfg.fit_intercept));
+            let mut level = r.t;
+            for (i, b) in slopes[..self.cfg.n_features].iter_mut().enumerate() {
+                *b += r.slope(i);
+                level -= *b * r.level(i);
+            }
+            if let [b0] = first {
+                *b0 += level;
+            }
+        }
         dst[np - 1] = sigma;
         true
     }
@@ -988,7 +1058,8 @@ impl Tobit {
         self.psi.iter().any(|p| !p.is_empty())
     }
 
-    /// Per target `ψ = (γ, θ)` as the state holds it (empty without a fit).
+    /// Per target `ψ = (γ, θ)` as the state holds it, about the target's
+    /// references where it has any (empty without a fit).
     pub fn olsen(&self) -> &[Vec<f64>] {
         &self.psi
     }
@@ -1048,13 +1119,16 @@ impl Tobit {
         self.room_notice.take()
     }
 
-    /// The state's bytes as it stands: the fixed part and the buffers.
+    /// The state's bytes as it stands: the fixed part, the buffers and the
+    /// references.
     pub fn state_bytes(&self) -> u64 {
         let held: u64 = self.start.iter().map(|s| s.rows.len() as u64 * 8).sum();
+        let about: u64 = self.about.iter().map(|r| r.numbers() as u64 * 8).sum();
         self.cfg
             .fixed_bytes()
             .unwrap_or(u64::MAX)
             .saturating_add(held)
+            .saturating_add(about)
     }
 
     /// Target `j`'s weights' own size `u`.
@@ -1068,7 +1142,15 @@ impl Tobit {
         let d = self.cfg.design();
         let psi = &self.psi[j];
         let sigma = 1.0 / psi[d.p()];
-        (sigma * d.zg(f, psi) + o, sigma)
+        let Some(r) = held(&self.about, j) else {
+            return (sigma * d.zg(f, psi) + o, sigma);
+        };
+        let off = usize::from(d.icpt);
+        let mut mu = if d.icpt { sigma * psi[0] } else { 0.0 };
+        for (i, v) in f.iter().enumerate() {
+            mu += (r.slope(i) + sigma * psi[off + i]) * (v - r.level(i));
+        }
+        ((mu + r.t) + o, sigma)
     }
 
     /// The row's read before it is learned, into `pred` and `extra` (the
@@ -1181,9 +1263,13 @@ impl Tobit {
     /// One recursion step of target `j` on a row (the module docs, *The
     /// recursion*): the row's terms read at `ψ` added to the sums, and `ψ`
     /// their maximum.
-    fn recurse(&mut self, j: usize, f: &[f64], (t, t2): (f64, f64), kind: f64, w: f64) {
-        let d = self.cfg.design();
+    fn recurse(&mut self, j: usize, f: &[f64], ends: (f64, f64), kind: f64, w: f64) {
+        let d = Design {
+            about: held(&self.about, j),
+            ..self.cfg.design()
+        };
         let np = d.np();
+        let (f, t, t2, kind) = d.centred(f, ends, kind, &mut self.work.x);
         let psi = &self.psi[j];
         let Some(r) = fit::read_any(d.zg(f, psi), psi[d.p()], t, t2, kind) else {
             return;
@@ -1240,7 +1326,141 @@ impl Tobit {
         if r.alpha > 0.0 {
             self.exact[j] += w * r.alpha;
         }
+        self.settle_levels(j);
         self.solve(j);
+        // While the start holds every row, its tries form the sums again.
+        let rows_gone = self.start[j].done || self.start[j].frozen > 0;
+        if rows_gone && self.off_its_line(j) && self.move_line(j) {
+            self.solve(j);
+        }
+    }
+
+    /// Move target `j`'s levels where a column's mean about its own is more
+    /// than 16 of its spreads from it (the module docs, *Far from 0*).
+    #[inline]
+    fn settle_levels(&mut self, j: usize) {
+        let g = &self.gram[j];
+        let inv = 1.0 / g[0];
+        if self.cfg.fit_intercept
+            && inv.is_finite()
+            && (1..self.cfg.n_params()).any(|i| far(g[fit::at(i, 0)], g[fit::at(i, i)], inv))
+        {
+            self.move_levels(j, inv);
+        }
+    }
+
+    #[cold]
+    fn move_levels(&mut self, j: usize, inv: f64) {
+        let p = self.cfg.design().p();
+        let g = &self.gram[j];
+        let by = |i: usize| {
+            let first = g[fit::at(i, 0)];
+            if far(first, g[fit::at(i, i)], inv) {
+                first * inv
+            } else {
+                0.0
+            }
+        };
+        let by = Move {
+            x: (1..p).map(by).collect(),
+            // The last column is `−t`.
+            t: -by(p),
+            line: vec![0.0; p - 1],
+        };
+        self.carry(j, by);
+    }
+
+    /// Whether `θ`'s pivot in the factor of target `j`'s sums is under `1/(1 +
+    /// 16²)` of its diagonal: the target runs along a line in its features
+    /// that its reference line does not take off.
+    #[inline]
+    fn off_its_line(&self, j: usize) -> bool {
+        let p = self.cfg.design().p();
+        let pp = fit::at(p, p);
+        self.cfg.n_features > 0 && self.work.fac_ok[j] && {
+            let piv = self.work.fac[j][pp];
+            (1.0 + FAR) * piv * piv < self.gram[j][pp]
+        }
+    }
+
+    /// Move target `j`'s line to the one `θ`'s pivot is measured about, the
+    /// least-squares line of `t` on the features under the sums' own weights:
+    /// with `L` the factor of `G̃`, `L_zz'q = L_θz'` gives it as `−q`, and `θ`'s
+    /// row is left its pivot alone. `false` where nothing moved.
+    #[cold]
+    fn move_line(&mut self, j: usize) -> bool {
+        let d = self.cfg.design();
+        let p = d.p();
+        let l = &self.work.fac[j];
+        let mut q: Vec<f64> = (0..p).map(|i| -l[fit::at(p, i)]).collect();
+        fit::chol_back_in(l, p, &mut q);
+        let (first, slopes) = q.split_at(usize::from(d.icpt));
+        let by = Move {
+            x: vec![0.0; d.nf],
+            t: first.first().copied().unwrap_or(0.0),
+            line: slopes.to_vec(),
+        };
+        self.carry(j, by)
+    }
+
+    /// The line of target `j` read on the sums a try has just installed, or
+    /// on those of a fit that stands: as [`Tobit::recurse`] reads it once rows
+    /// have left the buffer. `true` where it moved.
+    fn settle_line(&mut self, j: usize) -> bool {
+        let np = self.cfg.n_params();
+        self.work.fac_ok[j] = fit::factor(&self.gram[j], np, &mut self.work.fac[j]);
+        self.off_its_line(j) && self.move_line(j)
+    }
+
+    /// Move target `j`'s references by `by`, and carry `ψ`, its sums and the
+    /// frozen ones across: the same fit in other coordinates. `false`, and
+    /// nothing moved, where no double moved or a number would pass the
+    /// largest.
+    fn carry(&mut self, j: usize, mut by: Move) -> bool {
+        let icpt = self.cfg.fit_intercept;
+        let mut to = held(&self.about, j).cloned().unwrap_or_default();
+        if !to.go(&mut by) {
+            return false;
+        }
+        let s = &self.start[j];
+        let (mut gram, mut score) = (self.gram[j].clone(), self.score[j].clone());
+        let (mut frozen_gram, mut frozen_score) = (s.frozen_gram.clone(), s.frozen_score.clone());
+        let mut psi = self.psi[j].clone();
+        by.sums(icpt, &mut gram, &mut score);
+        if s.frozen > 0 {
+            by.sums(icpt, &mut frozen_gram, &mut frozen_score);
+        }
+        by.coefficients(icpt, &mut psi);
+        let sound = to.sound(self.cfg.n_features, icpt)
+            && [&gram, &score, &frozen_gram, &frozen_score, &psi]
+                .into_iter()
+                .flatten()
+                .all(|v| v.is_finite());
+        if !sound {
+            return false;
+        }
+        self.hold(j, to);
+        self.gram[j] = gram;
+        self.score[j] = score;
+        self.psi[j] = psi;
+        self.start[j].frozen_gram = frozen_gram;
+        self.start[j].frozen_score = frozen_score;
+        self.work.fac_ok[j] = false;
+        true
+    }
+
+    /// Target `j`'s references set to `r`.
+    fn hold(&mut self, j: usize, r: Reference) {
+        if self.about.is_empty() {
+            if r.is_empty() {
+                return;
+            }
+            self.about.resize(self.cfg.n_targets, Reference::default());
+        }
+        self.about[j] = r;
+        if self.about.iter().all(Reference::is_empty) {
+            self.about.clear();
+        }
     }
 
     /// `ψ` of target `j` from its sums ([`fit::root`]), the factor of `G̃`
@@ -1305,6 +1525,29 @@ impl Tobit {
         gate::gate_row(self, j, f, o, lo, hi)
     }
 
+    /// What becomes of a state saved before its sums were kept about
+    /// references ([`REFERENCES`]): the one place that is decided.
+    ///
+    /// **They are carried over.** The sums, `ψ`, the weights and the start go
+    /// on as they are, about 0, which is what holding no reference says. A
+    /// target near 0 continues to the bit. One whose levels, or whose line,
+    /// pass their tests moves its references at its next learned row, by the
+    /// exact change of coordinates; until then it reports what it reported.
+    /// The error such a target's sums had already gathered goes with them: it
+    /// fades with a half-life, and without one it stays.
+    ///
+    /// The other choice is to start such targets again: for each target whose
+    /// sums pass a test (`far` on a column, `off_its_line` on their factor),
+    /// empty `psi`, `gram` and `score`, zero `exact`, `exact_w`, `exact_w2`,
+    /// `w2`, `w_target` and its Kish sum, and set its `start` to
+    /// [`Start::new`]. It would then withhold (`below_warm_rows`) until its
+    /// start takes a fit of new rows. No number in the state tells a target
+    /// whose sums lost digits from one whose did not, so that discards sound
+    /// fits too.
+    fn take_up_sums_about_0(&mut self) {
+        self.about.clear();
+    }
+
     fn check_restored(&self) -> Result<(), StateError> {
         let cfg = &self.cfg;
         let (m, d) = (cfg.n_targets, cfg.design());
@@ -1321,6 +1564,12 @@ impl Tobit {
             && self.w2.len() == m
             && self.kinds.len() == m
             && self.kish.fits(m)
+            && (self.about.is_empty() || self.about.len() == m)
+            // Only a target with a fit holds references.
+            && (0..m).all(|j| {
+                held(&self.about, j)
+                    .is_none_or(|r| !self.psi[j].is_empty() && r.sound(d.nf, d.icpt))
+            })
             && crate::own_size::fits(&self.own_size, m)
             && (0..m).all(|j| {
                 let (p, g, h) = (&self.psi[j], &self.gram[j], &self.score[j]);
@@ -1631,6 +1880,9 @@ impl OnlineModel for Tobit {
             ModelState::Tobit(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("tobit", m.cfg.validate())?;
+                if s.schema_version < REFERENCES {
+                    m.take_up_sums_about_0();
+                }
                 m.check_restored()?;
                 m.ensure_work();
                 Ok(m)
@@ -1668,6 +1920,9 @@ mod row_tests;
 
 #[cfg(test)]
 mod restore_tests;
+
+#[cfg(test)]
+mod far_tests;
 
 #[cfg(test)]
 mod config_tests;

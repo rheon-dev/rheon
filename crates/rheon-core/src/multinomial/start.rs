@@ -71,8 +71,29 @@ impl Multinomial {
 
     /// A try of the start at the buffer's rows (the module docs, *The
     /// start* and *The slide*): at a doubling of the learned rows, where the
-    /// buffer fills its room, or both.
+    /// buffer fills its room, or both. It reads the rows about the
+    /// references, which it first moves where a feature has gone from its own.
     pub(super) fn try_start(&mut self, doubling: bool, room: bool) {
+        self.settle_levels();
+        if self.about.is_empty() {
+            self.try_rows(doubling, room);
+            return;
+        }
+        let near = self.about.rows(&self.start.rows, self.cfg.buffer_width());
+        let mut given = std::mem::replace(&mut self.start.rows, near);
+        self.try_rows(doubling, room);
+        // A try frees the oldest rows, or all of them: those left are kept
+        // as they were given.
+        let left = self.start.rows.len();
+        if left > 0 {
+            given.drain(..given.len() - left);
+            self.start.rows = given;
+        }
+    }
+
+    /// [`Self::try_start`] on a buffer that holds its rows about the
+    /// references.
+    fn try_rows(&mut self, doubling: bool, room: bool) {
         let k = self.cfg.n_features;
         let v = self.buffer_weights();
         let unit = self.unit();

@@ -32,6 +32,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Changed
+
+- **State files are schema 78**, which holds the references of `tobit`,
+  `multinomial` and `ordinal`. Files of every released schema load. An earlier
+  version refuses a schema 78 file by its number.
+
 ### Fixed
 
 - **A target value far off no longer costs a windowed fit its slopes after
@@ -122,6 +128,88 @@ functions or window operators, outside the `Moves:` grammar.
     `quantile.coef`, `quantile.support_coef`, `quantile.withheld_reason`,
     `expectile.pred_*`, `expectile.resid_*`, `expectile.coef`,
     `expectile.withheld_reason`.
+- **`tobit` keeps its fit where the target or a feature lies many of its
+  spreads from 0, and where the target follows its features closely**
+  (PLAN 1170). Its sums were of products of the values as given, and `sigma` is
+  read from what is left of the target's once the other columns are taken out:
+  `1/(1 + r^2)` of it at `r` spreads, so their roundings counted `1 + r^2` times
+  over, one way on a tick. Each target now keeps its sums about references near
+  its own rows, a level a column and a line in its features, each 0 until a mean
+  passes 16 spreads or the features leave under 1/257 of the target.
+  - *Measured* against the same rows at 0, in standard errors, in 2.4.0 and now.
+    A target at 50,000 with a `sigma` of 5 on a tick of 0.25, a million rows:
+    0.74 and under 1e-10. With `fit_intercept=False` at 40,000, three million
+    rows: 3.3 and under 1e-8. A target that follows a feature over 8,000
+    `sigma`s, three million rows: 1.2 and under 1e-8. Under a half-life of 100
+    rows, a feature that stands still and varies again: 3.1, with 10,921 rows
+    the steps could not solve, and under 1e-12, with none.
+  - *Starts that were refused* as `not_identified` for as long as they ran are
+    taken: a target past about 11,600 `sigma`s from 0, or a feature past 8,200
+    of its spreads. Still refused is a target that runs along its features by
+    many thousands of `sigma`s, and by fewer the more rows are censored: the
+    guide gives the figures.
+  - *A stream that passes neither test* reports the bits it did, and one that
+    passes moves by rounding where 2.4.0 was right. A dozen spreads from 0 many
+    pass, since censoring narrows a target's spread. Of 72 streams of 3,000
+    rows there, at 1 to 20 features, 61 moved, a mean by at most 2.8e-12
+    `sigma`. Of 144 at 0 and 5 spreads, 9 moved, all at one feature: the first
+    two or three rows of a start can lie close together by chance. Their
+    coefficients moved by at most 215 ulps, within the first 16 rows, and their
+    means not at all. No null moved in any.
+  - *State*: 8 bytes a number for a target that holds references, up to
+    `8 (2k + 1)` at `k` features, and none for one that holds none. They come
+    out of the room of the target's own start, within `max_state_bytes`.
+  - *A saved bank* goes on. A target that passes neither test goes on to the
+    bit. One that passes carries its sums over as they are and moves them about
+    references at its next learned row. Near 0 that moves the last bits: of 96
+    states 2.4.0 saved at levels up to 45 `sigma`s, gone on with for 800 rows,
+    24 kept every bit, and in the others a prediction moved by at most 2.6e-12
+    `sigma` and a coefficient by 1.9e-11 of itself. The error a far target's
+    sums had gathered stays in them: it fades with a half-life, and without one
+    new rows only dilute it. Refit such a stream.
+  Moves: `tobit.*`.
+- **`multinomial` and `ordinal` keep a feature's slope wherever the feature
+  lies, and one that never varies no longer stops the fit** (PLAN 1173). What
+  places a slope is `1/(1 + r^2)` of its information's diagonal at `r` spreads
+  from 0, and the ridge read at least 1e-6 of a feature's mean square for its
+  spread, so from some 1e4 spreads the ridge pulled the slope to 0. A feature
+  that stood at one value other than 0 left, after some millions of rows
+  without a half-life, a matrix no step could be solved with. Beside an
+  intercept each feature is now read less a level near its rows, 0 until its
+  mean is more than 16 of its spreads from there. With `fit_intercept=False` a
+  level is part of the model, and nothing changed.
+  - *Measured* against statsmodels' `MNLogit` and `OrderedModel` on 20,000 rows
+    of three features without a decay, the worst slope in standard errors, in
+    2.4.0 and now: 0.9 and 0.04 (`multinomial`), 1.0 and 0.02 (`ordinal`) at
+    1e4 spreads; 26 and 29 at 1e5 and 40 and 42 from 1e6, where it is still
+    0.04 and 0.02 up to 1e9. At `ridge=30` the pull began ten times nearer: 16
+    and 17 at 1e4, and 0.27 and 0.29 at every level now, which is the ridge.
+    A column of 0.3 beside a feature that varies, six million rows without a
+    decay: 3.6 and 2.8 million steps could not be solved, and now none, with
+    the fit of the same rows without the column. A start beside such a column
+    ended by row 5,472 and now by 512 and 256, as without it.
+  - *Near 0*: of 72 streams of 2,000 or 3,000 rows at 0 and 5 spreads, at 1, 3
+    and 20 features, none moved. At 12 spreads 15 of 36 did, a probability by at
+    most 6e-13, and past 16 all do, by at most 1.3e-11 at 50. A column of 0 and
+    1 moves where one value is rare: none of 18 streams at a share of 0.5, 6 at
+    0.9, by at most 2e-11, and all 18 at 0.99. At 0.999, where the column is one
+    value over the start's first rows, all 18 moved, by at most 0.003
+    (`multinomial`) and 0.013 (`ordinal`). A `multinomial` start that slides in
+    a small `max_state_bytes` depended on the level: with room for 24 rows, 20
+    spreads moved a probability by 3e-4 and 100 by 0.009, and now by under
+    1e-15. No null moved in any.
+  - *State*: 8 bytes a feature once one of them is read less a level. They are
+    counted in the bank's memory, and not held to `max_state_bytes`.
+  - *A saved bank* goes on. One whose features are near 0 goes on to the bit. A
+    far feature's sums are moved to its level at the next learned row. Where
+    they lie so far out that the feature's information is within the sums' own
+    rounding (from 1e6 spreads after 20,000 rows), that information is dropped
+    and new rows place the slope again: in 20,000 more rows its probabilities
+    came from 0.08 off to within 0.008 without a half-life, and to 4e-5 with one
+    of 2,000 rows, where 2.4.0 stayed 0.09 off. Nearer, at 1e4 and 1e5 spreads,
+    the slope the ridge had pulled fades with a half-life, and without one new
+    rows only dilute it. Refit a stream with far features and no `half_life`.
+  Moves: `multinomial.*`, `ordinal.*`.
 
 ### Performance
 
@@ -137,6 +225,20 @@ functions or window operators, outside the `Moves:` grammar.
   `expectile`, its default ridge included. A row of `expectile(ridge=0)` whose
   system is singular takes 7.4 microseconds at 30 features where a row that
   can be solved takes 3.9: it used to go unsolved.
+- **`tobit` reads two tests a learned row**, and forms a row about its
+  references where it holds them. By the instructions retired on arm64, for a
+  bank's fit on one thread at a half-life of 1,000 rows, a row takes 3.5% more
+  at 1 and 3 features and 1.5% at 20 where no reference is held, and 4.8%, 5.6%
+  and 2.9% where the levels are. The time a row rose by up to 2% in the first
+  case and by 2% to 4% in the second.
+- **`multinomial` and `ordinal` read one test a feature a learned row.** By the
+  instructions retired on arm64, for a bank's fit of three classes on one thread
+  at a half-life of 1,000 rows, a row near 0 takes 1.2%, 1.0% and 0.2% more in
+  `multinomial` at 1, 3 and 20 features, and 0.8%, 0.8% and 0.4% in `ordinal`.
+  The time a row was within 1.5% either way. A row at 3,000 spreads takes what
+  the same row near 0 does, where at 20 features the fit the ridge had pulled
+  took less: 3% more than before in `multinomial` and 21% in `ordinal`, and the
+  time 4% and 17%.
 
 ## [2.4.0] — 2026-12-30
 

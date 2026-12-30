@@ -101,6 +101,7 @@ fn a_rows_score_and_information_are_its_likelihoods_derivatives() {
         nf: 2,
         icpt: true,
         two: false,
+        about: None,
     };
     let x = [0.7, -1.3];
     let ll =
@@ -266,6 +267,7 @@ fn the_batch_fit_meets_its_optimality_conditions() {
         nf: 2,
         icpt: true,
         two: false,
+        about: None,
     };
     let mut wk = fit::Work::default();
     let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &buf, 1.0, None, 300.0, &mut wk)
@@ -335,6 +337,7 @@ fn a_fit_with_no_maximum_or_no_information_is_named() {
         nf: 1,
         icpt: true,
         two: false,
+        about: None,
     };
     let mut wk = fit::Work::default();
     let mut s = 5u64;

@@ -37,6 +37,7 @@ fn a_brackets_gradient_and_information_are_the_likelihoods() {
         nf: 0,
         icpt: true,
         two: true,
+        about: None,
     };
     // `(θ, μ, mid, width)` in standard deviations: narrow, and wide across
     // 0, below it and above.
@@ -107,6 +108,7 @@ fn the_sums_match_the_rows_to_second_order_at_their_fit() {
         nf: 1,
         icpt: true,
         two: true,
+        about: None,
     };
     // Rows `[x, t, t₂, kind, weight]`.
     let rows = [
@@ -177,6 +179,7 @@ const MIXED: Design = Design {
     nf: 1,
     icpt: true,
     two: true,
+    about: None,
 };
 
 /// The leverages by their definition, `h_i = tr(I_i I⁻¹)` with `I_i` the

@@ -15,6 +15,7 @@
 //! score's rounding holds above its cut stops at that rounding ([`rounding`]).
 
 use crate::ordinal::probit_observed_mid;
+use crate::reference::{Reference, far};
 use crate::refit_rule::{H_CUT, Leverage};
 use crate::special::norm_cdf;
 
@@ -391,15 +392,28 @@ pub(super) fn at(i: usize, j: usize) -> usize {
 
 /// The design: `z = [1, x]` (or `x`), `p` numbers, and `ψ = (γ, θ)`, `p + 1`.
 /// `two` where some target's rows are brackets, whose buffered rows carry
-/// a second end.
+/// a second end. A row is read about the references `about` where it holds
+/// any: `x − ρ_x` in place of `x`, and `t` as a residual about the line
+/// ([`Reference`]).
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Design {
+pub(super) struct Design<'r> {
     pub nf: usize,
     pub icpt: bool,
     pub two: bool,
+    pub about: Option<&'r Reference>,
 }
 
-impl Design {
+impl Design<'_> {
+    /// The design with its rows read about `r`.
+    pub fn about(self, r: &Reference) -> Design<'_> {
+        Design {
+            nf: self.nf,
+            icpt: self.icpt,
+            two: self.two,
+            about: (!r.is_empty()).then_some(r),
+        }
+    }
+
     /// `p`, the linear predictor's coefficients.
     pub fn p(&self) -> usize {
         self.nf + usize::from(self.icpt)
@@ -424,6 +438,42 @@ impl Design {
         let t = row[self.nf];
         let t2 = if self.two { row[self.nf + 1] } else { t };
         (&row[..self.nf], t, t2, row[w - 2], row[w - 1])
+    }
+
+    /// A row's features, `t`, `t₂` and censoring as the fit reads them:
+    /// about the references, the features in `buf`, or as they are. A
+    /// bracket keeps the width of its ends as given; one so narrow that its
+    /// ends land on one double is the exact row there, as one its offset
+    /// rounds to a point is.
+    #[inline]
+    pub fn centred<'a>(
+        &self,
+        x: &'a [f64],
+        (t, t2): (f64, f64),
+        kind: f64,
+        buf: &'a mut Vec<f64>,
+    ) -> (&'a [f64], f64, f64, f64) {
+        let Some(r) = self.about else {
+            return (x, t, t2, kind);
+        };
+        r.row_into(x, buf);
+        let at = r.target(t, r.rise(buf));
+        let at2 = at + (t2 - t);
+        let kind = if kind == INTERVAL && at >= at2 {
+            EXACT
+        } else {
+            kind
+        };
+        (buf, at, at2, kind)
+    }
+
+    /// [`Design::parts`] of a buffered row as the fit reads it
+    /// ([`Design::centred`]).
+    #[inline]
+    fn read<'a>(&self, row: &'a [f64], buf: &'a mut Vec<f64>) -> (&'a [f64], f64, f64, f64, f64) {
+        let (x, t, t2, kind, v) = self.parts(row);
+        let (x, t, t2, kind) = self.centred(x, (t, t2), kind, buf);
+        (x, t, t2, kind, v)
     }
 
     /// `w̃ = (z, −t)` of features `x` into `w` (`p + 1` numbers).
@@ -505,7 +555,7 @@ impl Work {
 /// rows' own information beside it); `None` where `θ` is not above 0 or a
 /// number is not finite.
 pub(super) fn evaluate(
-    d: &Design,
+    d: &Design<'_>,
     rows: &[f64],
     decay: f64,
     frozen: Option<Frozen<'_>>,
@@ -526,8 +576,9 @@ pub(super) fn evaluate(
         wk.yard.fill(0.0);
     }
     let mut f = 0.0;
+    let mut about = Vec::new();
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let (x, t, t2, kind, raw_v) = d.read(row, &mut about);
         let v = raw_v * decay;
         if v == 0.0 {
             continue;
@@ -650,7 +701,7 @@ const CALLS: f64 = 8.0;
 /// A second pass over the rows, read only where a step's likelihood seems to
 /// fall or a decrement does not.
 fn rounding(
-    d: &Design,
+    d: &Design<'_>,
     rows: &[f64],
     decay: f64,
     frozen: Option<Frozen<'_>>,
@@ -664,8 +715,9 @@ fn rounding(
     score.clear();
     score.resize(np, 0.0);
     let (mut grad, mut w, mut w2) = (vec![0.0; np], vec![0.0; np], vec![0.0; np]);
+    let mut about = Vec::new();
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let (x, t, t2, kind, raw_v) = d.read(row, &mut about);
         let v = raw_v * decay;
         if v == 0.0 {
             continue;
@@ -746,7 +798,7 @@ fn decrement_rounding(l: &[f64], np: usize, score: &[f64]) -> f64 {
 /// the exact rows' weight `Σ v` and all the rows' are returned. A row whose
 /// reading is not finite adds nothing.
 pub(super) fn sums(
-    d: &Design,
+    d: &Design<'_>,
     rows: &[f64],
     decay: f64,
     b: &[f64],
@@ -757,8 +809,9 @@ pub(super) fn sums(
     let np = d.np();
     let theta = b[d.p()];
     let (mut exact, mut all) = (0.0, 0.0);
+    let mut about = Vec::new();
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let (x, t, t2, kind, raw_v) = d.read(row, &mut about);
         let v = raw_v * decay;
         if v == 0.0 {
             continue;
@@ -1009,14 +1062,54 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// The levels the rows of a target with no fit are read about: 0 but where a
+/// column's weighted mean over them is more than 16 of its spreads from it
+/// ([`far`]), and there that mean, a bracket at its midpoint. Without an
+/// intercept a level is no change of coordinates, and every one is 0.
+pub(super) fn levels(d: &Design<'_>, rows: &[f64], decay: f64) -> Reference {
+    let mut out = Reference::default();
+    if !d.icpt {
+        return out;
+    }
+    let (mut w, mut first, mut own) = (0.0, vec![0.0; d.nf + 1], vec![0.0; d.nf + 1]);
+    for row in rows.chunks_exact(d.width()) {
+        let (x, t, t2, _, raw_v) = d.parts(row);
+        let v = raw_v * decay;
+        w += v;
+        for (i, u) in x.iter().copied().chain([midpoint(t, t2)]).enumerate() {
+            first[i] += v * u;
+            own[i] += v * u * u;
+        }
+    }
+    let inv = 1.0 / w;
+    if !inv.is_finite() {
+        return out;
+    }
+    let mut to = first.iter().zip(&own).map(|(f, o)| {
+        let m = f * inv;
+        if far(*f, *o, inv) && m.is_finite() {
+            m
+        } else {
+            0.0
+        }
+    });
+    out.x = to.by_ref().take(d.nf).collect();
+    out.t = to.next().unwrap_or(0.0);
+    if out.x.iter().all(|r| *r == 0.0) {
+        out.x.clear();
+    }
+    out
+}
+
 /// The start of a batch fit: `θ = 1/s` and the intercept `m/s`, `m` and
 /// `s` the weighted mean and spread of the rows' `t` (the other slopes 0);
 /// `s` of 1 where the rows have no spread.
-fn start(d: &Design, rows: &[f64], decay: f64) -> Vec<f64> {
+fn start(d: &Design<'_>, rows: &[f64], decay: f64) -> Vec<f64> {
     let (mut w, mut m, mut s2) = (0.0_f64, 0.0_f64, 0.0_f64);
+    let mut about = Vec::new();
     for row in rows.chunks_exact(d.width()) {
         // A bracket's midpoint stands for its value.
-        let (_, t1, t2, _, raw_v) = d.parts(row);
+        let (_, t1, t2, _, raw_v) = d.read(row, &mut about);
         let v = raw_v * decay;
         let t = 0.5 * (t1 + t2);
         if v > 0.0 {
@@ -1042,7 +1135,7 @@ fn start(d: &Design, rows: &[f64], decay: f64) -> Vec<f64> {
 /// from any start where a maximum exists. `scale` is the rows' weight, the
 /// decrement's yardstick.
 pub(super) fn fit(
-    d: &Design,
+    d: &Design<'_>,
     rows: &[f64],
     decay: f64,
     frozen: Option<Frozen<'_>>,
@@ -1149,7 +1242,7 @@ pub(super) fn fit(
 /// more, their sum the fit's degrees of freedom, and the rows' Kish count.
 /// `None` where `info` has no factor or the weights sum to nothing.
 pub(super) fn leverage(
-    d: &Design,
+    d: &Design<'_>,
     rows: &[f64],
     decay: f64,
     psi: &[f64],
@@ -1169,8 +1262,9 @@ pub(super) fn leverage(
     let inv_tt = 1.0 / (lpp * lpp);
     let (mut s, mut s2) = (0.0_f64, 0.0_f64);
     let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
+    let mut about = Vec::new();
     for row in rows.chunks_exact(d.width()) {
-        let (x, t, t2, kind, raw_v) = d.parts(row);
+        let (x, t, t2, kind, raw_v) = d.read(row, &mut about);
         let v = raw_v * decay;
         s += v;
         s2 += v * v;

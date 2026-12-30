@@ -3,7 +3,7 @@
 //! `(z'γ, ln θ)` (the module docs of [`super`], *The gate*).
 
 use super::fit::{self, at};
-use super::{GATE_BUFS, Tobit, ordered};
+use super::{GATE_BUFS, Tobit, held, ordered};
 use crate::special::norm_cdf;
 
 /// Positive half of the 12-point Gauss-Legendre rule on `[-1, 1]`.
@@ -166,7 +166,16 @@ fn row_params(
     if d.icpt {
         scratch.push(1.0);
     }
-    scratch.extend_from_slice(&f[..d.nf]);
+    // The row and its limits about the references the factor's sums are.
+    let about = held(&t.about, j);
+    match about {
+        None => scratch.extend_from_slice(&f[..d.nf]),
+        Some(r) => scratch.extend(f[..d.nf].iter().enumerate().map(|(i, v)| v - r.level(i))),
+    }
+    let x = &scratch[usize::from(d.icpt)..];
+    let zg = d.zg(x, psi);
+    let rise = about.map_or(0.0, |r| r.rise(x));
+    let limit = |lim: f64| about.map_or(lim - o, |r| r.target(lim - o, rise));
     fit::chol_fwd_in(l, p, scratch);
     let mut norm2 = 0.0;
     let mut c_p = 0.0;
@@ -182,13 +191,12 @@ fn row_params(
     let sqrt_u = u.sqrt();
     let s_c = sqrt_u * norm2.sqrt();
     let s_d = sqrt_u / (theta * piv_p);
-    let zg = d.zg(f, psi);
     let a_p = zg + theta * c_p;
     if !(s_c.is_finite() && s_d.is_finite() && zg.is_finite() && a_p.is_finite()) {
         return None;
     }
-    let e_lo = lo.map(|lim| theta * (lim - o) - zg);
-    let e_hi = hi.map(|lim| theta * (lim - o) - zg);
+    let e_lo = lo.map(|lim| theta * limit(lim) - zg);
+    let e_hi = hi.map(|lim| theta * limit(lim) - zg);
     if e_lo.is_some_and(|v| !v.is_finite()) || e_hi.is_some_and(|v| !v.is_finite()) {
         return None;
     }

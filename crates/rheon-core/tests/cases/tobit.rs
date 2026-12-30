@@ -10,7 +10,8 @@
 //! whose next rows find no factor; and a start that slides at its room,
 //! its oldest rows frozen into sums; and a second target recorded as a
 //! bracket (PLAN 853), its rows between two ends, exact, open above, and
-//! clamped to the limit, buffered with a fit taken. Kept apart from `cases/mod.rs` to hold that file
+//! clamped to the limit, buffered with a fit taken; and a committed fit and
+//! a sliding start far from 0, their sums about references (PLAN 1170). Kept apart from `cases/mod.rs` to hold that file
 //! under the repository's source-size cap.
 
 use super::*;
@@ -36,7 +37,12 @@ enum Shape {
     /// after the targets, the band `[⌊y⌋, ⌊y⌋ + 1]` that holds it, the value
     /// itself where its fraction is under 0.2, and open above from 5.
     Brackets,
+    /// Far from 0: the first feature `2^16` further on, the targets `2^20`.
+    Far,
 }
+
+/// How far [`Shape::Far`] moves the first feature and the targets.
+const FAR: (f64, f64) = (65_536.0, 1_048_576.0);
 
 struct Shaped(Tobit, Shape);
 
@@ -57,6 +63,11 @@ fn reshape(shape: Shape, r: &Row) -> (Vec<f64>, Vec<Option<f64>>) {
             let mut x = r.x.clone();
             x.extend([o, 1.0 + o, 4.0 + o]);
             (x, r.y.iter().map(|v| v.map(|v| v + o)).collect())
+        }
+        Shape::Far => {
+            let mut x = r.x.clone();
+            x[0] += FAR.0;
+            (x, r.y.iter().map(|v| v.map(|v| v + FAR.1)).collect())
         }
         Shape::Constant => (vec![1.0; r.x.len()], r.y.clone()),
         Shape::Line => (
@@ -232,6 +243,32 @@ pub(super) fn cases() -> Vec<Case> {
                 ..tight()
             },
             Shape::Plain,
+            false,
+            Targets::HeavyTailed(2),
+            32
+        ),
+        // Committed far from 0: levels for the feature and the targets, and
+        // the line of targets their features nearly fix.
+        shaped!(
+            "tobit_far",
+            TobitCfg {
+                decay: Decay::Lam(1.0),
+                left: Some(FAR.1 + 1.0),
+                ..cfg()
+            },
+            Shape::Far,
+            false,
+            Targets::Linear(2),
+            800
+        ),
+        // Sliding there: rows frozen into sums about the same references.
+        shaped!(
+            "tobit_far_sliding",
+            TobitCfg {
+                left: Some(FAR.1 + 3.0),
+                ..tight()
+            },
+            Shape::Far,
             false,
             Targets::HeavyTailed(2),
             32

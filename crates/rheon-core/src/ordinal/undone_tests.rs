@@ -76,20 +76,42 @@ fn an_undone_step_keeps_the_prior_s_pull() {
     }
 }
 
-fn rnd(s: &mut u64) -> f64 {
-    *s ^= *s << 13;
-    *s ^= *s >> 7;
-    *s ^= *s << 17;
-    (*s >> 11) as f64 / (1u64 << 53) as f64
-}
-
-/// At a ridge of `1e-14`, after one row of `1e16` times the others' weight,
-/// the matrix of the rows after it has no factor. Each such row in turn adds
-/// its decay to the pull, and the first step taken after them starts it
-/// again.
+/// Each row in turn whose factor fails adds its decay to the pull and leaves
+/// the fit, and the first step taken after them starts it again.
 #[test]
 fn a_failed_factor_keeps_the_prior_s_pull() {
     let lam = Decay::Halflife(HALF_LIFE).factor_at_run_time(1.0);
+    for link in [
+        OrdinalLink::Logit,
+        OrdinalLink::Probit,
+        OrdinalLink::Cloglog,
+    ] {
+        let mut m = started(link, 1.0, 1.0);
+        let (at, failures) = (m.params.clone(), m.solve_failures);
+        let mut pull = 0.0;
+        for n in 1..=4 {
+            let (x, c) = row(200 + n, 1.0);
+            m.work.hook.factor_fails = true;
+            m.step(&[x], &[Some(c)], 1.0, 1.0);
+            pull = lam * pull + (1.0 - lam);
+            assert_eq!(m.pull, pull, "{link:?} row {n}");
+            assert_eq!(m.params, at, "{link:?} row {n}");
+            assert_eq!(m.solve_failures, failures + n as u64, "{link:?} row {n}");
+        }
+        m.work.hook.factor_fails = false;
+        let (x, c) = row(205, 1.0);
+        m.step(&[x], &[Some(c)], 1.0, 1.0);
+        assert_ne!(m.params, at, "{link:?}");
+        assert_eq!((m.pull, m.solve_failures), (0.0, failures + 4), "{link:?}");
+    }
+}
+
+/// One row of `1e16` times the others' weight leaves the feature no spread
+/// but its own rounding. At a ridge of `1e-14` the steps after it had no
+/// factor about 0; the reference moves to that row, and every later step is
+/// solved.
+#[test]
+fn a_row_that_outweighs_the_rest_stops_no_step() {
     for link in [
         OrdinalLink::Logit,
         OrdinalLink::Probit,
@@ -104,42 +126,15 @@ fn a_failed_factor_keeps_the_prior_s_pull() {
             ..OrdinalCfg::default()
         })
         .unwrap();
-        let mut s = 0x9E37_79B9_7F4A_7C15u64;
-        let (mut pull, mut failed, mut taken_after) = (0.0, 0, false);
         for i in 0..400 {
-            let x = 2.0 * rnd(&mut s) - 1.0;
-            let z = x + rnd(&mut s) - 0.5;
-            let c = 1.0 + f64::from(z > 0.4) - f64::from(z < -0.4);
-            let what = format!("{link:?} row {i}");
-            if i < 200 {
-                m.step(&[x], &[Some(c)], 1.0, 1.0);
-                continue;
-            }
+            let (x, c) = row(i, 1.0);
+            m.step(&[x], &[Some(c)], 1.0, if i == 200 { 1e16 } else { 1.0 });
             if i == 200 {
-                assert!(m.start.done && m.pull == 0.0, "{what}");
-            }
-            let weight = if i == 200 { 1e16 } else { 1.0 };
-            let (at, failures) = (m.params.clone(), m.solve_failures);
-            let (never, stood) = both(&mut m, x, c, weight);
-            assert!(m.start.done, "{what}: it did not start again");
-            pull = lam * pull + (1.0 - lam);
-            assert_eq!(never.pull, pull, "{what}");
-            if stood {
-                assert_eq!(m.solve_failures, failures, "{what}");
-                assert_eq!(m.pull, 0.0, "{what}");
-                pull = 0.0;
-                taken_after = failed > 1;
-            } else {
-                assert_eq!(m.solve_failures, failures + 1, "{what}");
-                assert_eq!(m.params, at, "{what}");
-                assert_eq!(m.pull, pull, "{what}");
-                assert!(m == never, "{what}: a step never tried");
-                failed += 1;
-            }
-            if taken_after {
-                break;
+                assert!(!m.about.is_empty(), "{link:?}");
+                m.solve_failures = 0;
             }
         }
-        assert!(taken_after, "{link:?}: {failed} rows failed");
+        assert_eq!(m.solve_failures, 0, "{link:?}");
+        assert!(m.start.done, "{link:?}");
     }
 }

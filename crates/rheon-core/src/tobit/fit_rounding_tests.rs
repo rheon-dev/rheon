@@ -11,6 +11,7 @@ const ONE: Design = Design {
     nf: 1,
     icpt: true,
     two: true,
+    about: None,
 };
 
 /// The room a step's likelihood had before its rounding was bounded: a little
@@ -504,6 +505,7 @@ fn a_fit_whose_decrement_is_all_rounding_is_at_its_maximum() {
         nf,
         icpt: true,
         two: false,
+        about: None,
     };
     let (np, n) = (d.np(), 400);
     let mut wk = Work::default();

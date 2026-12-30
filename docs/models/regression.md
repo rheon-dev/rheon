@@ -1443,7 +1443,7 @@ A linear fit to a target recorded only up to a limit (Tobin 1958): a value at or
 |---|---|
 | **Use when** | A target piles up at a limit: spending that is zero for those who buy nothing, a measurement below a detection limit, demand capped by the stock on hand, a score at its ceiling. A least-squares fit ([`ewridge`](#ewridge--exponentially-weighted-ridge-regression)) of such a target is pulled toward the limit, and this one is not. Or a target is recorded as a band: an income bracket ticked on a form, a failure seen between two inspections. |
 | **Inputs & outputs** | `targets` (columns, or brackets `rp.target(lower_bound=..., upper_bound=..., name=...)`), `features`, `left` and/or `right` (numbers) or `left_column` and/or `right_column`, optional `offset` → `pred_<t>` (the censored mean, the target's own), `resid_<t>`, `latent_mean_<t>`, `p_censored_<t>`, `coef` (the intercept, the slopes, then `sigma`). |
-| **Cost & state** | $`O(q^3)`$ a row and target, $`q = k + 2`$ unknowns with the intercept: the sums' update and their Cholesky; $`8(q(q+1) + 3q + 27)`$ bytes a target once started, and $`8(p + 3)`$ bytes a row and target while its start buffers ($`8(p + 4)`$ where a target is a bracket), at most `max_state_bytes`. |
+| **Cost & state** | $`O(q^3)`$ a row and target, $`q = k + 2`$ unknowns with the intercept: the sums' update and their Cholesky; $`8(q(q+1) + 3q + 27)`$ bytes a target once started, up to $`8(2k + 1)`$ more where it holds references ([far from 0](#tobit-far-from-0)), and $`8(p + 3)`$ bytes a row and target while its start buffers ($`8(p + 4)`$ where a target is a bracket), at most `max_state_bytes`. |
 | **Decay & window** | `half_life` weighs each row's log-likelihood by $`w\lambda^{\text{age}}`$; refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` 0 with `max_error_inflation=sqrt(2)` active. The start withholds until its rows identify the likelihood and its Newton passes converge, naming `below_warm_rows`, `not_identified`, or `not_converged`; then the noise gate withholds while the fit's estimation error inflates the row's past `max_error_inflation`. |
 
@@ -1480,6 +1480,24 @@ $`\theta > 0`$ by construction, so no step needs a guard. With no censored row t
 ```
 
 a side without a limit adding nothing. `pred` is the mean of the target as it is recorded, so `resid`, `emit_metrics` and `conformal` read it as they read any regression's, and a comparison with `ewridge` on the same target is like for like. Emitted conformal interval bounds (`lo`, `hi`), realized `coverage`, and interval scores (`width`, `winkler`) are clamped or scored against the row's finite censoring limits `[L, U]` so an interval never extends past a limit where no recorded target can lie. Because every recorded target sits in `[L, U]`, clamping leaves marginal coverage unchanged while shortening intervals near the limits; coverage stays marginal over the stream (narrower residuals where `p_censored` is high, wider where it is low).
+
+<a id="tobit-far-from-0"></a>
+
+**Far from 0.** The solve reads $`\theta`$ from a pivot of $`\tilde G`$, what is left of its diagonal once the other columns are taken out. For a column whose mean is $`r`$ of its spreads from 0 that is $`1/(1 + r^2)`$ of the diagonal, so the roundings of the sums would count $`1 + r^2`$ times over. Each target therefore keeps its sums about references near its own rows, a level $`\rho_x`$ a feature, one for the target, $`\rho_t`$, and a line $`b`$ the target is read about:
+
+```math
+x_c = x - \rho_x, \qquad t_c = (t - \rho_t) - b'x_c, \qquad \beta = b + \gamma_c/\theta, \qquad \beta_0 = \rho_t + \gamma_{0c}/\theta - \beta'\rho_x.
+```
+
+With $`\tilde w_c = S\tilde w`$, $`S`$ unit lower triangular, the sums are $`S\tilde G S'`$ and $`Sh`$: the likelihood, its maximum and every output are the same, and only the roundings differ. A reference is 0 until its test passes. A column's mean $`m`$ in the sums more than 16 of its spreads from its reference, $`m^2 > 256\,(\tilde G_{ii}/\tilde G_{00} - m^2)`$, moves the reference by $`m`$. A target that its features explain so well that $`\theta`$'s pivot is under $`1/257`$ of its diagonal moves its line by the least-squares slopes that pivot is measured about. Without an intercept a shift is no change of coordinates, and the line alone is kept.
+
+The start reads its rows about their levels but not about a line. It still refuses (`not_identified`) a target that runs along its features by many thousands of $`\sigma`$, because it cannot tell such rows from ones exactly on a line, which have no maximum. What it takes falls with the share censored. With one feature, this is the steepest line, in $`\sigma`$ a spread of the feature, at which ten of ten streams of 3,000 rows started:
+
+| censored | none | half | 90% | 97% | 99% |
+|---|---|---|---|---|---|
+| steepest line | 10,000 | 6,000 | 3,000 | 1,000 | 500 |
+
+Close to that limit a start also comes later: with 90% censored, after 80 rows at 3,000 $`\sigma`$ and after 11 with no such line, at the median.
 
 **The gate.** A fit is served where $`\sqrt{1 + \max\big(q/(n_{\text{eff,gate}} - q - 1),\ 2 R_{\text{Tobit}}(\hat\psi, u I^{-1})\big)} \le`$ `max_error_inflation` ($`\sqrt 2`$ by default). Here $`n_{\text{eff,gate}} = \min(W^2/Q,\ \theta^2\,\mathrm{piv}_\theta^2/(2u))`$ is the Fisher-equivalent count of rows placing $`\sigma`$, reading the Cholesky Schur-complement pivot $`\mathrm{piv}_\theta`$ of $`I = \tilde G + (n_e/\theta^2)e_\theta e_\theta'`$ capped by $`W^2/Q`$. It requires a positive score along $`\theta`$ when no exact row is present, and is infinite at $`n_{\text{eff,gate}} \le q + 1`$. For each row, $`2 R_{\text{Tobit}} = 2\,\mathbb{E}_{\psi \sim \mathcal N(\hat\psi, u I^{-1})}[\mathrm{KL}(p_\psi(\cdot\mid x, L, U)\,\|\,p_{\hat\psi}(\cdot\mid x, L, U))]`$ is the expected predictive KL divergence over the row's limits $`[L, U]`$, integrated under the exact $`2 \times 2`$ covariance of $`(\tilde x'\gamma, \ln\theta)`$ with $`\theta = \hat\theta e^\delta > 0`$. When uncensored it reduces identically to $`u\,a_x'I^{-1}a_x`$ ($`a_x = (\tilde x, -\tilde x'\gamma/\theta)`$) as scale uncertainty vanishes ($`s_{\ln\theta} \to 0`$), and `emit_error_inflation` writes $`\sqrt{1 + 2 R_{\text{Tobit}}}`$. Neither part alone keeps a thin fit from being served. On thin starts (first 150 rows, 8 seeds) at 3, 10 and 30 features, served rows lose 0.07, 0.15 and 0.32 nats against the truth (worst row 4.8 to 10.9). Serving every fit there lost 0.83, 1.02 and 10.56 nats (worst rows 201 to 4,450). It reads the rows in hand, so it opens again by itself after a gap or a censored stretch; under a half-life so short that the Fisher count on $`\sigma`$ never exceeds $`2q + 1`$, it never opens.
 

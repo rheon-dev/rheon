@@ -239,16 +239,38 @@ def tobit(
     ``n_g`` to clear ``2 q + 1`` stays withheld unless ``max_error_inflation``
     is raised.
 
-    **A target or a feature far from 0.** The one-pass steps sum products of
-    the values as given, so they lose digits as the squared level, in units of
-    ``sigma``, times the rows held. They lose them faster for a target on a
-    tick, whose roundings lean one way. A million uncensored rows at a level
-    of 50,000 with a ``sigma`` of 5 give ``sigma`` within 0.004 of its
-    standard error where the target is continuous, and 0.75 of one low on a
-    tick of 0.25, which no field shows. At 100,000 rows the ticked one is
-    within 0.003. Farther out, a start may be refused as ``not_identified``
-    for good. Subtract a constant near the level from the target and its
-    limits, adding it back to the predictions, and one from such a feature.
+    **A target or a feature far from 0.** Each target keeps its sums about
+    references near its own rows: a level ``r_x`` a feature, one for the
+    target, ``r_t``, and a line ``b`` the target is read about,
+
+    ::
+
+        x_c = x - r_x          t_c = (t - r_t) - b' x_c
+        beta = b + gamma_c / theta
+        beta_0 = r_t + gamma_0c / theta - beta' r_x
+
+    which changes no likelihood, only the size of the numbers summed. All are
+    0 until a test passes: a column whose mean in the sums is more than 16 of
+    its spreads from its reference moves the reference there, and a target
+    whose features leave under ``1/257`` of its sum of squares moves its line
+    to its least squares on them. Without an intercept only the line is kept.
+    So neither a level nor a tick costs ``sigma`` its digits: a million rows
+    on a tick of 0.25 at a level of 50,000, with a ``sigma`` of 5, give the
+    fit of the same rows at 0 within 1e-10 of a standard error. ``coef`` is
+    in the columns' own units, so its intercept is as large as the level and
+    keeps a double's 16 digits of that; ``latent_mean`` and ``pred`` do not
+    go through it.
+
+    The start still refuses, as ``not_identified``, rows that its features
+    explain almost wholly, since it cannot tell them from rows exactly on a
+    line, which have no fit. What it takes falls with the share censored. With
+    one feature, ten streams of 3,000 rows each all started where the target
+    ran along it by 10,000 times ``sigma`` a spread of the feature with no row
+    censored, by 6,000 with half, 3,000 with 90%, 1,000 with 97% and 500 with
+    99%. Close to that limit a start also comes later: with 90% censored, after
+    80 rows at 3,000 and after 11 with no such line, at the median. Without an
+    intercept a level far from 0 is such a line. Subtract the known part of the
+    target and its limits, or give it as ``offset``.
 
     **Conformal intervals and marginal coverage.** Conformal interval bounds
     (``lo``, ``hi``), realized ``coverage``, and interval scores (``width``,

@@ -24,7 +24,7 @@ fn draw(s: &mut u64, link: OrdinalLink, beta: &[f64], theta: &[f64], x: &[f64], 
 
 /// `n` rows of `k` normal features (feature `i` about `i/2`), offsets when
 /// `offset`.
-fn rows(
+pub(super) fn rows(
     seed: u64,
     n: usize,
     link: OrdinalLink,

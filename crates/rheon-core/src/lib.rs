@@ -168,6 +168,7 @@ pub mod qp;
 mod rcf;
 mod rcov;
 mod realized;
+mod reference;
 mod refit_agree;
 mod refit_rule;
 mod refusals;
@@ -1539,7 +1540,21 @@ pub use window::{
 ///   state moved. A state of 76 or earlier has none, its spec being one
 ///   without the option, and goes on to the bit. The forms are the bank case
 ///   `bank_outliers`; 76's fixtures are kept (`tests/state_fixtures/v76/`).
-pub const SCHEMA_VERSION: u32 = 77;
+/// - 78 (2026-12-30, PLAN 1170): `tobit` keeps a target's sums and fit about
+///   references near its rows (`about`: a level a feature, the target's, and
+///   the slopes of its line), written only once a target holds one. A state
+///   of 77 or earlier has its sums about 0, which is what holding none says:
+///   they are carried over, and a target far from 0 moves its references at
+///   its next learned row (`Tobit::take_up_sums_about_0`, which names the
+///   other choice). The forms are `tobit_far` and `tobit_far_sliding`; 77's
+///   fixtures are kept (`tests/state_fixtures/v77/`).
+///   And within 78 (PLAN 1173): `multinomial` and `ordinal` keep one level a
+///   feature (`about`), written only once one of them is not 0. A state of 77
+///   or earlier has its sums about 0: it loads with none, and a feature far
+///   from 0 moves its level, sums and coefficients at the head of the next
+///   learned row. The forms are `multinomial_far`, `multinomial_far_sliding`,
+///   `ordinal_far` and `ordinal_far_sliding`.
+pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

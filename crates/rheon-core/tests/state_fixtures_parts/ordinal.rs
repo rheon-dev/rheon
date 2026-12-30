@@ -3,8 +3,9 @@
 //! committed; a buffer sliding at its room, its frozen sums written;
 //! a start committed after it slid and one committed on its rules (the
 //! buffer freed); the class weights and their decayed sums the gate reads, the offset's
-//! mean, the Kish sums the default floor keeps, the weights' own size, and
-//! the ridge's age. Kept apart from `state_fixtures.rs` to
+//! mean, the Kish sums the default floor keeps, the weights' own size, the
+//! ridge's age, and the references of far features (PLAN 1173), with a fit of
+//! its own and beside frozen sums. Kept apart from `state_fixtures.rs` to
 //! hold that file under the repository's source-size cap.
 
 use super::*;
@@ -31,6 +32,7 @@ fn the_ordinal_forms_are_written() {
     let flag = |name: &str, p: &[&str]| {
         at(&decoded(name), &path(p)).and_then(rmpv::Value::as_bool) == Some(true)
     };
+    let num = |name: &str, p: &[&str]| at(&decoded(name), &path(p)).and_then(rmpv::Value::as_f64);
     let names = [
         "ordinal",
         "ordinal_sliding",
@@ -116,5 +118,25 @@ fn the_ordinal_forms_are_written() {
         part("ordinal", &["kish"]),
         0,
         "ordinal: no Kish sums off the default floor"
+    );
+    // Far from 0: a level for the far feature, held beside a committed fit
+    // and beside frozen rows, whose buffer keeps the rows as they came.
+    for name in ["ordinal_far", "ordinal_far_sliding"] {
+        let level = num(name, &["about", "x", "0"]);
+        assert!(
+            level.is_some_and(|l| (l - 65_536.0).abs() < 10.0),
+            "{name}: {level:?}"
+        );
+        assert_eq!(num(name, &["about", "x", "1"]), Some(0.0), "{name}");
+    }
+    assert!(flag("ordinal_far", &["start", "done"]));
+    assert!(!flag("ordinal_far_sliding", &["start", "done"]));
+    assert!(part("ordinal_far_sliding", &["start", "frozen_gram"]) > 0);
+    assert!(part("ordinal_far_sliding", &["start", "frozen_score"]) > 0);
+    let row = num("ordinal_far_sliding", &["start", "rows", "0"]);
+    assert!(row.is_some_and(|x| x > 65_000.0), "{row:?}");
+    assert!(
+        at(&decoded("ordinal"), &path(&["about"])).is_none(),
+        "near 0 none is written"
     );
 }

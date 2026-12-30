@@ -1081,7 +1081,7 @@ def test_schema_version_is_current():
     weights, which a state of 75 has none of and goes on without (PLAN
     763), and 77 for the ranges ``outlier_threshold`` judges a row by, which a
     state of 76 has none of (PLAN 976)."""
-    assert rp.schema_version() == 77
+    assert rp.schema_version() == 78
 
 
 def test_an_integer_key_used_as_both_session_and_group_orders_numerically():

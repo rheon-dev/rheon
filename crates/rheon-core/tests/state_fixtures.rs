@@ -1462,6 +1462,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 321),
     (75, 394),
     (76, 518),
+    (77, 518),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -1720,6 +1721,11 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if tied_pooled::kept(schema, f.name) {
                 tied_pooled::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
+            if tobit_references::kept(schema, f.name) {
+                // Rule 5's hundred-and-nineteenth exception.
+                tobit_references::check(&case, &mut m, f, current, &what);
                 continue;
             }
             if ridge_binding::kept(schema, f.name) {
@@ -2831,6 +2837,8 @@ mod spectral_level_kept;
 mod tied_pooled;
 #[path = "state_fixtures_parts/tobit.rs"]
 mod tobit_forms;
+#[path = "state_fixtures_parts/tobit_references.rs"]
+mod tobit_references;
 #[path = "state_fixtures_parts/weight_below.rs"]
 mod weight_below;
 #[path = "state_fixtures_parts/wired_ensembles.rs"]
