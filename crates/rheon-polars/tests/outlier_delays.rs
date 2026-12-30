@@ -59,11 +59,23 @@ fn column(df: &DataFrame, name: &str) -> Vec<Option<f64>> {
 }
 
 fn run(rows: &Line, model: &Value, min_weight: f64, threshold: Option<f64>) -> Ran {
+    let open = model["type"] != "expectile";
+    run_gated(rows, model, min_weight, threshold, open)
+}
+
+/// [`run`] with the noise gate off (`open`) or as it stands by default.
+fn run_gated(
+    rows: &Line,
+    model: &Value,
+    min_weight: f64,
+    threshold: Option<f64>,
+    open: bool,
+) -> Ran {
     let mut v = json!({
         "name": "m", "model": model, "targets": ["y"], "features": ["a"], "clock": "t",
         "gap_cap": 100.0, "half_life": "inf", "min_weight": min_weight, "label_clock": "k",
     });
-    if model["type"] != "expectile" {
+    if open {
         v["max_error_inflation"] = json!("inf");
     }
     if let Some(c) = threshold {
@@ -177,6 +189,56 @@ fn a_late_far_row_is_judged_in_a_window_that_lost_rows() {
         }
         assert!(both >= 5, "{model}: {both}");
     }
+}
+
+/// The same at the default noise gate, which also judges a row by its own
+/// leverage: a `min_weight` the window does not meet leaves that to be read of
+/// the rows there are, so the far row is learned at next to nothing.
+#[test]
+fn a_late_far_row_is_judged_at_the_default_noise_gate() {
+    let rows = line();
+    let model = json!({"type": "ewridge", "ridge": 1e-12, "window_size": WINDOW});
+    let at = |min_weight| run_gated(&rows, &model, min_weight, Some(THRESHOLD), false);
+    let (open, shut) = (at(0.0), at(10.0));
+    for ran in [&open, &shut] {
+        // The three rows left, and the far one.
+        let got = ran.weight_sum[FAR + 1].unwrap() - 3.0;
+        assert!(got > 0.0 && got < 1e-3, "{got:e}");
+    }
+    assert_eq!(open.weight_sum, shut.weight_sum);
+    assert_eq!(open.capped, shut.capped);
+    assert_eq!(shut.pred[FAR + 1], None);
+}
+
+/// The same of a row learned as it comes, right after a gap that leaves the
+/// window fewer rows than `min_weight`: it is learned at the weight it has
+/// where no `min_weight` is given.
+#[test]
+fn a_far_row_right_after_a_gap_is_judged_below_min_weight() {
+    let mut rows = line();
+    // The gap falls before the far row, not after it.
+    rows.t[FAR] = 82.0;
+    let far = |min_weight: Option<f64>| {
+        let mut v = json!({
+            "name": "m", "model": {"type": "ewridge", "window_size": WINDOW}, "targets": ["y"],
+            "features": ["a"], "clock": "t", "gap_cap": 100.0, "half_life": "inf",
+            "outlier_threshold": THRESHOLD, "outlier_features": false,
+        });
+        if let Some(w) = min_weight {
+            v["min_weight"] = json!(w);
+        }
+        let mut bank = Bank::new(vec![serde_json::from_value(v).unwrap()]).unwrap();
+        let df = df!("t" => &rows.t, "a" => &rows.a, "y" => &rows.y).unwrap();
+        let out = DataFrame::new(df.height(), bank.fit_predict(&df).unwrap()).unwrap();
+        let out = out.unnest(["m"], None).unwrap();
+        assert_eq!(column(&out, "pred_y")[FAR], None);
+        column(&out, "weight_sum")
+    };
+    let (open, shut) = (far(None), far(Some(10.0)));
+    assert_eq!(open, shut);
+    // The rows after 53 at the row after it: four, and the far one.
+    let got = shut[FAR + 1].unwrap() - 3.0;
+    assert!(got > 0.0 && got < 1e-2, "{got:e}");
 }
 
 /// A window that is empty when a row is learned predicts nothing, whatever

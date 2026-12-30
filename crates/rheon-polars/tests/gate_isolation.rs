@@ -258,6 +258,54 @@ fn a_gate_never_moves_the_residual_spread_or_what_reads_it() {
     }
 }
 
+/// The same of a `min_weight` under a window at the default noise gate,
+/// which judges each row by its own leverage as well: below the floor the
+/// spread folds what the model predicts there, and `outlier_threshold` judges
+/// the row by it, as with no `min_weight` given. The rows the floor lets through are
+/// served what they are there.
+#[test]
+fn a_min_weight_never_moves_a_windows_spread_or_its_outliers() {
+    let mut df = frame();
+    // Every target known half a unit after its row.
+    let known = df.column("t").unwrap().as_materialized_series() + 0.5;
+    df.with_column(known.with_name("k".into()).into()).unwrap();
+    for model in [
+        r#"{"type": "ewridge", "window_size": 20.0}"#,
+        r#"{"type": "lasso", "window_size": 20.0, "penalties": [0.1]}"#,
+    ] {
+        for clock in [
+            "",
+            r#", "clock": "t", "gap_cap": 50.0"#,
+            r#", "clock": "t", "gap_cap": 50.0, "embargo": 3.0"#,
+            r#", "clock": "t", "gap_cap": 50.0, "label_clock": "k""#,
+        ] {
+            for option in ["", r#", "outlier_threshold": 2.0"#] {
+                let at = |floor: &str| {
+                    let more = format!(r#", "half_life": [50.0, 1e6]{clock}{option}{floor}"#);
+                    run(&spec(model, &more), &df)
+                };
+                let what = format!("{model}{clock}{option}");
+                let ((open, open_bytes), (shut, shut_bytes)) =
+                    (at(""), at(r#", "min_weight": 14.0"#));
+                assert!(withheld(&shut) > withheld(&open) + 5, "{what}");
+                for name in ["sigma_y", "weight_sum"] {
+                    for s in with_prefix(&open, name) {
+                        let same = bits(s) == bits(named(&shut, s.name()));
+                        assert!(same, "{what}: {} moved", s.name());
+                    }
+                }
+                assert_eq!(spread(&open_bytes), spread(&shut_bytes), "{what}");
+                for s in with_prefix(&shut, "pred_y") {
+                    let (served, all) = (bits(s), bits(named(&open, s.name())));
+                    let rows = served.iter().zip(&all).filter(|(s, _)| s.is_some());
+                    assert!(rows.clone().count() > 200, "{what}: {}", s.name());
+                    assert!(rows.clone().all(|(s, a)| s == a), "{what}: {}", s.name());
+                }
+            }
+        }
+    }
+}
+
 /// `sigma` against its definition: before each row, the root of the EW
 /// mean of the squared residuals at each row's weight, `W' = λW + w`,
 /// `v' = (λWv + w r²)/W'` (a row with no residual only ages `W`, and a row

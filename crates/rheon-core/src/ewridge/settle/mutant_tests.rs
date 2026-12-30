@@ -350,8 +350,9 @@ fn an_unstamped_read_solves_a_moved_share() {
     assert!((near[1] - 2.5).abs() > 0.1, "{near:?}");
 }
 
-/// Where `min_weight` holds learning back, a read at a lower floor still
-/// judges the row by the model's own `min_weight`, settled or not.
+/// A read at a floor of 0 is the read of the same model with no `min_weight`,
+/// to the bit, where `min_weight` holds learning back too: neither the solve a
+/// moved share brings nor the identification rule reads the model's own.
 #[test]
 fn a_floored_read_keeps_the_learning_floor() {
     let read = |min_weight: f64| {
@@ -359,9 +360,13 @@ fn a_floored_read_keeps_the_learning_floor() {
         c.min_weight = min_weight;
         let mut m = model(c);
         m.set_identify_limit(Some(1e12));
-        m.predict_with_floor(&[2.0], &[None, None, None], 1e4, 0.0)
-            .pred[0]
+        let step = m.predict_with_floor(&[2.0], &[None, None, None], HALF_LIFE, 0.0);
+        assert_eq!(m.cfg.min_weight, min_weight, "the model's own is put back");
+        step.pred
     };
-    assert!(read(0.0).is_finite());
-    assert!(read(1e9).is_nan());
+    let (free, held) = (read(0.0), read(1e9));
+    // The prior at x = 2 is 0.5 + 1.0 · 2; the rows say 3 and 0.
+    assert!(free[0] > 2.5 && free[0] < 3.0, "{free:?}");
+    assert!(free[1] > 0.0 && free[1] < 2.5, "{free:?}");
+    assert_eq!(free[..2], held[..2]);
 }

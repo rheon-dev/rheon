@@ -4871,7 +4871,7 @@ impl EwRidge {
             && self.beta.is_some()
             && limit.is_finite()
         {
-            self.withhold_unidentified(x, limit, out);
+            self.withhold_unidentified(x, limit, min_weight, out);
         }
         out.extra = if self.evidence.is_some() {
             let (m, nc) = (self.cfg.n_targets, self.cfg.n_combos());

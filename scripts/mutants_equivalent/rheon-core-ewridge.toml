@@ -407,6 +407,18 @@ why = """as above: with no window on the model, the copy passed back has none"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::predict_floor_into"
+mutation = "replace && with ||"
+line_has = "let copy = if self.cfg.prior_weight.is_some() && self.min_weight_output_only {"
+why = """the branch makes the copy while the configuration's `min_weight` is the \
+read's floor. The read of a copy takes its floor as an argument, and forming one \
+at most solves the fit, where `min_weight` is read once, for the floor of a \
+target with no prior of its own: under a prior and `min_weight_output_only` \
+alone. Where one of the two is missing the copy is the same either way, and the \
+configuration is put back"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
 function = "EwRidge::read_lam_at"
 mutation = "replace > with >="
 line_has = "if dt > 0.0 && dt.is_finite() {"
@@ -422,10 +434,10 @@ why = """as above: at `d_clock == 0` the decay factor is exactly 1"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/identify.rs"
-function = "EwRidge::row_identification_into"
+function = "EwRidge::row_identification_at"
 mutation = "replace > with >="
-line_has = "if self.cfg.min_weight > 0.0 {"
-why = """they differ at a `min_weight` of 0, where the block returns only for a \
+line_has = "if floor > 0.0 {"
+why = """they differ at a `floor` of 0, where the block returns only for a \
 weight below 0 (none is) and otherwise writes a list this call does not read"""
 
 [[equivalent]]
