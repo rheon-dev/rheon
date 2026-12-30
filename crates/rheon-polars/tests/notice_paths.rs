@@ -583,3 +583,33 @@ fn a_held_step_back_summary_is_one_notice_a_run() {
     }
     assert_eq!(said, 3);
 }
+
+/// `kalman` says once an instance, by name and with the step it met, that a
+/// step has taken `2^(-2 d / r)` to 0; a `revert_half_life` that leaves it the
+/// smallest numbers there are, 2^-1060 here, is no notice.
+#[test]
+fn a_revert_half_life_that_forgets_everything_at_a_step_is_said_once() {
+    let df = df!("t" => [0.0, 1.0, 2.0, 3.0], "x" => [1.0, 2.0, 3.0, 4.0],
+        "y" => [1.0, 2.0, 3.0, 4.0])
+    .unwrap();
+    for (per_unit, said) in [(530.0, 0), (540.0, 1)] {
+        let revert = 1.0 / per_unit;
+        let spec: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "kalman", "q": [1e-3, 1e-3],
+                "revert_half_life": {revert}}}, "targets": ["y"], "features": ["x"],
+                "clock": "t", "gap_cap": 10.0, "half_life": 50.0}}"#
+        ))
+        .unwrap();
+        let mut bank = Bank::new(vec![spec]).unwrap();
+        let mut notices = vec![];
+        for part in [df.slice(0, 2), df.slice(2, 2)] {
+            bank.fit_predict(&part).unwrap();
+            notices.extend(bank.take_notices());
+        }
+        notices.retain(|n| n.contains("underflows"));
+        assert_eq!(notices.len(), said, "{revert}: {notices:?}");
+        let words =
+            format!("revert_half_life={revert} underflows 2^(-2*d/r) to 0 at clock step 1,");
+        assert!(notices.iter().all(|n| n.contains(&words)), "{notices:?}");
+    }
+}

@@ -225,3 +225,38 @@ fn the_bound_on_a_step_is_never_under_its_largest_eigenvalue() {
     }
     assert!(tight > 100 && pinned > 100, "{tight} {pinned}");
 }
+
+/// The covariance of the active slots goes back to the filter's own
+/// coordinates as `S P Sᵀ`, `S` the inverse of the map: a slope's column by
+/// `1/a`, and the intercept less `c/a` of it. An entry the doubles hold comes
+/// back as itself up to the largest of them: a variance is not summed with its
+/// own mirror, which would pass them from half of it on.
+#[test]
+fn a_covariance_comes_back_whole_up_to_the_largest_double() {
+    let shape = Shape {
+        k: 2,
+        intercept: true,
+        standardize: true,
+        open: false,
+        pinned: vec![],
+        empty: vec![],
+        distinct: false,
+    };
+    let kalman = Kalman::new(build(&mut Rng(1), &shape, 0.0, 1.0).cfg).unwrap();
+    for per in [2.0, 1e154] {
+        let mut w = DiscWork {
+            active: vec![0, 1],
+            p_cur_new: vec![1.0, 0.5, 0.5, 1.5],
+            p_act: vec![0.0; 4],
+            ..DiscWork::default()
+        };
+        let mut p = [0.0; 4];
+        // `1/a = per` and `c/a = 2`.
+        kalman.cov_from_current(&mut w, &mut p, &[1.0, 1.0 / per], &[0.0, 2.0 / per], true);
+        let own = [5.0, -2.5 * per, -2.5 * per, 1.5 * per * per];
+        assert!(own[3] < f64::MAX && (per < 1e100 || own[3] > f64::MAX / 2.0));
+        for (got, want) in p.iter().zip(own) {
+            assert!((got / want - 1.0).abs() <= 1e-14, "{p:?} {own:?}");
+        }
+    }
+}

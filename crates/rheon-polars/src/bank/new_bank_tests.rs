@@ -2,7 +2,8 @@
 //! (4); review 2026-12-05, IMP-02, THY-01): each refusal names
 //! the setting and the way out, and a state 2.1.0 saved with one still
 //! loads, re-saves byte for byte, and is told by a notice (rule 5, tier (a)).
-use crate::{Bank, Spec};
+use crate::spec::ModelKind;
+use crate::{Bank, Span, Spec};
 
 fn spec(json: &str) -> Spec {
     serde_json::from_str(json).unwrap()
@@ -382,5 +383,157 @@ fn a_setting_a_release_saved_is_refused_for_a_new_bank_and_spared_on_load() {
             }),
             "{why}: {notices:?}"
         );
+    }
+}
+
+/// The kinds that take `outlier_threshold` and keep a `window_size`, each
+/// with what else it needs of its own.
+const WINDOWED: [(&str, &str); 10] = [
+    ("ewridge", ""),
+    ("lasso", r#", "penalties": [0.1]"#),
+    (
+        "ew_class",
+        r#", "classes": ["a", "b"], "precision_prior": 1.0"#,
+    ),
+    ("expectile", r#", "expectile": 0.5"#),
+    ("ar", r#", "lags": 2"#),
+    ("isotonic", ""),
+    ("vector_ar", r#", "lags": 1"#),
+    ("krls", ""),
+    ("knn_regressor", ""),
+    ("knn_classifier", r#", "classes": ["a", "b"]"#),
+];
+
+/// A `window_size` of a spec's model, where it has the key.
+fn window_of(m: &mut ModelKind) -> Option<&mut Option<Span>> {
+    match m {
+        ModelKind::EwRidge { window_size, .. }
+        | ModelKind::Lasso { window_size, .. }
+        | ModelKind::EwClass { window_size, .. }
+        | ModelKind::Expectile { window_size, .. }
+        | ModelKind::Ar { window_size, .. }
+        | ModelKind::Isotonic { window_size, .. } => Some(window_size),
+        ModelKind::VectorAr(v) => Some(&mut v.window_size),
+        ModelKind::Krls(k) => Some(&mut k.window_size),
+        ModelKind::KnnRegressor(k) => Some(&mut k.window_size),
+        ModelKind::KnnClassifier(k) => Some(&mut k.window_size),
+        _ => None,
+    }
+}
+
+/// No kind that judges its rows (`outlier_threshold`) is taken with a window
+/// of no length, of a negative one, without end or not a number, nor with
+/// one of no rows: not by the spec's check, a new bank, a stream built past
+/// both, or a load of a state that holds one. So the ranges such a kind
+/// keeps never read one (`Spec::outlier_decay`).
+#[test]
+fn a_window_of_no_finite_length_is_refused_at_every_door() {
+    let made = |kind: &str, more: &str| -> Spec {
+        let (features, targets) = match kind {
+            "ar" => ("[]", r#"["y"]"#),
+            "vector_ar" => ("[]", r#"["y", "z"]"#),
+            _ => (r#"["x"]"#, r#"["y"]"#),
+        };
+        spec(&format!(
+            r#"{{"name": "w", "model": {{"type": "{kind}"{more}}}, "targets": {targets},
+                "features": {features}, "clock": "t", "gap_cap": 9, "half_life": "inf",
+                "outlier_threshold": 5.0}}"#
+        ))
+    };
+    let refused_everywhere = |bad: &Spec, good: &Spec, key: &str| {
+        let what = format!("{:?}", bad.model);
+        let words = |e: String| assert!(e.contains(key), "{what}: {e}");
+        words(bad.clone().check().expect_err(&what));
+        words(refused(vec![bad.clone()]));
+        assert!(crate::Stream::new(bad).is_err(), "{what}");
+        let mut saved = Bank::new(vec![good.clone()]).unwrap();
+        saved.specs[0] = bad.clone();
+        let bytes = saved.save_bytes().unwrap();
+        words(Bank::load_bytes(&bytes, None).map(|_| ()).expect_err(&what));
+        // Asked for by the caller too; a NaN is then no spec's equal.
+        let asked = std::slice::from_ref(bad);
+        assert!(Bank::load_bytes(&bytes, Some(asked)).is_err(), "{what}");
+    };
+    for (kind, more) in WINDOWED {
+        let good = made(kind, &format!(r#"{more}, "window_size": 5.0"#));
+        good.clone()
+            .check()
+            .unwrap_or_else(|e| panic!("{kind}: {e}"));
+        for length in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN, 0.0, -0.0, -5.0] {
+            let mut bad = good.clone();
+            *window_of(&mut bad.model).unwrap() = Some(Span::Units(length));
+            refused_everywhere(&bad, &good, "window_size");
+        }
+        // The kinds that count a window in rows too, on a row clock, where
+        // a row is a unit.
+        let rows = |n: usize| {
+            let model = format!(r#"{{"type": "{kind}"{more}, "window_rows": {n}}}"#);
+            serde_json::from_str::<ModelKind>(&model).map(|model| Spec {
+                model,
+                clock: None,
+                gap_cap: None,
+                ..good.clone()
+            })
+        };
+        match (rows(5), rows(0)) {
+            (Ok(good), Ok(bad)) => {
+                good.clone()
+                    .check()
+                    .unwrap_or_else(|e| panic!("{kind}: {e}"));
+                refused_everywhere(&bad, &good, "window_rows");
+            }
+            (Err(e), _) | (_, Err(e)) => {
+                assert!(e.to_string().contains("unknown field `window_rows`"), "{e}")
+            }
+        }
+    }
+    // A run's TOML, which writes each of them plainly, before a new bank and
+    // before one it loads.
+    for length in ["inf", "-inf", "nan", "0", "0.0", "-5.0"] {
+        for state in ["", r#"load_state = "none.state""#] {
+            let text = format!(
+                r#"
+                input = "in.parquet"
+                output = "out.parquet"
+                {state}
+                [[specs]]
+                name = "w"
+                targets = ["y"]
+                features = ["x"]
+                half_life = 50.0
+                outlier_threshold = 5.0
+                model = {{ type = "ewridge", window_size = {length} }}
+                "#
+            );
+            let run: crate::RunConfig = toml::from_str(&text).unwrap();
+            let e = run.validate().expect_err(length);
+            assert!(e.contains("window_size must be"), "{length} {state}: {e}");
+        }
+    }
+    // The list holds every such kind: any other with the key judges no row.
+    for kind in ModelKind::KINDS {
+        let needs = match *kind {
+            "power_variation" => r#", "terms": [["v", [1.0, 1.0]]]"#,
+            "ddsketch" => r#", "quantiles": [0.5]"#,
+            "ewm_moments" => r#", "terms": {"m": {"x": 1}}"#,
+            "spectral" => r#", "periods": [8.0]"#,
+            _ => "",
+        };
+        let more = WINDOWED
+            .iter()
+            .find(|w| w.0 == *kind)
+            .map_or(needs, |w| w.1);
+        let text = format!(r#"{{"type": "{kind}"{more}, "window_size": 5.0}}"#);
+        match serde_json::from_str::<ModelKind>(&text) {
+            Ok(m) => assert_eq!(
+                WINDOWED.iter().any(|w| w.0 == *kind),
+                !format!("{:?}", m.outlier_parts()).starts_with("Neither"),
+                "{kind}"
+            ),
+            Err(e) => assert!(
+                e.to_string().contains("unknown field `window_size`"),
+                "{kind}: {e}"
+            ),
+        }
     }
 }

@@ -287,13 +287,6 @@ why = """`evd_a` is only ever built square, `r_f` by `r_f`, so its two compariso
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace + with *"
-line_has = "for q_i in (p_i + 1)..r {"
-why = """`p_i * 1` adds only the diagonal to the averaging loop, and `0.5 (a + a)` is `a` exactly"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/discount.rs"
 function = "Kalman::apply_legacy_elapsed"
 mutation = "delete !"
 line_has = "if !uniform && let Some(s) = self.smoother.as_deref_mut() {"

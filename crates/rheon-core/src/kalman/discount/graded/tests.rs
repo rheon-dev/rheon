@@ -259,6 +259,9 @@ fn the_factors_rows_are_the_covariances() {
     // The second slot twice the first.
     assert!(factor_rows(&[1.0, 2.0, 2.0, 4.0], 2, &[0, 1], &[], &mut c));
     assert_eq!(c, [1.0, 0.0, 2.0, 0.0]);
+    // A slot of no variance at all, before one that has some.
+    assert!(factor_rows(&[0.0, 0.0, 0.0, 9.0], 2, &[0, 1], &[], &mut c));
+    assert_eq!(c, [0.0, 0.0, 0.0, 3.0]);
     // Its variance given the first `x` of its own: a covariance down to a
     // rounding below 0, refused past 1e-9.
     for (x, ok, own) in [

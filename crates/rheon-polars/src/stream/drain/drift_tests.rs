@@ -124,6 +124,46 @@ fn a_drain_learns_what_a_chunk_would_wherever_it_cuts() {
     }
 }
 
+/// A child learns the rows a drain releases against its parent's
+/// coefficients, one at a time, and resets on the row its detector fires on
+/// as it does where a chunk's row releases them.
+#[test]
+fn a_drain_resets_a_child_where_a_chunk_would() {
+    let df = frame();
+    let held = r#", "embargo": 6.0"#;
+    let parent = spec("p", EWRIDGE, "200.0", held);
+    let model = r#"{"type": "ewridge", "prior_from": "p", "prior_weight": 0.5}"#;
+    for (half_life, action) in [
+        ("60.0", RESET),
+        ("[8.0, 60.0]", RESET),
+        ("[8.0, 60.0]", DETECT),
+    ] {
+        let child = spec("m", model, half_life, &format!("{action}{held}"));
+        let new = || Bank::new(vec![parent.clone(), child.clone()]).unwrap();
+        let fed = |bank: &mut Bank, df: &DataFrame| {
+            let out = bank.fit_predict(df).unwrap();
+            DataFrame::new(df.height(), vec![out[1].clone()])
+                .unwrap()
+                .unnest(["m"], None)
+                .unwrap()
+        };
+        let whole = fed(&mut new(), &df);
+        let fires = whole
+            .columns()
+            .iter()
+            .any(|c| c.name().starts_with("drift_y") && c.bool().unwrap().any());
+        assert!(fires, "{half_life} {action} detects nothing");
+        for cut in 1..N {
+            let mut bank = new();
+            fed(&mut bank, &df.slice(0, cut));
+            bank.drain_to(ClockValue::F64(cut as f64)).unwrap();
+            let rest = fed(&mut bank, &df.slice(cut as i64, N - cut));
+            let want = whole.slice(cut as i64, N - cut);
+            assert_same(&rest, &want, &format!("{half_life} {action} cut {cut}"));
+        }
+    }
+}
+
 #[test]
 fn without_a_reset_each_half_life_detects_on_its_own() {
     let df = frame();
