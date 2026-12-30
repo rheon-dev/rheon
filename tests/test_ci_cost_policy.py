@@ -2037,8 +2037,10 @@ class TestTheToolsATestRunInstallsArePinned:
             ranged = requirement == "polars>=1.37.0,<3"
             assert ranged or self.PINNED.search(requirement), f"{where}: {requirement}"
 
+    @pytest.mark.pins
     def test_the_memory_runs_numpy_is_the_locks(self):
-        """One NumPy in both, so the pin moves when `uv.lock` does."""
+        """One NumPy in both, so the pin moves when `uv.lock` does. Marked
+        `pins`: the legs on another NumPy write their own into `uv.lock`."""
         lock = tomllib.loads((REPO / "uv.lock").read_text(encoding="utf-8"))
         (locked,) = (p["version"] for p in lock["package"] if p["name"] == "numpy")
         added = [r for w, run in self._runs() for r in re.findall(r"numpy==[\w.]+", run)]

@@ -1117,8 +1117,8 @@ on its own schedule:
 | monthly | `polars-canary.yml` | the suite on the floor of the Polars range, the version `pyproject.toml` declares |
 
 **The canary and the release's Polars and NumPy legs leave out the tests
-marked `pins`.** Those assert this repo's own Polars pins, so they cannot
-pass on another Polars.
+marked `pins`.** Those assert this repo's own Polars and NumPy pins, so they cannot
+pass on another version of either.
 
 **On the floor of the Polars range, a test that needs a newer Polars
 skips,** naming the version it needs and why (`tests/polars_version.py`).

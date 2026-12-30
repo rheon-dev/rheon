@@ -171,9 +171,11 @@ budget = 9451569
 
 [instructions.kalman_unequal_k8]
 what = "kalman, 8 features, coef half-lives 0.5 to 4000, the cap binding on every row: AnyModel::step_into, into one kept Step; its budget is CI's first count"
+budget = 81552830
 
 [instructions.kalman_unequal_sqrt_k8]
 what = "kalman, 8 features, coef half-lives 0.5 to 4000, the cap binding on every row, covariance_form square_root: AnyModel::step_into, into one kept Step; its budget is CI's first count"
+budget = 76758991
 
 [instructions.kalman_smooth_k5]
 what = "kalman, 5 features, coef half-life 2000, smooth_lag 10 with emit_smoothed_se: AnyModel::step_into, into one kept Step"
@@ -452,15 +454,17 @@ budget = 17395272
 what = "Bank::fit_predict of one frame, ewridge with 5 features, its target the mean of y0 over the next 1,250 clock units (about 1,000 rows) and an embargo of the same span: about a thousand rows held behind each"
 budget = 13432093
 
-# No budget until CI's first count (`scripts/budgets.py apply`).
 [instructions.bank_ewridge_k10_outliers]
 what = "Bank::fit_predict of one frame, ewridge with 10 features and outlier_threshold 5: a prediction to judge the target by and each feature's range, a row"
+budget = 9565248
 
 [instructions.bank_rls_k10_outliers]
 what = "Bank::fit_predict of one frame, rls with 10 features and outlier_threshold 5: a prediction to judge the target by and each feature's range, a row"
+budget = 8864713
 
 [instructions.bank_kalman_k10_outliers]
 what = "Bank::fit_predict of one frame, kalman with 10 features and outlier_threshold 5: a prediction to judge the target by and each feature's range, a row"
+budget = 15021226
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.bank_clock_embargo_breaks_spec_40k]
