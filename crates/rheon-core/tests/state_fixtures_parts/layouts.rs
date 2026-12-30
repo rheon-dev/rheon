@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 484] = [
+    const FORMS: [(&str, &[&str]); 483] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -82,7 +82,6 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // PLAN 584 (M11-1, integration): a window's record of its first
         // learned row after each snapshot, whose weight is its prior.
         ("ew_class_window", &["model", "EwClass", "win", "firsts"]),
-        ("ew_cov_window", &["model", "EwCovModel", "win", "firsts"]),
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2522,7 +2521,6 @@ fn a_flat_windows_low_parts_are_written_by_a_fixture() {
     for (name, live, snap) in [
         ("lasso_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
         ("ewridge_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
-        ("ew_cov_window_flat", "cov/q_lo", "ql"),
         ("ew_class_window_flat", "classes/*/q_lo", "classes/*/ql"),
         (
             "ew_class_window_flat_diag",
@@ -2601,4 +2599,53 @@ fn a_bet_in_progress_and_the_rows_never_read_are_frozen() {
     assert!(older.iter().any(|t| t[2] > 0.0 && t[3] > 0.0), "{older:?}");
     // The heaviest weight a row was taken at, and a row not taken whole.
     assert!(raw.iter().any(|t| t[4] > 0.0 && t[5] > 1e-9), "{raw:?}");
+}
+
+/// Each form of a window's two stacks (PLAN 1205, `cases/window_stacks.rs`):
+/// how many of its entries are the older stack's, whether its closed blocks
+/// are pooled beside an open one, as a coarse cadence keeps them, and whether
+/// the next row finds the older stack drained and a block gone, and so turns
+/// the window over.
+#[test]
+fn the_windows_two_stacks_are_written_in_every_form() {
+    if regenerating() {
+        return;
+    }
+    for (model, variant) in [("ew_cov", "EwCovModel")] {
+        for (form, fronts, coarse, due) in [
+            ("late", 2, true, false),
+            ("rows", 3, false, false),
+            ("rows_filling", 0, false, false),
+            ("rows_due", 0, false, true),
+        ] {
+            let name = format!("{model}_window_{form}");
+            let f = (frozen::ALL.iter().find(|f| f.name == name))
+                .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+            let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+            let win = at(&v, &["model", variant, "win"]).unwrap();
+            let get = |key: &str| at(win, &["snaps", key]).filter(|v| !v.is_nil());
+            assert_eq!(
+                get("front").and_then(|v| v.as_u64()),
+                Some(fronts),
+                "{name}"
+            );
+            assert_eq!(
+                get("run").is_some(),
+                coarse,
+                "{name}: the closed blocks pooled"
+            );
+            assert_eq!(get("open").is_some(), coarse, "{name}: the open block");
+            let ring = get("ring").and_then(rmpv::Value::as_array).unwrap();
+            assert!(
+                ring.len() as u64 > fronts,
+                "{name}: no block after the older"
+            );
+            let clock = at(win, &["clock"]).and_then(rmpv::Value::as_f64).unwrap();
+            let window = get("window").and_then(rmpv::Value::as_f64).unwrap();
+            let oldest = ring[0].as_array().and_then(|e| e[0].as_f64()).unwrap();
+            assert!(oldest + window > clock, "{name}: a block that has left");
+            let turns = fronts == 0 && oldest + window <= clock + 1.0;
+            assert_eq!(turns, due, "{name}: the next row's cut");
+        }
+    }
 }

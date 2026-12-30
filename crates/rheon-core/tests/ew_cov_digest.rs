@@ -264,9 +264,29 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // 63d2ff88eebed921.
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
         // alone; was c6df250b6f0b9c49. Then by schema 78 (PLAN 1170, tobit's
-        // references), the version alone; was 1c6fdeca2c15f5ed.
-        "73c86d1616e3fa2d",
+        // references), the version alone; was 1c6fdeca2c15f5ed. Then by PLAN
+        // 1205: a window's sums are of its rows alone, so its two windowed
+        // streams move in their last digits and write their sums; was
+        // 73c86d1616e3fa2d. The streams with no window did not move
+        // (`without_a_window_every_output_and_state_byte_is_as_before`).
+        "3e81193666e06ddc",
         "ew_cov without shrinkage moved"
+    );
+}
+
+/// The portable configurations with no window: the hash the build before a
+/// window's sums were its rows' alone gave (0d8d8d0cc, PLAN 1205), which
+/// changed no stream without one.
+#[test]
+fn without_a_window_every_output_and_state_byte_is_as_before() {
+    let plain = portable()
+        .into_iter()
+        .filter(|(_, json)| !json.contains("\"window\""))
+        .collect();
+    assert_eq!(
+        format!("{:016x}", digest(plain, false)),
+        "19e2ab7f9d02cb69",
+        "ew_cov without a window moved"
     );
 }
 

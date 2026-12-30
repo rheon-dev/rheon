@@ -545,11 +545,13 @@ fn a_density_s_factor_is_dropped_for_another_order_alone() {
     assert_eq!(step(2, &mut two), 1);
 }
 
-/// A windowed Kish size whose subtraction keeps no digit is the count of the
-/// window's rows, and 0 where the window's weight is lost too.
+/// A windowed Kish size is that of the window's rows whatever left it: a
+/// subtraction kept no digit of it past a row this heavy, nor of the weight
+/// itself where the rows are lighter still, and read a count of rows, or 0.
+/// Where the squares are below the doubles, it is the count of rows.
 #[test]
-fn a_window_s_kish_size_without_digits_is_its_row_count() {
-    for (light, want) in [(1.0, 2.0), (1e-10, 0.0)] {
+fn a_window_s_kish_size_outlives_a_heavy_row() {
+    for (light, want) in [(1.0, 2.0), (1e-10, 2.0), (1e-170, 2.0)] {
         let mut c = cfg(vec![EwCovStat::Mean], None);
         c.window = Some(3.0);
         c.decay = Decay::Halflife(1e9);
@@ -567,7 +569,7 @@ fn a_window_s_kish_size_without_digits_is_its_row_count() {
             let w = if t == 0 { 1e10 } else { light };
             m.step(&[f64::from(t), 0.0], &[], 1.0, w);
         }
-        assert_eq!(out, [want], "{light}");
+        assert!((out[0] - want).abs() < 1e-14, "{light}: {out:?}");
     }
 }
 

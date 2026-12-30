@@ -533,8 +533,8 @@ pub use vector_ar::{
 pub use warmup::{WARMUP_PRECISION, Warmup};
 pub use window::{
     At, Bytes, Cadence, CutKey, DiagMoments, Edit, FitAge, Footprint, Moments, Offer, Pack, Packer,
-    Snapshots, Unpacker, WindowBudget, WindowClosed, WindowShadow, truncated, truncated_diag,
-    truncated_mean, truncated_scalar, truncated_scalar_resolved,
+    Snapshots, Stacks, Unpacker, WindowBudget, WindowClosed, WindowShadow, truncated,
+    truncated_diag, truncated_mean, truncated_scalar, truncated_scalar_resolved,
 };
 
 /// Version of the serialized model-state layout.
@@ -1554,6 +1554,16 @@ pub use window::{
 ///   from 0 moves its level, sums and coefficients at the head of the next
 ///   learned row. The forms are `multinomial_far`, `multinomial_far_sliding`,
 ///   `ordinal_far` and `ordinal_far_sliding`.
+///   And within 78 (PLAN 1205): a window's `snaps` hold the sums of its own
+///   rows ([`Stacks`]) in place of the sums of every row before each
+///   snapshot: `ring` is the older stack's entries, `front` of them, then the
+///   later blocks; `run` the closed blocks pooled and `open` the newest one's
+///   place under a coarse cadence; and the model's own sums are of the rows
+///   since. A state of 77 or earlier has no `front`: each of its snapshots
+///   becomes the sums of the rows since it, by the subtraction the state was
+///   read by, all of them the older stack, and it goes on from there. The
+///   forms are the cases named `_window_late`, `_window_rows`,
+///   `_window_rows_filling` and `_window_rows_due`.
 pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

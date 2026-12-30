@@ -206,6 +206,7 @@ fn a_snapshot_without_a_kish_sum_round_trips_by_name() {
         m: vec![1.0, -2.0],
         c: vec![4.0, 0.5, 0.5, 9.0].into(),
         rows: Some(7),
+        prior: None,
     };
     roundtrip(&snap, "Moments without q");
 }

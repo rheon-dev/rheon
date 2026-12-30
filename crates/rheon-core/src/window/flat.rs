@@ -53,6 +53,7 @@
 
 use std::collections::VecDeque;
 
+use super::stacks::Aggregate;
 use super::{Entry, Footprint, Product, Products};
 use crate::Stamp;
 
@@ -1980,5 +1981,450 @@ mod tests {
             assert_layout(&ring, "pushed again");
         }
         assert_same(&ring, &want, "pushed again");
+    }
+}
+
+/// A window's older part, a stack: each entry the pooled sums of its own
+/// block of rows and of every later one that was there when the stack was
+/// built ([`super::Stacks`]). Built newest first, so its top is the oldest,
+/// which is the entry a read pools and the first to leave. The top is held
+/// as the struct a model reads, the rest as words, as [`Ring`] holds its
+/// own.
+pub(super) struct Stack<S> {
+    top: Option<Entry<S>>,
+    /// The entries below the top: their shapes and words, newest first.
+    runs: Vec<Run>,
+    blocks: Vec<Block>,
+    /// The blocks the entries that have left emptied, last filled last, for
+    /// the next stack built to fill: a wide window's are megabytes, which
+    /// cost more to ask the system for again than to write.
+    spare: Vec<Block>,
+    below: usize,
+    words: usize,
+    /// The newest entry's place, the stack's bottom.
+    newest: Option<(f64, Stamp)>,
+    /// Whether the top has the shape of the newest run below it
+    /// ([`Pack::refill`]).
+    shaped: bool,
+}
+
+/// Room for entries, `used` of its words written: the rest holds what an
+/// earlier entry left, to be written over.
+#[derive(Debug)]
+struct Block {
+    words: Vec<f64>,
+    used: usize,
+}
+
+impl Block {
+    fn fits(&self, n: usize) -> bool {
+        self.words.len() - self.used >= n
+    }
+}
+
+impl Clone for Block {
+    fn clone(&self) -> Self {
+        Self {
+            words: self.words[..self.used].to_vec(),
+            used: self.used,
+        }
+    }
+}
+
+impl<S: Clone> Clone for Stack<S> {
+    fn clone(&self) -> Self {
+        Self {
+            top: self.top.clone(),
+            runs: self.runs.clone(),
+            blocks: self.blocks.clone(),
+            spare: Vec::new(),
+            below: self.below,
+            words: self.words,
+            newest: self.newest,
+            shaped: self.shaped,
+        }
+    }
+}
+
+impl<S> Stack<S> {
+    pub(super) fn new() -> Self {
+        Self {
+            top: None,
+            runs: Vec::new(),
+            blocks: Vec::new(),
+            spare: Vec::new(),
+            below: 0,
+            words: 0,
+            newest: None,
+            shaped: false,
+        }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        usize::from(self.top.is_some()) + self.below
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The oldest entry.
+    pub(super) fn top(&self) -> Option<&Entry<S>> {
+        self.top.as_ref()
+    }
+
+    /// The newest entry's clock and stamp.
+    pub(super) fn newest(&self) -> Option<(f64, Stamp)> {
+        self.newest
+    }
+
+    /// The entries below the top, oldest first.
+    fn records(&self) -> impl Iterator<Item = (&Shape, &[f64])> + '_ {
+        let mut b = self.blocks.len();
+        let mut left = 0;
+        self.runs
+            .iter()
+            .rev()
+            .flat_map(|run| std::iter::repeat_n(&run.shape, run.count))
+            .map(move |shape| {
+                while left == 0 {
+                    b -= 1;
+                    left = self.blocks[b].used;
+                }
+                let rec = &self.blocks[b].words[left - shape.words..left];
+                left -= shape.words;
+                (shape, rec)
+            })
+    }
+
+    /// A last block with room for `n` more words.
+    fn room(&mut self, n: usize) {
+        if self.blocks.last().is_some_and(|b| b.fits(n)) {
+            return;
+        }
+        let block = match self.spare.pop() {
+            Some(b) if b.fits(n) => b,
+            _ => Block {
+                words: vec![0.0; (4 * n).max(self.words / 16).max(MIN_BLOCK)],
+                used: 0,
+            },
+        };
+        self.blocks.push(block);
+    }
+
+    /// Count an entry of `n` words just written at the end of the last
+    /// block, in the last run's shape where `dims` is `None`.
+    fn record(&mut self, dims: Option<Vec<usize>>, footprint: usize, n: usize, at: (f64, Stamp)) {
+        match (self.runs.last_mut(), dims) {
+            (Some(run), None) if run.shape.footprint == footprint => run.count += 1,
+            (last, dims) => {
+                let dims = dims
+                    .map(Vec::into_boxed_slice)
+                    .or_else(|| last.map(|r| r.shape.dims.clone()))
+                    .unwrap_or_default();
+                self.runs.push(Run {
+                    shape: Shape {
+                        dims,
+                        words: n,
+                        footprint,
+                    },
+                    count: 1,
+                });
+            }
+        }
+        self.count_one(n, at);
+    }
+
+    fn count_one(&mut self, n: usize, at: (f64, Stamp)) {
+        if let Some(b) = self.blocks.last_mut() {
+            b.used += n;
+        }
+        self.below += 1;
+        self.words += n;
+        if self.newest.is_none() {
+            self.newest = Some(at);
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The entries this thread has formed from words ([`Stack::build`]).
+    pub(super) static IN_PLACE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The words of an entry's place under `dims`: its clock, its stamp and its
+/// running products.
+fn place_words(dims: &[usize]) -> Option<usize> {
+    let (&form, &products) = (dims.first()?, dims.get(1)?);
+    Some(1 + if form > 1 { 3 } else { 2 } + 2 * products)
+}
+
+impl<S: Pack + Footprint + Clone> Stack<S> {
+    /// Hold an entry older than every one held, as words: [`Self::raise`]
+    /// follows the last of a run of them.
+    pub(super) fn put(&mut self, clock: f64, stamp: Stamp, decay: Products, snap: &S) {
+        debug_assert!(self.top.is_none(), "a raised stack takes a push");
+        let mut p = Packer::default();
+        if let Some(run) = self.runs.last() {
+            p.words.reserve(run.shape.words);
+            p.expect = &run.shape.dims;
+            p.same = true;
+        }
+        p.f64(clock);
+        stamp.pack(&mut p);
+        decay.pack(&mut p);
+        snap.pack(&mut p);
+        let (rec, dims) = p.written();
+        self.room(rec.len());
+        if let Some(b) = self.blocks.last_mut() {
+            b.words[b.used..b.used + rec.len()].copy_from_slice(&rec);
+        }
+        self.record(dims, snap.footprint(), rec.len(), (clock, stamp));
+    }
+
+    /// Decode the oldest entry held as words into the top.
+    pub(super) fn raise(&mut self) {
+        while self.blocks.last().is_some_and(|b| b.used == 0) {
+            self.spare.extend(self.blocks.pop());
+        }
+        let (Some(run), Some(block)) = (self.runs.last_mut(), self.blocks.last_mut()) else {
+            self.top = None;
+            self.newest = None;
+            self.shaped = false;
+            return;
+        };
+        let start = block.used - run.shape.words;
+        let mut from = Unpacker {
+            words: &block.words[start..block.used],
+            dims: &run.shape.dims,
+        };
+        match self.top.as_mut() {
+            Some(top) if self.shaped => refill_entry(top, &mut from),
+            Some(top) => unpack_entry_into(top, &mut from),
+            None => self.top = Some(unpack_entry(&mut from)),
+        }
+        block.used = start;
+        self.words -= run.shape.words;
+        self.below -= 1;
+        run.count -= 1;
+        self.shaped = run.count > 0;
+        if run.count == 0 {
+            self.runs.pop();
+        }
+    }
+
+    /// Hold an entry older than every one held.
+    pub(super) fn push(&mut self, e: Entry<S>) {
+        if let Some(top) = self.top.take() {
+            self.put(top.clock, top.stamp, top.decay, &top.snap);
+        } else {
+            self.newest = Some((e.clock, e.stamp));
+        }
+        self.top = Some(e);
+        self.shaped = false;
+    }
+
+    /// Drop the oldest entry: the bytes the budget counted of it.
+    pub(super) fn drop_top(&mut self) -> Option<usize> {
+        let footprint = self.top.as_ref()?.snap.footprint();
+        self.raise();
+        Some(footprint)
+    }
+
+    /// Take the oldest entry out.
+    pub(super) fn pop(&mut self) -> Option<Entry<S>> {
+        let e = self.top.take()?;
+        self.shaped = false;
+        self.raise();
+        Some(e)
+    }
+
+    /// The bytes the budget counts of every entry.
+    pub(super) fn footprint(&self) -> usize {
+        self.top.as_ref().map_or(0, |e| e.snap.footprint())
+            + self
+                .runs
+                .iter()
+                .map(|r| r.shape.footprint * r.count)
+                .sum::<usize>()
+    }
+
+    /// Each entry's clock, stamp and counted bytes, oldest first.
+    pub(super) fn places(&self) -> impl Iterator<Item = (f64, Stamp, usize)> + '_ {
+        let top = self
+            .top
+            .as_ref()
+            .map(|e| (e.clock, e.stamp, e.snap.footprint()));
+        top.into_iter().chain(self.records().map(|(shape, rec)| {
+            let mut from = Unpacker {
+                words: rec,
+                dims: &shape.dims,
+            };
+            let clock = from.f64();
+            (clock, Stamp::unpack(&mut from), shape.footprint)
+        }))
+    }
+
+    /// The `i`-th entry, oldest first, decoded alone.
+    pub(super) fn nth_entry(&self, i: usize) -> Option<Entry<S>> {
+        if i == 0 {
+            return self.top.clone();
+        }
+        self.records().nth(i - 1).map(|(shape, rec)| {
+            unpack_entry(&mut Unpacker {
+                words: rec,
+                dims: &shape.dims,
+            })
+        })
+    }
+
+    /// Every entry with its place, decoded, oldest first.
+    pub(super) fn entries(&self) -> impl Iterator<Item = Entry<S>> + '_ {
+        self.top
+            .iter()
+            .cloned()
+            .chain(self.records().map(|(shape, rec)| {
+                unpack_entry(&mut Unpacker {
+                    words: rec,
+                    dims: &shape.dims,
+                })
+            }))
+    }
+}
+
+impl<S: Aggregate> Stack<S> {
+    /// Build the stack, empty now, of every block of `back`, which is left
+    /// empty: newest first, each entry the one before it with one block more,
+    /// its weights of the products `now`. An entry is formed in its place
+    /// from the words of the one before and of the block
+    /// ([`Aggregate::pool_words`]), and through the structs where a model
+    /// cannot take the two so.
+    pub(super) fn build(&mut self, back: &mut Ring<S>, now: Products) {
+        debug_assert!(self.is_empty(), "a stack is built of nothing");
+        let mut sums: Option<S> = None;
+        let mut block: Option<Entry<S>> = None;
+        let (mut b, mut left) = (back.blocks.len(), 0);
+        for run in back.runs.iter().rev() {
+            let shape = &run.shape;
+            for _ in 0..run.count {
+                while left == 0 {
+                    b -= 1;
+                    left = back.blocks[b].len();
+                }
+                let rec = &back.blocks[b][left - shape.words..left];
+                left -= shape.words;
+                if self.pool_next(rec, &shape.dims, now) {
+                    sums = None;
+                    continue;
+                }
+                let mut from = Unpacker {
+                    words: rec,
+                    dims: &shape.dims,
+                };
+                match block.as_mut() {
+                    Some(e) => unpack_entry_into(e, &mut from),
+                    None => block = Some(unpack_entry(&mut from)),
+                }
+                if let Some(e) = &block {
+                    self.pool_entry(e, now, &mut sums);
+                }
+            }
+        }
+        if let Some(e) = &back.front {
+            self.pool_entry(e, now, &mut sums);
+        }
+        back.clear();
+        self.raise();
+        // What this stack had no use for: the room kept is never more than
+        // the last one filled.
+        self.spare = Vec::new();
+    }
+
+    /// The entry after the last one built, `e` its block, through the
+    /// structs: `sums` holds the last one's where it is there.
+    fn pool_entry(&mut self, e: &Entry<S>, now: Products, sums: &mut Option<S>) {
+        if sums.is_none() {
+            *sums = self.records().next().map(|(shape, rec)| {
+                unpack_entry(&mut Unpacker {
+                    words: rec,
+                    dims: &shape.dims,
+                })
+                .snap
+            });
+        }
+        let acc = sums.get_or_insert_with(|| e.snap.emptied());
+        let (f, n) = now.factors(e.decay);
+        acc.pool_in(&e.snap, &f[..n], true);
+        self.put(e.clock, e.stamp, now, acc);
+    }
+
+    /// [`Self::pool_entry`] of the block whose words are `rec`, in place;
+    /// `false` where the two are to be decoded.
+    fn pool_next(&mut self, rec: &[f64], dims: &[usize], now: Products) -> bool {
+        let Some(shape) = self.runs.last().map(|r| &r.shape) else {
+            return false;
+        };
+        let Some(h) = place_words(dims).filter(|_| shape.dims.get(..2) == dims.get(..2)) else {
+            return false;
+        };
+        let n = shape.words;
+        self.room(n);
+        let Some(shape) = self.runs.last().map(|r| &r.shape) else {
+            return false;
+        };
+        let (last, earlier) = match self.blocks.split_last_mut() {
+            Some(x) => x,
+            None => return false,
+        };
+        let (held, free) = last.words.split_at_mut(last.used);
+        let newer = match held.len() {
+            0 => match earlier.last() {
+                Some(b) => &b.words[b.used - n..b.used],
+                None => return false,
+            },
+            used => &held[used - n..],
+        };
+        let out = &mut free[..n];
+        let mut from = Unpacker { words: rec, dims };
+        let clock = from.f64();
+        let stamp = Stamp::unpack(&mut from);
+        let then = Products::unpack(&mut from);
+        let (f, m) = now.factors(then);
+        if !S::pool_words(
+            &mut out[h..],
+            (&newer[h..], &shape.dims[2..]),
+            (&rec[h..], &dims[2..]),
+            &f[..m],
+        ) {
+            return false;
+        }
+        let place = h - 2 * m;
+        out[..place].copy_from_slice(&rec[..place]);
+        out[place..h].copy_from_slice(&newer[place..h]);
+        if let Some(run) = self.runs.last_mut() {
+            run.count += 1;
+        }
+        self.count_one(n, (clock, stamp));
+        #[cfg(test)]
+        IN_PLACE.with(|c| c.set(c.get() + 1));
+        true
+    }
+}
+
+impl<S> Ring<S> {
+    /// Hold nothing, keeping one block for what is pushed next.
+    fn clear(&mut self) {
+        self.front = None;
+        self.runs.clear();
+        self.later = 0;
+        self.blocks.truncate(1);
+        if let Some(b) = self.blocks.front_mut() {
+            b.clear();
+        }
+        self.head = 0;
+        self.words = 0;
+        self.newest = None;
+        self.shaped = false;
     }
 }

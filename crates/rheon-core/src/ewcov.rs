@@ -66,7 +66,10 @@ pub(crate) fn window_precision_scale(s: f64, f: Option<f64>, w_window: f64) -> f
 #[cfg(test)]
 pub(crate) use merge_bound::SUBNORMALS as MERGE_SUBNORMALS;
 mod par;
+pub(crate) mod pool;
 mod settle;
+
+use pool::{LiveCov, PooledView};
 
 pub(crate) use held::HeldSteps;
 pub use lower::LowerTriangle;
@@ -3259,7 +3262,7 @@ pub struct EwCovModel {
     /// were all 11 of a windowed row's allocations at four features. Not
     /// state, as `std`.
     #[serde(skip)]
-    view: crate::window::Kept<crate::window::KeptView>,
+    view: crate::window::Kept<PooledView>,
     /// Precomputed bitmask of whether `cfg.stats` contains `PartialCorr` or
     /// `Loglik`, avoiding two linear scans of `cfg.stats` on every row.
     /// Zero when not yet initialized (raw serde bypass falls back safely).
@@ -3422,22 +3425,23 @@ struct MahalWork {
     delta: Vec<f64>,
 }
 
-/// What a window needs beyond the accumulator: where the clock has got to,
-/// and the snapshots to subtract.
+/// What a window needs beyond the accumulator, whose sums are then of its
+/// newest rows alone ([`crate::Stacks`]): where the clock has got to, and the
+/// sums of the rows before those.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Windowed {
     /// Clock of the last learned row, summed from the steps, which is the
     /// reference the statistics are read at (the state is pre-decay for the
-    /// row being reported on): what decays a snapshot forward. The edge is
-    /// the snapshots' stamps' ([`crate::Stamp`], task 175).
+    /// row being reported on). The edge is the blocks' stamps'
+    /// ([`crate::Stamp`], task 175).
     clock: f64,
-    snaps: crate::Snapshots<crate::Moments>,
-    /// The accumulator's first learned row after each snapshot, whose
-    /// weight is the precision prior over a window cut there
-    /// ([`crate::window::FirstRows`]). `None` in a state saved before it,
-    /// which reads a window's prior as one unit row at its start, as it was
-    /// saved under (rule 5's forty-third exception).
-    #[serde(default)]
+    snaps: crate::Stacks<crate::Moments>,
+    /// Read from a state saved before the window's sums were its own, whose
+    /// snapshots did not keep the first row's weight
+    /// ([`crate::window::FirstRows`]), until [`EwCovModel::convert_window`]
+    /// has: a precision prior is that row's. `None` in a state older still,
+    /// whose prior is one unit row's at the window's start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     firsts: Option<crate::window::FirstRows>,
     /// Where the components stand against the window a read cuts (PLAN
     /// 688; [`crate::FitAge`]): `None` where they are served as they are.
@@ -3445,16 +3449,6 @@ struct Windowed {
     /// bytes it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fit_age: Option<crate::FitAge>,
-}
-
-impl Windowed {
-    /// The precision prior in sum form of the window cut at `old`
-    /// ([`crate::window::FirstRows::prior`]).
-    fn prior(&self, old: &crate::Moments) -> Option<f64> {
-        self.firsts
-            .as_ref()?
-            .prior(old.rows?, self.snaps.product(0)?)
-    }
 }
 
 /// The next `n` slots of the row's output, for the caller to write whole:
@@ -3471,18 +3465,45 @@ fn slots<'a>(rest: &mut &'a mut [f64], n: usize) -> &'a mut [f64] {
 }
 
 impl EwCovModel {
-    /// The bytes of the snapshot the window's ring would take of the model
-    /// as it stands, undecayed, with the low parts a window without decay
-    /// keeps from its first row: what its shadow sizes the next one by.
+    /// The bytes the budget counts of the window's next block.
     fn next_bytes(&self) -> usize {
-        use crate::Offer;
-        let now = crate::window::MomentsOf {
-            cov: &self.cov,
-            lam: 1.0,
-        }
-        .bytes();
-        let lacks = !self.cfg.decay.decays() && self.cov.q_lo().is_none();
-        now + if lacks { std::mem::size_of::<f64>() } else { 0 }
+        pool::entry_bytes(self.cfg.n_features, self.cov.has_precision_prior())
+    }
+
+    /// The window of a state saved before its sums were its own made one
+    /// whose are: each snapshot, the accumulator before its row, becomes the
+    /// sums from that row on, by the subtraction the state was read by, so
+    /// the first read after the load is the one it would have made.
+    fn convert_window(&mut self) {
+        let Some(win) = self.win.as_mut().filter(|w| w.snaps.is_of_prefixes()) else {
+            return;
+        };
+        let (cov, firsts, decay, clock) = (&self.cov, win.firsts.take(), self.cfg.decay, win.clock);
+        let now = win.snaps.product(0);
+        win.snaps.convert(1, |at, f, old| {
+            let f = f.map_or_else(|| decay.factor(clock - at.clock), |f| f[0]);
+            let held = if old.w == 0.0 {
+                crate::Moments::held(cov, 1.0)
+            } else if let Some(mut c) = crate::truncated(cov, &old, f) {
+                if let Some(sum) = firsts
+                    .as_ref()
+                    .zip(old.rows)
+                    .zip(now)
+                    .and_then(|((first, r), p)| first.prior(r, p))
+                {
+                    c.set_window_prior(sum);
+                }
+                crate::Moments::held(&c, 1.0)
+            } else {
+                use crate::window::Aggregate;
+                crate::Moments::held(cov, 1.0).emptied()
+            };
+            crate::Moments {
+                rows: Some(cov.rows_learned().saturating_sub(old.rows.unwrap_or(0))),
+                ..held
+            }
+        });
+        self.cov.clear_rows();
     }
 
     pub fn new(cfg: EwCovCfg) -> Result<Self, String> {
@@ -3493,12 +3514,7 @@ impl EwCovModel {
             Some(p) => EwCov::with_precision_prior(cfg.n_features, p)?,
             None => EwCov::new(cfg.n_features),
         };
-        // Runs are a window's (docs/PLAN.md task 128).
-        let cov = if cfg.window.is_some() {
-            cov
-        } else {
-            cov.without_runs()
-        };
+        let cov = cov.without_runs();
         let mahal_q = if cfg.mahal_quantiles.is_empty() {
             None
         } else {
@@ -3525,8 +3541,8 @@ impl EwCovModel {
             win: match cfg_window {
                 Some(w) => Some(Windowed {
                     clock: 0.0,
-                    snaps: crate::Snapshots::with_cadence(w, cadence)?,
-                    firsts: Some(crate::window::FirstRows::default()),
+                    snaps: crate::Stacks::with_cadence(w, cadence)?,
+                    firsts: None,
                     fit_age: None,
                 }),
                 None => None,
@@ -3544,80 +3560,46 @@ impl EwCovModel {
     }
 
     /// The accumulator the statistics are read from: the live one, or -- with
-    /// a `window` -- the same accumulator with everything older than the
-    /// window subtracted off.
+    /// a `window` -- the live one, whose rows are the window's newest, pooled
+    /// with the sums the window keeps of its older rows ([`crate::Stacks`]).
+    /// Until a row has left the window the live one holds every row of it,
+    /// and is read as it stands: the numbers of no window, to the bit.
     ///
-    /// The subtraction is exact rather than approximate, because an EW sum
-    /// contains its own past: everything before the row at the boundary's
-    /// clock `u` is `lam^(t-u)` times the accumulator as it stood then, so
-    /// `A(t) - lam^(t-u)·A(u)` is precisely the rest. The boundary is the
-    /// oldest snapshot still inside the window, so the rows dropped are a
-    /// superset of the rows the window excludes -- the guarantee is honoured
-    /// exactly and the shortfall is at most one snapshot's spacing.
-    ///
-    /// The precision prior is the window's own: its first learned row at
-    /// that row's weight, decayed as the rows are
-    /// ([`crate::window::FirstRows`]), what a fresh accumulator fed the
-    /// window's rows starts from. The subtraction is a difference of
-    /// positives, so its precision falls with the fraction discarded
-    /// (negligible at `window = 3·half_life`, where the correction is an
-    /// eighth).
+    /// The rows the window drops are a superset of the rows its size
+    /// excludes: a block of rows leaves with its first, so the guarantee is
+    /// honoured exactly and the shortfall is at most one block's spacing.
+    /// The precision prior is the window's own: its first learned row at that
+    /// row's weight, decayed as the rows are, what a fresh accumulator fed
+    /// the window's rows starts from.
     fn view(&self) -> std::borrow::Cow<'_, EwCov> {
         use std::borrow::Cow;
         let Some(win) = self.win.as_ref() else {
             return Cow::Borrowed(&self.cov);
         };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return Cow::Borrowed(&self.cov);
-        };
-        if old.w == 0.0 {
-            // The boundary carries no weight: nothing has aged out yet. Read
-            // the accumulator itself rather than recomputing it from a
-            // subtraction of zero, so a window nothing has reached reports
-            // the untruncated numbers to the bit.
+        let mut kept = PooledView::default();
+        if !kept.form(&win.snaps, &self.cov) {
             return Cow::Borrowed(&self.cov);
         }
-        match crate::truncated(&self.cov, old, f) {
-            Some(mut cov) => {
-                if let Some(sum) = win.prior(old) {
-                    cov.set_window_prior(sum);
-                }
-                Cow::Owned(cov)
-            }
-            None => {
-                // Nothing inside the window: every row since the boundary
-                // carried no weight, as rows of weight 0 after a gap longer
-                // than the window do. A gap alone does not empty it: the row
-                // after a gap reads the window before its own decay (hard
-                // rule 8), as the previous row left it, and is inside it
-                // from then on. Report an empty state rather than dividing
-                // by it.
-                let k = self.cfg.n_features;
-                let mut out = self.cov.clone();
-                out.set_moments(&vec![0.0; k], &vec![0.0; k * k], 0.0, old.q.map(|_| 0.0));
-                Cow::Owned(out)
-            }
-        }
+        kept.into_cov().map_or(Cow::Borrowed(&self.cov), Cow::Owned)
     }
 
     /// [`Self::view`], written over the view `kept` holds rather than made
     /// afresh: the same numbers, field for field, borrowed from `kept` where
     /// `view` owns them.
-    fn view_kept<'a>(
-        &'a self,
-        kept: &'a mut crate::window::Kept<crate::window::KeptView>,
-    ) -> &'a EwCov {
-        let Some(win) = self.win.as_ref() else {
-            return &self.cov;
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return &self.cov;
-        };
-        if old.w == 0.0 {
-            return &self.cov;
+    fn view_kept<'a>(&'a self, kept: &'a mut crate::window::Kept<PooledView>) -> &'a EwCov {
+        match self.win.as_ref() {
+            Some(win) => kept.get().of(&win.snaps, &self.cov),
+            None => &self.cov,
         }
-        kept.get()
-            .of(&self.cov, old, f, old.q.map(|_| 0.0), win.prior(old))
+    }
+
+    /// The weight, the sum of squared weights and the count of the rows the
+    /// statistics are read from, as [`Self::view`]'s accumulator has them,
+    /// without the O(k²) pooling the view is (review 2026-09-12, P3). `None`
+    /// where the live accumulator holds them all.
+    #[inline(always)]
+    fn window_weights(&self) -> Option<(f64, Option<f64>, u64)> {
+        pool::window_weights(&self.win.as_ref()?.snaps, &self.cov)
     }
 
     /// The components currently in force, if a refresh has happened.
@@ -3748,17 +3730,10 @@ impl EwCovModel {
     }
 
     /// The rows of positive weight the statistics are read from: every one
-    /// the accumulator has learned, or under a window those learned since
-    /// its boundary. A row before the boundary carries none of the weight
-    /// read, the boundary's own weight being what the window subtracts, or
-    /// nothing when [`Self::view`] reads the live accumulator because that
-    /// weight is 0.
+    /// the accumulator has learned, or under a window those inside it.
     fn rows_read(&self) -> u64 {
-        let live = self.cov.rows_learned();
-        match self.win.as_ref().and_then(|win| win.snaps.boundary()) {
-            Some((_, old)) => old.rows.map_or(live, |r| live.saturating_sub(r)),
-            None => live,
-        }
+        self.window_weights()
+            .map_or(self.cov.rows_learned(), |(_, _, rows)| rows)
     }
 
     /// The Mahalanobis distance of `x` from `cov`'s moments in the metric of
@@ -4008,7 +3983,9 @@ impl EwCovModel {
         }
     }
 
-    /// The accumulator itself, for callers that want the whole matrix rather
+    /// The accumulator itself, whose rows are a window's newest alone under
+    /// one ([`Self::windowed_cov`] is the window's), for callers that want
+    /// the whole matrix rather
     /// than the pairwise statistics (docs/ENHANCEMENTS.md E30). At `k = 400`
     /// the pairwise form is 79,800 struct fields; this is one `k*k` array.
     pub fn cov(&self) -> &EwCov {
@@ -4036,35 +4013,13 @@ impl EwCovModel {
     /// Kish's size `W² / Σw²` of the rows the statistics are read from,
     /// inside the window under one, as [`Self::window_n_eff`] reads their
     /// weight: 0 where they hold none, or where the sum of squares is
-    /// unknown (a state saved before it was kept). Without decay the
-    /// window's sum is read from the pair of the live sum and the snapshot
-    /// (`crate::sqsum::window_q`; PLAN 778). Where it keeps no digit of
-    /// the window's sum (`crate::truncated`) and the weight keeps its
-    /// digits, the window's count of rows (`crate::sqsum::window_rows`), 0
-    /// in a snapshot with no count.
+    /// unknown (a state saved before it was kept). Where the squares are
+    /// below the doubles beside a weight that is not, the count of rows.
     fn window_kish(&self) -> f64 {
-        let live = self.cov.n_kish();
-        let Some(win) = self.win.as_ref() else {
-            return live.unwrap_or(0.0);
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return live.unwrap_or(0.0);
-        };
-        if old.w == 0.0 {
-            return live.unwrap_or(0.0);
-        }
-        let w = self.window_n_eff();
-        let (Some(q_now), Some(q_old)) = (self.cov.q_sum(), old.q) else {
-            return 0.0;
-        };
-        let rows = old.rows.map(|r| self.cov.rows_learned().saturating_sub(r));
-        let (q, keeps) = crate::sqsum::window_q(q_now, self.cov.q_lo(), q_old, old.ql, f, rows);
-        if w > 0.0 && keeps {
-            w * (w / q)
-        } else if w > 0.0 {
-            crate::sqsum::window_rows(self.cov.rows_learned(), old.rows).unwrap_or(0.0)
-        } else {
-            0.0
+        match self.window_weights() {
+            None => self.cov.n_kish().unwrap_or(0.0),
+            Some((w, Some(q), rows)) if q < f64::MIN_POSITIVE && w > 0.0 => rows as f64,
+            Some((w, q, _)) => q.and_then(|q| crate::sqsum::count(w, q, 0)).unwrap_or(0.0),
         }
     }
 
@@ -4094,30 +4049,14 @@ impl EwCovModel {
         }
     }
 
-    /// The window's weight alone, as [`Self::view`]'s accumulator has it --
-    /// one subtraction, with `crate::truncated`'s rule for an empty window --
-    /// without the O(k²) copy the view is (review 2026-09-12, P3).
+    /// The window's weight alone, as [`Self::view`]'s accumulator has it.
     fn window_n_eff(&self) -> f64 {
-        let live = self.cov.n_eff();
-        let Some(win) = self.win.as_ref() else {
-            return live;
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return live;
-        };
-        if old.w == 0.0 {
-            return live;
-        }
-        let w = live - f * old.w;
-        if w <= crate::window::EMPTY_FRACTION * live || !w.is_finite() {
-            0.0
-        } else {
-            w
-        }
+        self.window_weights()
+            .map_or(self.cov.n_eff(), |(w, _, _)| w)
     }
 
     /// The accumulator the statistics are read from: under a `window`, the
-    /// truncated one (empty when nothing is inside it), otherwise the live one.
+    /// window's (empty when nothing is inside it), otherwise the live one.
     /// What `Bank::gram` and a closed row report (review 2026-09-12, S19).
     pub fn windowed_cov(&self) -> std::borrow::Cow<'_, EwCov> {
         self.view()
@@ -4674,7 +4613,7 @@ impl EwCovModel {
         reported: Option<f64>,
         out: &mut crate::Step,
         std: &mut Vec<f64>,
-        kept: &mut crate::window::Kept<crate::window::KeptView>,
+        kept: &mut crate::window::Kept<PooledView>,
         shrunk: &mut crate::window::Kept<ShrunkWork>,
         use_cache: bool,
     ) {
@@ -4808,7 +4747,8 @@ impl crate::OnlineModel for EwCovModel {
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
         if let Some(win) = self.win.as_mut() {
-            win.snaps.set_budget(budget);
+            win.snaps
+                .set_budget(budget, &mut LiveCov::read(&mut self.cov));
             self.mahal_factor.clear();
         }
     }
@@ -4833,11 +4773,7 @@ impl crate::OnlineModel for EwCovModel {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(
-            win.clock,
-            &win.snaps,
-            self.next_bytes(),
-        ))
+        Some(win.snaps.shadow(win.clock, self.next_bytes()))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -4932,72 +4868,48 @@ impl crate::OnlineModel for EwCovModel {
                 weight,
             );
         }
-        // The snapshot is the state *before* this row, decayed to this row's
-        // clock, so subtracting it later retains this row and everything
-        // after it. Taken before the update, and keyed by the row's stamp
-        // (task 175) beside the clock the model accumulates itself, so the
-        // cadence is counted in the stream and the boundary cannot depend on
-        // how the data was chunked (hard rule 3).
-        // A window without decay subtracts its snapshots' Kish sums as pairs
-        // (PLAN 778): kept from the first row, or from the first after a
-        // state saved before them is loaded.
-        if self.win.is_some() && !self.cfg.decay.decays() {
-            self.cov.keep_square_lo();
-        }
-        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
-        if let Some(win) = self.win.as_mut().filter(|_| late) {
-            // A row older than the newest snapshot, learned when its label
-            // came (PLAN 670): taken into every snapshot younger than it,
-            // with no step.
-            let mut from = None;
-            let own = win.snaps.absorb_late(&[lam], |snap, f| {
-                if from.is_none() {
-                    from = Some(snap.rows);
-                }
-                snap.absorb(x, weight / f[0]);
-            });
-            if let Some(first) = win.firsts.as_mut() {
-                let at = win.snaps.product(0).unwrap_or(crate::window::Product::ONE);
-                first.absorb_late(from.flatten(), own.then_some((weight, at)));
-            }
-        } else if let Some(win) = self.win.as_mut() {
-            // Built inside the closure so the O(k²) snapshot is only formed on
-            // the rows `offer` keeps, not on every row (review 2026-09-18, P1).
-            win.snaps
-                .learn_decayed(&mut win.clock, d_clock, &[lam], || {
-                    crate::window::MomentsOf {
-                        cov: &self.cov,
-                        lam,
-                    }
+        // Under a window the row begins a block where one is due, and the
+        // blocks that have left it go, before the live sums, which are of
+        // the newest blocks, take the row. Keyed by the row's stamp (task
+        // 175) beside the clock the model accumulates itself, so the cadence
+        // is counted in the stream and the edge cannot depend on how the
+        // data was chunked (hard rule 3).
+        let mut held = weight;
+        if let Some(win) = self.win.as_mut() {
+            let mut live = LiveCov {
+                cov: &mut self.cov,
+                x,
+                w: weight,
+                lam,
+            };
+            if win.snaps.next_is_late() {
+                // A row older than the newest block, learned when its label
+                // came (PLAN 670): taken into the block of its own time,
+                // with no step.
+                let went = win.snaps.absorb_late(&[lam], &mut live, |sums, f| {
+                    sums.absorb(x, weight / f[0]);
                 });
-            if let Some(first) = win.firsts.as_mut() {
-                if win.snaps.took_last() {
-                    first.snapshot(self.cov.rows_learned());
+                if went != crate::window::Late::Live {
+                    held = 0.0;
                 }
-                if let Some(edge) = win.snaps.boundary().and_then(|(_, old)| old.rows) {
-                    first.trim(edge);
-                }
+            } else {
+                win.snaps.learn(&mut win.clock, d_clock, &[lam], &mut live);
             }
         }
         if self.shrink.is_some() {
-            self.learn_fourth(x, lam, weight);
+            self.learn_fourth(x, lam, held);
         }
-        self.cov.update(x, lam, weight);
-        if late {
-            self.cov.forget_runs();
-        }
-        if weight > 0.0
-            && let Some(win) = self.win.as_mut()
-            && let (Some(first), Some(at)) = (win.firsts.as_mut(), win.snaps.product(0))
-        {
-            first.learned(self.cov.rows_learned(), weight, at);
-        }
+        self.cov.update(x, lam, held);
         // Kish's size as of this learned row: a row that only ages the
         // moments keeps it ([`crate::ShrinkState`]).
-        if weight > 0.0
-            && let Some(st) = self.shrink.as_mut()
-        {
-            st.kish = self.cov.n_kish();
+        if weight > 0.0 && self.shrink.is_some() {
+            let kish = match self.win {
+                Some(_) => Some(self.window_kish()),
+                None => self.cov.n_kish(),
+            };
+            if let Some(st) = self.shrink.as_mut() {
+                st.kish = kish;
+            }
         }
         if self.cfg.pca > 0 {
             // A checkpoint after the update, on the clock or the rows,
@@ -5108,9 +5020,12 @@ impl crate::OnlineModel for EwCovModel {
                 // a row indexes (review 2026-10-06, CB2).
                 let parts = m.mahal_q.as_ref().is_none_or(crate::EwQuantile::has_shape)
                     && m.win.as_ref().is_none_or(|w| {
+                        let prior = m.cov.has_precision_prior();
                         w.snaps
-                            .iter()
+                            .prefixes()
                             .all(|s| s.has_shape(k) && s.low_part_follows(m.cov.q_lo()))
+                            && w.snaps.iter().all(|(s, row)| s.fits(k, row, prior))
+                            && (w.snaps.is_of_prefixes() || w.snaps.is_whole())
                     });
                 if !m.cov.has_shape(k)
                     || !parts
@@ -5129,21 +5044,20 @@ impl crate::OnlineModel for EwCovModel {
                             .into(),
                     ));
                 }
-                // The runs follow the window, not the file: a state written
-                // before the flag tracks them, which a model without a
-                // window never reads (task 128); and a windowed model whose
-                // runs are off would read every held slot as moving, so it
-                // is refused (review 2026-09-26, C4).
-                match m.cfg.window {
-                    None => m.cov.set_runs_off(),
-                    Some(_) if !m.cov.keeps_runs() => {
+                // A window saved before its sums were its own reads the runs
+                // of held values beside its snapshots, so one whose runs are
+                // off is refused (review 2026-09-26, C4). Nothing else reads
+                // them (task 128).
+                if m.win.as_ref().is_some_and(|w| w.snaps.is_of_prefixes()) {
+                    if !m.cov.keeps_runs() {
                         return Err(crate::StateError::Invalid(
                             "ew_cov: it is damaged, since it has a hard window, but it saved nothing its window reads. Load an undamaged copy of the state file, or rebuild it from its input."
                                 .into(),
                         ));
                     }
-                    Some(_) => {}
+                    m.convert_window();
                 }
+                m.cov.set_runs_off();
                 m.stats_mask = StatsMask::of(&m.cfg.stats);
                 Ok(m)
             }

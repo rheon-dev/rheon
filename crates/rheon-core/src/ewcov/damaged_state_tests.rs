@@ -102,11 +102,13 @@ fn a_damaged_sketch_is_refused() {
 fn a_window_snapshot_of_the_wrong_shape_is_refused() {
     let mut c = cfg(3, vec![EwCovStat::Mean, EwCovStat::Var]);
     c.window = Some(5.0);
-    let m = fitted(c, 20);
+    let m = fitted(c, 23);
     assert!(
         EwCovModel::restore(&m.state()).is_ok(),
         "the state as saved"
     );
+    let forms: Vec<bool> = m.win.as_ref().unwrap().snaps.iter().map(|s| s.1).collect();
+    assert!(forms.contains(&true) && forms.contains(&false), "{forms:?}");
     type Damage<'a> = (&'a str, &'a dyn Fn(&mut crate::Moments));
     let damage: [Damage; 3] = [
         ("a mean short", &|s| {
@@ -122,14 +124,7 @@ fn a_window_snapshot_of_the_wrong_shape_is_refused() {
         let crate::ModelState::EwCovModel(inner) = &mut state.model else {
             unreachable!()
         };
-        inner
-            .win
-            .as_mut()
-            .unwrap()
-            .snaps
-            .edit()
-            .iter_mut()
-            .for_each(f);
+        inner.win.as_mut().unwrap().snaps.edit_each(f);
         assert_refused(what, &state, "wrong shape");
     }
 }

@@ -558,7 +558,7 @@ fn a_component_refreshed_on_one_row_of_weight_recovers_at_the_next() {
 /// Under a window, the rows of weight counted are the window's: rows two
 /// clock units apart under a window of 2.5 leave one row inside at every
 /// read (the row before it; the window is cut at the row read, PLAN 688),
-/// undefined, though the accumulator has learned them all.
+/// undefined, though the model has learned them all.
 #[test]
 fn a_window_holding_one_row_of_weight_reads_undefined() {
     let mut unbiased = EwCovModel::new(cfg(4.0, Some(2.5), false)).unwrap();
@@ -578,7 +578,7 @@ fn a_window_holding_one_row_of_weight_reads_undefined() {
             assert_eq!(twin.pred[VAR], 0.0, "row {i}");
         }
     }
-    assert!(unbiased.cov.rows_learned() == 40);
+    assert_eq!(unbiased.rows_read(), 2, "the last read's, and the last");
 }
 
 /// Components refreshed while the unbiased scale is not yet defined (one

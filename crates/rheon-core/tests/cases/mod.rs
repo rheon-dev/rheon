@@ -7161,6 +7161,7 @@ pub fn all() -> Vec<Case> {
     .chain(kish_floor::cases())
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
+    .chain(window_stacks::cases())
     .chain([prior_units::window()])
     .chain(quantile_level::cases())
     .chain(spectral_owed::cases())
@@ -7783,3 +7784,4 @@ mod spectral_owed;
 mod tiny_weights;
 mod tobit;
 mod window_flat;
+mod window_stacks;

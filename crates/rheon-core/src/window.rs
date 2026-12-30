@@ -78,9 +78,11 @@ use serde::{Deserialize, Serialize};
 use crate::{EwCov, EwCovDiag, Stamp};
 
 mod flat;
+mod stacks;
 
 use flat::Ring;
 pub use flat::{Offer, Pack, Packer, Unpacker};
+pub use stacks::{Aggregate, Closed, Late, Live, Stacks};
 
 /// Where a snapshot sits: the two clocks of the row it precedes
 /// (docs/PLAN.md task 175). `clock` is the model's own, summed from the
@@ -650,6 +652,21 @@ pub struct Products {
     p: [Product; 2],
 }
 
+impl Products {
+    /// The factors that bring sums whose products were `then` to these, and
+    /// how many there are.
+    #[inline]
+    pub(super) fn factors(self, then: Products) -> ([f64; 2], usize) {
+        let mut f = [1.0; 2];
+        for (i, fi) in f.iter_mut().enumerate().take(self.len()) {
+            if let (Some(a), Some(b)) = (self.get(i), then.get(i)) {
+                *fi = a.since(b);
+            }
+        }
+        (f, self.len())
+    }
+}
+
 impl Default for Product {
     fn default() -> Self {
         Product::ONE
@@ -793,7 +810,7 @@ pub enum FitAge {
 /// is; with the stamp read at and the stamps either side of the cut, which
 /// let a later read of the same ring know in two comparisons that it cuts
 /// at the same place ([`Snapshots::cut_holds`]).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CutKey {
     at: u64,
     then: Option<Stamp>,
@@ -1816,6 +1833,12 @@ pub struct Moments {
     /// ([`crate::sqsum::window_q`]). `None`, and not written, otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ql: Option<f64>,
+    /// The first row's share of the weight, which a precision prior is
+    /// scaled by ([`EwCov::precision_scale`]), in the sums of a window kept
+    /// as [`Stacks`] over an accumulator with one. `None`, and not written,
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior: Option<f64>,
 }
 
 crate::clone_fields!(Moments {
@@ -1824,7 +1847,8 @@ crate::clone_fields!(Moments {
     c,
     rows,
     q,
-    ql
+    ql,
+    prior
 });
 
 impl Moments {
@@ -1839,6 +1863,7 @@ impl Moments {
             m: cov.means().to_vec(),
             c: cov.comoments().clone(),
             rows: Some(cov.rows_learned()),
+            prior: None,
         }
     }
 
@@ -1853,8 +1878,11 @@ impl Moments {
         if w <= 0.0 || w.is_nan() || x.len() != self.m.len() {
             return;
         }
+        self.fill();
         let w_new = self.w + w;
         let (a, b) = (self.w / w_new, w / w_new);
+        // The row is not the first unless it is the only one.
+        self.prior = self.prior.map(|s| if a > 0.0 { a * s } else { 1.0 });
         let d: Vec<f64> = x.iter().zip(&self.m).map(|(xi, mi)| xi - mi).collect();
         absorb_rank_one(self.c.packed_mut(), &d, a, b);
         for (mi, di) in self.m.iter_mut().zip(&d) {
@@ -1902,7 +1930,8 @@ crate::pack_fields!(Moments {
     c,
     rows,
     q,
-    ql
+    ql,
+    prior
 });
 
 /// The bytes a snapshot's low part of its Kish sum takes, where it keeps
@@ -1949,6 +1978,7 @@ impl Offer<Moments> for MomentsOf<'_> {
         Some(cov.rows_learned()).pack(out);
         cov.q_sum().map(|q| q * lam * lam).pack(out);
         (if lam == 1.0 { cov.q_lo() } else { None }).pack(out);
+        None::<f64>.pack(out);
     }
 
     fn into_snapshot(self) -> Moments {
@@ -1960,10 +1990,12 @@ impl Footprint for Moments {
     fn footprint(&self) -> usize {
         // The weight, the row count and the second weight sum, and the two
         // vectors.
-        3 * std::mem::size_of::<f64>()
-            + floats(&self.m)
-            + matrix(&self.c)
+        // A row alone, kept without the co-moments that are all 0, counts
+        // as the sums it becomes ([`Stacks`]).
+        let k = self.m.len();
+        (3 + k + k * k) * std::mem::size_of::<f64>()
             + lo_bytes(self.ql.is_some())
+            + lo_bytes(self.prior.is_some())
     }
 }
 
@@ -2146,39 +2178,6 @@ impl<T> PartialEq for Kept<T> {
 impl<T> std::fmt::Debug for Kept<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Kept")
-    }
-}
-
-/// One accumulator's window, kept by a reader that reads it on every row
-/// (in a [`Kept`]) and written over there ([`truncated_into`]): the view and
-/// the buffers it is formed in.
-#[derive(Default)]
-pub(crate) struct KeptView {
-    cov: Option<EwCov>,
-    work: TruncWork,
-}
-
-impl KeptView {
-    /// `cov` with everything before the snapshot `old` subtracted (`f` the
-    /// decay since it), [`truncated`]'s to the bit; or, where that holds no
-    /// weight, `cov` emptied with Kish's sum `q_empty` ([`emptied_into`]).
-    /// `prior`, where given, is the window's precision prior in sum form
-    /// ([`FirstRows::prior`]).
-    pub(crate) fn of(
-        &mut self,
-        cov: &EwCov,
-        old: &Moments,
-        f: f64,
-        q_empty: Option<f64>,
-        prior: Option<f64>,
-    ) -> &EwCov {
-        let out = self.cov.get_or_insert_with(|| cov.clone());
-        if !truncated_into(cov, old, f, out, &mut self.work) {
-            emptied_into(cov, q_empty, out, &mut self.work);
-        } else if let Some(sum) = prior {
-            out.set_window_prior(sum);
-        }
-        out
     }
 }
 
@@ -3564,6 +3563,7 @@ mod tests {
                 rows: None,
                 q: None,
                 ql: None,
+                prior: None,
             };
             let cut = truncated(&cov, &old, 1.0).expect("a window");
             diag_agrees(&cov, &old, 1.0);
@@ -4903,6 +4903,7 @@ mod tests {
             rows: Some(7),
             q: Some(2.5),
             ql: None,
+            prior: None,
         };
         let held = numbers(&serde_json::to_value(&snap).unwrap());
         assert_eq!(held, 9, "the fixture");

@@ -462,21 +462,23 @@ fn the_window_footprint_counts_every_vector() {
         cfg.window = Some(20.0);
         let mut m = EwCovModel::new(cfg).unwrap();
         let mut s = 17u64;
-        for i in 0..40 {
+        for i in 0..50 {
             let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
             let d = if i == 0 { 0.0 } else { 1.0 };
             crate::OnlineModel::step(&mut m, &x, &[], d, 1.0);
         }
-        m.win.as_ref().unwrap().snaps.boundary().unwrap().1.clone()
+        let win = m.win.as_ref().unwrap();
+        let (sums, _) = win.snaps.iter().find(|(_, row)| !row).unwrap();
+        sums
     };
     crate::window::assert_footprint_counts_every_vector(&snap(2), &snap(5), "ew_cov");
 }
 
 /// A state from before the runs' flag (0.10.0) restored under a spec
 /// without a window keeps no runs, as a model built under it keeps none;
-/// and a state whose runs are off under a spec with a window is refused,
-/// since the window would read every held slot as moving (review
-/// 2026-09-26, C4).
+/// and a state saved while a window was the rows before it subtracted,
+/// whose runs are off, is refused, since its window would read every held
+/// slot as moving (review 2026-09-26, C4).
 #[test]
 fn restore_sets_the_runs_from_the_window() {
     let build = |window: Option<f64>| {
@@ -500,11 +502,28 @@ fn restore_sets_the_runs_from_the_window() {
         !restore(v).unwrap().cov().keeps_runs(),
         "without the flag, under no window"
     );
-    let mut v = build(Some(5.0));
-    crate::window::json_edit(&mut v, "runs", &mut |x| {
-        x["off"] = serde_json::json!(true);
-    });
-    assert!(matches!(restore(v), Err(crate::StateError::Invalid(_))));
+    let v = build(Some(5.0));
+    assert!(!restore(v.clone()).unwrap().cov().keeps_runs());
+    for off in [true, false] {
+        let mut v = v.clone();
+        crate::window::json_edit(&mut v, "snaps", &mut |x| {
+            let ring = x.as_object_mut().unwrap();
+            for new in ["front", "run", "open"] {
+                ring.remove(new).unwrap();
+            }
+            ring["ring"] = serde_json::json!([]);
+        });
+        crate::window::json_edit(&mut v, "runs", &mut |x| {
+            *x = serde_json::json!({"x": [], "start": [], "off": off});
+        });
+        match restore(v) {
+            Err(crate::StateError::Invalid(e)) => {
+                assert!(off && e.contains("nothing its window reads"), "{e}");
+            }
+            Err(e) => panic!("{e}"),
+            Ok(m) => assert!(!off && !m.cov().keeps_runs()),
+        }
+    }
 }
 
 /// The cadence counts every row the model is stepped with, rows of
@@ -2857,17 +2876,17 @@ fn blending_a_copy_at(level: f64) {
     assert!((tm.q()[0] - want.q()[0]).abs() < 1e-12);
 }
 
-/// Runs are a window's (docs/PLAN.md task 128): `ew_cov` keeps them under
-/// a window alone, and an accumulator built `without_runs` keeps none,
-/// whatever it learns.
+/// `ew_cov` keeps no runs, with a window or without: a window's sums hold
+/// its own rows, so a held value is exactly one there; and an accumulator
+/// built `without_runs` keeps none, whatever it learns.
 #[test]
-fn only_a_windowed_ew_cov_keeps_runs() {
+fn an_ew_cov_keeps_no_runs() {
     let mut cfg = model_cfg(2, vec![EwCovStat::Mean]);
     let plain = EwCovModel::new(cfg.clone()).unwrap();
     cfg.window = Some(10.0);
     let windowed = EwCovModel::new(cfg).unwrap();
     assert!(!plain.cov.keeps_runs());
-    assert!(windowed.cov.keeps_runs());
+    assert!(!windowed.cov.keeps_runs());
     let mut c = EwCov::new(2).without_runs();
     for _ in 0..3 {
         c.update(&[1.0, 2.0], 0.9, 1.0);
@@ -3032,19 +3051,18 @@ fn pca_signs_follow_the_previous_component() {
 
 /// The window's weight is the windowed accumulator's, an empty window's
 /// 0 included: after rows of weight about `1e6`, rows of weight 0 for
-/// longer than the window leave a crumb `±W·1e-16` where nothing is
-/// inside it, which reads 0, not the crumb (`EMPTY_FRACTION` of the live
-/// weight, not of its inverse).
+/// longer than the window leave exactly 0, where the live weight less the
+/// weight before the window left a crumb `±W·1e-16`.
 #[test]
-fn the_window_weight_is_the_windowed_accumulators_and_a_crumb_is_empty() {
+fn the_window_weight_is_the_windowed_accumulators_and_no_crumb_is_left() {
     use crate::OnlineModel;
     let mut c = model_cfg(2, vec![EwCovStat::Mean]);
     c.decay = crate::Decay::Halflife(3.0);
     c.window = Some(5.0);
     let mut m = EwCovModel::new(c).unwrap();
     let mut s = 119u64;
-    let (mut crumbs, mut empty) = (0, 0);
-    for i in 0..400 {
+    let mut empty = 0;
+    for i in 0..400usize {
         let x = [lcg(&mut s), lcg(&mut s)];
         let w = if (i / 10) % 2 == 0 {
             1e6 * (1.5 + lcg(&mut s))
@@ -3053,23 +3071,15 @@ fn the_window_weight_is_the_windowed_accumulators_and_a_crumb_is_empty() {
         };
         let want = m.windowed_cov().n_eff();
         assert_eq!(m.n_eff().to_bits(), want.to_bits(), "row {i}");
-        if let Some((f, old)) = m.win.as_ref().and_then(|win| {
-            let (f, old) = win.snaps.cut(win.clock, m.cfg.decay, 0)?;
-            Some((f, old.w))
-        }) {
-            let live = m.cov.n_eff();
-            let crumb = live - f * old;
-            if crumb != 0.0 && crumb.abs() <= crate::window::EMPTY_FRACTION * live {
-                crumbs += 1;
-            }
-        }
+        // The window as the last read left it: the five rows before that
+        // read's, and the row itself.
+        let row = |r: usize| (r / 10) % 2 == 0;
+        let none = !(i.saturating_sub(5)..i).any(row);
+        assert_eq!(want == 0.0, none, "row {i}: {want}");
         empty += usize::from(want == 0.0);
         m.step(&x, &[], if i == 0 { 0.0 } else { 1.0 }, w);
     }
-    assert!(
-        crumbs > 0 && empty > 0,
-        "{crumbs} crumbs, {empty} empty windows"
-    );
+    assert!(empty > 50, "{empty} empty windows");
 }
 
 /// A windowed model reports its ring past a refusing budget, the

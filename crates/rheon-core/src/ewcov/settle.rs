@@ -48,22 +48,9 @@ impl EwCovModel {
         let Some(win) = self.win.as_mut() else {
             return false;
         };
-        let moved = win
-            .snaps
-            .settle(now, win.clock, || crate::window::MomentsOf {
-                cov: &self.cov,
-                lam: 1.0,
-            });
+        let moved = win.snaps.settle(now, &mut LiveCov::read(&mut self.cov));
         if moved {
             self.mahal_factor.clear();
-            if let Some(first) = win.firsts.as_mut() {
-                if win.snaps.is_emptied() {
-                    first.snapshot(self.cov.rows_learned());
-                }
-                if let Some(edge) = win.snaps.boundary().and_then(|(_, old)| old.rows) {
-                    first.trim(edge);
-                }
-            }
         }
         self.settle_fit(moved);
         moved
@@ -101,21 +88,14 @@ impl EwCovModel {
     /// The model, its ring cut at `now`, the components as they stand.
     fn cut_unsettled(&self, now: crate::Stamp) -> Option<Self> {
         let win = self.win.as_ref()?;
-        let snaps = win
-            .snaps
-            .cut_copy_at(now, win.clock, || crate::window::MomentsOf {
-                cov: &self.cov,
-                lam: 1.0,
-            });
-        let mut firsts = win.firsts.clone();
-        if snaps.is_emptied()
-            && let Some(first) = firsts.as_mut()
-        {
-            first.snapshot(self.cov.rows_learned());
+        let (snaps, live) = win.snaps.cut_copy_at(now);
+        let mut cov = self.cov.clone();
+        if !live {
+            cov.clear_rows();
         }
         Some(Self {
             cfg: self.cfg.clone(),
-            cov: self.cov.clone(),
+            cov,
             mahal_q: self.mahal_q.clone(),
             pca: self.pca.clone(),
             rows_since_pca: self.rows_since_pca,
@@ -124,7 +104,7 @@ impl EwCovModel {
             win: Some(Windowed {
                 clock: win.clock,
                 snaps,
-                firsts,
+                firsts: None,
                 fit_age: win.fit_age,
             }),
             shrink: self.shrink.clone(),
