@@ -24,7 +24,7 @@
 //!   exponentially with the mean for `p < 2`, and the first as the mean falls
 //!   for `p > 1`, so no `p` has the cap (1 is the Poisson, 2 the gamma, 3 the
 //!   inverse Gaussian). The complementary log-log's score is exponential on
-//!   one side, and `fm` multiplies its features.
+//!   one side.
 //! - **Refused where the part is inert**: the first row in a cell of an
 //!   aggregated Mondrian forest sets the cell's prediction at any weight.
 //! - **Refused where the option does harm**: `glm` under the identity link,
@@ -39,6 +39,11 @@
 //! larger of `y` and `1/α`. At a small `α` that bound is far away, and it
 //! behaves as the Poisson does. `sgd`'s Poisson step is capped by the row's
 //! own curvature, `max(μ, y)`, which bounds it.
+//!
+//! `fm` multiplies its features, so two far ones of a row make a product that
+//! grows as `d⁴`. It takes the part all the same: it steps by the row's own
+//! curvature, which bounds what any one row moves, and it passes over a row
+//! whose feature is past a bound of its own.
 //!
 //! One sign of a wild feature says nothing of the other: a new kind is tried
 //! on both (`tests/test_outliers_every_kind.py`).
@@ -62,8 +67,6 @@ pub enum OutlierParts {
     Both,
     /// The features alone.
     Features(&'static str),
-    /// The target alone.
-    Target(&'static str),
     Neither(&'static str),
     /// Neither, in this form of a kind that takes the option in others.
     Form(RefusedForm),
@@ -123,10 +126,6 @@ const EDGE: &str = "a far feature value takes the predicted mean to the edge of 
                     row of little weight still moves the fit";
 const EXPONENTIAL_SCORE: &str = "under it a far feature value pulls on the fit exponentially, so a \
                                  row of little weight still moves the fit";
-/// The one place `fm`'s features are refused: a wild feature on a row of a
-/// tiny weight moves its fit. Once a light row teaches `fm` lightly, its two
-/// arms become `Both` and `Features(CLASS)`.
-const FM_FEATURES: &str = "a wild feature value still moves its fit on a row of little weight";
 
 /// Why a family of a mean that is not its linear predictor is refused under
 /// `link`, `None` its default, the log.
@@ -204,7 +203,7 @@ impl ModelKind {
     /// Which parts of the outlier option this kind takes, every kind in one
     /// arm.
     pub fn outlier_parts(&self) -> OutlierParts {
-        use OutlierParts::{Both, Features, Neither, Target};
+        use OutlierParts::{Both, Features, Neither};
         match self {
             ModelKind::EwRidge { .. }
             | ModelKind::Rls { .. }
@@ -241,8 +240,8 @@ impl ModelKind {
                 _ => Features(CLASS),
             },
             ModelKind::Fm(f) => match f.loss.as_deref() {
-                Some("logistic") => Neither(FM_FEATURES),
-                _ => Target(FM_FEATURES),
+                Some("logistic") => Features(CLASS),
+                _ => Both,
             },
             ModelKind::Huber { .. } | ModelKind::Quantile { .. } => Features(BOUNDED),
             ModelKind::Glm { family, link, .. } => glm_parts(family.as_deref(), link.as_deref()),
@@ -301,7 +300,6 @@ impl Spec {
         let (features, target) = match self.model.outlier_parts() {
             OutlierParts::Both => (true, true),
             OutlierParts::Features(_) => (true, false),
-            OutlierParts::Target(_) => (false, true),
             OutlierParts::Neither(_) | OutlierParts::Form(_) => return None,
         };
         let features = features && self.outlier_features && self.k() > 0;
@@ -395,10 +393,6 @@ impl Spec {
                 "spec {name:?}: outlier_features=False leaves outlier_threshold only the target, \
                  which it does not judge here, since {why}. Leave out outlier_features to judge \
                  the features, or leave out outlier_threshold."
-            )),
-            OutlierParts::Target(why) if self.outlier_features => no.refuse(format!(
-                "spec {name:?}: outlier_threshold does not cover the features of {kind}, since \
-                 {why}. Set outlier_features to False to judge the target alone."
             )),
             _ => {}
         }

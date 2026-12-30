@@ -39,7 +39,7 @@ import pytest
 from conftest import _toml_value, spec_toml
 from data import one_factor
 from rheon import polars as rp
-from test_outliers import BOTH, FEATURES, TARGET
+from test_outliers import BOTH, FEATURES
 
 TIER = "mixed"
 
@@ -3754,13 +3754,14 @@ def check_the_cli_writes_what_the_bank_does(case: Case, index: int, exe: Path, t
 
 
 #: Each kind with a part ``outlier_threshold`` judges, its first case with the
-#: option on. A kind outside the three lists refuses it.
-JUDGED = BOTH | FEATURES | TARGET
+#: option on; ``fm``'s first judges its features alone, so it is passed over. A
+#: kind outside the two lists refuses it.
+JUDGED = BOTH | FEATURES
 CASES += [
     Case(
         f"{kind}_outliers",
         kind,
-        {**first.kw, "outlier_threshold": 3.0, "outlier_features": kind not in TARGET},
+        {**first.kw, "outlier_threshold": 3.0, "outlier_features": True},
         first.reads,
     )
     for kind in sorted(JUDGED)

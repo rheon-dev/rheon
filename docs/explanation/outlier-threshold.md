@@ -149,9 +149,9 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 
 **A wild value before the model can judge it is learned in full.** A target is judged only once the model has a prediction and two residuals behind it. For `ewridge` with two features that is the sixth row. It is about the 30th for `krls`, the 50th for `dynamic_factor`, and between the 70th and the 160th for `sarima`. With no decay, a wild value there stays in the fit for the rest of the stream. A half-life forgets it.
 
-**Wild values among about the first ten rows of a range widen it, and with no decay for good.** A scale built from a handful of rows, one of them wild, is wild too. A wild feature value can also outlast many half-lives, because its effect on the fit grows with the square of its size. `bank.check()` helps here. Its `dominant_value` finding reports a column where one value holds most of the spread, which is how a wild value among the first rows shows.
+**Wild values among about the first ten rows of a range widen it, and with no decay for good.** A scale built from a handful of rows, one of them wild, is wild too. A wild feature value can also outlast many half-lives, because its effect on the fit grows with the square of its size. `bank.check()` helps here. Its [`dominant_value`](../DATA-QUALITY.md#dominant_value) finding reports a column where one value holds most of the spread, which is how a wild value among the first rows shows.
 
-**After a long gap, the first rows back are judged as a new stream's are.** A gap that leaves under about one row of memory forgets the target's range along with the fit. In a measured gap of 200 half-lives, the first two rows back were judged by the old limit, the third and fourth were not protected, and by the tenth the option worked as before. After a gap of 6 half-lives every row back was protected.
+**After a long gap, the first rows back are judged as a new stream's are.** A gap that leaves under about one row of memory forgets the target's range along with the fit. In a measured gap of 200 half-lives, the first two rows back were judged by the old limit, the third and fourth were not protected, and by the tenth the option worked as before. After a gap of 6 half-lives every row back was protected. On `fm` and `ftrl` at a half-life of 100 rows, a gap of 7 half-lives was enough to leave the second to about the seventh row back partly unprotected. On `fm`, a `gap_cap` of 3 half-lives kept every row protected.
 
 **Models that read past values predict from the wild value.** `ar`, `vector_ar`, `sarima` and `dynamic_factor` read the target back as a lag or a state. The option protects the fit, but the rows after a wild target are predicted from it.
 
@@ -159,7 +159,9 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 
 **`outlier_features=False` leaves the feature's leverage.** The target part judges the residual, so a far feature value on a row the model already predicts badly is capped. A feature that the target does not depend on yet leaves no residual to judge. With a wild value in such a column every 50th row, the error was 8.7 times the clean stream's with `False` and about equal to it with `True`.
 
-**Tree models can take structure from a far value.** `amrules` reads a new rule's mean from one row, so 1 wild row in 600 left 5 later predictions far off. `hat_classifier` and the other tree classifiers split on a far value whatever weight its row carries.
+**Tree models can take structure from a far value.** `amrules` reads a new rule's mean from one row, so 1 wild row in 600 left 5 later predictions far off. `isotonic` reads a level from one row too, when that row has the lowest or highest feature value. `hat_classifier` and the other tree classifiers split on a far value whatever weight its row carries.
+
+**`fm` already passes over many far feature values, and the option replaces that.** On its own, `fm` learns no coefficient from a row whose feature is past a bound of its own, but the value widens the feature's scale and shortens the steps that follow. That helps while the truth stands still and hurts when it moves. With a half-life of 50 rows and five feature values a million spreads off, the error was 0.76 times the clean stream's without the option and 1.03 times with `outlier_threshold=5`. When two of the coefficients changed sign right after the last wild value, it was 1.37 times without the option and 1.01 times with it.
 
 **Other things to know:**
 
@@ -169,21 +171,21 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 
 ## Which models refuse the option
 
-**A model refuses the option where a far value is what it measures, or where a light row does not teach it little.** The refusal names the reason:
+**A model refuses the option where a far value is what it measures, or where less weight does not hold a far value back.** The refusal names the reason:
 
 | models | reason |
 |---|---|
-| `amf_regressor`, `amf_classifier` | a row that opens one of its cells sets the cell's prediction whatever the row's weight |
-| `glm` and `kalman` under `poisson`, `tweedie`, `gamma` or `inverse_gaussian` | the mean is the exponential of the features, so a far feature value moves the fit on a row of little weight |
-| `glm` under `link="identity"` | the option can turn a fit that predicts into nulls |
-| `ordinal` under the `cloglog` link | a far value is protected on one side only |
+| `amf_regressor` | the first row in a cell sets the cell's prediction, however little that row weighs |
+| `amf_classifier` | a class has no distance from its prediction to judge, and less weight on a row with a far feature value does not change what its trees learn |
+| `glm` under `poisson` (its default), `gamma`, `tweedie` or `inverse_gaussian`, and `kalman` under `poisson`, `gamma` or `tweedie` | a far feature value moves the predicted mean exponentially, up or down, so a row of little weight still moves the fit. Under a link other than the log, it takes the mean to the edge of its range, with the same result |
+| `glm` under `binomial` or `negative_binomial` with `link="identity"` | a far feature value takes the predicted mean to the edge of its range, where a row of little weight still moves the fit |
+| `ordinal` under `link="cloglog"` | a far feature value pulls on the fit exponentially, so a row of little weight still moves the fit |
 | `garch`, `dcc`, `deco` | a large return enters the variance whatever the row's weight |
 | `ew_cov`, `ewm_moments`, `pca`, `corrchange`, `dependence`, `spectral` | they estimate the values' own moments, and giving far rows less weight would understate the spread |
 | `realized`, `power_variation`, `rcov` | a jump is part of what they measure |
 | `tdigest`, `ddsketch`, `marginal`, `dist_fit` | they describe the values' own distribution, far values among them |
 | `kmeans`, `micro`, `gmm`, `half_space_trees`, `random_cut_forest`, `bocpd` | a point far from the others is what they look for |
 | `seqtest`, `hmm`, `hawkes`, `bandit`, `audit` | they read the values as evidence, each as it comes |
-| `fm` | takes the target part alone, so set `outlier_features=False`. A wild feature value still moves its fit on a row of little weight, and `fm` with `loss="logistic"` does not take the option |
 
 **Some models take only the features.** `huber` and `quantile` bound a far target themselves, as `sgd` does under its Huber, quantile and epsilon-insensitive losses. A class has no distance from a prediction, so classifiers judge only features. The spread of a count target grows with its mean, so models of counts (`negative_binomial`, `sgd` under `poisson`) judge only features too. On all of these, `outlier_features=False` is refused. A wrapper such as `online_bagging_regressor` takes what its base model takes.
 

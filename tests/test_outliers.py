@@ -56,13 +56,13 @@ TIER = "mixed"
 BOTH = {
     "ewridge", "rls", "lasso", "kalman", "sgd", "pa", "krls", "knn_regressor", "isotonic",
     "hoeffding_tree_regressor", "hat_regressor", "sgt_regressor", "amrules",
-    "arf_regressor", "expectile", "tobit", "holt", "ar", "sarima", "vector_ar", "dynamic_factor",
+    "arf_regressor", "expectile", "tobit", "fm", "holt", "ar", "sarima", "vector_ar",
+    "dynamic_factor",
 }  # fmt: skip
 FEATURES = {
     "huber", "quantile", "ftrl", "glm", "ew_class", "multinomial", "ordinal", "knn_classifier",
     "hoeffding_tree_classifier", "hat_classifier", "sgt_classifier", "arf_classifier",
 }  # fmt: skip
-TARGET = {"fm"}
 NEITHER = {
     "amf_regressor",
     "amf_classifier",
@@ -113,9 +113,8 @@ def full(kind: str) -> dict:
 
 
 def on(spec: dict, c: float = 5.0, **more: Any) -> dict:
-    """``spec`` with the option, the target alone for ``fm``."""
-    alone = {"outlier_features": False} if spec["model"]["type"] in TARGET else {}
-    return {**spec, "outlier_threshold": c, **alone, **more}
+    """``spec`` with the option."""
+    return {**spec, "outlier_threshold": c, **more}
 
 
 def _param(kind: str):
@@ -124,7 +123,7 @@ def _param(kind: str):
     return pytest.param(kind, marks=pytest.mark.extended(reason="the contracts past two kinds"))
 
 
-TAKES = sorted(BOTH | FEATURES | TARGET)
+TAKES = sorted(BOTH | FEATURES)
 EVERY = [_param(k) for k in TAKES]
 
 
@@ -161,7 +160,7 @@ def quiet_bank(specs: list[dict], **kw: Any) -> rp.ModelBank:
 
 
 def test_every_kind_is_in_one_list():
-    lists = [BOTH, FEATURES, TARGET, NEITHER]
+    lists = [BOTH, FEATURES, NEITHER]
     assert sum(map(len, lists)) == len(set().union(*lists)), "a kind in two lists"
     assert set().union(*lists) == set(KINDS)
 
@@ -179,7 +178,7 @@ def test_a_kind_takes_the_parts_of_its_list(kind):
     fit_warned(bank, wild(frame(kind), kind))
     got = summary(bank)
     has_features = bool(spec.get("features"))
-    assert (got["outlier_rows_feature"] is not None) == (kind not in TARGET and has_features)
+    assert (got["outlier_rows_feature"] is not None) == has_features
     assert (got["outlier_rows_target"] is not None) == (kind not in FEATURES)
     alone = {**spec, "outlier_threshold": 5.0, "outlier_features": False}
     if kind in FEATURES:
@@ -189,9 +188,6 @@ def test_a_kind_takes_the_parts_of_its_list(kind):
             quiet_bank([alone])
     else:
         quiet_bank([alone])
-    if kind in TARGET:
-        with pytest.raises(ValueError, match=f"does not cover the features of {kind}, since"):
-            quiet_bank([{**spec, "outlier_threshold": 5.0}])
 
 
 def fit_warned(bank: rp.ModelBank, df: pl.DataFrame) -> pl.DataFrame:
@@ -1078,9 +1074,7 @@ def ridge_grid(ridges: list[float], **kw: Any) -> dict:
 def test_a_slot_that_never_leads_changes_no_other():
     """An over-penalized slot, and one of two columns that are nearly equal
     and no penalty, beside the slots of a grid: those are as without them."""
-    df = wild(frame("ewridge", 400), "ewridge").with_columns(
-        twin=pl.col("x0") * (1 + 1e-9), bad=pl.lit(0.0)
-    )
+    df = wild(frame("ewridge", 400), "ewridge").with_columns(twin=pl.col("x1") * (1 + 1e-9))
     sets = {"a": ["x0", "x1"], "b": ["x0"]}
     common = {**ONE, "features": ["x0", "x1", "twin"], "outlier_features": False}
     few = ridge_grid([1e-3, 0.1], **common, feature_sets=sets)
@@ -1092,8 +1086,8 @@ def test_a_slot_that_never_leads_changes_no_other():
     for name in preds(a):
         assert a[name].equals(b[name], null_equal=True), name
     assert leading(b_bank) not in (2, 5)
-    # Every slot of the last set, the twin's, diverges with the columns.
-    twin = ridge_grid([0.0], **common, feature_sets={"b": ["x0", "x1"], "t": ["x0", "twin"]})
+    # The last set is a singular system, and lacks the column that matters most.
+    twin = ridge_grid([0.0], **common, feature_sets={"b": ["x0", "x1"], "t": ["x1", "twin"]})
     alone = ridge_grid([0.0], **common, feature_sets={"b": ["x0", "x1"]})
     t_bank, o_bank = quiet_bank([twin]), quiet_bank([alone])
     t, o = unnest(fit_warned(t_bank, df)), unnest(fit_warned(o_bank, df))
