@@ -647,3 +647,49 @@ fn a_late_first_row_with_underflowing_sum_sq_keeps_finite_state() {
     let back = crate::Fm::restore(&m.state()).unwrap();
     assert_eq!(back, m);
 }
+
+/// The span reads a value past its feature's bound at one row's share, and a
+/// value at the bound, which is not past it, at the share of the row itself.
+/// The history weighs 31.5 rows and the row half of one, so its share is 1/64
+/// and the bound of a variance of 1 stands at 8 spreads. With the row in it at
+/// that share the variance is `(31.5 (1 + (1/8)²) + 0.5 (8 − 1/8)²) / 32`; at
+/// one row's, `(31.5 (1 + (8/32.5)²) + (8 − 8/32.5)²) / 32.5`.
+#[test]
+fn the_span_reads_a_value_at_the_bound_at_its_own_share() {
+    let scaler = |var: f64| Scaler {
+        center: vec![0.0],
+        offset: vec![0.0],
+        var: vec![var],
+        mad: vec![0.8],
+        known: vec![1.0],
+        weight: 31.5,
+        rows: 31.5,
+        sum: 31.5,
+        sum_sq: 31.5,
+        passed: 0,
+        run: Vec::new(),
+    };
+    let own = |var: f64| (31.5 * (var + 0.125 * 0.125) + 0.5 * 7.875 * 7.875) / 32.0;
+    let whole = |var: f64| {
+        let m = 8.0 / 32.5;
+        (31.5 * (var + m * m) + (8.0 - m) * (8.0 - m)) / 32.5
+    };
+    let under = 1.0 - f64::EPSILON;
+    for (var, past, want) in [(1.0, false, own(1.0)), (under, true, whole(under))] {
+        let mut s = scaler(var);
+        let mut row = Row::default();
+        s.read(&[8.0], 1.0, &mut row);
+        assert_eq!(row.d, [8.0]);
+        // Two pairs' parts of the feature, which sum to 1.
+        let got = s.span(1.0, 0.5, f64::INFINITY, &row, &[0.25, 0.75]);
+        close(
+            got,
+            want,
+            1e-14,
+            &format!("the span at a variance of {var}"),
+        );
+        let mut held = Held::default();
+        let any = s.bound(&[8.0], 1.0, 0.5, f64::INFINITY, &mut row, &mut held);
+        assert_eq!(any, past, "the bound at a variance of {var}");
+    }
+}

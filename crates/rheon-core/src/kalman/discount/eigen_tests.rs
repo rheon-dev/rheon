@@ -18,6 +18,7 @@
 use super::*;
 use crate::kalman::{CovarianceForm, Decay, KalmanCfg, KalmanObs};
 
+mod by_eigen;
 mod rates;
 mod reference;
 

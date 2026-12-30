@@ -553,6 +553,12 @@ tests, a commit naming its number, and one line in
       (`rss.ewridge_window.windows` 111.66 against 141.629 MiB, one low sample).
       Take a second read before saying "tighten".
 
+- [ ] 1211. **Remove a line that does nothing in `EwRidge::run_solve`** (after
+      2.4): `sol.resize(k * m, f64::NAN)`, where no rung could be solved. Every
+      caller takes a solve without a factor as ill and does not read `sol`, and
+      `record_solved_into` writes its own NaN. Delete with it its two entries
+      in `scripts/mutants_equivalent/rheon-core-ewridge.toml`. No output moves.
+
 ## 11a. Decisions in force
 
 Dates are the user's decision unless a line says otherwise. A decision that

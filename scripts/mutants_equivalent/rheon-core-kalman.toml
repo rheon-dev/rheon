@@ -1037,3 +1037,15 @@ line_has = """
                                         }
                                         if !self.cfg.standardize || i < off {"""
 why = """the covariance form's process noise: the mutant sends an unstandardized slot or the intercept down the coupled path, where `a = 1` and `c = 0` make the added variance `qd` over 1 and every coupling term -0, which leaves what it is added to bit for bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "DiscWork::by_slot_rates"
+mutation = "replace += with -="
+line_has = "*u += q * x;"
+why = """`u_row` starts at 0 and is read only by `frob_norm`, as `|C_F' q|`, the \
+root of `q' P_FF q`. The mutant makes every entry its exact negative (rounding to \
+nearest is symmetric; a zero's sign aside), an infinity its opposite and a NaN a \
+NaN, and the norm takes `|v|` for the largest and `(v / big)^2` for the sum, or \
+returns `|v|` where it is not finite: the same bits. An eigenvector's sign is \
+arbitrary, so the quantity has none to lose"""

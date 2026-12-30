@@ -475,3 +475,27 @@ and the guard then saves a solve whose result nobody reads: `edf0` has one reade
 `record_solved_into`, which on an ill solve withholds the fit and takes the lists \
 back without it. The form the mutant computes needs only the factor and the means, \
 both of the system's order, so it does not panic"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::run_solve"
+mutation = "replace * with +"
+line_has = "sol.resize(k * m, f64::NAN);"
+why = """the length of a list of NaN that nobody reads: this arm returns no factor, \
+every caller takes a solve without one as ill, and an ill solve's list is not \
+read, `record_solved_into` writing the coefficients' NaN itself. The next solve \
+clears the list. No length here can panic: `k` and `m` are at least 1, an empty \
+set of columns returning before the solve and a Gram without a target being none \
+the state holds or loads. PLAN 1211 removes the line and this entry"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::run_solve"
+mutation = "replace * with /"
+line_has = "sol.resize(k * m, f64::NAN);"
+why = """the length of a list of NaN that nobody reads: this arm returns no factor, \
+every caller takes a solve without one as ill, and an ill solve's list is not \
+read, `record_solved_into` writing the coefficients' NaN itself. The next solve \
+clears the list. No length here can panic: `k` and `m` are at least 1, an empty \
+set of columns returning before the solve and a Gram without a target being none \
+the state holds or loads. PLAN 1211 removes the line and this entry"""
