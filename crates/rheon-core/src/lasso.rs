@@ -885,6 +885,19 @@ impl Lasso {
             .collect()
     }
 
+    /// Per target, whether its variance over the window is lost to a value
+    /// far off that has left it, though the target moved there
+    /// ([`crate::gaps::AccView::spreads_lost`]): the residuals' spread, whose
+    /// sum lost its digits to the same row, is then unknown and not 0.
+    /// `None` where every target's variance is resolved, as it is without a
+    /// window.
+    #[cold]
+    pub fn spreads_lost(&self) -> Option<Vec<bool>> {
+        let win = self.win.as_ref()?;
+        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
+        self.acc.spreads_lost(&old.acc, f)
+    }
+
     /// The Grams the path is read from, one entry per Gram with the targets
     /// that read it, and the target moments: see `EwRidge::gram_parts`.
     pub fn gram_parts(&self) -> (Vec<GramPart>, Option<TargetMoments>) {
@@ -892,7 +905,7 @@ impl Lasso {
         match self.view() {
             Some(v) => (
                 gram_parts(&v.acc.grams, of, &v.acc.cross, &v.acc.wj, gaps),
-                v.acc.tm,
+                v.acc.exported_moments(),
             ),
             None => (
                 gram_parts(

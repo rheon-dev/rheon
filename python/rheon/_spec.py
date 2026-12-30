@@ -1917,7 +1917,7 @@ def ewridge(
         ``gram_block_rows``. A value some ``1e8`` spreads off leaves its
         rounding in the sums after its row has left, for good at an infinite
         ``half_life``: in a feature, predictions are withheld; in a target,
-        the slopes stay right and ``sigma`` is lost.
+        the slopes stay right and ``sigma`` is null.
     ``closed``
         Boundary rule for rows exactly ``window_size`` old: ``"right"``
         (default) excludes them; ``"both"`` includes them (refused without

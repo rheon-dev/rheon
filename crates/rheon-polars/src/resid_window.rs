@@ -24,7 +24,7 @@
 
 use rheon_core::{
     Cadence, Decay, Footprint, Offer, Packer, Snapshots, Stamp, WindowBudget, WindowClosed,
-    WindowShadow, truncated_scalar,
+    WindowShadow, truncated_scalar, truncated_scalar_resolved,
 };
 use serde::{Deserialize, Serialize};
 
@@ -172,6 +172,23 @@ impl ResidWindow {
             return None;
         }
         truncated_scalar(w, var, old.w[slot], old.var[slot], f).map(|(_, v)| v)
+    }
+
+    /// Whether [`Self::inside`]'s value is within the rounding its
+    /// subtraction can hold, so that it says nothing of the residuals inside:
+    /// `false` where it is resolved, and where there is no value. The spread
+    /// of residuals that are truly 0 is one such; the model's window says
+    /// which (`stream::pre_row_sigma::lost_into`).
+    pub fn unresolved(&self, decay: Decay, slot: usize, w: f64, var: f64) -> bool {
+        let Some((f, old)) = self.snaps.cut(self.clock, decay, 0) else {
+            return false;
+        };
+        let then = old.n.get(slot).copied().unwrap_or(0);
+        let rows = self
+            .rows
+            .get(slot)
+            .map_or(0, |&now| now.saturating_sub(then));
+        rows > 0 && !truncated_scalar_resolved((w, var), (old.w[slot], old.var[slot]), f, rows)
     }
 
     /// The ring a read at `now` reads, where its boundary has left the

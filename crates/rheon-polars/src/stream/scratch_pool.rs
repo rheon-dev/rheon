@@ -79,6 +79,7 @@ impl Scratch {
             infl,
             row_infl,
             eps,
+            lost,
             r_defl,
             of_robust,
             gram_h,
@@ -95,6 +96,7 @@ impl Scratch {
         } = self;
         *read_copy = None;
         ys.clear();
+        lost.clear();
         for v in [
             r,
             sig,

@@ -5755,8 +5755,16 @@ fn a_far_value_that_has_left_the_window_leaves_the_pairs_covariance() {
                     );
                 }
                 if far >= 1e9 && h.is_infinite() {
-                    let lost = if on_target { got.var_y } else { got.var_x };
-                    assert_eq!(lost, 0.0, "{case}: the far column's variance is lost");
+                    // The target's reads NaN on every pair of its, one with
+                    // a held feature too; a feature's reads 0.
+                    if on_target {
+                        assert!(got.var_y.is_nan(), "{case}: {}", got.var_y);
+                        assert!(m.pair(0, 1).var_y.is_nan(), "{case}: the held pair");
+                        assert!(got.corr.is_nan() && got.t.is_nan(), "{case}");
+                    } else {
+                        assert_eq!(got.var_x, 0.0, "{case}");
+                        assert!(got.var_y > 0.0, "{case}");
+                    }
                 }
                 let held = m.pair(0, 1);
                 assert_eq!((held.var_x, held.cov), (0.0, 0.0), "{case}: held");

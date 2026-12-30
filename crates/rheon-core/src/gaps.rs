@@ -1202,24 +1202,18 @@ impl Acc {
         self.window_into(old, f, &mut out).then_some(out)
     }
 
-    /// [`Self::window`] into `out`, written over in place once it has its
-    /// shape: `false`, and `out` not to be read, where that is `None`. A
-    /// solve under a window reads the view every time it runs, and formed
-    /// afresh its Grams, cross-moments and target moments were 18 of a
-    /// windowed `ewridge`'s 19 allocations a row at four features.
-    pub(crate) fn window_into(&self, old: &AccSnap, f: f64, out: &mut AccView) -> bool {
-        if old.cross.w == 0.0 {
-            return false;
-        }
-        let (m, k) = (self.wj.len(), self.cross.m.len());
-        let AccView {
-            grams,
-            wj,
-            cross,
-            tm,
-            per,
-            work,
-        } = out;
+    /// The targets' part of [`Self::window_into`]: each one's weight inside
+    /// the window, its shares of the live and the snapshot's sums, and the
+    /// target moments there.
+    fn window_targets_into(
+        &self,
+        old: &AccSnap,
+        f: f64,
+        wj: &mut Vec<f64>,
+        per: &mut Vec<Option<(f64, f64)>>,
+        tm: &mut Option<TargetMoments>,
+    ) {
+        let m = self.wj.len();
         wj.clear();
         wj.resize(m, 0.0);
         per.clear();
@@ -1250,6 +1244,48 @@ impl Acc {
             }
             None => *tm = None,
         }
+    }
+
+    /// [`AccView::spreads_lost`] of the window `old` cuts, `None` where every
+    /// target with rows inside it has a variance the subtraction resolves,
+    /// which the targets' part of the view says alone. A target held for long
+    /// asks on every row, so the view is a buffer the thread keeps.
+    #[cold]
+    pub(crate) fn spreads_lost(&self, old: &AccSnap, f: f64) -> Option<Vec<bool>> {
+        if old.cross.w == 0.0 {
+            return None;
+        }
+        crate::scratch::lend(&LOST_VIEW, |view| {
+            let AccView { wj, per, tm, .. } = view;
+            self.window_targets_into(old, f, wj, per, tm);
+            let flat = tm.as_ref().is_some_and(|tm| {
+                per.iter()
+                    .zip(tm.vars())
+                    .any(|(p, &v)| p.is_some() && v == 0.0)
+            });
+            (flat && self.window_into(old, f, view)).then(|| view.spreads_lost())
+        })
+    }
+
+    /// [`Self::window`] into `out`, written over in place once it has its
+    /// shape: `false`, and `out` not to be read, where that is `None`. A
+    /// solve under a window reads the view every time it runs, and formed
+    /// afresh its Grams, cross-moments and target moments were 18 of a
+    /// windowed `ewridge`'s 19 allocations a row at four features.
+    pub(crate) fn window_into(&self, old: &AccSnap, f: f64, out: &mut AccView) -> bool {
+        if old.cross.w == 0.0 {
+            return false;
+        }
+        let (m, k) = (self.wj.len(), self.cross.m.len());
+        let AccView {
+            grams,
+            wj,
+            cross,
+            tm,
+            per,
+            work,
+        } = out;
+        self.window_targets_into(old, f, wj, per, tm);
         let cut = self.holds_rows(old) && self.cross.truncated_into(&old.cross, f, per, cross);
         if cut {
             self.grams.truncated_into(&old.grams, f, grams, work);
@@ -1335,7 +1371,10 @@ impl Acc {
         // less than the slot's over the target's rows, under either
         // `target_gaps`.
         let (more, more_left) = (live.n_eff() / self.wj[j], held.n_eff() / wr);
-        let (g, rows) = (self.wj[j] / wr, self.window_rows_of(old, j));
+        // Every row counts, the target's or not: one it is absent on rounds
+        // its weight and the decay.
+        let rows = self.cross.n.saturating_sub(old.cross.n);
+        let g = self.wj[j] / wr;
         c.iter().enumerate().any(|(i, &c)| {
             let z = Side {
                 mean: now.mj[j][i],
@@ -2379,6 +2418,13 @@ impl AccSnap {
     }
 }
 
+thread_local! {
+    /// The view [`Acc::spreads_lost`] reads, lent to each call
+    /// ([`crate::scratch::lend`]) and left here for the next.
+    static LOST_VIEW: std::cell::Cell<Option<Box<AccView>>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// The accumulators inside a window ([`Acc::window`]): one Gram per live
 /// Gram, in the same order, so the live `Grams::of` indexes them.
 #[derive(Default)]
@@ -2393,6 +2439,37 @@ pub(crate) struct AccView {
     /// window's weight, and the buffers the Grams are truncated in.
     per: Vec<Option<(f64, f64)>>,
     work: TruncWork,
+}
+
+impl AccView {
+    /// Per target, whether its variance over the window is lost rather than
+    /// 0: the target moved there, and a value far off that has left the
+    /// window took every digit of its variance ([`Acc::target_moved`];
+    /// docs/PLAN.md task 981). Read off the view, whose covariances are 0
+    /// for a target with no variance unless it moved. All `false` where the
+    /// snapshot carried no target moments.
+    #[cold]
+    pub(crate) fn spreads_lost(&self) -> Vec<bool> {
+        (0..self.wj.len())
+            .map(|j| {
+                self.tm.as_ref().is_some_and(|tm| tm.vars()[j] == 0.0)
+                    && self.cross.c[j].iter().any(|&c| c != 0.0)
+            })
+            .collect()
+    }
+
+    /// The target moments as they are exported: a variance that is lost
+    /// ([`Self::spreads_lost`]) reads NaN, not 0. The solver's own view keeps
+    /// the 0, which its floors and stopping rules read.
+    pub(crate) fn exported_moments(&self) -> Option<TargetMoments> {
+        let mut tm = self.tm.clone()?;
+        for (j, lost) in self.spreads_lost().into_iter().enumerate() {
+            if lost {
+                tm.lose_var(j);
+            }
+        }
+        Some(tm)
+    }
 }
 
 /// One Gram of a regression's accumulators, as the Gram export hands it back

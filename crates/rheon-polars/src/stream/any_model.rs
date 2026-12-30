@@ -209,6 +209,20 @@ impl AnyModel {
         }
     }
 
+    /// Per target, whether its variance over the window is lost to a value
+    /// far off that has left it, for the models that fit targets from a
+    /// window of running sums; `None` where none is.
+    #[cold]
+    pub fn spreads_lost(&self) -> Option<Vec<bool>> {
+        match self {
+            AnyModel::EwRidge(m) => m.spreads_lost(),
+            AnyModel::Lasso(m) => m.spreads_lost(),
+            AnyModel::Ar(m) => m.spreads_lost(),
+            AnyModel::VectorAr(m) => m.spreads_lost(),
+            _ => None,
+        }
+    }
+
     /// Arm per-step pre/post dynamic priors on an `ewridge` model.
     pub fn set_step_priors_flat(&mut self, pre: Option<&[f64]>, post: Option<&[f64]>) {
         if let AnyModel::EwRidge(m) = self {

@@ -1708,7 +1708,9 @@ impl Marginal {
     /// rounding it can hold ([`crate::window::covariance_resolved`];
     /// docs/PLAN.md task 981). `w` is the target's weight in the window and
     /// `left` the two variances there. A snapshot with no count of rows
-    /// bounds the rounding by every row.
+    /// bounds the rounding by every row. The rows counted are the target's,
+    /// the only count kept; a column held over the window never asks, its
+    /// run having said so ([`Self::pair`]).
     #[cold]
     fn moved_together(
         &self,
@@ -1734,6 +1736,36 @@ impl Marginal {
         let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
         let rows = self.rows_t[t].saturating_sub(then.unwrap_or(0));
         covariance_resolved(sxy, self.wt[t] / w, x, y, rows)
+    }
+
+    /// Whether target `t`, whose variance the window cannot resolve, moved
+    /// there with any feature ([`Self::moved_together`]), as [`Self::pair`]
+    /// reads each pair: its variance is then lost, not 0. `false` for a
+    /// target or a feature whose run says it held one value.
+    #[cold]
+    fn target_moved(&self, old: &MarginalMoments, f: f64, t: usize) -> bool {
+        let (p, n) = (self.cfg.n_features, self.cfg.n_targets);
+        let Some(first) = old.rows.as_ref().and_then(|r| r.get(t)).map(|r| r + 1) else {
+            return false;
+        };
+        if self.y_runs.started_by(n, t, first).is_some() {
+            return false;
+        }
+        let (w, w_old) = (self.wt[t], old.wt[t]);
+        (t * p..(t + 1) * p).any(|i| {
+            if self.x_runs.started_by(n * p, i, first).is_some() {
+                return false;
+            }
+            let (x, x_old) = (self.mx[i], old.mx[i]);
+            let (y, y_old) = (self.my[t], old.my[t]);
+            let var = Self::cut(w, w_old, f, (x, x), (x_old, x_old), self.sxx[i], old.sxx[i]);
+            let cov = Self::cut(w, w_old, f, (x, y), (x_old, y_old), self.sxy[i], old.sxy[i]);
+            let (Some((wn, _, _, sxx, spread)), Some((_, _, _, sxy, _))) = (var, cov) else {
+                return false;
+            };
+            let left = if spread { sxx.max(0.0) } else { 0.0 };
+            self.moved_together(old, (t, i), wn, (left, 0.0), sxy)
+        })
     }
 
     /// The accumulated weight the pairs are read from: under a `window`, the
@@ -1952,7 +1984,11 @@ impl Marginal {
                                 sxx = 0.0;
                             }
                             if !y_spread {
-                                syy = 0.0;
+                                // Lost, not 0, where the target moved with
+                                // some feature: every pair of the target's
+                                // says the same.
+                                let moved = sxy != 0.0 || self.target_moved(old, f, t);
+                                syy = if moved { f64::NAN } else { 0.0 };
                             }
                         }
                         (w, n_kish, mx, my, sxx, syy, sxy)

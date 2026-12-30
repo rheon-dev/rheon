@@ -2732,29 +2732,38 @@ pub(crate) struct Side {
 }
 
 /// Whether a window's covariance `cov` of the columns `a` and `b` is above
-/// every rounding its subtraction can hold, asked where a column's
-/// *variance* is not (docs/PLAN.md task 981). An unresolved variance says no
-/// digit of it is left, not that it is 0: a value `δ` leaves `ε δ²` in its
-/// own column's variance once its row is out of the window, and only `ε δ`
-/// times the other column's spread in the covariance. Read as 0, the
-/// variance took the covariance with it (Cauchy-Schwarz), and a windowed
-/// regression whose target had once been `1e8` spreads off predicted its
-/// mean from then on.
+/// the rounding its subtraction can hold, asked where a column's *variance*
+/// is not (docs/PLAN.md task 981). An unresolved variance says no digit of
+/// it is left, not that it is 0: a value `δ` leaves `ε δ²` in its own
+/// column's variance once its row is out of the window, and only `ε δ` times
+/// the other column's spread in the covariance. Read as 0, the variance took
+/// the covariance with it (Cauchy-Schwarz), and a windowed regression whose
+/// target had once been `1e8` spreads off predicted its mean from then on.
 ///
-/// The bound on the rounding, with `g = W/W_R` the live weight over the
-/// window's and `rows` the rows learned since the snapshot, is the sum of:
+/// With `g = W/W_R` the live weight over the window's, `d = m_u − m` and
+/// `C_R = g C − r C_u − r g d_a d_b`, `r = g − 1`, the subtraction undoes the
+/// pooling of the snapshot with the window's rows exactly, whatever rounding
+/// the snapshot holds. What is left is the rounding since the snapshot and
+/// the subtraction's own, and the bound is the sum of:
 ///
 /// ```text
-/// 4 ε · rows · M     M = g·√(C_aa C_bb): in sum form a row's step
-///                    S' = S + w a d_a d_b leaves at most 4 ε |S'|, and
-///                    every partial sum has |S| ≤ √(W C_aa · W C_bb)
-///                    (Cauchy-Schwarz; the scatters only grow with rows)
-/// 64 ε · 2 M         the subtraction's two terms ([`rounding_floor`])
+/// 5 ε · rows · M     M = g·√(C_aa C_bb). In sum form a row's step
+///                    S' = λS + w a d_a d_b leaves at most 4.5 ε of
+///                    √(W C_aa · W C_bb), which bounds both its terms
+///                    (Cauchy-Schwarz; the scatters only grow with rows),
+///                    and the decay since the snapshot, a product of
+///                    `rows` factors, 0.5 ε of S_u a row
+/// 5 ε · rows · g · (g|d_a|)(g|d_b|)
+///                    W_R = W − f W_u is itself a subtraction: each row
+///                    rounds W and f by ε at most, so W_R is good to
+///                    θ = ε·rows·g of itself. Both g and r carry it, and
+///                    the terms no longer cancel: θ·r·g·d_a·d_b is left
+/// 64 ε · 2 M         the subtraction's first two terms ([`rounding_floor`])
 /// 64 ε · g² (|d_a| L_b + |d_b| L_a)
-///                    d = m_u − m, and L = |m| + |m_u| the level it is
-///                    rounded at: ratio·g of it in the term ratio·g·d_a·d_b,
-///                    and g of it in the rows' own deviations, whose mean
-///                    over the window is at most g·|d| from the running one
+///                    L = |m| + |m_u| is the level d is rounded at: r·g of
+///                    it in the third term, and g of it in the rows' own
+///                    deviations, whose mean over the window is at most
+///                    g·|d| from the running one
 /// 64 ε · (s_a L_b + s_b L_a)
 ///                    the rows' deviations about the window's mean, each
 ///                    rounded at the other column's level; s is the
@@ -2762,21 +2771,34 @@ pub(crate) struct Side {
 ///                    can resolve
 /// ```
 ///
-/// `rows` is that bound's count of additions, not a threshold on the data.
+/// Each `|d|` is read as `|d| + ε L`: a snapshot keeps the high part of a
+/// mean alone, so a shift can sit wholly in the low parts, `d` then reads 0
+/// and `r g d_a d_b` is off by `g² ε² L_a L_b`, which is more than every
+/// other term once `g` is `1e8`.
+///
+/// `rows` counts every learned row since the snapshot, the bound's count of
+/// additions and not a threshold on the data. A row learned late, behind the
+/// snapshot, is added to both sides and so is not in it: at most 4.5 ε of
+/// `M` each, against the 128 ε of slack above. The 64 is this module's slack
+/// on terms whose own constants are 3 at most, where a larger bound only
+/// reads a covariance as 0, as before.
+///
 /// A column held at one value over the window has a covariance of 0, so what
 /// is left of it is inside the bound and this is `false`; so it is for a
 /// NaN.
 pub(crate) fn covariance_resolved(cov: f64, g: f64, a: Side, b: Side, rows: u64) -> bool {
     let of = |s: Side| {
         let live = g * s.live;
+        let level = s.mean.abs() + s.then.abs();
+        let shift = g * ((s.then - s.mean).abs() + f64::EPSILON * level);
         let spread = s.left.max(rounding_floor(2.0 * live)).sqrt();
-        let off = g * g * (s.then - s.mean).abs() + spread;
-        (live.sqrt(), off, s.mean.abs() + s.then.abs())
+        (live.sqrt(), shift, g * shift + spread, level)
     };
-    let ((sa, off_a, level_a), (sb, off_b, level_b)) = (of(a), of(b));
+    let ((sa, shift_a, off_a, level_a), (sb, shift_b, off_b, level_b)) = (of(a), of(b));
     let most = sa * sb;
     let floor = rounding_floor(2.0 * most + off_a * level_b + off_b * level_a);
-    cov.abs() > floor + 4.0 * f64::EPSILON * rows as f64 * most
+    let steps = 5.0 * f64::EPSILON * rows as f64 * (most + g * shift_a * shift_b);
+    cov.abs() > floor + steps
 }
 
 /// One mean-form accumulator's worth of subtraction: `(w, mean)` truncated
@@ -2819,6 +2841,26 @@ pub fn truncated_scalar(
         return None;
     }
     Some((w, mean + (f * w_old / w) * (mean - mean_old)))
+}
+
+/// Whether [`truncated_scalar`]'s mean of a quantity no less than 0, a mean
+/// square, is above the rounding its subtraction can hold, from `rows` values
+/// since the snapshot: the terms' own ([`rounding_floor`]), the rows', and
+/// the window's weight's ([`covariance_resolved`], whose sums these are with
+/// one column). `false` where nothing is left inside.
+pub fn truncated_scalar_resolved(
+    (w_now, mean): (f64, f64),
+    (w_old, mean_old): (f64, f64),
+    f: f64,
+    rows: u64,
+) -> bool {
+    let Some((w, left)) = truncated_scalar(w_now, mean, w_old, mean_old, f) else {
+        return false;
+    };
+    let (g, r) = (w_now / w, f * w_old / w);
+    let terms = g * mean + r * mean_old;
+    let steps = 5.0 * f64::EPSILON * rows as f64;
+    left > rounding_floor(terms) + steps * (terms + g * r * (mean - mean_old).abs())
 }
 
 #[cfg(test)]

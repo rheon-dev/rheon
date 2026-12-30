@@ -1691,6 +1691,19 @@ impl EwRidge {
         }
     }
 
+    /// Per target, whether its variance over the window is lost to a value
+    /// far off that has left it, though the target moved there
+    /// ([`crate::gaps::AccView::spreads_lost`]): the residuals' spread, whose
+    /// sum lost its digits to the same row, is then unknown and not 0.
+    /// `None` where every target's variance is resolved, as it is without a
+    /// window.
+    #[cold]
+    pub fn spreads_lost(&self) -> Option<Vec<bool>> {
+        let win = self.win.as_ref()?;
+        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
+        self.acc.spreads_lost(&old.acc, f)
+    }
+
     /// The Grams the fit is read from, one entry per Gram with the targets
     /// that read it ([`GramPart`]), and the target moments: what `Bank::gram`
     /// and a closed row report. Under a `window` that has truncated the
@@ -1702,7 +1715,7 @@ impl EwRidge {
         match self.view() {
             Some(v) => (
                 gram_parts(&v.acc.grams, of, &v.acc.cross, &v.acc.wj, gaps),
-                v.acc.tm,
+                v.acc.exported_moments(),
             ),
             // A held block is merged into a copy, the targets' part of it
             // with it (docs/PLAN.md task 257), leaving the model's block
@@ -4930,7 +4943,14 @@ impl EwRidge {
         let ev = self.evidence.as_ref().expect("checked above");
         let mut pred_std = vec![f64::NAN; m * nc];
         if n_eff >= min_weight && self.beta.is_some() {
+            // The noise is read from the target's variance: with that lost,
+            // the fixed point's `alpha` is a rounding, and there is no noise
+            // to report.
+            let lost = self.spreads_lost().unwrap_or_default();
             for (j, &w_j) in wj.iter().enumerate().take(m) {
+                if lost.get(j) == Some(&true) {
+                    continue;
+                }
                 if w_j > 0.0 {
                     for c in 0..nc {
                         let slot = j * nc + c;
@@ -5501,11 +5521,15 @@ impl OnlineModel for EwRidge {
             self.beta.as_ref()?;
             let (m, nc, k) = (self.cfg.n_targets, self.cfg.n_combos(), self.cfg.k_total());
             let (sizes, _) = self.error_sizes();
+            let lost = self.spreads_lost().unwrap_or_default();
             let mut out = vec![vec![f64::NAN; k]; m * nc];
             for (j, size) in sizes.iter().enumerate().take(m) {
                 let Some(n) = *size else {
                     continue;
                 };
+                if lost.get(j) == Some(&true) {
+                    continue;
+                }
                 if n.is_nan() || n <= 0.0 {
                     continue;
                 }

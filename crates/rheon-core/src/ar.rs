@@ -427,6 +427,15 @@ pub(crate) struct SelectWork {
 }
 
 impl Ar {
+    /// Per target, whether its variance over the window is lost
+    /// ([`EwRidge::spreads_lost`]); `None` where every one is resolved.
+    #[cold]
+    pub fn spreads_lost(&self) -> Option<Vec<bool>> {
+        let lost = |fit: &EwRidge| fit.spreads_lost().is_some_and(|l| l[0]);
+        let lost: Vec<bool> = self.fits.iter().map(lost).collect();
+        lost.contains(&true).then_some(lost)
+    }
+
     pub fn new(cfg: ArCfg) -> Result<Self, String> {
         cfg.validate()?;
         let depth = cfg.max_lag();

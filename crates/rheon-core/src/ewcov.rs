@@ -2286,6 +2286,12 @@ impl TargetMoments {
             && self.q_lo.iter().all(|v| v.is_finite())
     }
 
+    /// Write target `j`'s variance as NaN, for one the window's subtraction
+    /// left no digit of ([`crate::gaps::AccView::spreads_lost`]).
+    pub(crate) fn lose_var(&mut self, j: usize) {
+        self.var[j] = f64::NAN;
+    }
+
     pub fn means(&self) -> &[f64] {
         &self.mean
     }

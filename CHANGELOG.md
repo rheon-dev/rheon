@@ -43,22 +43,34 @@ functions or window operators, outside the `Moves:` grammar.
   for good at `half_life=inf`, and until the rounding faded under a
   half-life. The covariances are now kept wherever they are above every
   rounding the subtraction can leave in them, a bound computed from the sums
-  themselves. With one target `1e9` spreads off and a window of 200 rows, the
-  mean squared error after the row had left was 1.21 and is 0.264, as on the
-  stream without it; the predictions differ from that stream's by a root mean
-  square of `1e-8`, and of `1e-5` after a value `1e12` spreads off.
-  `marginal`'s `cov` is kept the same way after a far value in either column,
-  and its `beta` after one in the target; both were 0. A target held at one
-  value over the window still has slopes of exactly 0, and a stream with no
-  such value does not move by a bit. Not cured: the far column's own variance, and what is read from it. A
-  far *feature* still makes `ewridge`, `ar` and `vector_ar` withhold, and
-  `sigma`, `corr`, `var_*` and `evidence=True`'s noise are still lost after a
-  far target ([a hard window](docs/explanation/time-and-decay.md#a-hard-window)).
+  themselves. With one target `1e9` spreads off at row 600 of
+  4,000, a window of 200 rows and `half_life=inf`, `ewridge`'s mean squared
+  error from row 803 on was 1.17 and is 0.257, as on the stream without the
+  value. Over the same rows its predictions differ from that stream's by a
+  root mean square of `7.5e-9`, and of `7.4e-6` after a value `1e12` spreads
+  off. `marginal`'s `cov` is kept the same way after a far value in either
+  column, and its `beta` after one in the target; both were 0. A target held
+  at one value over the window is read as it was before.
+
+  The far column's own variance is not recovered. After a far target, what is
+  read from that variance is now null, where it was 0 or a rounding: `sigma`,
+  `zscore`, `se_coef`, `pred_std`, the conformal bounds, `conformal_p`, and
+  `marginal`'s `var_y`. In `gram()`, `target_vars` is `nan`. The predictions
+  stand beside them, and a target held at one value still reads a `sigma` and
+  a variance of 0. A far *feature* still makes `ewridge`, `ar` and
+  `vector_ar` withhold, and `ew_class` can still give probabilities of
+  exactly 0 and 1
+  ([a hard window](docs/explanation/time-and-decay.md#a-hard-window)).
   Moves: `ewridge.pred_*`, `ewridge.resid_*`, `ewridge.coef`,
-  `ewridge.sigma_*`, `ewridge.se_coef`, `ewridge.pred_std_*`,
-  `ewridge.support_coef`, `lasso.pred_*`, `lasso.resid_*`, `lasso.coef`,
-  `lasso.penalty_selected_*`, `ar.pred_*`, `ar.resid_*`, `vector_ar.pred_*`,
-  `vector_ar.resid_*`, `marginal.cov`, `marginal.beta`.
+  `ewridge.sigma_*`, `ewridge.zscore_*`, `ewridge.lo_*`, `ewridge.hi_*`,
+  `ewridge.coverage_*`, `ewridge.conformal_p_*`, `ewridge.se_coef`,
+  `ewridge.pred_std_*`, `ewridge.support_coef`, `lasso.pred_*`,
+  `lasso.resid_*`, `lasso.coef`, `lasso.penalty_selected_*`,
+  `lasso.sigma_*`, `lasso.zscore_*`, `lasso.lo_*`, `lasso.hi_*`,
+  `lasso.coverage_*`, `lasso.conformal_p_*`, `ar.pred_*`, `ar.resid_*`,
+  `ar.sigma_*`, `ar.zscore_*`, `vector_ar.pred_*`, `vector_ar.resid_*`,
+  `vector_ar.sigma_*`, `vector_ar.zscore_*`, `marginal.cov`,
+  `marginal.beta`, `marginal.var_y`.
 
 ## [2.4.0] — 2026-12-30
 

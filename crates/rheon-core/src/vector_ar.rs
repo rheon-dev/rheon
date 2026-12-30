@@ -485,6 +485,13 @@ impl PartialEq for Work {
 }
 
 impl VectorAr {
+    /// Per target, whether its variance over the window is lost
+    /// ([`EwRidge::spreads_lost`]); `None` where every one is resolved.
+    #[cold]
+    pub fn spreads_lost(&self) -> Option<Vec<bool>> {
+        self.fit.spreads_lost()
+    }
+
     pub fn new(cfg: VectorArCfg) -> Result<Self, String> {
         cfg.validate()?;
         let ring_cap = cfg.lags.checked_mul(cfg.n_targets).ok_or_else(|| {

@@ -3210,6 +3210,9 @@ pub struct Scratch {
     /// ([`Persisted::bound_warmup`]); empty where the spread folds the
     /// residuals as they are.
     eps: Vec<f64>,
+    /// Each slot whose spread the window lost ([`pre_row_sigma::lost_into`]);
+    /// empty where none is.
+    lost: Vec<bool>,
     /// Each slot's residual over its deflator, which the spread folds.
     r_defl: Vec<f64>,
     /// Per target as the row was scored ([`crate::checks::read_robust`]).
@@ -3986,6 +3989,17 @@ fn run_instance<const JUDGED: bool>(
         if !deflates || !inst.model.get().spread_inflation_into(&mut sc.eps) {
             sc.eps.clear();
         }
+        if need_sigma && inst.residuals {
+            pre_row_sigma::lost_into(
+                resid_cut
+                    .as_ref()
+                    .or(inst.resid_win.as_ref().map(SpreadRef::get)),
+                inst.decay,
+                (inst.resid_w, inst.resid_var),
+                inst.model.get(),
+                &mut sc.lost,
+            );
+        }
         // The noise gate's verdict is read only where something can see
         // it. On a row whose every target is below its `min_weight` the
         // floor withholds every prediction first and names the row, so the
@@ -4728,8 +4742,12 @@ fn run_instance<const JUDGED: bool>(
                         .as_ref()
                         .or(inst.resid_win.as_ref().map(SpreadRef::get)),
                     inst.decay,
-                    inst.residuals
-                        .then_some((&inst.resid_w[..], &inst.resid_var[..], &sc.eps[..])),
+                    inst.residuals.then_some((
+                        &inst.resid_w[..],
+                        &inst.resid_var[..],
+                        &sc.eps[..],
+                        &sc.lost[..],
+                    )),
                     &step.pred[..n_preds],
                     &sc.row_infl,
                     deflates.then_some(sc.eps.as_slice()),
@@ -4828,7 +4846,7 @@ fn run_instance<const JUDGED: bool>(
                     let (sd, noise_sd) = pre_row_sigma_pair(
                         ring,
                         inst.decay,
-                        (inst.resid_w, inst.resid_var, &sc.eps),
+                        (inst.resid_w, inst.resid_var, &sc.eps, &sc.lost),
                         slot,
                     );
                     sc.sig[slot] = sd;
