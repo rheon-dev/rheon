@@ -373,16 +373,11 @@ tests, a commit naming its number, and one line in
 - [ ] 1170. **`tobit` keeps its sums about references near its rows** (built,
       schema 78, `crates/rheon-core/src/reference.rs`, for 1173 and 1179 to
       use). A level a column moved past 16 spreads, and a line in the features
-      moved where they leave the target under 1/257 of its diagonal. Open, the
-      user's: (a) a saved far state carries its sums over (as built) or starts
-      again (`Tobit::take_up_sums_about_0` is the one place); (b) a rule 5
-      exception for the kept `tobit` and `tobit_gap` fixtures, whose target
-      passes the line's or the level's test, without which
-      `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`
-      fails. Left out: a line at the start, which would need a guard at the
-      rounding to tell a near line from an exact one; a target that swings by
-      more than 8,000 to 11,600 `sigma`s along its features over the start's
-      rows is still `not_identified`.
+      moved where they leave the target under 1/257 of its diagonal. The
+      user, 2026-12-30: a saved far state carries its sums over
+      (`Tobit::take_up_sums_about_0`), and rule 5's 119th exception for the
+      kept `tobit` and `tobit_gap` fixtures. Lands after 2.4.0 is tagged at
+      schema 77. What is left out is 1210.
 
 - [ ] 1171. **`kalman`'s definition under unequal `coef_half_life` makes
       correlated coefficients over-certain** on ordinary rows (slow one's rms z
@@ -554,6 +549,31 @@ tests, a commit naming its number, and one line in
 - [ ] 1197. **The Windows memory check asks for a tightening on one read**
       (`rss.ewridge_window.windows` 111.66 against 141.629 MiB, one low sample).
       Take a second read before saying "tighten".
+
+- [ ] 1210. **`tobit`: a line at the start, and a line the factor cannot see**
+      (left out of 1170; both as in 2.4.0). (a) The start reads its rows about
+      their levels but not about a line, so a target that swings along its
+      features by many `sigma`s is `not_identified` or starts late. Rows
+      withheld of 3,000 (one feature, no decay, one stream a cell), by the
+      share censored and the swing in `sigma`s: with none, 8 up to 10,000 and
+      all at 20,000; with 50%, 26 up to 6,000 and all at 10,000; with 90%, 155
+      at 1,000, 1,028 at 3,000 and all at 6,000; with 99%, 936 at 1,000 and
+      all at 3,000.
+      Over ten streams a cell, all ten start up to 10,000 `sigma`s at 0%
+      censored, 6,000 at 50%, 3,000 at 90%, 1,000 at 97% and 500 at 99%. At 8
+      features and 90% censored, a line of 1,000 `sigma`s gave one stream its
+      first fit at row 330, the same rows without the line at 50. Read the start's
+      rows about their least-squares line, with a guard at the rounding that
+      tells a near line from an exact one, which today's refusal gives for
+      free: a derivation and a review of its own. (b) `off_its_line` needs a
+      factor (`fac_ok`), and there is none where the pivot is under 1e-12 of
+      its diagonal. A feature that stands still for 100 half-lives and then
+      varies with the target running along it by 1e7 `sigma`s takes the pivot
+      from above 1/257 to under 1e-12 in one row: 3,000 of 3,000 later steps
+      fail to solve, the fit stays where it was (5e7 standard errors off) and
+      no row is withheld. At 1e6 `sigma`s it is right within 3.3e-6. A factor
+      that fails at `theta`'s pivot alone is itself what the test looks for,
+      and its rows before that pivot give the line.
 
 ## 11a. Decisions in force
 

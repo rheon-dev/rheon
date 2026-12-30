@@ -57,26 +57,38 @@ functions or window operators, outside the `Moves:` grammar.
     the steps could not solve, and under 1e-12, with none.
   - *Starts that were refused* as `not_identified` for as long as they ran are
     taken: a target past about 11,600 `sigma`s from 0, or a feature past 8,200
-    of its spreads. Still refused is a target that swings along its features by
-    more than that many `sigma`s over the start's rows.
-  - *A stream that passes neither test* reports the bits it did. One that passes
-    moves by rounding where 2.4.0 was right.
+    of its spreads. Still refused is a target that runs along its features by
+    many thousands of `sigma`s, and by fewer the more rows are censored: the
+    guide gives the figures.
+  - *A stream that passes neither test* reports the bits it did, and one that
+    passes moves by rounding where 2.4.0 was right. A dozen spreads from 0 many
+    pass, since censoring narrows a target's spread. Of 72 streams of 3,000
+    rows there, at 1 to 20 features, 61 moved, a mean by at most 2.8e-12
+    `sigma`. Of 144 at 0 and 5 spreads, 9 moved, all at one feature: the first
+    two or three rows of a start can lie close together by chance. Their
+    coefficients moved by at most 215 ulps, within the first 16 rows, and their
+    means not at all. No null moved in any.
   - *State*: 8 bytes a number for a target that holds references, up to
-    `8 (2k + 1)` at `k` features, and none for one that holds none.
-  - *A saved bank* carries its sums over as they are. A target far from 0 moves
-    its references at its next learned row. The error its sums had gathered
-    stays in them: it fades with a half-life, and without one it remains, so
-    refit such a stream.
+    `8 (2k + 1)` at `k` features, and none for one that holds none. They come
+    out of the room of the target's own start, within `max_state_bytes`.
+  - *A saved bank* goes on. A target that passes neither test goes on to the
+    bit. One that passes carries its sums over as they are and moves them about
+    references at its next learned row. Near 0 that moves the last bits: of 96
+    states 2.4.0 saved at levels up to 45 `sigma`s, gone on with for 800 rows,
+    24 kept every bit, and in the others a prediction moved by at most 2.6e-12
+    `sigma` and a coefficient by 1.9e-11 of itself. The error a far target's
+    sums had gathered stays in them: it fades with a half-life, and without one
+    new rows only dilute it. Refit such a stream.
   Moves: `tobit.*`.
 
 ### Performance
 
 - **`tobit` reads two tests a learned row**, and forms a row about its
   references where it holds them. By the instructions retired on arm64, for a
-  bank's fit on one thread at a half-life of 1,000 rows, a row takes 4.6% more
-  at 1 feature, 4.4% at 3 and 1.4% at 20 where no reference is held, and 5.8%,
-  6.4% and 3.0% where the levels are. The time a row moved by -1% to 4% in the
-  first case and by 1% to 7% in the second.
+  bank's fit on one thread at a half-life of 1,000 rows, a row takes 3.5% more
+  at 1 and 3 features and 1.5% at 20 where no reference is held, and 4.8%, 5.6%
+  and 2.9% where the levels are. The time a row rose by up to 2% in the first
+  case and by 2% to 4% in the second.
 
 ## [2.4.0] — 2026-12-30
 

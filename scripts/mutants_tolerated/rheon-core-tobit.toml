@@ -279,7 +279,7 @@ why = """the tries' schedule doubles from the first check (`while at < n { at *=
 file = "crates/rheon-core/src/tobit/refit.rs"
 function = "Tobit::try_fit"
 mutation = "replace && with ||"
-line_has = "while self.start[j].held(d.width()) > room && !self.start[j].done {"
+line_has = "while self.start[j].held(d.width()) > self.room_of(j) && !self.start[j].done {"
 kind = "loop"
 why = """with `||` a target not yet committed stays in the loop whatever it \
 holds: once its buffer is empty each shed takes nothing, for ever"""
@@ -288,7 +288,7 @@ holds: once its buffer is empty each shed takes nothing, for ever"""
 file = "crates/rheon-core/src/tobit/refit.rs"
 function = "Tobit::try_fit"
 mutation = "replace > with <"
-line_has = "while self.start[j].held(d.width()) > room && !self.start[j].done {"
+line_has = "while self.start[j].held(d.width()) > self.room_of(j) && !self.start[j].done {"
 kind = "loop"
 why = """with `<` the loop runs while the buffer holds less than its room, and \
 shedding only takes rows, so it sheds nothing from an empty buffer for ever"""

@@ -541,3 +541,64 @@ fn a_state_saved_about_zero_moves_at_its_next_row() {
         near(*a, *b, 1e-9, "after 20 half-lives");
     }
 }
+
+/// A start that slides at its room far from 0 stays within
+/// `max_state_bytes` on every row, its references taken off its rows' room: a
+/// level a feature and one of its own, and a line as well, which from 3
+/// features up take more than a row of the buffer. The cap leaves no byte
+/// over a whole count of rows. The target runs along its first feature, whose
+/// slope drifts, so the replay goes on failing.
+#[test]
+fn a_start_with_references_stays_within_its_cap() {
+    for k in [1, 3, 8] {
+        for (swing, numbers) in [(0.0, k + 1), (1000.0, 2 * k + 1)] {
+            let what = format!("{k} features, a swing of {swing}");
+            let mut c = cfg(k, Some(NEVER), None);
+            let row = 8 * c.design().width() as u64;
+            c.max_state_bytes = Some(c.fixed_bytes().unwrap() + 48 * row);
+            let mut m = Tobit::new(c).unwrap();
+            assert_eq!(m.cfg.room_rows(), 48);
+            let (mut most, mut fullest) = (0, 0);
+            for (i, (x, y)) in rows(k, 600, 51).into_iter().enumerate() {
+                let drift = 0.002 * (i * i) as f64 * x[0];
+                let far: Vec<f64> = x.iter().map(|v| v + 1e6).collect();
+                m.step(&far, &[Some(y + drift + swing * x[0] + 1e6)], 1.0, 1.0);
+                let (state, cap) = (m.state_bytes(), m.cfg.cap());
+                assert!(state <= cap, "{what}, row {i}: {state} bytes over {cap}");
+                if m.start[0].frozen > 0 && !m.start[0].done {
+                    most = most.max(m.about[0].numbers());
+                    fullest = fullest.max(state);
+                }
+            }
+            assert_eq!(most, numbers, "{what}");
+            // The rows held at rest are one short of the room.
+            assert!(fullest + 2 * row > m.cfg.cap(), "{what}: {fullest} bytes");
+        }
+    }
+}
+
+/// The room a target's references leave its rows: their numbers in rows of
+/// the buffer, rounded up, and all of it where the target holds none.
+#[test]
+fn a_room_gives_up_the_rows_its_references_take() {
+    for (k, levels, line) in [(1, 1, 1), (2, 1, 1), (3, 1, 2), (8, 1, 2)] {
+        let mut m = Tobit::new(TobitCfg {
+            n_targets: 2,
+            ..cfg(k, Some(NEVER), None)
+        })
+        .unwrap();
+        let whole = m.cfg.room_rows();
+        assert_eq!(m.room_of(0), whole);
+        let mut r = Reference {
+            x: vec![1e6; k],
+            t: 1e6,
+            line: vec![],
+        };
+        m.hold(0, r.clone());
+        assert_eq!(m.room_of(0), whole - levels, "{k} features, levels");
+        r.line = vec![1.0; k];
+        m.hold(0, r);
+        assert_eq!(m.room_of(0), whole - line, "{k} features, a line");
+        assert_eq!(m.room_of(1), whole, "a target that holds none");
+    }
+}

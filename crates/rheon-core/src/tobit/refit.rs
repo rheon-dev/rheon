@@ -74,7 +74,7 @@ impl Tobit {
             self.recurse(j, f, (t, t2), kind, w);
         }
         if !self.start[j].done {
-            if self.cfg.decay.decays() && self.start[j].held(d.width()) >= self.cfg.room_rows() {
+            if self.cfg.decay.decays() && self.start[j].held(d.width()) >= self.room_of(j) {
                 self.prune_negligible(j);
             }
             if self.due(j) {
@@ -186,6 +186,17 @@ impl Tobit {
         }
     }
 
+    /// The rows target `j`'s start may hold: the room the cap leaves each
+    /// target ([`TobitCfg::room_rows`]) less the rows its references' numbers
+    /// take, rounded up, so rows and references together stay within
+    /// `max_state_bytes`. At most `2k + 1` numbers against rows of `k + 3`:
+    /// two rows.
+    pub(super) fn room_of(&self, j: usize) -> u32 {
+        let numbers = held(&self.about, j).map_or(0, |r| r.numbers());
+        let rows = numbers.div_ceil(self.cfg.design().width());
+        self.cfg.room_rows().saturating_sub(rows as u32)
+    }
+
     /// Whether target `j`'s buffer is due a try: at its room; before any fit
     /// is taken, at every learned row from `k + 2` to the first doubling's
     /// `max(2(k + 2), 16)` (and again for `first_check` rows after leaving a
@@ -194,7 +205,7 @@ impl Tobit {
         let d = self.cfg.design();
         let s = &self.start[j];
         let held = s.held(d.width());
-        if held >= self.cfg.room_rows() {
+        if held >= self.room_of(j) {
             return true;
         }
         let first = self.cfg.first_check();
@@ -251,7 +262,6 @@ impl Tobit {
             self.prune_negligible(j);
         }
         let d = self.cfg.design();
-        let room = self.cfg.room_rows();
         let had = self.start[j].tried > 0 && self.started(j);
         let plateau = had && {
             let s = &self.start[j];
@@ -293,7 +303,7 @@ impl Tobit {
         };
         let near = d.about(&about);
         let result = fit::fit(&near, &s.rows, decay, frozen, scale, &mut self.work.fit);
-        let at_room = self.start[j].held(d.width()) >= room;
+        let at_room = self.start[j].held(d.width()) >= self.room_of(j);
         match result {
             Fit::Converged { psi, info, passes } => {
                 let s = &self.start[j];
@@ -379,15 +389,16 @@ impl Tobit {
                     Wait::NotConverged
                 };
                 if at_room {
-                    let block = crate::refit_rule::slide_block(room) as usize;
+                    let block = crate::refit_rule::slide_block(self.room_of(j)) as usize;
                     self.drop_oldest(j, &d, block);
                 }
             }
         }
         // A state loaded under a smaller room sheds blocks until it fits.
-        while self.start[j].held(d.width()) > room && !self.start[j].done {
+        while self.start[j].held(d.width()) > self.room_of(j) && !self.start[j].done {
             if self.psi[j].is_empty() {
-                self.drop_oldest(j, &d, crate::refit_rule::slide_block(room) as usize);
+                let block = crate::refit_rule::slide_block(self.room_of(j)) as usize;
+                self.drop_oldest(j, &d, block);
             } else {
                 let b = self.psi[j].clone();
                 self.slide(j, &d, &b);
@@ -496,7 +507,7 @@ impl Tobit {
             ..*d
         };
         let width = d.width();
-        let block = crate::refit_rule::slide_block(self.cfg.room_rows()) as usize;
+        let block = crate::refit_rule::slide_block(self.room_of(j)) as usize;
         let s = &mut self.start[j];
         let total = s.rows.len() / width;
         let n = block.min(total);

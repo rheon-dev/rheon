@@ -262,12 +262,15 @@ def tobit(
     go through it.
 
     The start still refuses, as ``not_identified``, rows that its features
-    explain almost wholly: where the line they follow swings by more than
-    about 11,600 times ``sigma`` over those rows, or 8,000 where many are
-    censored. Without an intercept a level that far from 0 is such a line.
-    The start cannot tell them from rows exactly on a line, which have no
-    fit. Subtract the known part of the target and its limits, or give it as
-    ``offset``.
+    explain almost wholly, since it cannot tell them from rows exactly on a
+    line, which have no fit. What it takes falls with the share censored. With
+    one feature, ten streams of 3,000 rows each all started where the target
+    ran along it by 10,000 times ``sigma`` a spread of the feature with no row
+    censored, by 6,000 with half, 3,000 with 90%, 1,000 with 97% and 500 with
+    99%. Close to that limit a start also comes later: with 90% censored, after
+    80 rows at 3,000 and after 11 with no such line, at the median. Without an
+    intercept a level far from 0 is such a line. Subtract the known part of the
+    target and its limits, or give it as ``offset``.
 
     **Conformal intervals and marginal coverage.** Conformal interval bounds
     (``lo``, ``hi``), realized ``coverage``, and interval scores (``width``,

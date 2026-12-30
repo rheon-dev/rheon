@@ -264,7 +264,7 @@
 //! bracket), within the room `max_state_bytes` leaves. A target that holds
 //! references adds 8 bytes a number: `k` where a feature's level has moved, 1
 //! where its own has, `k` where its line has, so at most `8 (2k + 1)`,
-//! beside that room.
+//! taken off its own rows' room while its start buffers.
 
 use serde::{Deserialize, Serialize};
 
@@ -477,9 +477,8 @@ impl TobitCfg {
     }
 
     /// The bytes a group's state takes besides the start's buffers and the
-    /// references, which only a target that needs them holds
-    /// ([`Tobit::state_bytes`] counts them): a buffer's room does not turn on
-    /// them.
+    /// references, which only a target that needs them holds, out of its own
+    /// buffer's room (`Tobit::room_of`).
     pub fn fixed_bytes(&self) -> Option<u64> {
         let np = self.n_params() as u64;
         let packed = np.checked_mul(np + 1)? / 2;
@@ -501,8 +500,8 @@ impl TobitCfg {
             .unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES)
     }
 
-    /// The rows a target's start may hold: what the cap leaves past the
-    /// fixed part, shared by the targets.
+    /// The rows a target's start may hold beside no reference: what the cap
+    /// leaves past the fixed part, shared by the targets.
     pub fn room_rows(&self) -> u32 {
         let fixed = self.fixed_bytes().unwrap_or(u64::MAX);
         let per = (self.design().width() as u64)
@@ -1120,7 +1119,8 @@ impl Tobit {
         self.room_notice.take()
     }
 
-    /// The state's bytes as it stands: the fixed part and the buffers.
+    /// The state's bytes as it stands: the fixed part, the buffers and the
+    /// references.
     pub fn state_bytes(&self) -> u64 {
         let held: u64 = self.start.iter().map(|s| s.rows.len() as u64 * 8).sum();
         let about: u64 = self.about.iter().map(|r| r.numbers() as u64 * 8).sum();
