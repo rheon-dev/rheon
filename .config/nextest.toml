@@ -57,6 +57,14 @@ priority = 90
 # (`vol02_gaussian_garch_still_starts` with the `vol02_heavy_tail_null_is_fast_on_*`
 # four, and `the_columns_are_no_farther_from_the_exact_diagonal`).
 #
+# Two more joined on 2026-12-30, which took 2,700 and 2,359 s of a 4,498 s
+# baseline of rheon-core in run 52574527240, so that three listed survivors
+# used up a shard and 40 mutants went untested: dynamic_factor's 2,000 streams
+# on two factors, and garch's 192 FIGARCH fits. Beside the other tests of
+# their modules, the first alone reaches three regions, each the early return
+# of a failed factorization or fit and none a place where a mutant is made,
+# and the second none.
+#
 # Where a test's name is one that this list holds, `tests/test_tiers.py`
 # finds its `fn`: a renamed test that stayed in the list would otherwise be
 # selected back in, silently, or the filter go stale.
@@ -156,6 +164,8 @@ not (
       | test(=corrchange::tests::the_merged_statistic_is_the_exact_one_within_its_bound)
       | test(=garch::vol02_tests::vol02_iid_heavy_tail_start_rate_respects_fable_f5_bound)
       | test(=solve::inverse_columns::tests::the_columns_are_no_farther_from_the_exact_diagonal_wide)
+      | test(=dynamic_factor::tests::trial::normal_series_on_two_factors_start_no_more_often_than_the_level)
+      | test(=garch::fit::start_d_tests::starts_at_phi_equal_to_beta_are_read_alike)
     )
 )
 '''

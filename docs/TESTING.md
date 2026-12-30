@@ -683,7 +683,7 @@ survivor (29% of mutants) runs the whole test set, so pass runtime is
 dominated by survivors. In the baseline run of `rheon-core` and
 `rheon-polars` on CI, the 20 slowest of 6,034 tests took 59% of total
 per-test time and the 50 slowest took 74%. The nextest profile `mutants`
-in `.config/nextest.toml` excludes three groups:
+in `.config/nextest.toml` excludes four groups:
 
 - Grids and studies whose code faster tests already cover. Instrumented
   with `cargo-llvm-cov` across their package, 45 tests cover no unique
@@ -698,6 +698,10 @@ in `.config/nextest.toml` excludes three groups:
   (every prefix and a third of the bytes of one file). Its six unique
   regions (two lines of a visitor message and a length tag's `None` arm)
   are not mutation sites.
+- Two slow simulations in the extended tier, `dynamic_factor`'s 2,000
+  streams on two factors and `garch`'s 192 FIGARCH fits. They took 2,700 and
+  2,359 s of the 4,498 s one pass of `rheon-core` took on CI, and reach no
+  mutation site that the other tests of their modules miss.
 
 The selection stops each mutant at its first failure and terminates
 in-flight tests immediately (nextest's `max-fail = 1` and `terminate =
