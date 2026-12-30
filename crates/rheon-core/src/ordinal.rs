@@ -404,6 +404,42 @@
 //! information `Σ_i v_i I + G_f` at the fit it stopped at, which the
 //! recursion and the commit rules read.
 //!
+//! **Far from 0.** `G` holds a feature's products as given, and the part of
+//! them that places its slope is what is left once the thresholds are taken
+//! out: a share `1/(1 + r²)` of the diagonal at `r` spreads from 0, less than
+//! its rounding past some 1e7. So the model reads every feature about a
+//! reference `ρ` near its rows, `x − ρ` wherever `x` stands above, 0 at
+//! first. The thresholds make that a change of coordinates and no change of
+//! the fit: `θ_c − β'x = (θ_c − β'ρ) − β'(x − ρ)`, and the prior reads the
+//! mean row and the spreads, which move with it. A reference moves to its
+//! feature's mean where the learned mean `m` about it and the spread `s` have
+//! `m² > 256 s`, 16 spreads ([`crate::reference`]), read before each try of
+//! the start and after each row a fit learns. What the state holds about the
+//! old one is carried by `δ = fl(ρ + m) − ρ`, the change the rounded
+//! reference made: with `S` the identity and `δ_i` times `θ_1` in the row of
+//! slope `i`,
+//!
+//! ```text
+//! G ← S G S',    h_f ← S h_f,    G_f ← S G_f S',    θ_1 ← θ_1 − β'δ,    m ← m − δ
+//! ```
+//!
+//! and the gaps and slopes stay. A move loses at most `log2(257)` bits and
+//! leaves `m = 0`, so moves do not chain. A feature of one value is a column
+//! of zeros from the start's first try. A stream on which the test never
+//! passes holds no reference and its numbers are as they were without one.
+//! The buffer keeps its rows as they came; a try reads a copy about the
+//! references. The thresholds are reported at the features' own 0, `θ_c +
+//! β'ρ`: at a level of `L` spreads they carry `L` times a slope's error and
+//! the rounding of a number `L` long, which no prediction reads. A state
+//! saved before references were held has its sums about 0 and goes on from
+//! them, moved at its next learned row. From some 1e7 spreads those sums hold
+//! no digit of the slope's information, and what the move leaves can be no
+//! information matrix at all, one no step can be solved with. So a moved
+//! feature's own row and column of `G` are set to 0 where the move left no
+//! more of its diagonal than the rounding of `n` rows' sum, `2nε` of it, and
+//! then, the farthest feature's first, for as long as `G + P` has no factor:
+//! the slope stays where it was, and new rows place it.
+//!
 //! **Decay** is `glm`'s: `G`, the weights, the classes' weights (their
 //! squares' sum and `d` by `λ²`), the buffered rows' weights, a slide's
 //! frozen sums and, once the start has committed, the ridge's age `a` age
@@ -455,7 +491,8 @@
 //!
 //! **The state**: `G` packed, `m(m + 1)/2` numbers, the parameters and
 //! the fit the gate reads its information at, `2m`, the features' and the
-//! offset's means and the features' spreads `2k + 1`, the class weights
+//! offset's means and the features' spreads `2k + 1`, their references where
+//! one is held, `k` more, the class weights
 //! `C`, their squares' sum and `d`, the ridge's age, and a few weights:
 //! `8(m(m + 1)/2 + 2m + 2k + C + 4) + ~100` bytes. Until the start commits,
 //! its buffer: `k + 3` numbers a row (`k + 4` with an offset) and, once it
@@ -480,11 +517,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::class_risk::{Class, ClassRisk, Variance, may_cap, shares_into};
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
+use crate::reference::{self, Move, Reference};
 use crate::refit_rule;
 use crate::{ClassSeGate, Decay, RefitStatus};
 
 #[cfg(test)]
 mod end_share_tests;
+#[cfg(test)]
+mod far_tests;
 mod fit;
 #[cfg(test)]
 mod gate_tests;
@@ -516,8 +556,9 @@ const KIND: &str = "ordinal";
 /// The default `ridge`: one pseudo-row.
 pub const DEFAULT_ORDINAL_RIDGE: f64 = 1.0;
 
-/// A feature's spread is read as at least this share of its mean square
-/// (the module docs, *The prior*).
+/// A feature's spread is read as at least this share of its mean square,
+/// which a feature about its reference passes (the module docs, *Far from
+/// 0*).
 const SPREAD_FLOOR: f64 = 1e-6;
 
 /// The settings of an [`Ordinal`].
@@ -743,6 +784,8 @@ impl Start {
 /// Scratch a row reuses, no part of a state.
 #[derive(Debug, Clone, Default)]
 struct Work {
+    /// A row's features about the references.
+    near: Vec<f64>,
     theta: Vec<f64>,
     cats: Cats,
     g: Vec<f64>,
@@ -840,7 +883,8 @@ struct Hook {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ordinal {
     cfg: OrdinalCfg,
-    /// `[a_1 … a_{C−1}, β_1 … β_k]` (the module docs).
+    /// `[a_1 … a_{C−1}, β_1 … β_k]` (the module docs), of the features about
+    /// [`Self::about`].
     params: Vec<f64>,
     /// `G`, packed lower in linear gap coordinates
     /// `γ = (θ_0, d_1, …, d_{q−1}, β)`; all 0 until the start installs a fit.
@@ -869,7 +913,13 @@ pub struct Ordinal {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
-    /// The learned rows' mean features, then their mean offset.
+    /// The features' references `ρ`, which the fit, `G`, the frozen sums and
+    /// [`Self::mean`] are about (the module docs, *Far from 0*); none held,
+    /// and nothing written, while every one is 0.
+    #[serde(default, skip_serializing_if = "Reference::is_empty")]
+    about: Reference,
+    /// The learned rows' mean features, about their references, then their
+    /// mean offset.
     mean: Vec<f64>,
     /// The learned rows' feature spreads about their means.
     spread: Vec<f64>,
@@ -915,6 +965,7 @@ impl PartialEq for Ordinal {
             && self.w_d2 == o.w_d2
             && self.kish == o.kish
             && self.own_size == o.own_size
+            && self.about == o.about
             && self.mean == o.mean
             && self.spread == o.spread
             && self.pull == o.pull
@@ -956,6 +1007,7 @@ impl Ordinal {
             kish: Default::default(),
             own_size: Vec::new(),
             row_age: Default::default(),
+            about: Reference::default(),
             mean: vec![0.0; k + 1],
             spread: vec![0.0; k],
             pull: 0.0,
@@ -987,7 +1039,20 @@ impl Ordinal {
     pub fn thresholds(&self) -> Vec<f64> {
         let mut t = Vec::new();
         fit::thresholds_into(&self.params[..self.cfg.n_thresholds()], &mut t);
+        if !self.about.is_empty() {
+            let rise = self.rise_at_references();
+            for t in &mut t {
+                *t += rise;
+            }
+        }
         t
+    }
+
+    /// `β'ρ`, what a threshold at the features' own 0 has over one at their
+    /// references.
+    fn rise_at_references(&self) -> f64 {
+        let ab = self.slopes().iter().zip(&self.about.x);
+        ab.map(|(b, r)| b * r).sum()
     }
 
     /// The slopes `β`.
@@ -995,7 +1060,8 @@ impl Ordinal {
         &self.params[self.cfg.n_thresholds()..]
     }
 
-    /// The stored parameters, statsmodels' form: `[a_1 … a_{C−1}, β]`.
+    /// The stored parameters, statsmodels' form: `[a_1 … a_{C−1}, β]`, the
+    /// first threshold at the features' references.
     pub fn params(&self) -> &[f64] {
         &self.params
     }
@@ -1021,6 +1087,12 @@ impl Ordinal {
         for (j, &a) in self.params[..q].iter().enumerate() {
             t = if j == 0 { a } else { t + a.exp() };
             dst[k + j] = t;
+        }
+        if !self.about.is_empty() {
+            let rise = self.rise_at_references();
+            for t in &mut dst[k..] {
+                *t += rise;
+            }
         }
         true
     }
@@ -1160,6 +1232,8 @@ impl Ordinal {
             return true;
         }
         let (xf, o) = split(&self.cfg, x);
+        let mut near = std::mem::take(&mut w.near);
+        let xf = self.about.near(xf, &mut near);
         let q = self.cfg.n_thresholds();
         fit::thresholds_into(&self.params[..q], &mut w.theta);
         let eta = xf
@@ -1167,7 +1241,9 @@ impl Ordinal {
             .zip(&self.params[q..])
             .fold(o, |s, (a, b)| s + a * b);
         w.cats.eval(self.cfg.link, &w.theta, eta);
-        if !self.gate_passes(xf, cached, use_predict_cache, w) {
+        let served = self.gate_passes(xf, cached, use_predict_cache, w);
+        w.near = near;
+        if !served {
             return false;
         }
         let mut best = 0;
@@ -1654,10 +1730,10 @@ impl Ordinal {
 
     /// Start again as [`Ordinal::new`] starts (the module docs, *A history
     /// of less than one row*): the parameters, `G`, the labeled and class
-    /// weights and their squares, the rows' own size, the moments, the
-    /// prior's top-up (every class empty, so all of it) and its ridge's age,
-    /// and the start's buffer armed again. The shared weight `n_eff`, the
-    /// counts and the room's latch go on.
+    /// weights and their squares, the rows' own size, the moments and the
+    /// references, the prior's top-up (every class empty, so all of it) and
+    /// its ridge's age, and the start's buffer armed again. The shared weight
+    /// `n_eff`, the counts and the room's latch go on.
     fn restart(&mut self) {
         let fresh = Self::new(self.cfg.clone()).expect("a validated cfg");
         self.params = fresh.params;
@@ -1670,6 +1746,7 @@ impl Ordinal {
             self.kish.clear(0);
         }
         self.own_size = Vec::new();
+        self.about = fresh.about;
         self.mean = fresh.mean;
         self.spread = fresh.spread;
         self.pull = 0.0;
@@ -1682,6 +1759,135 @@ impl Ordinal {
         self.start.at_room = at_room;
         self.class_notice = false;
         self.work.read_ok = false;
+    }
+
+    /// Move the references where a feature's mean about its own is more than
+    /// 16 of its spreads from it (the module docs, *Far from 0*).
+    #[inline]
+    fn settle_levels(&mut self) {
+        if reference::any_far(&self.mean[..self.cfg.n_features], &self.spread) {
+            self.move_levels();
+        }
+    }
+
+    /// The move [`Self::settle_levels`] found due.
+    #[cold]
+    fn move_levels(&mut self) {
+        let k = self.cfg.n_features;
+        let by = Move::of_levels(&self.mean[..k], &self.spread);
+        let far = reference::farthest_first(&by.x, &self.spread);
+        let before = self.gram.clone();
+        if self.carry(by) {
+            self.drop_lost(&far, &before);
+        }
+    }
+
+    /// Take a moved feature's own information out where the move left no
+    /// more of it than the rounding of the sum `before`, and, while the
+    /// matrix the steps solve has no factor, the farthest feature's first
+    /// (the module docs, *Far from 0*): the sums about its old reference did
+    /// not hold it. The slope stays, and new rows place it again.
+    fn drop_lost(&mut self, far: &[usize], before: &[f64]) {
+        let held: f64 = self.class_w.iter().sum();
+        let n = held * held / self.class_w2;
+        let q = self.cfg.n_thresholds();
+        for &i in far {
+            let own = fit::at(q + i, q + i);
+            if reference::lost(before[own], self.gram[own], n) {
+                self.take_out(i);
+            }
+        }
+        for &i in far {
+            if self.step_at.is_empty() || self.solvable() {
+                break;
+            }
+            self.take_out(i);
+        }
+    }
+
+    /// Feature `i`'s own information out of the sums, its slope held.
+    fn take_out(&mut self, i: usize) {
+        let (n, i) = (self.cfg.n_params(), self.cfg.n_thresholds() + i);
+        let at = self.params[i];
+        reference::take_out(i, at, &mut self.gram, &mut [], n);
+        if !self.start.frozen_gram.is_empty() {
+            let s = &mut self.start;
+            reference::take_out(i, at, &mut s.frozen_gram, &mut s.frozen_score, n);
+        }
+    }
+
+    /// Whether `G + P`, the matrix the next step starts from, has a factor.
+    fn solvable(&self) -> bool {
+        let (q, k, m) = (
+            self.cfg.n_thresholds(),
+            self.cfg.n_features,
+            self.cfg.n_params(),
+        );
+        let unit = self.unit();
+        let (mut ridge, mut kappa, mut theta) = (Vec::new(), Vec::new(), Vec::new());
+        Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, &mut ridge);
+        Self::kappa_into(&self.cfg, unit, &self.class_w, 1.0, &mut kappa);
+        fit::thresholds_into(&self.step_at[..q], &mut theta);
+        let prior = Prior {
+            kappa: &kappa,
+            rows: Self::prior_rows(&self.cfg, unit),
+            mean: &self.mean[..k],
+            offset: self.mean[k],
+            ridge: &ridge,
+            age: self.ridge_age,
+        };
+        let (mut h, mut l) = (self.gram.clone(), Vec::new());
+        let beta = &self.step_at[q..];
+        prior.info_into(self.cfg.link, &theta, beta, &mut Cats::default(), &mut h);
+        fit::factor(&h, m, &mut l)
+    }
+
+    /// Move the references by `by`'s levels, with everything the state
+    /// holds about the references carried across: `G ← S G S'` and the frozen
+    /// sums' `h_f ← S h_f`, `S` adding `δ_i` times the first threshold's
+    /// number to slope `i`'s (a slope's score is `−x` times the thresholds');
+    /// the first threshold `θ_1 − β'δ`; and the means. The gaps and slopes
+    /// stay. `false`, and nothing moved, where a number would pass the largest
+    /// double.
+    fn carry(&mut self, mut by: Move) -> bool {
+        let (q, k) = (self.cfg.n_thresholds(), self.cfg.n_features);
+        let mut about = self.about.clone();
+        if !about.go(&mut by) {
+            return false;
+        }
+        let mut c = vec![0.0; q];
+        c.extend_from_slice(&by.x);
+        let (mut gram, mut params) = (self.gram.clone(), self.params.clone());
+        let mut step_at = self.step_at.clone();
+        let mut frozen_gram = self.start.frozen_gram.clone();
+        let mut frozen_score = self.start.frozen_score.clone();
+        reference::shift_levels(0, &c, &mut gram, &mut []);
+        reference::shift_level(0, &c, &mut params);
+        if !step_at.is_empty() {
+            reference::shift_level(0, &c, &mut step_at);
+        }
+        if !frozen_gram.is_empty() {
+            reference::shift_levels(0, &c, &mut frozen_gram, &mut frozen_score);
+        }
+        let sound = about.sound(k, true)
+            && [&gram, &params, &step_at, &frozen_gram, &frozen_score]
+                .into_iter()
+                .flatten()
+                .all(|v| v.is_finite());
+        if !sound {
+            return false;
+        }
+        self.about = about;
+        self.gram = gram;
+        self.params = params;
+        self.step_at = step_at;
+        self.start.frozen_gram = frozen_gram;
+        self.start.frozen_score = frozen_score;
+        for (m, d) in self.mean.iter_mut().zip(&by.x) {
+            *m -= d;
+        }
+        self.work.read_ok = false;
+        true
     }
 
     /// The buffered rows' weights now, `w · D_now / D_i`.
@@ -1730,8 +1936,29 @@ impl Ordinal {
 
     /// A try of the start at the buffer's rows (the module docs, *The
     /// start* and *The slide*): at a doubling of the learned rows, where the
-    /// buffer fills its room, or both.
+    /// buffer fills its room, or both. It reads the rows about the
+    /// references, which it first moves where a feature has gone from its own.
     fn try_start(&mut self, doubling: bool, room: bool) {
+        self.settle_levels();
+        if self.about.is_empty() {
+            self.try_rows(doubling, room);
+            return;
+        }
+        let near = self.about.rows(&self.start.rows, self.cfg.buffer_width());
+        let mut given = std::mem::replace(&mut self.start.rows, near);
+        self.try_rows(doubling, room);
+        // A try frees the oldest rows, or all of them: those left are kept
+        // as they were given.
+        let left = self.start.rows.len();
+        if left > 0 {
+            given.drain(..given.len() - left);
+            self.start.rows = given;
+        }
+    }
+
+    /// [`Self::try_start`] on a buffer that holds its rows about the
+    /// references.
+    fn try_rows(&mut self, doubling: bool, room: bool) {
         let (q, k) = (self.cfg.n_thresholds(), self.cfg.n_features);
         let link = self.cfg.link;
         let v = self.buffer_weights();
@@ -2085,6 +2312,7 @@ impl Ordinal {
             || self.gram.len() != m * (m + 1) / 2
             || self.mean.len() != k + 1
             || self.spread.len() != k
+            || !self.about.levels_only(k, true)
             || !self.kish.fits(1)
             || !crate::own_size::fits(&self.own_size, 1)
             || !s.rows.len().is_multiple_of(wd)
@@ -2600,7 +2828,7 @@ impl OnlineModel for Ordinal {
         }
         let label = self.label(y);
         if let Some(c) = label.filter(|_| weight > 0.0) {
-            let (xf, o) = split(&self.cfg, x);
+            let (given, o) = split(&self.cfg, x);
             if self.forgets(lam, weight) {
                 self.restart();
             } else if self.start.installed && self.dead() {
@@ -2608,6 +2836,8 @@ impl OnlineModel for Ordinal {
                 self.solve_failures += 1;
                 self.restart();
             }
+            let mut near = std::mem::take(&mut self.work.near);
+            let xf = self.about.near(given, &mut near);
             let held = lam * self.w_label;
             let steps = self.start.installed;
             self.work.read_ok = false;
@@ -2646,7 +2876,7 @@ impl OnlineModel for Ordinal {
             if !self.start.done {
                 let m = self.cfg.n_params();
                 let s = &mut self.start;
-                s.rows.extend_from_slice(xf);
+                s.rows.extend_from_slice(given);
                 if self.cfg.offset {
                     s.rows.push(o);
                 }
@@ -2668,6 +2898,11 @@ impl OnlineModel for Ordinal {
                 if doubling || room {
                     self.try_start(doubling, room);
                 }
+            }
+            self.work.near = near;
+            // Before a fit is installed the start's tries read the test.
+            if self.start.installed {
+                self.settle_levels();
             }
         }
         self.w_sum = lam * self.w_sum + weight;
@@ -2714,7 +2949,7 @@ impl OnlineModel for Ordinal {
     }
 
     fn grown_bytes(&self) -> Option<u64> {
-        Some(self.buffer_bytes())
+        Some(self.buffer_bytes() + 8 * self.about.numbers() as u64)
     }
 
     fn set_state_cap(&mut self, cap: Option<u64>) {

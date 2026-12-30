@@ -266,18 +266,22 @@ def multinomial(
     current fit, it can underestimate excess loss along a rare class's slope
     until enough observations of that class arrive.
 
-    **A feature far from 0.** The slope's ridge grows with a feature's distance
-    from 0, so a feature whose mean is many times its spread has its slope
-    pulled toward 0. Over 60,000 rows without decay the pull is 0.3 of the
-    slope's standard error at 10,000 spreads from 0 and about 19 of them at
-    100,000. A feature that holds one value other than 0 for the whole stream
-    stops the fit for good without decay, after about 2 million rows at the
-    default ``ridge`` and within some 20 rows at ``ridge=1e-4``. Subtract a
-    typical value from such a feature, which cures both.
+    **A feature far from 0.** With an intercept, the fit does not depend on
+    where a feature lies: once a feature's mean is more than 16 of its spreads
+    from 0, the model reads it less a level near its rows, and moves the level
+    when the mean has gone as far again. Probabilities at 1e9 spreads from 0
+    are within 1e-8 of the same rows' near 0. The reported intercepts are those
+    of the features as given, so at such a level they are large numbers and
+    carry the slopes' errors times the level. A feature that holds one value
+    for the whole stream counts for nothing. With ``fit_intercept=False`` a
+    feature's level is part of the model and is kept as given. The slope's
+    ridge then grows with a feature's distance from 0 past 1,000 spreads and
+    pulls the slope toward 0.
 
     **Cost and memory.** With ``n`` features, ``k`` coefficients per class, and
     ``f = (C - 1) k``, steady state takes
-    ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (plus ``8 C`` with offsets),
+    ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (plus ``8 C`` with offsets,
+    and ``8 n`` once a feature is read less a level),
     alongside ``8 f (f + 1) / 2 + 24 (C - 1) f`` bytes for the gate's Cholesky
     factor and solves (plus the start buffer until it finishes). Each learned
     row performs an ``f^3 / 6`` multiply-add Cholesky factorization and

@@ -371,8 +371,7 @@ tests, a commit naming its number, and one line in
       and standard errors from the same system, so it stays. Docs only.
 
 - [ ] 1170. **`tobit` keeps its sums about references near its rows** (built,
-      schema 78, `crates/rheon-core/src/reference.rs`, for 1173 and 1179 to
-      use). A level a column moved past 16 spreads, and a line in the features
+      schema 78, `crates/rheon-core/src/reference.rs`, for 1179 to use). A level a column moved past 16 spreads, and a line in the features
       moved where they leave the target under 1/257 of its diagonal. The
       user, 2026-12-30: a saved far state carries its sums over
       (`Tobit::take_up_sums_about_0`), and rule 5's 119th exception for the
@@ -397,44 +396,17 @@ tests, a commit naming its number, and one line in
       streams with a night gap long against the half-lives), to tune after 1171, whose
       uncapped step needs no eigen-solve.
 
-- [ ] 1173. **`multinomial` and `ordinal` read features about a reference.**
-      Their uncentred information matrix loses a far feature's own spread, so
-      the ridge reads the mean square: a slope is pulled to 0 (0.3 to 0.4 SE at
-      1e4 spreads from 0, about 20 at 1e5), and one constant non-zero feature
-      stops the fit for good after 2 to 4 million undecayed rows. Build one
-      reference `ρ` a feature, shared by the classes, in the state (`8k` bytes,
-      absent while empty, not charged to the start's room): the model reads
-      `x − ρ`, an exact change of coordinates beside an intercept. `ρ` moves
-      when the learned mean about it has `m² > 256·s`, read at each try of the
-      start and after each learned row, and carries the information, levels and
-      frozen sums by `S G S'` with `δ = fl(ρ + m) − ρ`, not `m` (0.005 in a
-      slope). Ridge rule and arithmetic unchanged, so bits are 2.3.0's while no
-      feature passes 16 spreads. A prototype on 2.3.0's own arithmetic: 0.02 to
-      0.05 SE from statsmodels at every level to 1e9; a pair from the first row,
-      a feature that sticks and varies again, column order and ridges of 100 to
-      1,000 all within 2e-7 of the stream at 0; no refused step. Covers 1174 and
-      1177. Put `reference` in a module of its own for 1170 and 1179.
-      **The user's before the build**: a saved state past 1,000 spreads carries
-      its sums and goes on (recommended: never worse than 2.3.0 going on, heals
-      by half-lives, without a decay only as new rows outweigh old), or starts
-      again. Tried and left: the ridge at the own spread with a hold (a paused
-      fit, a far pair that never starts).
-
-- [ ] 1174. **A `multinomial` or `ordinal` start that commits later beside a
-      constant feature** than without it. 1173 cures it: tick with it.
-
 - [ ] 1175. **`check()` and `docs/DATA-QUALITY.md` state no level limit for
-      `multinomial` and `ordinal`**: add them to `_check.py`'s limits at 1e5
-      spreads, with what happens past a million. No outputs move.
+      `multinomial` without an intercept**: add it to `_check.py`'s limits at
+      1e4 spreads, where the ridge reads 1e-6 of the mean square and pulls a
+      slope. With an intercept, and for `ordinal`, there is none since 1173.
+      No outputs move.
 
-- [ ] 1176. **`multinomial` and `ordinal` without an intercept keep the ridge
-      rule and faults of 1173**: a shift is no change of coordinates there.
-      Measure from which row or ridge a constant feature stops the fit, and
-      cure or state it.
-
-- [ ] 1177. **`ordinal`'s start depends on a feature's level at a ridge of 100
-      and above**, from about 4,096 spreads (0.31 to 0.62 off in probability).
-      1173 cures it: tick with it.
+- [ ] 1176. **`multinomial` without an intercept keeps the ridge rule and
+      faults 1173 cured beside one**: a shift is no change of coordinates
+      there. Measure from which row or ridge a constant feature stops the fit,
+      and cure or state it; one form is a level held by the constraint
+      `b_c = β_c'ρ`.
 
 - [ ] 1178. **Floors far from 0, unmeasured**: `sarima` forms a regressor's
       spread as `m2/sw − m²` (`sarima/est.rs`, 0 past 6.7e7 spreads), and fits
@@ -574,6 +546,23 @@ tests, a commit naming its number, and one line in
       no row is withheld. At 1e6 `sigma`s it is right within 3.3e-6. A factor
       that fails at `theta`'s pivot alone is itself what the test looks for,
       and its rows before that pivot give the line.
+
+- [ ] 1215. **`multinomial` and `ordinal`: an undecayed state saved by 2.4.0 or
+      earlier at 1e4 to some 1e5 spreads heals only as new rows outweigh its
+      own** (left out of 1173): its slope is where the ridge on the mean square
+      pulled it, its information is sound, and no step reads that the ridge
+      changed. Further out the information is dropped (`drop_lost`) and new
+      rows place the slope. One Newton step at the load on the known
+      change, `θ += (G' + P_new)⁻¹ (P_old − P_new) θ`, cut the gap 7 to 17
+      times in a prototype without a decay, and made it worse under a
+      half-life, where the prior's age was likely misread. For the undecayed
+      case alone, with the model's own `Prior`.
+
+- [ ] 1216. **`multinomial` at `ridge=1e-6` turns on a feature's last bits**:
+      moving one feature by 1e-9 moves the slope of another, back after 45
+      half-lives stood still, by 1% and a probability by 0.02 with the gate off
+      (2e-15 at the default ridge, 7e-8 at 1e-3), in 2.3.0 as now. Find what
+      amplifies it, and cure or state it.
 
 ## 11a. Decisions in force
 

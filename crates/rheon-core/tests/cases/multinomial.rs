@@ -5,7 +5,8 @@
 //! sliding (its frozen rows' sums beside the buffer), a start committed on
 //! its rules (no decay, past a thousand rows), one committed at the decay's
 //! plateau with its ridge aged since, the fit without an intercept with the
-//! default floor's Kish sums, and the offsets' means.
+//! default floor's Kish sums, the offsets' means, and a committed fit and a
+//! sliding start far from 0, about references (PLAN 1173).
 //! Every case runs on the cases' uneven weights, so the weights' own size is
 //! written. The label is the case's linear target plus a uniform draw formed
 //! from the row's features in arithmetic alone, cut into three classes.
@@ -14,8 +15,13 @@
 
 use super::*;
 
-/// A model fed the class of each row's first target.
-struct Classes<M>(M);
+/// A model fed the class of each row's first target, the row's first feature
+/// moved up by the second number.
+struct Classes<M>(M, f64);
+
+/// How far a case far from 0 moves the first feature: a whole power of 2, so
+/// the features keep their digits.
+const FAR: f64 = 65_536.0;
 
 /// The class of a latent `v`: `v` plus a draw in `[−1.5, 1.5)` from the
 /// row's features (exact arithmetic, the same bits on every platform), cut
@@ -29,7 +35,9 @@ fn class(v: f64, x: &[f64]) -> f64 {
 impl<M: OnlineModel> Run for Classes<M> {
     fn step(&mut self, r: &Row) -> Out {
         let y: Vec<Option<f64>> = r.y.iter().map(|v| v.map(|v| class(v, &r.x))).collect();
-        out_of(self.0.step(&r.x, &y, r.d, r.w))
+        let mut x = r.x.clone();
+        x[0] += self.1;
+        out_of(self.0.step(&x, &y, r.d, r.w))
     }
 
     fn state(&self) -> State {
@@ -38,8 +46,16 @@ impl<M: OnlineModel> Run for Classes<M> {
 }
 
 fn restore_classes(s: &State) -> Result<Box<dyn Run>, String> {
+    restored(s, 0.0)
+}
+
+fn restore_far(s: &State) -> Result<Box<dyn Run>, String> {
+    restored(s, FAR)
+}
+
+fn restored(s: &State, far: f64) -> Result<Box<dyn Run>, String> {
     Multinomial::restore(s)
-        .map(|m| Box::new(Classes(m)) as Box<dyn Run>)
+        .map(|m| Box::new(Classes(m, far)) as Box<dyn Run>)
         .map_err(|e| e.to_string())
 }
 
@@ -77,6 +93,14 @@ fn sliding_cfg() -> MultinomialCfg {
     MultinomialCfg {
         max_state_bytes: Some(8 * (K as u64 + 3) * 24),
         ..multinomial_cfg()
+    }
+}
+
+/// A case far from 0, its first feature [`FAR`] further on.
+fn far(name: &'static str, build: fn() -> Box<dyn Run>, before: usize) -> Case {
+    Case {
+        restore: restore_far,
+        ..case(name, build, K, before)
     }
 }
 
@@ -124,7 +148,7 @@ pub(super) fn cases() -> Vec<Case> {
         // Saved before the first try: the buffer alone, nothing installed.
         case(
             "multinomial_waiting",
-            || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap())),
+            || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap(), 0.0)),
             K,
             10,
         ),
@@ -132,34 +156,34 @@ pub(super) fn cases() -> Vec<Case> {
         // half-life, and before one commits.
         case(
             "multinomial",
-            || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap())),
+            || Box::new(Classes(Multinomial::new(identified_cfg()).unwrap(), 0.0)),
             K,
             200,
         ),
         case(
             "multinomial_at_room",
-            || Box::new(Classes(Multinomial::new(at_room_cfg()).unwrap())),
+            || Box::new(Classes(Multinomial::new(at_room_cfg()).unwrap(), 0.0)),
             K,
             40,
         ),
         // Sliding: the frozen rows' sums beside the buffer.
         case(
             "multinomial_sliding",
-            || Box::new(Classes(Multinomial::new(sliding_cfg()).unwrap())),
+            || Box::new(Classes(Multinomial::new(sliding_cfg()).unwrap(), 0.0)),
             K,
             30,
         ),
         // Committed on its rules (no decay, past a thousand rows).
         case(
             "multinomial_ruled",
-            || Box::new(Classes(Multinomial::new(ruled_cfg()).unwrap())),
+            || Box::new(Classes(Multinomial::new(ruled_cfg()).unwrap(), 0.0)),
             K,
             1_500,
         ),
         // Committed at the decay's plateau, the ridge aged since.
         case(
             "multinomial_aged",
-            || Box::new(Classes(Multinomial::new(multinomial_cfg()).unwrap())),
+            || Box::new(Classes(Multinomial::new(multinomial_cfg()).unwrap(), 0.0)),
             K,
             400,
         ),
@@ -168,16 +192,29 @@ pub(super) fn cases() -> Vec<Case> {
             || {
                 let mut m = Multinomial::new(no_intercept_cfg()).unwrap();
                 m.set_min_weight_kish(true);
-                Box::new(Classes(m))
+                Box::new(Classes(m, 0.0))
             },
             K,
             40,
         ),
         case(
             "multinomial_offset",
-            || Box::new(Classes(Multinomial::new(offset_cfg()).unwrap())),
+            || Box::new(Classes(Multinomial::new(offset_cfg()).unwrap(), 0.0)),
             K + 2,
             200,
+        ),
+        // Committed far from 0: its sums and fit about a reference.
+        far(
+            "multinomial_far",
+            || Box::new(Classes(Multinomial::new(multinomial_cfg()).unwrap(), FAR)),
+            400,
+        ),
+        // Sliding there: the frozen rows' sums about the reference, the rows
+        // of the buffer as they came.
+        far(
+            "multinomial_far_sliding",
+            || Box::new(Classes(Multinomial::new(sliding_cfg()).unwrap(), FAR)),
+            30,
         ),
     ]
 }

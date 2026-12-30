@@ -52,10 +52,10 @@ impl Multinomial {
 
     /// Start again as [`Multinomial::new`] starts (the module docs): the
     /// information, the coefficients, the labeled weight and its squares,
-    /// the class weights, the weights' own size, the features' moments,
-    /// the prior's pull and age, and the start, its buffer armed again. The
-    /// shared weight (`n_eff`), the failures' count and the room's latch go
-    /// on.
+    /// the class weights, the weights' own size, the features' moments and
+    /// references, the prior's pull and age, and the start, its buffer armed
+    /// again. The shared weight (`n_eff`), the failures' count and the room's
+    /// latch go on.
     pub(super) fn restart(&mut self) {
         let at_room = self.start.at_room;
         self.params.fill(0.0);
@@ -68,6 +68,7 @@ impl Multinomial {
             self.kish = crate::sqsum::Squares::as_counts(&[0.0]);
         }
         self.own_size = Vec::new();
+        self.about = Reference::default();
         self.mean.fill(0.0);
         self.spread.fill(0.0);
         self.pull = 0.0;

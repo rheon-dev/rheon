@@ -1548,6 +1548,12 @@ pub use window::{
 ///   its next learned row (`Tobit::take_up_sums_about_0`, which names the
 ///   other choice). The forms are `tobit_far` and `tobit_far_sliding`; 77's
 ///   fixtures are kept (`tests/state_fixtures/v77/`).
+///   And within 78 (PLAN 1173): `multinomial` and `ordinal` keep one level a
+///   feature (`about`), written only once one of them is not 0. A state of 77
+///   or earlier has its sums about 0: it loads with none, and a feature far
+///   from 0 moves its level, sums and coefficients at the head of the next
+///   learned row. The forms are `multinomial_far`, `multinomial_far_sliding`,
+///   `ordinal_far` and `ordinal_far_sliding`.
 pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

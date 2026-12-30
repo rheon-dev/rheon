@@ -355,6 +355,45 @@
 //! committed if one exists, otherwise the oldest buffered rows are dropped
 //! while the model withholds).
 //!
+//! **Far from 0.** `G` holds a feature's products as given, and the part of
+//! them that places its slope is what is left once the intercept is taken
+//! out: a share `1/(1 + r²)` of the diagonal at `r` spreads from 0, less than
+//! its rounding past some 1e7. So the model reads every feature about a
+//! reference `ρ` near its rows, `x − ρ` wherever `x` stands above, one for
+//! all the classes and 0 at first. Beside an intercept that is a change of
+//! coordinates and no change of the fit: `β_c0 + β_c'x = (β_c0 + β_c'ρ) +
+//! β_c'(x − ρ)`, and the prior reads the mean row and the spreads, which move
+//! with it. A reference moves to its feature's mean where the learned mean
+//! `m` about it and the spread `s` have `m² > 256 s`, 16 spreads
+//! ([`crate::reference`]), read before each try of the start and after each
+//! row a fit learns. What the state holds about the old one is carried by
+//! `δ = fl(ρ + m) − ρ`, the change the rounded reference made: with `S` the
+//! identity less `δ_i` times a class's level in the row of its slope `i`,
+//!
+//! ```text
+//! G ← S G S',    h_f ← S h_f,    G_f ← S G_f S',    β_c0 ← β_c0 + β_c'δ,    m ← m − δ
+//! ```
+//!
+//! A move loses at most `log2(257)` bits and leaves `m = 0`, so moves do not
+//! chain. A feature of one value is a column of zeros from the start's first
+//! try. A stream on which the test never passes holds no reference and its
+//! numbers are as they were without one. The buffer keeps its rows as they
+//! came; a try reads a copy about the references. The coefficients are
+//! reported at the features' own 0, `β_c0 − β_c'ρ`: at a level of `L` spreads
+//! that intercept carries `L` times a slope's error and the rounding of a
+//! number `L` long, which no prediction reads. Without an intercept a shift of
+//! a feature is another model, so no reference is held, and the ridge there
+//! reads `10⁻⁶` of a feature's mean square where the spread is less
+//! (`SPREAD_FLOOR`); with one the floor is never the larger once a row's work
+//! is done. A state saved before references were held has its sums about 0
+//! and goes on from them, moved at its next learned row. From some 1e7
+//! spreads those sums hold no digit of the slope's information, and what
+//! the move leaves can be no information matrix at all, one no step can be
+//! solved with. So a moved feature's own row and column of `G` are set to 0
+//! where the move left no more of its diagonal than the rounding of `n` rows'
+//! sum, `2nε` of it, and then, the farthest feature's first, for as long as
+//! `G + P` has no factor: the slope stays where it was, and new rows place it.
+//!
 //! **Decay** is `glm`'s: the information, the weights, the class weights
 //! (their squares' sum and `d` by `λ²`), the buffered rows' weights, a
 //! slide's frozen sums and, once the start is over, the ridge's age `a`
@@ -367,8 +406,8 @@
 //!
 //! **The state**: the information, `f(f + 1)/2` numbers for `f = (C − 1)
 //! k̃`, the coefficients and the fit the gate reads `P` at, `2 C k̃`, the
-//! features' moments `2k` (and the offsets' means, `C` more), the class
-//! weights `C`, and a few weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + C) + ~150`
+//! features' moments `2k` (and the offsets' means, `C` more), their
+//! references where one is held, `k` more, the class weights `C`, and a few weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + C) + ~150`
 //! bytes (20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at
 //! ten). Beside
 //! it the dense Cholesky factor of `G + P` the gate reads (`f²` numbers plus
@@ -391,11 +430,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
+use crate::reference::{self, Move, Reference};
 use crate::refit_rule;
 use crate::{ClassSeGate, Decay, RefitStatus};
 
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod far_tests;
 mod fit;
 mod gate;
 #[cfg(test)]
@@ -424,7 +466,7 @@ pub const DEFAULT_MULTINOMIAL_RIDGE: f64 = 1.0;
 pub const DEFAULT_MULTINOMIAL_MAX_SE: f64 = crate::glm::DEFAULT_GLM_MAX_SE;
 
 /// A feature's spread is read as at least this share of its mean square
-/// (the module docs, *The prior*).
+/// (the module docs, *Far from 0*).
 const SPREAD_FLOOR: f64 = 1e-6;
 
 /// The standard error of a class's level on the log-odds scale at or under
@@ -731,6 +773,8 @@ struct SecondOrderWork {
 #[derive(Debug, Clone)]
 struct Work {
     s: Scratch,
+    /// A row's features about the references.
+    near: Vec<f64>,
     xt: Vec<f64>,
     z: Vec<f64>,
     p: Vec<f64>,
@@ -784,6 +828,7 @@ impl Default for Work {
     fn default() -> Self {
         Self {
             s: Scratch::default(),
+            near: Vec::new(),
             xt: Vec::new(),
             z: Vec::new(),
             p: Vec::new(),
@@ -857,7 +902,8 @@ struct Hook {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Multinomial {
     cfg: MultinomialCfg,
-    /// `[β_0 … β_{C−1}]`, each `k̃` numbers, summing to 0 over the classes.
+    /// `[β_0 … β_{C−1}]`, each `k̃` numbers, summing to 0 over the classes,
+    /// of the features about [`Self::about`].
     params: Vec<f64>,
     /// The information `G` in the first class's frame, packed lower over
     /// its `(C − 1) k̃` coordinates; all 0 until the start installs a fit.
@@ -885,7 +931,13 @@ pub struct Multinomial {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
-    /// The learned rows' mean features, then their mean offsets.
+    /// The features' references `ρ`, which the fit, the information, the
+    /// frozen sums and [`Self::mean`] are about (the module docs, *Far from
+    /// 0*); none held, and nothing written, while every one is 0.
+    #[serde(default, skip_serializing_if = "Reference::is_empty")]
+    about: Reference,
+    /// The learned rows' mean features, about their references, then their
+    /// mean offsets.
     mean: Vec<f64>,
     /// The learned rows' feature spreads about their means.
     spread: Vec<f64>,
@@ -924,6 +976,7 @@ impl PartialEq for Multinomial {
             && self.w_d2 == o.w_d2
             && self.kish == o.kish
             && self.own_size == o.own_size
+            && self.about == o.about
             && self.mean == o.mean
             && self.spread == o.spread
             && self.pull == o.pull
@@ -958,6 +1011,7 @@ impl Multinomial {
             kish: Default::default(),
             own_size: Vec::new(),
             row_age: Default::default(),
+            about: Reference::default(),
             mean: vec![0.0; k + cfg.n_offsets()],
             spread: vec![0.0; k],
             pull: 0.0,
@@ -990,7 +1044,8 @@ impl Multinomial {
     }
 
     /// The stored coefficients, `[β_0 … β_{C−1}]`, each `[intercept,
-    /// slopes]` (no intercept without one), summing to 0 over the classes.
+    /// slopes]` (no intercept without one), summing to 0 over the classes,
+    /// the intercepts at the features' references.
     pub fn params(&self) -> &[f64] {
         &self.params
     }
@@ -998,7 +1053,21 @@ impl Multinomial {
     /// The one label's coefficients: each class's `[intercept, slopes]` in
     /// turn, scikit-learn's symmetric form.
     pub fn coefficients(&self) -> Vec<Vec<f64>> {
-        vec![self.params.clone()]
+        let mut row = self.params.clone();
+        self.levels_at_zero(&mut row);
+        vec![row]
+    }
+
+    /// Each class's intercept in `row` moved from the references to the
+    /// features' own 0: `β_c0 − Σ_i β_ci ρ_i`.
+    fn levels_at_zero(&self, row: &mut [f64]) {
+        if self.about.is_empty() {
+            return;
+        }
+        for b in row.chunks_exact_mut(self.cfg.kt()) {
+            let rise: f64 = b[1..].iter().zip(&self.about.x).map(|(b, r)| b * r).sum();
+            b[0] -= rise;
+        }
     }
 
     /// [`Self::coefficients`]' row written into `dst`: `false` where `j`
@@ -1008,6 +1077,7 @@ impl Multinomial {
             return false;
         }
         dst.copy_from_slice(&self.params);
+        self.levels_at_zero(dst);
         true
     }
 
@@ -1161,9 +1231,13 @@ impl Multinomial {
             return true;
         }
         let (xf, o) = split(&self.cfg, x);
+        let mut near = std::mem::take(&mut w.near);
+        let xf = self.about.near(xf, &mut near);
         augment(self.cfg.fit_intercept, xf, &mut w.xt);
         fit::softmax(&self.params, self.cfg.kt(), &w.xt, o, &mut w.z, &mut w.p);
-        if !self.gate_passes(xf, cached, use_predict_cache, w) {
+        let served = self.gate_passes(xf, cached, use_predict_cache, w);
+        w.near = near;
+        if !served {
             return false;
         }
         let mut best = 0;
@@ -1382,6 +1456,135 @@ impl Multinomial {
         }
     }
 
+    /// Move the references where a feature's mean about its own is more than
+    /// 16 of its spreads from it (the module docs, *Far from 0*). Without an
+    /// intercept a level is no change of coordinates, and none is held.
+    #[inline]
+    fn settle_levels(&mut self) {
+        let k = self.cfg.n_features;
+        if self.cfg.fit_intercept && reference::any_far(&self.mean[..k], &self.spread) {
+            self.move_levels();
+        }
+    }
+
+    /// The move [`Self::settle_levels`] found due.
+    #[cold]
+    fn move_levels(&mut self) {
+        let k = self.cfg.n_features;
+        let by = Move::of_levels(&self.mean[..k], &self.spread);
+        let far = reference::farthest_first(&by.x, &self.spread);
+        let before = self.info.clone();
+        if self.carry(by) {
+            self.drop_lost(&far, &before);
+        }
+    }
+
+    /// Take a moved feature's own information out where the move left no
+    /// more of it than the rounding of the sum `before`, and, while the
+    /// matrix the steps solve has no factor, the farthest feature's first
+    /// (the module docs, *Far from 0*): the sums about its old reference did
+    /// not hold it. The slope stays, and new rows place it again.
+    fn drop_lost(&mut self, far: &[usize], before: &[f64]) {
+        let held: f64 = self.class_w.iter().sum();
+        let n = held * held / self.class_w2;
+        let kt = self.cfg.kt();
+        for &i in far {
+            for a in 1..self.cfg.n_classes {
+                let slope = (a - 1) * kt + 1 + i;
+                let own = at(slope, slope);
+                if reference::lost(before[own], self.info[own], n) {
+                    self.take_out(a, i);
+                }
+            }
+        }
+        let mut work = std::mem::take(&mut self.work);
+        for &i in far {
+            if self.step_at.is_empty() || self.form_factor(&mut work) {
+                break;
+            }
+            for a in 1..self.cfg.n_classes {
+                self.take_out(a, i);
+            }
+        }
+        self.work = work;
+        self.work.read_ok = false;
+    }
+
+    /// Class `a`'s information on feature `i` out of the sums, its slope held.
+    fn take_out(&mut self, a: usize, i: usize) {
+        let (kt, n) = (self.cfg.kt(), self.cfg.n_frame());
+        let slope = (a - 1) * kt + 1 + i;
+        let at = self.params[a * kt + 1 + i] - self.params[1 + i];
+        reference::take_out(slope, at, &mut self.info, &mut [], n);
+        if !self.start.frozen_info.is_empty() {
+            let s = &mut self.start;
+            reference::take_out(slope, at, &mut s.frozen_info, &mut s.frozen_score, n);
+        }
+    }
+
+    /// Move the references by `by`'s levels, with everything the state
+    /// holds about the references carried across: for each class after the
+    /// first, `G ← S G S'` and the frozen sums' `h_f ← S h_f`, `S` taking
+    /// `δ_i` times the class's level from its slope `i`; each class's
+    /// intercept `β_c0 + Σ_i β_ci δ_i`; and the means. `false`, and nothing
+    /// moved, where a number would pass the largest double.
+    fn carry(&mut self, mut by: Move) -> bool {
+        let k = self.cfg.n_features;
+        let (kt, nc) = (self.cfg.kt(), self.cfg.n_classes);
+        let mut about = self.about.clone();
+        if !about.go(&mut by) {
+            return false;
+        }
+        let (mut info, mut params) = (self.info.clone(), self.params.clone());
+        let mut step_at = self.step_at.clone();
+        let mut frozen_info = self.start.frozen_info.clone();
+        let mut frozen_score = self.start.frozen_score.clone();
+        let mut c = Vec::new();
+        for a in 0..nc {
+            // The class's block, its level first, among the coordinates of
+            // `f` numbers in the first class's frame or of all the classes'.
+            let block = |n: usize, at: usize, c: &mut Vec<f64>| {
+                c.clear();
+                c.resize(n, 0.0);
+                for (c, d) in c[at + 1..at + kt].iter_mut().zip(&by.x) {
+                    *c = -d;
+                }
+            };
+            block(nc * kt, a * kt, &mut c);
+            reference::shift_level(a * kt, &c, &mut params);
+            if !step_at.is_empty() {
+                reference::shift_level(a * kt, &c, &mut step_at);
+            }
+            if a > 0 {
+                let level = (a - 1) * kt;
+                block(self.cfg.n_frame(), level, &mut c);
+                reference::shift_levels(level, &c, &mut info, &mut []);
+                if !frozen_info.is_empty() {
+                    reference::shift_levels(level, &c, &mut frozen_info, &mut frozen_score);
+                }
+            }
+        }
+        let sound = about.sound(k, true)
+            && [&info, &params, &step_at, &frozen_info, &frozen_score]
+                .into_iter()
+                .flatten()
+                .all(|v| v.is_finite());
+        if !sound {
+            return false;
+        }
+        self.about = about;
+        self.info = info;
+        self.params = params;
+        self.step_at = step_at;
+        self.start.frozen_info = frozen_info;
+        self.start.frozen_score = frozen_score;
+        for (m, d) in self.mean.iter_mut().zip(&by.x) {
+            *m -= d;
+        }
+        self.work.read_ok = false;
+        true
+    }
+
     /// The buffered rows' weights now, `w · D_now / D_i`.
     fn buffer_weights(&self) -> Vec<f64> {
         let wd = self.cfg.buffer_width();
@@ -1407,6 +1610,7 @@ impl Multinomial {
             || self.info.len() != packed(f)
             || self.mean.len() != k + cfg.n_offsets()
             || self.spread.len() != k
+            || !self.about.levels_only(k, cfg.fit_intercept)
             || self.class_w.len() != nc
             || !(self.step_at.is_empty() || self.step_at.len() == m)
             || !self.kish.fits(1)
@@ -1806,7 +2010,9 @@ impl OnlineModel for Multinomial {
             }
         }
         if let Some(c) = teaching {
-            let (xf, o) = split(&self.cfg, x);
+            let (given, o) = split(&self.cfg, x);
+            let mut near = std::mem::take(&mut self.work.near);
+            let xf = self.about.near(given, &mut near);
             let held = lam * self.w_label;
             let steps = self.start.installed;
             self.work.read_ok = false;
@@ -1845,7 +2051,12 @@ impl OnlineModel for Multinomial {
                 self.step_fit(xf, o, c, weight, unit, scale_pre);
             }
             if !self.start.done {
-                self.buffer_row(xf, o, c, weight);
+                self.buffer_row(given, o, c, weight);
+            }
+            self.work.near = near;
+            // Before a fit is installed the start's tries read the test.
+            if self.start.installed {
+                self.settle_levels();
             }
         }
         self.w_sum = lam * self.w_sum + weight;
@@ -1904,7 +2115,7 @@ impl OnlineModel for Multinomial {
     }
 
     fn grown_bytes(&self) -> Option<u64> {
-        Some(self.buffer_bytes() + self.factor_bytes())
+        Some(self.buffer_bytes() + self.factor_bytes() + 8 * self.about.numbers() as u64)
     }
 
     fn set_state_cap(&mut self, cap: Option<u64>) {

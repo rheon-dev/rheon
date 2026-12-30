@@ -38,6 +38,12 @@
 //! rounded, less `ρ`, and the sums are carried by that difference
 //! ([`moved`]), not by `m`: carried by `m` they would be about a point the
 //! next rows are not read about.
+//!
+//! **Several levels.** `multinomial` and `ordinal` keep one reference a
+//! feature and no target or line: their information has a level a class, or
+//! a threshold a gap, among its numbers, so `S` takes `δ_i` times a class's
+//! level from the row of its slope ([`shift_levels`] at that level). Their
+//! test reads the mean and the variance the model keeps ([`any_far`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -55,6 +61,17 @@ pub(crate) fn far(first: f64, own: f64, inv: f64) -> bool {
     (1.0 + FAR) * (first * inv * first) > FAR * own
 }
 
+/// Whether a column of features is [`far`] from its reference, read from the
+/// moments a model keeps: `mean` about the reference and `spread` about the
+/// mean. Every column is read, with no early way out, so the loop is a few
+/// instructions a column.
+#[inline]
+pub(crate) fn any_far(mean: &[f64], spread: &[f64]) -> bool {
+    mean.iter()
+        .zip(spread)
+        .fold(false, |any, (m, s)| any | (m * m > FAR * s))
+}
+
 /// The reference `rho` moved by `m`: the double it lands on, and the change
 /// that made, which is what the sums are carried by.
 #[inline]
@@ -69,27 +86,76 @@ fn at(i: usize, j: usize) -> usize {
     i * (i + 1) / 2 + j
 }
 
-/// `G ← S G S'` and `h ← S h` where `S` adds `c_i` of number 0 to number `i`
-/// (`c_0 = 0`): the change of the columns' references, `c = −dρ`. `g` is
-/// packed lower, of `c.len()` numbers.
-pub(crate) fn shift_levels(c: &[f64], g: &mut [f64], h: &mut [f64]) {
+/// `G ← S G S'` and `h ← S h` where `S` adds `c_i` of number `level` to
+/// number `i` (`c` is 0 at `level`): the change of the columns' references,
+/// `c = −dρ` beside a row's `1`. `g` is packed lower, of `c.len()` numbers;
+/// `h` may be empty, for a matrix that stands alone.
+pub(crate) fn shift_levels(level: usize, c: &[f64], g: &mut [f64], h: &mut [f64]) {
     let n = c.len();
-    let g00 = g[0];
-    // Row by row from the last, so a row reads the first column of the rows
-    // before it as it was.
-    for i in (1..n).rev() {
-        if c[i] != 0.0 {
-            for j in 1..=i {
-                g[at(i, j)] += c[i] * g[at(j, 0)];
+    // The level's own column as it was.
+    let col: Vec<f64> = (0..n).map(|i| g[at(i.max(level), i.min(level))]).collect();
+    for (i, &ci) in c.iter().enumerate() {
+        let first = col[i] + ci * col[level];
+        for (j, &cj) in c[..=i].iter().enumerate() {
+            let v = &mut g[at(i, j)];
+            if ci != 0.0 {
+                *v += ci * col[j];
+            }
+            if cj != 0.0 {
+                *v += cj * first;
             }
         }
-        let first = g[at(i, 0)] + c[i] * g00;
-        for j in 1..=i {
-            g[at(i, j)] += c[j] * first;
-        }
-        g[at(i, 0)] = first;
-        h[i] += c[i] * h[0];
     }
+    if let Some(&h0) = h.get(level) {
+        for (h, ci) in h.iter_mut().zip(c) {
+            *h += ci * h0;
+        }
+    }
+}
+
+/// `ψ ← S⁻ᵀψ` for the `S` of [`shift_levels`]: the level takes `−Σ_i c_i
+/// ψ_i`, and every `w'ψ` stays the number it was.
+pub(crate) fn shift_level(level: usize, c: &[f64], psi: &mut [f64]) {
+    let rise: f64 = c.iter().zip(psi.iter()).map(|(c, p)| c * p).sum();
+    psi[level] -= rise;
+}
+
+/// Number `i` taken out of a quadratic `h'ψ − ½ ψ'Gψ` at its value `at`: the
+/// sums of the others as they are with it held there, and none of its own.
+pub(crate) fn take_out(i: usize, at_value: f64, g: &mut [f64], h: &mut [f64], n: usize) {
+    for j in 0..n {
+        let v = std::mem::replace(&mut g[at(i.max(j), i.min(j))], 0.0);
+        if let Some(h) = h.get_mut(j) {
+            *h -= v * at_value;
+        }
+    }
+    if let Some(h) = h.get_mut(i) {
+        *h = 0.0;
+    }
+}
+
+/// Whether a diagonal a move took from `before` to `after` is within the
+/// rounding of the sum it came from, so that no digit of it need be its own.
+/// A row rounds a sum at most twice by half an ulp, its decay and its
+/// addition, all one way on a tick, and a decay fades the roundings as it does
+/// the rows: `n ε/2` of the sum over `n` rows in Kish's count. What a move
+/// leaves is read from `G_ii − 2δG_i0 + δ²G_00`, four such shares: `2 n ε`.
+pub(crate) fn lost(before: f64, after: f64, n: f64) -> bool {
+    before > 0.0 && after <= 2.0 * n * f64::EPSILON * before
+}
+
+/// The features a move by `dx` moved, the one that went most of its spreads
+/// first: the order in which their sums can have lost their digits.
+pub(crate) fn farthest_first(dx: &[f64], spread: &[f64]) -> Vec<usize> {
+    let mut far: Vec<(f64, usize)> = dx
+        .iter()
+        .zip(spread)
+        .enumerate()
+        .filter(|(_, (d, _))| **d != 0.0)
+        .map(|(i, (d, s))| (d.abs() / s.sqrt(), i))
+        .collect();
+    far.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    far.into_iter().map(|(_, i)| i).collect()
 }
 
 /// `G ← S G S'` and `h ← S h` where `S` adds `Σ_i d_i` of number `off + i` to
@@ -168,6 +234,34 @@ impl Reference {
         }
     }
 
+    /// [`Self::row_into`] without the copy while every reference is 0.
+    #[inline]
+    pub fn near<'a>(&self, x: &'a [f64], out: &'a mut Vec<f64>) -> &'a [f64] {
+        if self.x.is_empty() {
+            return x;
+        }
+        self.row_into(x, out);
+        out
+    }
+
+    /// `rows` of `width` numbers, each row's features first, with the
+    /// features about their references.
+    pub fn rows(&self, rows: &[f64], width: usize) -> Vec<f64> {
+        let mut out = rows.to_vec();
+        for r in out.chunks_exact_mut(width) {
+            for (v, rho) in r.iter_mut().zip(&self.x) {
+                *v -= rho;
+            }
+        }
+        out
+    }
+
+    /// Whether only features' levels are held, for `nf` of them: what a
+    /// model without a target in its second moments may hold.
+    pub fn levels_only(&self, nf: usize, intercept: bool) -> bool {
+        self.sound(nf, intercept) && self.t == 0.0 && self.line.is_empty()
+    }
+
     /// `b'x_c`, the line's rise from its reference.
     #[inline]
     pub fn rise(&self, xc: &[f64]) -> f64 {
@@ -236,6 +330,18 @@ pub(crate) struct Move {
 }
 
 impl Move {
+    /// The move of the features' levels alone that their moments about the
+    /// references ask for ([`any_far`]): by its mean for a far column, and
+    /// by 0 for the others.
+    pub fn of_levels(mean: &[f64], spread: &[f64]) -> Self {
+        let by = |(&m, &s): (&f64, &f64)| if m * m > FAR * s { m } else { 0.0 };
+        Self {
+            x: mean.iter().zip(spread).map(by).collect(),
+            t: 0.0,
+            line: Vec::new(),
+        }
+    }
+
     /// Carry sums of `w = (1, x_c, −t_c)`, or `(x_c, −t_c)` without the
     /// `intercept`, across the move: `G ← S G S'`, `h ← S h`.
     pub fn sums(&self, intercept: bool, g: &mut [f64], h: &mut [f64]) {
@@ -245,7 +351,7 @@ impl Move {
                 *c = -d;
             }
             c[h.len() - 1] = self.t;
-            shift_levels(&c, g, h);
+            shift_levels(0, &c, g, h);
         }
         if self.line.iter().any(|d| *d != 0.0) {
             shift_line(usize::from(intercept), &self.line, g, h);

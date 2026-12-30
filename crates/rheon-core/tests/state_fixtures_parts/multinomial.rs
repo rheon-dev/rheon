@@ -5,8 +5,10 @@
 //! the decay's plateau with its ridge aged (each buffer freed), the class
 //! weights, the fit the gate reads its prior at, the fit without an
 //! intercept, the Kish sums the default floor keeps, the offsets' means,
-//! and the weights' own size. Kept apart from `state_fixtures.rs` to hold that
-//! file under the repository's source-size cap.
+//! the weights' own size, and the references of far features (PLAN 1173), with
+//! a fit of its own and beside frozen sums. Kept apart from
+//! `state_fixtures.rs` to hold that file under the repository's source-size
+//! cap.
 
 use super::*;
 
@@ -118,5 +120,25 @@ fn the_multinomial_forms_are_written() {
         part("multinomial", &["kish"]),
         0,
         "no Kish sums off the default floor"
+    );
+    // Far from 0: a level for the far feature, held beside a committed fit
+    // and beside frozen rows, whose buffer keeps the rows as they came.
+    for name in ["multinomial_far", "multinomial_far_sliding"] {
+        let level = num(name, &["about", "x", "0"]);
+        assert!(
+            level.is_some_and(|l| (l - 65_536.0).abs() < 10.0),
+            "{name}: {level:?}"
+        );
+        assert_eq!(num(name, &["about", "x", "1"]), Some(0.0), "{name}");
+    }
+    assert!(flag("multinomial_far", &["start", "done"]));
+    assert!(!flag("multinomial_far_sliding", &["start", "done"]));
+    assert!(part("multinomial_far_sliding", &["start", "frozen_info"]) > 0);
+    assert!(part("multinomial_far_sliding", &["start", "frozen_score"]) > 0);
+    let row = num("multinomial_far_sliding", &["start", "rows", "0"]);
+    assert!(row.is_some_and(|x| x > 65_000.0), "{row:?}");
+    assert!(
+        at(&decoded("multinomial"), &path(&["about"])).is_none(),
+        "near 0 none is written"
     );
 }
