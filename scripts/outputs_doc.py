@@ -1099,7 +1099,8 @@ NAME_PARTS: list[tuple[str, str, str]] = [
 SHARED_FIELDS: list[tuple[str, str, str]] = [
     (
         "weight_sum",
-        "the accumulated weight before the model learns this row, and before the row's own decay",
+        "the accumulated weight before the model learns this row, and before the row's own decay; "
+        "under `outlier_threshold`, of the weights the rows were learned at",
         "never",
     ),
     (
