@@ -724,6 +724,14 @@ adds priority 100 for the modules it mutates (`scripts/mutants_order.py`).
 The shards are dealt slices of the listing, so each has few modules. A
 priority changes the order and never which tests run.
 
+**A stage of its own for those tests would gain nothing.** With that order,
+the 1,384 mutants caught in the pass from 2.3.0 of 2026-12-30 took a median
+63 s to build and 1.3 s to test, and the builds were 81% of their time. A test
+of the mutated file's own module caught 1,309 of them, 1,202 before any other
+module's test had finished. The other 75, most of them in `solve.rs` and
+`rheon-polars`, were caught by another module's or binary's test, which a first
+stage would only delay.
+
 **The changed lines' pass does not run a listed mutant.** No test is meant to
 catch a mutant that `scripts/mutants_equivalent/` or
 `scripts/mutants_tolerated/` names, so it runs the whole suite, or to the time
@@ -734,8 +742,8 @@ on builds and tests. The listing job leaves them out by the report's own match
 nothing and its mutant runs. The report counts each as "listed, not run",
 with the entry's reason, and never as caught. `cargo-mutants` cannot leave out
 a mutant that deletes a struct's field, so a listed one of those still runs.
-The passes that continue over the backlog (`continue=true`) and the monthly
-pass run every listed mutant. Neither report says that a test now catches a
+The passes that continue over the backlog (`continue=true`) and the passes over
+all of `rheon-core` run every listed mutant. Neither report says that a test now catches a
 listed one: it is counted among the caught.
 
 **One job runs the unmutated tree for every shard of the changed lines.**
