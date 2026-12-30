@@ -26,8 +26,8 @@
 //! rounding resolves, the difference is in no sum, and they are fitted as
 //! one whatever the target does along it. A window's sums, a difference of
 //! two, hold the rounding of the whole stream's ([`Subtracted`]), so a short
-//! window late in a long stream, or after the columns' level has moved far,
-//! resolves less than the same rows fed alone.
+//! window late in a long stream, or one with a column whose mean is far from
+//! 0 in units of its spread, resolves less than the same rows fed alone.
 
 use super::{Cross, EwRidge, Parts, Solved, TargetGaps, TargetMoments, prior};
 use crate::EwCov;
