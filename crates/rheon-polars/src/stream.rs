@@ -1078,6 +1078,7 @@ mod gate_reach;
 #[cfg(test)]
 mod gate_reach_tests;
 mod instance;
+mod judged;
 mod selection;
 mod support_notice;
 pub(crate) use gate_reach::{unreachable_gate_notices, unreachable_quantile_notices};
@@ -1087,6 +1088,7 @@ use unmet::{Unmet, half_life_need, solve_floor};
 mod weightless;
 mod window_prepass;
 use instance::{Kept, ModelRef, SpreadRef};
+use judged::run_model_rows;
 use notified::span_name;
 pub use notified::{Notice, Notified};
 pub use outliers::Reduced;
@@ -2452,7 +2454,7 @@ impl Stream {
                 for inst in insts.iter_mut() {
                     // false: the caller resets every instance below, once all
                     // of them have seen this row.
-                    seen |= run_instance(
+                    seen |= run_model_rows(
                         inst,
                         &plans[pi..=pi],
                         features,
@@ -2480,7 +2482,7 @@ impl Stream {
             // Only reached when instances are independent, which (given
             // `coupled` above) means `drift_action` is not "reset".
             let run = |inst: &mut Instance| {
-                run_instance(
+                run_model_rows(
                     inst,
                     &plans,
                     features,
@@ -2512,7 +2514,7 @@ impl Stream {
                 .chain(plans.is_empty().then_some((0, &plans[..])))
             {
                 let mut here = Vec::new();
-                run_instance(
+                run_model_rows(
                     inst,
                     part,
                     features,
@@ -2941,7 +2943,7 @@ impl Stream {
         if insts.len() > 1 {
             use rayon::prelude::*;
             let run = |inst: &mut Instance| {
-                run_instance(
+                run_model_rows(
                     inst,
                     plans,
                     features,
@@ -2962,7 +2964,7 @@ impl Stream {
                 insts.par_iter_mut().for_each(run);
             }
         } else if let Some(inst) = insts.first_mut() {
-            run_instance(
+            run_model_rows(
                 inst,
                 plans,
                 features,
@@ -3377,8 +3379,9 @@ fn rounding_steps(steps: u64, notified: &Notified) -> f64 {
     notified.learned_since_restart.unwrap_or(steps) as f64
 }
 
-/// Run one model instance over a run of rows. Returns whether any drift
-/// detector fired, which is all the caller needs to decide about a reset.
+/// Returns whether any drift detector fired, which is all the caller needs to
+/// decide about a reset. `JUDGED` says whether the instance judges its rows
+/// (`outlier_threshold`); [`run_model_rows`] (`judged.rs`) is the one caller.
 ///
 /// This is the whole per-row arithmetic, and the only copy of it: the parallel
 /// path calls it once per instance with every row, the drift-coupled path once
@@ -3388,7 +3391,7 @@ fn rounding_steps(steps: u64, notified: &Notified) -> f64 {
 /// rather than a second loop, so the two cannot drift apart
 /// (docs/ENHANCEMENTS.md E31).
 #[allow(clippy::too_many_arguments)]
-fn run_instance(
+fn run_instance<const JUDGED: bool>(
     inst: &mut Instance<'_>,
     plans: &[RowPlan],
     features: &FeatureRows,
@@ -3603,7 +3606,6 @@ fn run_instance(
             AnyModel::EwRidge(m) if m.cfg().window.is_none() && m.cfg().prior_weight.is_none()
         );
     let starts_again = inst.model.get().may_start_again();
-    let learns_outliers = inst.outliers.is_some();
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
     let is_knn = matches!(
@@ -4142,7 +4144,7 @@ fn run_instance(
         // row was given.
         let w_given = w;
         let mut reduced = false;
-        let (w, w_own) = if learns_outliers && learn && !plan.outside && w > 0.0 {
+        let (w, w_own) = if JUDGED && learn && !plan.outside && w > 0.0 {
             let factors = judge_row(
                 inst.spec,
                 &mut inst.model,
@@ -4174,16 +4176,18 @@ fn run_instance(
             (w, w_own)
         };
         // `kalman`'s own diagnostics of the row are of the value and the
-        // weight it was given, and its step reads the weight it learns at.
-        let given_extra = if reduced
+        // weight it was given, and its step reads the weight it learns at:
+        // they are read into `sc.ahead` here and put in the step after it.
+        // A flag, not the `Option<Extra>` in a local: dropping that local is
+        // a call on every row of every model, `None` as it is.
+        let mut given = false;
+        if reduced
             && emit
             && let AnyModel::Kalman(k) = inst.model.get()
         {
             k.predict_with_weight_into(xs, &sc.ys, d_clock, w_given, &mut sc.ahead);
-            sc.ahead.extra.take()
-        } else {
-            None
-        };
+            given = true;
+        }
 
         // What the checks read of a robust fit, as the row is scored and
         // before its step moves it.
@@ -4251,8 +4255,8 @@ fn run_instance(
                 inst.model
                     .get_mut()
                     .step_sharded_into(xs, &sc.ys, step_d, w, inst.shards, step);
-                if given_extra.is_some() {
-                    step.extra = given_extra;
+                if given && sc.ahead.extra.is_some() {
+                    step.extra = sc.ahead.extra.take();
                 }
             }
             // A state the data sizes passed half of its cap on this row:
@@ -4927,7 +4931,12 @@ fn run_instance(
             // the instance's vector reloaded both from it on every slot once
             // other code in this function took the registers (task 273 (c2)
             // gave the copy an instruction more a slot, 1.1% of a
-            // 230-statistic `ew_cov` bank's count; task 275 (b)).
+            // 230-statistic `ew_cov` bank's count; task 275 (b)). The stride
+            // `n_rows` needs a register too: values held across the row loop
+            // push it to the stack, a load more a slot. That is why
+            // `outlier_threshold`'s lines are compiled out of the loop for an
+            // instance without it ([`run_model_rows`]). Count this loop's
+            // instructions after adding a local the loop holds.
             let out = &mut inst.o_pred[..];
             for (slot, &p) in step.pred.iter().enumerate() {
                 out[slot * n_rows + ri] = p;
@@ -5491,7 +5500,7 @@ fn run_instance(
         }
         if began {
             inst.started_again();
-            if let Some(o) = inst.outliers.as_mut() {
+            if JUDGED && let Some(o) = inst.outliers.as_mut() {
                 o.first(inst.spec.features_of(xs), &inst.scratch.ys, w_own);
             }
         }

@@ -395,8 +395,9 @@ tests, a commit naming its number, and one line in
 - [ ] 1172. **`kalman`'s discount, left over**: one half-life with unstandardized
       scales 1e6 apart and more goes through the eigensolver (0.15 off at 1 and
       1e8 after a gap of 30); `summary()` should count the per-slot fallback
-      (`apply_discount_per_slot_fallback`); unequal half-lives take 1.54 times
-      2.3.0's time at k = 20 on rows that reach the cap, to tune after 1171, whose
+      (`apply_discount_per_slot_fallback`); unequal half-lives take 1.5 to 1.7
+      times 2.3.0's time at k = 20 on rows that reach the cap (1.25 to 1.56 on
+      streams with a night gap long against the half-lives), to tune after 1171, whose
       uncapped step needs no eigen-solve.
 
 - [ ] 1173. **`multinomial` and `ordinal` read features about a reference.**
