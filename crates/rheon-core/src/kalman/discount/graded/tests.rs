@@ -305,3 +305,32 @@ fn a_pair_a_hair_apart_is_turned_until_both_are_settled() {
         }
     }
 }
+
+/// The angle a pair is turned by is the one that makes it orthogonal, at once:
+/// after a single sweep its two rows are, to their rounding, however far apart
+/// their exponents are and whichever of them is longer.
+#[test]
+fn one_turn_makes_a_pair_orthogonal() {
+    for apart in [0.0, 1.0, 2.0, 5.0, 30.0] {
+        for (one, other) in [
+            ([0.8, 0.6, 0.0], [0.6, 0.5, 0.7]),
+            ([0.8, 0.6, 0.0], [-0.6, 0.5, 0.7]),
+            ([0.5, 0.0, 0.1], [0.6, 0.9, -0.7]),
+            ([0.9, 0.9, 0.9], [0.5, 0.2, -0.1]),
+        ] {
+            for rows in [
+                [(&one[..], apart), (&other[..], 0.0)],
+                [(&one[..], 0.0), (&other[..], apart)],
+            ] {
+                let mut g = graded(&rows);
+                let of = |g: &Graded, i: usize, j: usize| {
+                    crate::oracle::dot(g.row(i).iter().copied().zip(g.row(j).iter().copied()))
+                };
+                let cos = |g: &Graded| of(g, 0, 1) / (of(g, 0, 0) * of(g, 1, 1)).sqrt();
+                assert!(cos(&g).abs() > 0.01, "{rows:?}: a pair to turn");
+                assert!(!g.orthogonalize(1), "{rows:?}: turned");
+                assert!(cos(&g).abs() <= 1e-15, "{rows:?}: {:e}", cos(&g));
+            }
+        }
+    }
+}

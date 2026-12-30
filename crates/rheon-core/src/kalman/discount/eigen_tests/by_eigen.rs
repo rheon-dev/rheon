@@ -5,7 +5,7 @@
 //! any number of slots never forget.
 
 use super::*;
-use crate::oracle::{congruence, sym_eigen};
+use crate::oracle::{self, congruence, sym_eigen};
 
 /// `P' = S P Sᵀ` in current coordinates: `S` takes a slot that never forgets
 /// by its `phi`, and the others by `Q diag(sqrt(ν/μ)) Qᵀ F`, where `F P_FF F =
@@ -144,4 +144,84 @@ fn a_step_under_unequal_half_lives_is_its_eigen_decomposition() {
     // No direction cut, some, all, and some with three slots or more that
     // forget beside two or more that do not.
     assert!(seen.iter().all(|&s| s > 20), "{seen:?}");
+}
+
+/// The bound by which a step skips its rotations is what it is said to be, and
+/// never under the eigenvalue it stands for. With `F` the factors of the slots
+/// that forget, it is the largest row sum of `|F P_FF F|` on the covariance,
+/// and on the factor the root of the sum of the squares of `F C_F`: at least
+/// the largest eigenvalue of `F P_FF F`, and its root, by faer's solver. A
+/// step reads it against the cap less 2 parts in 10¹², over 100 times what
+/// either comes under by its own rounding. Over covariances of every rank up to
+/// their order, factors with zeros where a triangle has them, any of the slots
+/// pinned, and variances from 10⁻²⁰⁰ to 10²⁰⁰.
+#[test]
+fn the_bound_on_a_step_is_never_under_its_largest_eigenvalue() {
+    let mut rng = Rng(53);
+    let mut w = DiscWork::default();
+    let (mut tight, mut pinned) = (0, 0);
+    for round in 0..900 {
+        let r = 1 + round % 8;
+        let k = r + round % 3;
+        let rank = 1 + rng.range(0.0, r as f64) as usize;
+        let size = 10f64.powf([0.0, -100.0, 100.0][round / 8 % 3]);
+        let triangle = round % 2 == 0;
+        let c: Matrix = (0..r)
+            .map(|i| {
+                let own = size * 10f64.powf(rng.range(-2.0, 2.0));
+                (0..k)
+                    .map(|j| {
+                        let v = own * rng.range(-1.0, 1.0);
+                        if j >= rank || (triangle && j > i) {
+                            0.0
+                        } else {
+                            v
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut fin: Vec<usize> = (0..r).filter(|_| rng.unit() < 0.7).collect();
+        if fin.is_empty() {
+            fin.push(r - 1);
+        }
+        pinned += usize::from(fin.len() < r);
+        let f: Vec<f64> = fin.iter().map(|_| rng.range(0.0, 6.0).exp2()).collect();
+
+        w.active = (0..r).collect();
+        w.finite_pos = fin.clone();
+        w.f_vec = f.clone();
+        w.c_cur = c.concat();
+        w.p_cur = mul(&c, &tr(&c)).concat();
+        let on_factor = w.slot_rate_bound::<true>() / size;
+        let on_covariance = w.slot_rate_bound::<false>() / size / size;
+
+        // Both by their words, on the rows in units of `size`.
+        let fc: Matrix = fin
+            .iter()
+            .zip(&f)
+            .map(|(&i, f)| c[i].iter().map(|v| f * (v / size)).collect())
+            .collect();
+        let square = oracle::dot(fc.iter().flatten().map(|v| (*v, *v)));
+        let grown = mul(&fc, &tr(&fc));
+        let sums = grown
+            .iter()
+            .map(|row| oracle::sum(row.iter().map(|v| v.abs())));
+        let what = format!("round {round}: {on_factor:e} {on_covariance:e}");
+        let near = |got: f64, want: f64| (got / want - 1.0).abs() <= 2e-14;
+        assert!(near(on_factor, square.sqrt()), "{what} {square:e}");
+        assert!(near(on_covariance, sums.fold(0.0, f64::max)), "{what}");
+
+        let (values, _) = sym_eigen(&grown.concat());
+        let most = values[values.len() - 1];
+        assert!(
+            on_factor * on_factor >= most * (1.0 - 2e-14),
+            "{what} {most:e}"
+        );
+        assert!(on_covariance >= most * (1.0 - 2e-14), "{what} {most:e}");
+        // One direction is all there is of a matrix of rank 1, and the
+        // factor's bound is then the eigenvalue itself.
+        tight += usize::from(on_factor * on_factor <= most * (1.0 + 2e-14));
+    }
+    assert!(tight > 100 && pinned > 100, "{tight} {pinned}");
 }

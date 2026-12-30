@@ -1049,3 +1049,12 @@ nearest is symmetric; a zero's sign aside), an infinity its opposite and a NaN a
 NaN, and the norm takes `|v|` for the largest and `(v / big)^2` for the sum, or \
 returns `|v|` where it is not finite: the same bits. An eigenvector's sign is \
 arbitrary, so the quantity has none to lose"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "two_rows"
+mutation = "replace < with <="
+line_has = "if i < j { (lo, hi) } else { (hi, lo) }"
+why = """the two part only at `i = j`, which no call makes: both callers pass a pair \
+`a < b` of the rows in one order or the other. Nor would such a call come to this \
+line: `first` ends where row `i` begins, so taking a row of it from there panics"""
