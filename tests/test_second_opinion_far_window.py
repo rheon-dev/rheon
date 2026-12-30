@@ -13,6 +13,8 @@ import pytest
 
 from rheon import polars as rp
 
+TIER = "essential"
+
 
 def _weights(ages: np.ndarray, half_life: float) -> np.ndarray:
     return 0.5 ** (ages / half_life)
