@@ -42,6 +42,18 @@ same `ln P`, slope and mean in the tests to 1e-12 \
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::tail"
+mutation = "replace > with >="
+line_has = "if 2.0 * self.zeta * libm::sinh(d + h) * libm::sinh(h) > FOLLOWED"
+columns = [64]
+kind = "tie"
+why = """a fall of `FOLLOWED` to the bit, where the panels and the outright \
+integral both read the tail: they part there by under 3e-7 of it, which \
+`a_tail_does_not_jump_where_the_panels_give_way` holds, and the panels' own \
+error is 2e-7"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
 function = "ppf_tau"
 mutation = "replace < with <="
 line_has = "let mut step = if far.is_some() && ln_tail < 0.0 {"
