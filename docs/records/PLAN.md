@@ -399,39 +399,44 @@ tests, a commit naming its number, and one line in
       2.3.0's time at k = 20 on rows that reach the cap, to tune after 1171, whose
       uncapped step needs no eigen-solve.
 
-- [ ] 1173. **A centred information matrix for `multinomial` and `ordinal`.**
-      The recursion and the start factor an uncentred matrix, which loses a far
-      feature's own spread to rounding, and the ridge is made to read the mean
-      square so that it factors. So a slope is pulled to 0 (0.3 to 0.4 SE at
+- [ ] 1173. **`multinomial` and `ordinal` read features about a reference.**
+      Their uncentred information matrix loses a far feature's own spread, so
+      the ridge reads the mean square: a slope is pulled to 0 (0.3 to 0.4 SE at
       1e4 spreads from 0, about 20 at 1e5), and one constant non-zero feature
-      stops the fit for good after 2 to 4 million undecayed rows (within 20 at
-      `ridge=1e-4`). Tried and left (2026-12-29): the ridge read at the
-      feature's own spread, with a hold for an unreadable feature. The hold in
-      the gradient lets a slope run away (1e236) and must sit in the matrix
-      only; a refused step keeps its information and drops its score, so a
-      stuck feature paused the fit and what followed was served stale (0.16 in
-      probability after a drift); a pair at correlation 0.9999 and 1e5 spreads
-      never started. Must pass: that pair from the first row, a feature that
-      sticks and one that varies again, both at any level, a column order that
-      moves no prediction, and 2.3.0's bits near 0 or a measured bound. A saved
-      layout. A hold as small as `2·PIVOT_FLOOR·W` is under the pivot's own
-      rounding (2.3e-10 at 1e7 rows).
+      stops the fit for good after 2 to 4 million undecayed rows. Build one
+      reference `ρ` a feature, shared by the classes, in the state (`8k` bytes,
+      absent while empty, not charged to the start's room): the model reads
+      `x − ρ`, an exact change of coordinates beside an intercept. `ρ` moves
+      when the learned mean about it has `m² > 256·s`, read at each try of the
+      start and after each learned row, and carries the information, levels and
+      frozen sums by `S G S'` with `δ = fl(ρ + m) − ρ`, not `m` (0.005 in a
+      slope). Ridge rule and arithmetic unchanged, so bits are 2.3.0's while no
+      feature passes 16 spreads. A prototype on 2.3.0's own arithmetic: 0.02 to
+      0.05 SE from statsmodels at every level to 1e9; a pair from the first row,
+      a feature that sticks and varies again, column order and ridges of 100 to
+      1,000 all within 2e-7 of the stream at 0; no refused step. Covers 1174 and
+      1177. Put `reference` in a module of its own for 1170 and 1179.
+      **The user's before the build**: a saved state past 1,000 spreads carries
+      its sums and goes on (recommended: never worse than 2.3.0 going on, heals
+      by half-lives, without a decay only as new rows outweigh old), or starts
+      again. Tried and left: the ridge at the own spread with a hold (a paused
+      fit, a far pair that never starts).
 
 - [ ] 1174. **A `multinomial` or `ordinal` start that commits later beside a
-      constant feature** than without it. Measure by how many rows and cure
-      with 1173.
+      constant feature** than without it. 1173 cures it: tick with it.
 
 - [ ] 1175. **`check()` and `docs/DATA-QUALITY.md` state no level limit for
       `multinomial` and `ordinal`**: add them to `_check.py`'s limits at 1e5
       spreads, with what happens past a million. No outputs move.
 
-- [ ] 1176. **`multinomial`, `ordinal`: a constant non-zero feature without an
-      intercept, and two constant features together**, are cases of 1173's
-      to measure: from which row or ridge they withhold for good.
+- [ ] 1176. **`multinomial` and `ordinal` without an intercept keep the ridge
+      rule and faults of 1173**: a shift is no change of coordinates there.
+      Measure from which row or ridge a constant feature stops the fit, and
+      cure or state it.
 
 - [ ] 1177. **`ordinal`'s start depends on a feature's level at a ridge of 100
-      and above**, from about 4,096 spreads (coefficients part from the same
-      stream at 0). Find the cause in the start and measure its size.
+      and above**, from about 4,096 spreads (0.31 to 0.62 off in probability).
+      1173 cures it: tick with it.
 
 - [ ] 1178. **Floors far from 0, unmeasured**: `sarima` forms a regressor's
       spread as `m2/sw − m²` (`sarima/est.rs`, 0 past 6.7e7 spreads), and fits
