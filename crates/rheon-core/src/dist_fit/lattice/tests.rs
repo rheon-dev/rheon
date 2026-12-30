@@ -147,14 +147,22 @@ fn error(got: [f64; 3], want: [f64; 3]) -> f64 {
 /// mass, 6e-5 of an entry at most; elsewhere the sum starts at the mode's bin,
 /// and what it leaves out is under 2e-5 of an entry. Moving `floc` moves
 /// nothing.
+///
+/// Which of the two it is, is read from the mass past the 81st bin, at an
+/// offset from `floc`. A floor far above 0 against the law's reach tells that
+/// offset from a value: read `2 floc` too far out, a law that runs past the
+/// bins looks held by them, and is summed short.
 #[test]
 fn the_information_is_the_sum_over_every_bin() {
-    let (mut near, mut walked) = (0, 0);
+    const FAR: f64 = 4096.0;
+    let (mut near, mut walked, mut told) = (0, 0, 0);
     for &(law, theta, h, want) in EXACT {
         let within = sf(law, theta, 80.5 * h) <= 1e-7;
         *(if within { &mut near } else { &mut walked }) += 1;
+        // Read `2 FAR` too far out, this law would look held by the bins.
+        told += usize::from(!within && sf(law, theta, 80.5 * h + 2.0 * FAR) <= 1e-7);
         let bound = if within { 6e-5 } else { 2e-5 };
-        for floc in [0.0, -32.0] {
+        for floc in [0.0, -32.0, -FAR, FAR] {
             let got = info(law, &theta, h, floc).unwrap();
             let e = error(got, want);
             assert!(
@@ -164,6 +172,7 @@ fn the_information_is_the_sum_over_every_bin() {
         }
     }
     assert!(near >= 25 && walked >= 25, "{near} {walked}");
+    assert!(told >= 40, "{told}");
 }
 
 /// The determinant, which a step of the fit divides by, keeps its digits
