@@ -981,6 +981,19 @@ window's weight.
 - [ ] 1104. **The far side of a break for `quantile`'s level** (given up by 889 to keep a false alarm from leaving one row; after 2.3.0, beside 1092). A won bet leaves the old rows the weight of the new, so at 0.9 a drop needs four or five wins: 0.94 of 2.2.0's distance in rows 100 to 500 with no half-life where an emptied store had 0.06. Tell a break from a false alarm by where the bet's rows lie in the old store. M.
 - [ ] 1103. **`quantile`'s level served as far as it tells from none** (mixed where tried in 889; after 2.3.0). The fit alone is nearer the truth than fit and level at central levels on symmetric noise (0.88 for 0.91 of 2.2.0's distance on normal noise at the median, 0.93 for 1.04 on Student-t(2) at 0.9) and 13 to 25 times worse by loss at 0.02 and 0.99. S.
 - [ ] 1084. **The split add for `quantile`'s two sketches** (left by 889). A residual within the rounding of a bucket's edge is counted in the next bucket, and the level or the scale moves by up to a bucket's width: at a target near -1e9, 10 of 400 streams, 0.025 of a standard error at worst. Split each row's weight over its two nearest buckets by its place, and take both allowances out of `test_a_quantile_absorbs_a_level_over_50_streams`: 128 units at `L = -1e9` with neither. State its cost a row; rule 5. S.
+- [ ] 1230. **`quantile` against 2.2.0 on dependent, delayed targets** (first after
+      2.4.0; the user, 2026-12-30). A user of 2.2.0 reports, on tens of
+      millions of rows of arrival times, 1 to 5% more error in settled
+      operation from 2.3.0 on, more at the levels 0.28 and 0.90, about 35%
+      more saved state and 28% more time; not reproduced here. 889's grids
+      draw mostly independent noise. Compare 2.2.0 and 2.3.0 by check loss,
+      absolute error and coverage, by level and by slice, under errors that
+      come in runs, `label_clock` delays, a mix of slices that changes with
+      the hour, `quantile_refit_rows=0` and a sparse `solve_every`. The first
+      suspect is the served level (1085: its bet takes rows as independent),
+      not a proven cause: separate it from the band's width. Done when the
+      loss is no worse than 2.2.0's there with 889's gains kept, and time and
+      state are as near 2.2.0's as they can be (935, 936). M to L.
 - [ ] 1085. **A bet for `quantile`'s level that is fair under dependent rows** (left by 889). The bet that lets go of old rows takes successive rows' sides as independent. Where each noise value keeps 0.8 of the last, a prediction is 2 to 6 times as far from the long-run quantile as 2.2.0's, its check loss 0.3 to 1.5% lower. Find a bet that allows for the dependence and answers a level shift as fast. M.
 - [ ] 1086. **`quantile`'s heaviest weight is never forgotten without a half-life** (left by 889). The bet's stake is `v/max(top, v)`, `top` the heaviest weight taken, decayed as the rows are. With no half-life one row of weight 1,000 slows the bet a thousandfold for good. Try a scale that falls with that row's share of the store. S.
 - [ ] 1087. **`quantile`'s row leverage from the fit's own factor** (left by 889). The share of a row its level takes reads the leverage feature by feature, from the Gram's diagonal, which is too low for correlated features: a row far out across their common direction is taken whole. The fit's factor gives it whole, for one solve a row. Measure the loss on correlated features and the cost. S.

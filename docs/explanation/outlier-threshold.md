@@ -159,6 +159,8 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 
 **Where nothing makes a far value fade, it counts as the same row with its value at the limit.** The pull of a wild row is capped in every case. It shrinks as the value grows only where the residual is judged too, or where the loss is bounded. This affects `ordinal` with a probit link, `tobit` past a censoring limit, the covariances of `ew_class`, and any model under `outlier_features=False`.
 
+**Each feature is judged on its own, so an unusual combination is not seen.** Two features that normally move together can each hold an ordinary value and still make a pair that never occurs. The feature part leaves such a row its full weight, however strongly it pulls on the fit. Where the model judges targets, the row is still capped if its target is far from the prediction. `huber` and `quantile` have no target part.
+
 **`outlier_features=False` leaves the feature's leverage.** The target part judges the residual, so a far feature value on a row the model already predicts badly is capped. A feature that the target does not depend on yet leaves no residual to judge. With a wild value in such a column every 50th row, the error was 8.7 times the clean stream's with `False` and about equal to it with `True`.
 
 **Tree models can take structure from a far value.** `amrules` reads a new rule's mean from one row, so 1 wild row in 600 left 5 later predictions far off. `isotonic` reads a level from one row too, when that row has the lowest or highest feature value. `hat_classifier` and the other tree classifiers split on a far value whatever weight its row carries.
