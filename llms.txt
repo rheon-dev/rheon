@@ -146,6 +146,7 @@ on, bit for bit.
 - [Time and decay](https://github.com/rheon-dev/rheon/blob/main/docs/explanation/time-and-decay.md)
 - [Warm-up and readiness](https://github.com/rheon-dev/rheon/blob/main/docs/explanation/warm-up-and-readiness.md)
 - [A bank's state and resuming it](https://github.com/rheon-dev/rheon/blob/main/docs/explanation/state-and-resuming.md)
+- [Wild values and outlier_threshold](https://github.com/rheon-dev/rheon/blob/main/docs/explanation/outlier-threshold.md)
 - [How a window weighs its rows](https://github.com/rheon-dev/rheon/blob/main/docs/WINDOWS.md)
 - [How a Gram stands in for the rows](https://github.com/rheon-dev/rheon/blob/main/docs/GRAM.md)
 - [Against scikit-learn](https://github.com/rheon-dev/rheon/blob/main/docs/explanation/against-scikit-learn.md)
