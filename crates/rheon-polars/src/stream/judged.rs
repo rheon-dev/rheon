@@ -11,8 +11,8 @@ use super::*;
 /// loop took registers from everything else in it, and every model paid with
 /// the option off: up to 45 instructions a row, and one a slot where the copy
 /// of the predictions read `n_rows` from the stack again. In the copy without
-/// the option its lines fold away. The price is the loop's code twice, about
-/// 70 KB.
+/// the option its lines fold away. The price is the loop's code twice: about
+/// 50 KB more machine code in the extension (arm64).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_model_rows(
     inst: &mut Instance<'_>,
