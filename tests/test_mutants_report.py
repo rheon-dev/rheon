@@ -2,7 +2,8 @@
 `scripts/mutants_tolerated/`: the report the mutation-testing jobs print,
 and the mutants it does not count (task 158). And
 `scripts/mutants_shards.py`, which sizes the changed lines' pass (task 219),
-and `scripts/mutants_listed.py`, which leaves the listed mutants out of it."""
+`scripts/mutants_listed.py`, which leaves the listed mutants out of it, and
+`scripts/mutants_rest.py`, which runs again what its shards did not reach."""
 
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ shards_mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(shards_mod)
 sys.path.insert(0, str(REPO / "scripts"))
 import mutants_listed as listed_mod  # noqa: E402
+import mutants_rest as rest_mod  # noqa: E402
 
 
 def test_every_equivalent_still_finds_its_line():
@@ -829,3 +831,92 @@ def test_a_listed_mutant_is_counted_apart_and_a_lost_one_is_still_untested(tmp_p
     assert f"`{lost}`: no shard reported an outcome" in text
     text, _ = report_mod.report([run], **{**kwargs, "not_run": [{**out[0], "name": caught}]})
     assert "1 mutants: 1 caught" in text and "listed, not run" not in text
+
+
+def _shard(folder: Path, given: list[str], reached: int) -> Path:
+    """A shard's directory: the names it was given, and the first `reached`
+    of them caught by a test that passes on its unmutated tree."""
+    (folder / "log").mkdir(parents=True)
+    (folder / "log/0").write_text(FAILS, encoding="utf-8")
+    (folder / "listed.txt").write_text("".join(f"{n}\n" for n in given), encoding="utf-8")
+    span = {"start": {"line": 1, "column": 9}}
+    found = [
+        {
+            "scenario": {
+                "Mutant": {"name": n, "file": "crates/a.rs", "function": None, "span": span}
+            },
+            "summary": "CaughtMutant",
+            "log_path": "log/0",
+        }
+        for n in given[:reached]
+    ]
+    (folder / "outcomes.json").write_text(json.dumps({"outcomes": found}), encoding="utf-8")
+    clean = json.dumps({"passed": [["rheon-core::golden", "g"]]})
+    (folder / "clean.json").write_text(clean, encoding="utf-8")
+    return folder
+
+
+def test_a_shard_cut_short_leaves_its_rest_to_a_second_round_and_the_report_fails_without_it(
+    tmp_path, monkeypatch, capsys
+):
+    """Two shards of three, the second stopped after one. The second round
+    takes the two it did not reach, by their places in the listing. Until
+    each has an outcome the report fails and names it; then it passes,
+    although a shard of the first round tested fewer than it was given."""
+    names = [f"crates/a.rs:{i}:9: replace + with - in f" for i in range(6)]
+    shards = tmp_path / "shards"
+    _shard(shards / "mutants-changed-0", names[:3], 3)
+    _shard(shards / "mutants-changed-1", names[3:], 1)
+    listing = tmp_path / "to_run.txt"
+    listing.write_text("".join(f"{n}\n" for n in names), encoding="utf-8")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def report() -> tuple[int, str]:
+        runs = [str(p) for p in sorted(shards.iterdir())]
+        argv = ["mutants_report.py", *runs, "--expect-runs", "2", "--expected", str(listing)]
+        monkeypatch.setattr(sys, "argv", [*argv, "--fail-on-missed", "--fail-on-incomplete"])
+        return report_mod.main(), capsys.readouterr().out
+
+    def second_round() -> str:
+        runs = [str(p) for p in sorted(shards.iterdir())]
+        monkeypatch.setattr(sys, "argv", ["mutants_rest.py", *runs, "--to-run", str(listing)])
+        assert rest_mod.main() == 0
+        return capsys.readouterr().out
+
+    assert second_round() == "left=2\nmatrix=[4,5]\n"
+    code, text = report()
+    assert code == 1 and "tested 1 of the 3 mutants it was given" in text
+    assert [f"`{n}`: no shard reported an outcome" in text for n in names] == 4 * [False] + 2 * [
+        True
+    ]
+    _shard(shards / "mutants-changed-rest-4", [names[4]], 1)
+    code, text = report()
+    assert code == 1 and f"`{names[5]}`: no shard reported" in text and names[4] not in text
+    _shard(shards / "mutants-changed-rest-5", [names[5]], 1)
+    code, text = report()
+    assert code == 0 and "Incomplete" not in text and "6 mutants: 6 caught" in text
+    assert second_round() == "left=0\nmatrix=[]\n"
+
+
+def test_the_second_round_is_bounded_and_does_not_repeat_a_pass_that_ran_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    """256 is GitHub's limit on a matrix. Where no shard gave an outcome, what
+    broke them would break these too. The report still fails on both."""
+    names = [f"crates/a.rs:{i}:9: replace + with - in f" for i in range(300)]
+    listing = tmp_path / "to_run.txt"
+    listing.write_text("".join(f"{n}\n" for n in names), encoding="utf-8")
+
+    def left(*runs: str) -> list[int]:
+        monkeypatch.setattr(sys, "argv", ["mutants_rest.py", *runs, "--to-run", str(listing)])
+        assert rest_mod.main() == 0
+        said, matrix = capsys.readouterr().out.splitlines()
+        places = json.loads(matrix.removeprefix("matrix="))
+        assert said == f"left={len(places)}"
+        return places
+
+    # What the shell passes where the pattern matches nothing.
+    assert left(str(tmp_path / "shards/*")) == left() == []
+    assert left(str(_shard(tmp_path / "a", names, 44))) == list(range(44, 300))
+    assert left(str(_shard(tmp_path / "b", names, 43))) == list(range(43, 299))
+    assert len(report_mod.untested([tmp_path / "b"], names)) == 257

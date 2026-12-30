@@ -355,7 +355,7 @@ def test_mutation_testing_runs_the_extended_rust_tests_too():
             testing.add(job)
         elif lines:
             listing.add(job)
-    assert testing == {"changed", "weekly"}, testing
+    assert testing == {"changed", "rest", "weekly"}, testing
     assert listing == {"changed-list"}, listing
     script = (REPO / "scripts" / "mutants.sh").read_text(encoding="utf-8")
     assert 'cargo mutants "${args[@]}" -- -- --include-ignored' in script

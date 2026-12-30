@@ -85,7 +85,12 @@ class TestEveryJobIsBounded:
     #: 20 minutes for the tests that caught its mutants, on the unmutated
     #: tree. And the one baseline of those shards, estimated at 60 to 90
     #: minutes, where a slow runner took 1.9 times a fast one.
-    LONGER_ON_PUSH = {("mutants.yml", "changed"): 350, ("mutants.yml", "baseline"): 180}
+    #: The second round of those shards has their steps and their limit.
+    LONGER_ON_PUSH = {
+        ("mutants.yml", "changed"): 350,
+        ("mutants.yml", "rest"): 350,
+        ("mutants.yml", "baseline"): 180,
+    }
 
     #: Jobs allowed past two hours on any OS while the repository is public,
     #: and held to two hours if it is private again: CI's test matrix, whose
@@ -424,6 +429,8 @@ class TestAReleasesPush:
         "inputs.continue": True,
         "needs.changed-list.outputs.matrix": "[1, 2]",
         "needs.changed-list.outputs.shards": "2",
+        "needs.rest-list.outputs.left": "1",
+        "needs.rest-list.outputs.matrix": "[7]",
         "needs.weekly-list.outputs.matrix": "[1]",
         "needs.weekly-list.outputs.shards": "1",
         "needs.weekly-list.outputs.tests": "full",
@@ -473,8 +480,9 @@ class TestAReleasesPush:
         macos = workflow_model.jobs(CI, "schedule", ended={"extension-macos": result})
         assert not {"test-macos", "bits-macos"} & {j.key for j in macos}
         for stopped, after in (
-            ("changed-list", {"baseline", "changed", "changed-report"}),
-            ("baseline", {"changed"}),
+            ("changed-list", {"baseline", "changed", "rest-list", "rest", "changed-report"}),
+            ("baseline", {"changed", "rest-list", "rest"}),
+            ("rest-list", {"rest"}),
         ):
             ran = workflow_model.jobs(
                 ALL["mutants.yml"], "push", ended={stopped: result}, given=self.LISTED
@@ -1142,7 +1150,9 @@ class TestMutationTesting:
             for job, spec in self.MUT["jobs"].items()
         }
         assert installs["changed"] == installs["weekly"] == installs["baseline"], installs
-        assert {j for j, found in installs.items() if found} == {"changed", "weekly", "baseline"}
+        assert {j for j, found in installs.items() if found} == {
+            "changed", "rest", "weekly", "baseline",
+        }  # fmt: skip
         (install,) = installs["changed"]
         assert re.fullmatch(
             r"cargo install --locked cargo-nextest --version \d+\.\d+\.\d+", install
@@ -1192,6 +1202,14 @@ class TestMutationTesting:
     def _count(self, job: str) -> str:
         """The shard count a sharded job deals over, as the workflow writes it."""
         return self.COUNT if job == "changed" else self.WEEKLY_COUNT
+
+    def _shard_flag(self, job: str) -> str:
+        """The shard a job's step runs, as the workflow writes it. The changed
+        lines' two rounds share their steps, so the count is in `env`."""
+        if job == "changed":
+            assert self.MUT["jobs"][job]["env"]["SHARDS"] == self.COUNT
+            return '--shard "${{ matrix.shard }}/$SHARDS"'
+        return f"--shard ${{{{ matrix.shard }}}}/{self._count(job)}"
 
     def test_the_changed_lines_run_on_every_push_and_pull_request_and_gate(self):
         """But on a release's push, whose lines the ledger still owes: the
@@ -1243,14 +1261,15 @@ class TestMutationTesting:
             assert spec["strategy"]["fail-fast"] is False, job
             run = self._runs(spec)
             deal = "slice" if job == "changed" else "round-robin"
-            shard = f"--shard ${{{{ matrix.shard }}}}/{self._count(job)} --sharding {deal}"
-            assert shard in run, job
+            assert f"{self._shard_flag(job)} --sharding {deal}" in run, job
             upload = next(s for s in spec["steps"] if "upload-artifact" in str(s.get("uses", "")))
-            assert upload["with"]["name"] == f"{prefix}${{{{ matrix.shard }}}}", job
+            name = upload["with"]["name"].replace("${{ env.ARTIFACT }}", "mutants-changed")
+            assert name == f"{prefix}${{{{ matrix.shard }}}}", job
             report = self.MUT["jobs"][report_job]
             cond = " ".join(report["if"].split())
             if job == "changed":
-                assert report["needs"] == [self.LISTING, "baseline", job]
+                assert spec["env"] == {"SHARDS": self.COUNT, "ARTIFACT": "mutants-changed"}
+                assert report["needs"] == [self.LISTING, "baseline", job, "rest"]
                 assert cond == f"always() && needs.{self.LISTING}.result == 'success'", cond
             else:
                 assert report["needs"] == [self.WEEKLY_LISTING, job], report_job
@@ -1317,6 +1336,7 @@ class TestMutationTesting:
             "pass/changed.diff",
             "pass/expected.txt",
             "pass/not_run.json",
+            "pass/to_run.txt",
             "pass/mutants.toml",
         ]
         for job in ("changed", "changed-report", "record"):
@@ -1363,7 +1383,7 @@ class TestMutationTesting:
         """Every job installs the same cargo-mutants, by exact version, so
         the listing that sizes the pass lists what the shards deal."""
         installs = re.findall(r"cargo install .*cargo-mutants.*", self._all_runs())
-        assert len(installs) == 3, installs
+        assert len(installs) == 4, installs
         assert len(set(installs)) == 1, installs
         assert re.fullmatch(
             r"cargo install --locked cargo-mutants --version \d+\.\d+\.\d+", installs[0]
@@ -1394,7 +1414,7 @@ class TestMutationTesting:
         assert self.MUT["jobs"]["changed"]["strategy"]["matrix"]["shard"] == self.MATRIX
         for job in self.SHARDED:
             run = self._runs(self.MUT["jobs"][job])
-            assert f"--shard ${{{{ matrix.shard }}}}/{self._count(job)}" in run, job
+            assert self._shard_flag(job) in run, job
 
     def test_every_run_skips_the_doctests_and_leaves_a_survivor_room(self):
         """Task 155: a test run of rheon-core took 67 seconds, 39 of them its
@@ -1411,7 +1431,13 @@ class TestMutationTesting:
             assert "--cargo-test-arg=--tests" in run, job
         assert "--timeout-multiplier 10" in self._runs(self.MUT["jobs"]["weekly"])
         baseline = self._runs(self.MUT["jobs"]["baseline"])
-        assert 'echo "timeout=$(( slowest * 5 > 60 ? slowest * 5 : 60 ))"' in baseline
+        assert "limit=$(( slowest * 5 > 60 ? slowest * 5 : 60 ))" in baseline
+        # A mutant that hangs ends as a timeout inside the shard's own stop,
+        # with room for the cold build before it.
+        cap = re.search(r"timeout=\$\(\( limit < (\d+) \? limit : (\d+) \)\)", baseline)
+        stop = re.search(r"--kill-after=2m (\d+)m ", self._mutants_step("changed"))
+        assert cap and stop and cap.group(1) == cap.group(2)
+        assert int(cap.group(1)) + 45 * 60 <= int(stop.group(1)) * 60
 
     def test_one_baseline_stands_for_every_shard(self):
         """The shards run with `--baseline=skip`, so what a baseline shows is
@@ -1602,6 +1628,37 @@ class TestMutationTesting:
         push = self.MUT["jobs"]["changed"]["strategy"]["max-parallel"]
         whole = self.MUT["jobs"]["weekly"]["strategy"]["max-parallel"]
         assert push <= 14 and whole <= 14 and push + whole <= 28, (push, whole)
+        # The second round starts after the first has ended.
+        rest = self.MUT["jobs"]["rest"]
+        assert rest["strategy"]["max-parallel"] <= 14 and "rest-list" in rest["needs"]
+        assert "changed" in self.MUT["jobs"]["rest-list"]["needs"]
+
+    def test_what_a_shard_did_not_reach_runs_again_alone(self):
+        """Four shards of run 52723717388 were stopped at their 300 minutes
+        by survivors of 34 to 64 minutes each, and 64 mutants had no outcome.
+        A second round, the shards' own steps, gives each such mutant a
+        runner: the listing in as many slices as it has mutants, so that
+        shard `i` is dealt mutant `i` alone. Its results come under the
+        prefix the report downloads."""
+        jobs = self.MUT["jobs"]
+        assert jobs["rest"]["steps"] == jobs["changed"]["steps"]
+        assert jobs["rest"]["env"] == {
+            "SHARDS": "${{ needs.changed-list.outputs.mutants }}",
+            "ARTIFACT": "mutants-changed-rest",
+        }
+        assert jobs["rest"]["needs"] == [self.LISTING, "baseline", "rest-list"]
+        assert jobs["rest"]["strategy"]["matrix"] == {
+            "shard": "${{ fromJSON(needs.rest-list.outputs.matrix) }}"
+        }
+        assert "needs.rest-list.outputs.left != '0'" in jobs["rest"]["if"]
+        assert not jobs["rest"]["strategy"]["fail-fast"]
+        # A shard that failed or was lost leaves its mutants to it too.
+        assert "needs.changed.result" not in jobs["rest-list"]["if"]
+        assert "!cancelled()" in jobs["rest-list"]["if"]
+        listing = self._step("rest-list", "mutants_rest.py")
+        assert "shards/* --to-run pass/to_run.txt" in listing["run"]
+        patterns = [s.get("with", {}).get("pattern") for s in jobs["rest-list"]["steps"]]
+        assert "mutants-changed-*" in patterns
 
     def test_one_job_writes_the_ledger_from_the_reports_verdict(self):
         """`scripts/mutants_ledger.py record` alone writes the two refs, in
@@ -1941,7 +1998,8 @@ class TestTheLinuxPrepIsOneAction:
         # jobs were added on 2026-09-30, the two floor legs on 2026-10-07,
         # the instruction counts (Valgrind) on 2026-10-12, the oracle grids'
         # shards on 2026-10-25, the VM checks' wheel builds on 2026-11-18,
-        # the R oracles on 2026-11-22, the mutants' one baseline on 2026-12-23.
+        # the R oracles on 2026-11-22, the mutants' one baseline on 2026-12-23
+        # and their second round on 2026-12-30.
         assert sorted(callers) == [
             "budgets.yml:instructions",
             "ci.yml:bits",
@@ -1954,6 +2012,7 @@ class TestTheLinuxPrepIsOneAction:
             "leakcheck.yml:native",
             "mutants.yml:baseline",
             "mutants.yml:changed",
+            "mutants.yml:rest",
             "oracles.yml:grid",
             "oracles.yml:r-oracles",
             "polars-canary.yml:floor-polars",

@@ -304,7 +304,9 @@ def file_of(name: str) -> str:
 def incomplete(
     runs: list[Path], expect_runs: int | None = None, expected: list[str] | None = None
 ) -> list[str]:
-    """Each way the runs fell short of what they were given, in words."""
+    """Each way the runs fell short of what they were given, in words. With
+    `expected`, each mutant's own outcome decides: a run that stopped early or
+    sent nothing is no shortfall where another run gave its mutants one."""
     present = [run for run in runs if run.is_dir()]
     problems = []
     for run in present:
@@ -315,7 +317,8 @@ def incomplete(
     if expect_runs is not None and len(present) < expect_runs:
         problems.append(f"{expect_runs - len(present)} of the {expect_runs} runs reported nothing")
     if expected is not None:
-        problems += [f"`{n}`: {why}" for n, why in untested(runs, expected).items()]
+        lost = [f"`{n}`: {why}" for n, why in untested(runs, expected).items()]
+        return problems + lost if lost else []
     return problems
 
 
