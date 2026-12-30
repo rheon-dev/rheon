@@ -35,19 +35,20 @@ functions or window operators, outside the `Moves:` grammar.
 ### Fixed
 
 - **`ewridge` at `ridge=0` serves features with an exact dependence on every
-  row, and withholds the rows a near one would get wrong.** A copy of a
-  feature, a line in one, a sum of others, a full set of dummies or a constant
-  column leaves the normal equations singular up to the rounding of their sums.
-  That rounding decided the row: where the factorization failed it was retried
-  with a small amount on the diagonal and served, and where it succeeded the
-  condition test withheld the row as `ill_conditioned`. Both are now solved
-  from one system, the first of `A + eps * diag(A)` with `eps` 1e-12, 1e-9,
-  1e-6 and 1e-3 that passes the condition test. For an exact dependence the fit
-  is the least-squares solution with the smallest coefficients in units of each
-  feature's standard deviation. Its predictions, on rows that keep the
-  dependence, are those of numpy, scikit-learn and statsmodels to 1e-9 of the
-  target's standard deviation, and to 1e-8 from about 32 features on, where
-  `eps` is 1e-9.
+  row, and withholds the rows a near one would get wrong that the sums can
+  show** (what they cannot is listed in `docs/DATA-QUALITY.md`, "Duplicated and
+  collinear features"). A copy of a feature, a line in one, a sum of others, a
+  full set of dummies or a constant column leaves the normal equations singular
+  up to the rounding of their sums. That rounding decided the row: where the
+  factorization failed it was retried with a small amount on the diagonal and
+  served, and where it succeeded the condition test withheld the row as
+  `ill_conditioned`. Both are now solved from one system, the first of
+  `A + eps * diag(A)` with `eps` 1e-12, 1e-9, 1e-6 and 1e-3 that passes the
+  condition test. For an exact dependence the fit is the least-squares solution
+  with the smallest coefficients in units of each feature's standard deviation.
+  Its predictions, on rows that keep the dependence, are those of numpy,
+  scikit-learn and statsmodels to 1e-9 of the target's standard deviation, and
+  to 1e-8 from about 32 features on, where `eps` is 1e-9.
   - A dependence beside a feature of a small unit was served wrong. The retry
     added one amount to every feature, larger than the whole variance of a
     feature at a scale of 1e-7, and so left that feature out: the rows were off
@@ -56,14 +57,17 @@ functions or window operators, outside the `Moves:` grammar.
   - From about 32 features on the first retry did not pass the condition test
     for most dependences (a line in a feature, a sum, a negated copy), and
     every row was withheld. The next one is now tried.
-  - Two features closer than about 1e-7 of their spread are fitted as one where
-    the target does not depend on their difference, 0.025 residual standard
-    deviations from the fit of both at the median and 0.39 at most. Where the
-    sums show that it does, by more than a tenth of a standard error of the
-    fit, the row is `ill_conditioned`: fitted as one it would be 1.4 off at the
-    median and 7.9 at most. Pass the difference as a feature, or use `rls`. A
-    pair closer than about 1e-9 cannot be told from an exact copy, and is
-    fitted as one whatever the target does.
+  - Two features closer than about 1e-7 of their spread are fitted as one, on
+    most rows, where the target does not depend on their difference: 0.025
+    residual standard deviations from the fit of both at the median and 0.39 at
+    most. Least squares would still fit the noise along the difference, and a
+    row where the sums show that to be a tenth of a standard error is withheld
+    too: none to 9% of a stream's rows for pairs 1e-7 to 3e-7 apart, in short
+    runs, and 30% in one of 60 streams. Where the target needs the difference
+    and the sums show it, by the same tenth, the row is `ill_conditioned`:
+    fitted as one it would be 1.4 off at the median and 7.9 at most. Pass the
+    difference as a feature, or use `rls`. A pair closer than about 1e-9 cannot
+    be told from an exact copy, and is fitted as one whatever the target does.
   - Features that are distinct but past what the normal equations can resolve,
     such as the powers of one variable up to the tenth, stay withheld where the
     same rule finds a loss: on NIST's Filip, 52 of its 82 rows. `rls` solves

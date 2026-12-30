@@ -312,7 +312,10 @@ class TestNearDuplicates:
     def test_a_pair_the_target_tells_apart_is_withheld(self, window):
         # At 1e-7 the sums hold a digit or so of the difference: too little to
         # fit both slopes, enough to show that the fit of one is far off. A
-        # second target that does not load on it is served by the same solve.
+        # second target that does not load on it is served by the same solve,
+        # on these rows: it is so on most rows of a stream, not on all, since
+        # the noise along the difference can be worth a tenth of a standard
+        # error too.
         x, y = self._rows(1e-7, 0.5)
         _, flat = self._rows(1e-7, 0.0)
         kw = {} if window is None else {"window_size": window}

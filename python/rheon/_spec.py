@@ -2176,9 +2176,9 @@ def ewridge(
     own coefficients are not identified, which their ``support_coef`` below 1,
     large ``se_coef`` and ``solve_failures`` say, though not on every row of a
     long stream without decay. Two features closer than about ``1e-7`` of
-    their spread are fitted as one, or withheld where the target depends on
-    the difference; closer than about ``1e-9``, they cannot be told from a
-    repeat.
+    their spread are fitted as one, or withheld where the sums show that to
+    cost a target too much; closer than about ``1e-9``, they cannot be told
+    from a repeat.
 
     **Readiness and error inflation.** Under the default
     ``error_inflation_form = "bound"``, ``ewridge`` reports

@@ -163,13 +163,22 @@ impl Certificate {
     /// row so far, and that of the means. A mean is off by about `√n u |m|`
     /// after the window's `n` rows, what came before being in both means
     /// alike, so `g (g − 1) d dᵀ` is by `√n u g (|Δ_i| |m_j| + |Δ_j| |m_i|)`,
-    /// `Δ = (g − 1) d`: nothing while the level stays, and the larger of the
-    /// two just after it has moved far.
+    /// `Δ = (g − 1) d`: about `s / √n` while the level stays, so felt where a
+    /// mean is far from 0 in units of its column's spread, and the larger of
+    /// the two just after a level has moved far.
     ///
     /// The step takes that rounding through `ε (H + ε I)⁻¹`, `H` the system
     /// scaled to a unit diagonal, which lengthens no vector but spreads one
     /// equation's part over the others. So the residual is read in the
     /// system's own scales, against the most any equation can bring in them.
+    ///
+    /// Under a window both are upper bounds, looser than this needs, and so
+    /// serve some fits a closer one would withhold. The sums' term counts every
+    /// row of the stream, though the rounding from before the window is in the
+    /// sums and in those subtracted alike, as the means' is, and the window's
+    /// rows would do. And every equation is allowed the largest one's rounding,
+    /// though the residual is owed only that of the equations it sits in: a
+    /// column at a far level speaks for a dependence it has no part in.
     fn inside_rounding(&self, square: f64, n: f64, from: Option<Subtracted<'_>>) -> bool {
         let rounding = |n: f64| (2.0 * n + 5.0).sqrt() * (0.5 * f64::EPSILON);
         let (mut left, mut reach) = (0.0f64, 0.0);
