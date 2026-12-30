@@ -215,167 +215,39 @@ Every open task is here, in §25, in §26 or in §27, whole. A task ends with it
 tests, a commit naming its number, and one line in
 [PLAN-INDEX.md](PLAN-INDEX.md) in place of its entry.
 
-- [ ] 86. **The bank on Arrow, with Polars as an adapter -- the bank is done,
-      two pieces deliberately are not, 2026-09-17. Parked by the user on
-      2026-09-25** with everything that integrates Arrow or a new library
-      (the plan of 2026-09-25, its parking note); the import is not blocked
-      (2026-09-22, below), it waits by choice. Goal: the model bank takes
-      and returns Arrow, so Polars becomes the most convenient way to use the
-      library rather than the only one, and the boundary stops riding on
-      private py-polars methods. The first holds outright. The second holds on
-      the way *out* and not on the way *in*, which is why this stays open
-      rather than ticked. The input direction is unbuilt, not blocked
-      (corrected 2026-09-22: see "not done" below), and waits by the user's
-      choice, parked on 2026-09-25.
-      **Not a batch:** four increments, each landed and proven on its own
-      against the golden streams rather than as one change nothing can judge.
-      Released in 0.7.0.
+- [ ] 86. **The bank on Arrow, with Polars as an adapter** -- the bank is done,
+      two pieces deliberately are not (2026-09-17). Parked by the user on
+      2026-09-25 with everything that integrates Arrow or a new library.
+      Goal: the bank takes and returns Arrow, so Polars is one way to use the
+      library, and the boundary stops riding on py-polars' private
+      `_export`/`_import`. Done, released in 0.7.0: the output path builds
+      Arrow arrays and reaches Python through `__arrow_c_array__`, the bank
+      reads an `ArrowChunk`, and every polars-shaped input decision is in
+      `crate::arrow`. Open, in increments, each proven against the golden
+      streams:
+      - **The input direction from Python** still arrives as `PyDataFrame`. It
+        is unbuilt, not blocked: `std::ptr::replace(ptr, ArrowArray::empty())`
+        takes a producer's struct with public API (proven on the pinned
+        `polars-arrow` in `tests/arrow_capsule_import.rs`;
+        `docs/ARROW-SOURCES.md` §4). Prototype the input cast and multi-chunk
+        handling first: that is the work.
+      - **The accessor frame builders** were judged not worth rewriting:
+        `closed_frame` is some forty columns on three polars list builders,
+        and no second copy of polars is in the process where they run.
+      - It would open any Arrow producer as a source and make Polars optional;
+        the latter needs the Python side restructured too.
 
-      *Done:*
-
-      - **The output path.** Every output field is built as an Arrow array and
-        `column.rs` imports no polars at all. `coef` is a hand-built
-        `ListArray`, written out rather than delegated because a null list and
-        a null inside a list are different things. `assemble` ends at
-        `StructArray::new`, with one polars call left to give the struct the
-        spec's name.
-      - **The input path.** The bank reads an `ArrowChunk`, not a `DataFrame`,
-        and `fit_predict_arrow` / `predict_arrow` are public and mention no
-        polars. The split is by what a decision is *about*: every
-        polars-shaped one -- column lookup, the numeric refusal, the `Float64`
-        cast, the key and label cast to text, the integer-key choice, the
-        temporal-clock refusal, the refusal of a group dtype `"monotone"`
-        cannot order -- moved to `crate::arrow`; every model-shaped one stayed
-        in the bank, because it holds whoever supplies the data. `column`,
-        `f64_series`, `key_column` and `materialized` are gone.
-
-      - **The return type.** `assemble` returns a `StructArray`, so
-        `fit_predict_arrow` and `predict_arrow` hand back one struct array per
-        spec and the polars pair is those two plus `named_column`.
-        `compare_targets` was the last place the bank read its *own* output
-        through polars (`col.struct_()?.field_by_name(..)`); it now finds the
-        field in the struct's own schema and downcasts the child.
-      - **The output reaches Python as Arrow.** `ModelBank.fit_predict_arrow`
-        returns `ArrowStruct` objects exposing `__arrow_c_array__`, which is
-        public and standardised, against `PySeries`' private
-        `_export`/`_import`. Proven equal to the polars path field for field,
-        nulls and the nested `coef` list included, and the export-once
-        contract holds. `export_struct_to_c` is the whole of the hand-off; a
-        `Drop` that calls `release` only when the consumer has not taken it is
-        what makes it safe, and polars-arrow already provides that.
-
-      *Not done, and the reason -- both examined rather than skipped:*
-
-      - **The input direction from Python.** A frame still arrives as
-        `PyDataFrame`, so the private interface is off half the boundary and
-        not all of it. **Still unbuilt, but no longer blocked -- corrected
-        2026-09-22.** This bullet used to say the obstacle was ownership: the C
-        data interface makes the *consumer* take ownership by moving the struct
-        out and nulling the producer's `release` pointer, and polars-arrow keeps
-        `ArrowArray`'s fields `pub(super)`, so the original could not be marked
-        released. **That was wrong, and it had been recorded as a hard blocker
-        for a fortnight.** Nulling `release` needs no field access:
-        `ArrowArray::empty()` is `pub` and builds the struct with
-        `release: None`, so `std::ptr::replace(ptr, ArrowArray::empty())` moves
-        the producer's struct out and marks the original released in one public
-        call. polars' own `import_array_pycapsules`
-        (`crates/polars-python/src/series/import.rs`) is exactly this idiom, and
-        `crates/online-polars/tests/arrow_capsule_import.rs` proves it against
-        the pinned `polars-arrow =0.55.2` the wheel ships. The pieces are
-        otherwise as before: `import_array_from_c` takes the struct by value and
-        wants the dtype separately, from `import_field_from_c`;
-        `ArrowArrayStreamReader::try_new` is the stream-shaped alternative; the
-        consumer side is `PyCapsuleMethods::pointer_checked(Some(c"arrow_array"))`.
-        What remains is to build it. See `docs/ARROW-SOURCES.md` §4, which no
-        longer asks for a decision.
-      - **The four accessor frame builders.** Judged after reading all four,
-        not assumed: the rewrite is not worth it. `summary_frame` (13 columns)
-        and `describe_frame` (9) are flat and would convert easily. But
-        `closed_frame` is some forty columns across five conditional blocks and
-        leans on three separate polars list-builder families --
-        `ListPrimitiveChunkedBuilder` for `f64` and `i64`,
-        `ListStringChunkedBuilder`, and `AnonymousOwnedListBuilder`, which
-        materialises a `Series` per row to build a doubly nested
-        `List(List(Float64))`. By hand that is offsets at two levels and three
-        validity bitmaps for every such column, and `marginal` has ragged
-        inner lists besides. What it would buy does not match it: these calls
-        exist to hand back a *table*, which is the one thing polars' builders
-        are for, and they run where there is no second copy of polars in the
-        process. The boundary that motivated the task is the chunk path, and
-        that path is Arrow end to end.
-
-      *What the session of 2026-09-17 established, so it need not be redone:*
-
-      - **The bank's Polars use is thin and mechanical.** Input was one cast to
-        `Float64`, a borrowed slice when a column is one
-        null-free chunk, and a NaN-filling fallback already written against
-        Arrow arrays. Output is `F64Column`: a values buffer plus validity bits
-        packed little-endian, which is Arrow's own layout. What the bank asks of
-        a data layer is a contiguous float slice, a validity bitmap, a struct of
-        named children and a schema. Arrow provides all four.
-      - **The interchange was tested, not assumed.** Decimal, Boolean and
-        `Int16` inputs are accepted and produce the right struct. A full output
-        -- struct with a nested `List(Float64)` and five nulls -- round-trips
-        through `__arrow_c_stream__` / `pl.from_arrow` with exact frame
-        equality, preserved dtypes and preserved null counts. That was the
-        sharpest risk and it passed.
-      - **The motivation is the private boundary, not size.** pyo3-polars gets
-        `_s` off a Series and calls the private `_export`/`_import`
-        (`types.rs:181,250`), which is why the floor is 1.28.1 and why the
-        interface carries no promise. `__arrow_c_stream__` is public and
-        standardised; the pinned polars 1.44.2 already exposes it on both
-        frames and series.
-      - **Arrow does not reach the engine, and no longer needs to.** Streaming
-        scans, pushdown, multi-file globs, CSV inference and the parallel sinks
-        have no Arrow equivalent -- but that is the runner, which after task 83
-        is the command line's alone, where static linking costs nothing because
-        there is no second copy in the process.
-      - **What it would cost:** reimplementing the input cast (arrow-cast, or by
-        hand for the numeric types we accept); multi-chunk handling, which
-        `ChunkedArray` currently gives free; and returning record batches from
-        `summary`, `describe`, `coef`, `marginal` and `closed_groups` for Python
-        to wrap. Prototype the cast kernel and the chunk handling first -- that
-        is where the work actually is.
-      - **What it would open:** any Arrow producer as a source (DuckDB readers,
-        pyarrow datasets, Iceberg and Delta, Arrow Flight); Polars optional
-        rather than required, which needs the *Python* side restructured too,
-        since ten modules import it at module scope including `__init__.py`;
-        and one Polars in the process instead of two for the bank path.
-
-- [ ] 117. **Python versions.** S–L. A 3.15 CI leg when it ships (October;
-      recommended); free-threaded builds (non-`abi3` wheels; not yet); a
-      floor below 3.12 (no). **Measured 2026-09-29 on 3.15.0rc2** (the user
-      asked for a leg now; recommended against until 3.15.0 ships): the
-      abi3 wheel installs and a bank fits and predicts, and the suite ran
-      2,083 passed, 1,508 failed, all but five outside this package. On
-      3.15.0rc2, polars 1.44.2's Series methods that dispatch through an
-      expression -- `struct.field`, `fill_nan`, `is_null`, `abs` -- return
-      `None`, and a datetime Series cannot be built; our own `bank.coef()`
-      and `po.sim` call two of them, so they fail with it. Four test
-      libraries have no cp315 wheel -- pyarrow, duckdb, the ADBC driver
-      manager, vowpalwabbit -- and their sources need C++ toolchains, so
-      `uv sync` would fail on the leg. Every failure traced goes back to
-      one of those two (one `seqtest` test was not traced alone). The five
-      were one bug of ours on every Python: `to_json` refused a bank with
-      a column that never held a value; fixed. Re-run when polars and
-      those four ship 3.15 support, then add the leg and the classifier
-      together. **Re-measured 2026-10-10 on 3.15.0** (released 2026-10-09):
-      polars 2.0.0 carries the fixes (#29489, #29491) and every probe that
-      failed on 1.44.2 passes; every polars 1.x still fails on 3.15.0
-      (1.34.0 and 1.44.2 return the same `None`s), so the classifier will
-      need `polars>=2.0.0` on 3.15 under a `python_version` marker (the
-      user's call when it lands; recommended over raising the floor
-      everywhere). pyarrow 26.0.0 and pandas 3.0.6 ship cp315 wheels (the
-      lock's 25.0.1 cannot build without Arrow C++; a lock refresh fixes
-      it); duckdb (1.5.6, 2.0.0.dev), adbc-driver-manager 1.12.0 and
-      vowpalwabbit 9.11.9 still have none. Built from source on macOS they
-      install and work, and with them the whole suite passes on 3.15.0:
-      6,003 passed, 2 skipped (the Windows-spelling guard); without them 29
-      fail, each on the missing module. The leg waits on those three
-      wheels; then refresh the lock, add the marker, the leg and the
-      classifier together. Meanwhile CI's `lint` and `benchmark` name
-      `UV_PYTHON: "3.12"`: uv 0.13 downloads 3.15 where it finds no
-      interpreter, which the locked pyarrow cannot install on.
+- [ ] 117. **Python versions.** S–L. A 3.15 CI leg when it ships
+      (recommended); free-threaded builds (non-`abi3` wheels; not yet); a floor
+      below 3.12 (no). Measured 2026-10-10 on 3.15.0: polars 2.0.0 passes
+      where every 1.x still returns `None` from `struct.field`, `fill_nan`,
+      `is_null` and `abs`, so the classifier needs `polars>=2.0.0` under a
+      `python_version` marker (the user's call when it lands; recommended over
+      raising the floor everywhere). duckdb, adbc-driver-manager and
+      vowpalwabbit have no cp315 wheel; built from source the whole suite
+      passes. When they ship: refresh the lock (pyarrow 26), add the marker,
+      the leg and the classifier together. Until then CI's `lint` and
+      `benchmark` name `UV_PYTHON: "3.12"`.
 
 - [ ] 118. **Ideas waiting on a need** — kept so they are not lost; none is
       to be built without one, *each the user's call*: `log_loss` in
@@ -407,109 +279,27 @@ tests, a commit naming its number, and one line in
       replica (warm-up bias, cadence, cost at k 1,000-2,000) before any
       design.
 
-- [ ] 252. **No number changes without a test noticing** -- the user, **Order (the user, 2026-11-20): (a) is built before the Fable code review, in the simpler form**: CI runs `scripts/compare_release.py`'s bit-level comparison on every push, on each OS, against the last release's wheel from PyPI (both sides on one OS, so libm cannot differ), over a workload extended to reach the risky paths (the fold, a compensation with a non-zero low part, a clock crossing a session, a temporal clock at a decade's age, a state saved and loaded mid-stream, zero-weight and null first rows); the job fails when a field moves without a CHANGELOG entry declaring it. (c) is task 527.
-      2026-10-11: "If we know of areas where numbers can change without a
-      test noticing we should add to the plan to improve that", then "Add
-      these as tentative items to the plan as there may be a reason that we
-      need a tolerance now. Untested paths are always a concern and should
-      get a test." Known gaps: most tests compare within a tolerance, so a
-      change that moves the last bits passes them; the golden pipeline pins
-      a few fields at three rows; the one complete bit-level check
-      (`compare_release.py`) runs on release day over 30 specs and 400
-      rows; cargo-mutants sees only online-core and `span.rs`. Areas task
-      250 named as able to change numbers silently: the exact clock path,
-      `bocpd`'s run structure (pruning and the fold), kmeans/micro's
-      compensated sums.
-      **Firm: every untested path gets a test.** An inventory of the paths
-      no test reaches (coverage of the Rust crates and the package on the
-      full tier, and the branches the hard-path cases above need: the fold,
-      a compensation carrying a non-zero low part, a clock crossing a
-      session, a temporal clock at a decade's age, a state saved and loaded
-      mid-stream, zero-weight and null first rows), each closed by a test
-      that proves the path ran -- a pin on an unexercised path is no pin.
-      **Tentative (each starts from why the tolerance is there):**
-      (a) a committed bit digest of every output field of every spec on a
-      workload that reaches those paths, the digest changing with the
-      CHANGELOG entry that declares it -- but a field whose arithmetic
-      passes through libm (`exp`/`ln`: decay over irregular steps, a
-      half-life read) differs in its last bits between macOS, Linux and
-      Windows (a `to_bits` pin failed every Linux leg in task 202), so such
-      a field is either left out, held per platform, or held to a tolerance,
-      decided field by field; (b) the tolerance-based tests in the three
-      areas above converted to bit pins only where no reason for the
-      tolerance holds (libm, reassociation across thread counts, an oracle
-      deliberately computed another way), each tolerance's reason recorded
-      beside it; (c) the mutation blind spot: what extending cargo-mutants
-      to online-polars would take, and whether a Python mutation tool earns
-      its run time, reported.
-      *Firm part done 2026-10-13*: the union of `cargo test --release
-      --include-ignored` and the whole pytest suite on an instrumented
-      release build (cargo-llvm-cov 0.9.0; the release profile for both, so
-      the extension's and the tests' profiles map to the same objects) left
-      1,583 Rust lines in 81 files unrun; pytest-cov with child
-      interpreters traced left 157 package statements. Four workers (core,
-      bank, windows, python) added tests for every reachable one: core
-      350 -> 106 non-test lines, bank 358 -> 131, windows 190 -> 26, Python
-      157 -> 14, the gbdt/gram bindings 182 -> 68; every line left is listed
-      with its reason in the workers' reports (defensive arms behind
-      validation, `unreachable!`, debug assertions, library failures after
-      success, inlined one-liners shown to run by a probe). Found: the
-      LightGBM Python route's unseen extra rows, `ModelBank(spec)`'s
-      message, and a closed-groups CSV that failed mid-run for Gram models
-      (string lists now written as JSON text). Measurement lesson: llvm-cov
-      merging many test binaries reports "functions have mismatched data"
-      and loses counts; per-binary profiles unioned are exact. The
-      tentative parts (a)-(c) remain open.
-      *(c) reported 2026-10-13*: cargo-mutants 27.1.0 lists 17,556 mutants
-      in online-core (today's scope), 6,145 in online-polars (stream.rs
-      927, bank.rs 856, windows.rs 764, spec.rs 714, windows_frame.rs 373,
-      the rest under 230 a file), 2,015 in online-py and 34 in online-cli.
-      Two local pilots (nextest, `--cargo-test-arg=--tests`, -j 2): a tenth
-      of `summary.rs`, 23 mutants in 380 s, 22 caught and 1 unviable; a
-      36th of `bank.rs`, 24 in 335 s, 14 caught, 7 unviable and 3 missed
-      (`pair_f64` -> `Default::default()`, `&&` -> `||` in `closed_frame`,
-      `+` -> `*` in `assemble`) -- 18% of the viable ones, against the Rust
-      tests alone. About 19 s to build and 9 s to test a mutant, so all of
-      online-polars is about 48 CPU-hours: some 30 minutes a shard over 96
-      shards, inside CI's limits and free. **Recommendation, for the
-      user**: add `crates/online-polars/src/**` to the changed-lines pass
-      on push (today it takes only `span.rs`) and to the weekly pass, and
-      treat each survivor as task 250's were -- a Rust test, or a recorded
-      reason (some may be killed by pytest, which cargo-mutants cannot run:
-      each such survivor gets a Rust test or a note). online-py (bindings
-      checked from Python) stays out. A Python mutation tool over
-      `python/polars_online` (4,635 statements) is not piloted; the pilot
-      would be mutmut on one module (`_check.py`) to measure its run time
-      and survivors before deciding.
-      *(b) done 2026-10-13*: every tolerance in the three areas' tests --
-      `clock.rs`, the bank's clock readers (`settled_frac`, the temporal and
-      integer clocks), `bocpd.rs`, `comp.rs` and `cluster/`, Rust and Python
-      -- has its reason written beside it, or was converted. Kept: libm in
-      the path (`exp2`/`pow`/`ln` over irregular steps, a half-life read,
-      `lgamma`), an oracle computed another way (longhand Algorithm 1,
-      two-pass definitions, faer, pandas, Polars' rolling sum, scikit-learn,
-      decimal closed forms), reassociation the code does not promise to
-      keep (a batch merged as one mean, a merge against rows in turn,
-      normalizers, weights scaled by 100), and rows rounded at a level of
-      1e8. Converted to bits (33 assertions): every weight that is a count
-      or a sum of exact weights, the fold's `n` and folded log joint, a
-      decay by the model's own `Decay::factor` (the same libm call on both
-      sides is the same bits on every platform), `window_w`, the buffer's
-      cut, exact distances and radii, the micro centre and `eps2`, the bocpd
-      hazard column against the spec's, `predict` against the step, and
-      `settled_frac` at integer `T`; each was shown to fail on a one-ulp
-      perturbation of the library that the old tolerance passed, but for
-      two lines masked by an earlier line of the same mechanism (micro's
-      second centre and radius) and micro's radius bound, which no summary
-      on its stream comes within 6% of. Added bit
-      pins beside kept exact-arithmetic oracles where the stream is
-      libm-free (`comp.rs`'s pairs, a bocpd run's pair), and a temporal
-      clock's weights held to the bit across a day, a year and a decade of
-      age. No numeric defect found.
-      Task 250's phase 2 does not wait on (a): its fixes are held by the
-      golden pipeline, the fixtures, `compare_release.py` and
-      `release_probe.py`'s columns and states, plus an activation test for
-      each path a fix touches.
+- [ ] 252. **No number changes without a test noticing** (the user, 2026-10-11:
+      areas where numbers can change unnoticed, added as tentative items since
+      a tolerance may have a reason; every untested path gets a test).
+      **Order (the user, 2026-11-20): (a) is built before the Fable code
+      review, in the simpler form**: CI runs `scripts/compare_release.py`'s
+      bit-level comparison on every push, on each OS, against the last
+      release's wheel from PyPI (both sides on one OS, so libm cannot differ),
+      over a workload extended to the risky paths (the fold, a compensation
+      with a non-zero low part, a clock crossing a session, a temporal clock
+      at a decade's age, a state saved and loaded mid-stream, zero-weight and
+      null first rows); the job fails when a field moves without a CHANGELOG
+      entry declaring it. (c) is task 527. Also open: the tentative (a) as
+      first written, a committed bit digest of every output field on that
+      workload, where a field through libm (`exp`/`ln`) is left out, held per
+      platform or to a tolerance, decided field by field.
+      *Done 2026-10-13*: every reachable untested line has a test (lines left
+      are listed by reason: defensive arms, `unreachable!`, debug
+      assertions), and every tolerance in `clock.rs`, the bank's clock
+      readers, `bocpd.rs`, `comp.rs` and `cluster/` has its reason beside it
+      or became a bit pin. Measure coverage per test binary and union: merged
+      llvm-cov profiles lose counts.
 
 - [ ] 261. **Fit and predict in one bank** -- requested by the user
       2026-10-14 ("Add a plan item to allow fit and predict in one bank").
@@ -551,6 +341,202 @@ tests, a commit naming its number, and one line in
       **Potential gain:** one process serves and learns from one bank:
       no second bank in memory, no save/load refresh loop, and no
       refusal to retry on timing.
+
+- [ ] 1166. **`huber`, `quantile` and `expectile` serve wrong predictions from a
+      singular system, silently** (`robust.rs`: an unjittered factor is never
+      judged; the defect `ewridge` was cured of). A copied pair's coefficients
+      reach 154 and 453; beside a column of scale 1e-7 the residual rms rises
+      from 0.29 to 0.44 and 0.48. Apply `ewridge`'s rule or say why not.
+      Outputs move. First in line.
+
+- [ ] 1167. **`ewridge`'s condition test asks whether the solve keeps a digit,
+      not whether the sums hold one** (as in 2.3.0). A direction inside the
+      sums' rounding can pass `3k γ ‖H⁻¹‖₁ < 1`, is solved as given and the
+      guard never sees it: a target needing a difference is 0.10-0.17 residual
+      sd off on every row with a pair `3e-7` apart and no decay, 0.5-47 off
+      with `1e-6` apart under a 40-row window. Refuse such a system as given,
+      from `‖H⁻¹‖₁` and the rounding the guard reads (`√(2n+5) u`; a window's
+      subtracted sums and means), cut by the error in standard errors, so the
+      ladder and guard judge it; then the window's sums at its rows
+      (`g √n u`), the clause read along the step, and a target with gaps under
+      `pairwise`. No exact dependence may be withheld. Measure moved solves,
+      oracle grids and solve time. Outputs move; no new state.
+
+- [ ] 1168. **Hold the schema 75 and 76 `vector_ar_window` fixtures field by
+      field**: their checks are relaxed for 14 `fit.ready` numbers, so every
+      other field there should be compared on its own. Tests only.
+
+- [ ] 1169. **Say that `ar` withholds a design whose lags are exact copies**
+      where `ewridge` now serves (`ar.rs`, `DEFINITE = 1e-10`): it reads orders
+      and standard errors from the same system, so it stays. Docs only.
+
+- [ ] 1170. **`tobit` loses its fit on sums about 0** (in 2.3.0). The squares of
+      integer or dyadic data round one way: at 8,000 spreads and 3e6 rows the
+      fit is 1.2 standard errors off (decimal ticks about 100 times less), and
+      3.3 with `fit_intercept=False`; so is a target that follows a feature
+      whose spread is thousands of residual sds. Build once: sums about
+      references moved when a mean passes 16 spreads, and the target as a
+      residual about a reference line (8(k+1)+8k bytes a target). Not the
+      reverted pivot test (7c1ea53eb). A schema bump with a loader, and a rule
+      5 exception if a kept fixture moves; whether saved far states carry over
+      is the user's (recommended: yes). Also test a feature gone constant and a
+      long gap, which the move changes near 0.
+
+- [ ] 1171. **`kalman`'s definition under unequal `coef_half_life` makes
+      correlated coefficients over-certain** on ordinary rows (slow one's rms z
+      2.0 at feature correlation 0.9, half-lives 60 and 1440). Build the
+      sequential rule: slots slowest first, `P = LL'`, `A = L diag(2^(d/h_i)) L'`,
+      cap `X = P + pmin(A − P, (cap·I − P)₊)`; equal half-lives to the bit.
+      Unequal steps go O(k³), costing about 0.7, 1.8 and 4.4 times the row's
+      update at k = 3, 8, 20. No layout change; four goldens move. First the user: old states
+      switch, and where a slow group is pinned it departs from West and
+      Harrison (both recommended).
+
+- [ ] 1172. **`kalman`'s discount, left over**: one half-life with unstandardized
+      scales 1e6 apart and more goes through the eigensolver (0.15 off at 1 and
+      1e8 after a gap of 30); `summary()` should count the per-slot fallback
+      (`apply_discount_per_slot_fallback`); unequal half-lives take 1.54 times
+      2.3.0's time at k = 20 on rows that reach the cap, to tune after 1171, whose
+      uncapped step needs no eigen-solve.
+
+- [ ] 1173. **`multinomial`, `ordinal`: the factor should decide the hold.** A
+      refused step adds its row to the information and drops its score: rows
+      are served from a fit that learned nothing then (up to 0.16 mean gap in
+      probability for half-lives after a feature sticks; at 1e6 spreads a slope
+      50 SE off). On a refusal hold by the wider share, factor again, and have
+      the gate read a slope held so at its own prior. Also
+      `2·PIVOT_FLOOR·W` suffices for the constant's hold, where `1e-6·W` stops
+      a starting slope for up to 800 rows. Outputs move near the edge only.
+
+- [ ] 1174. **A centred information matrix for `multinomial` and `ordinal`**:
+      past about 5e5 spreads the uncentred Gram cannot read the slope (refused
+      steps from 7e5; from 1.4e6 a slope of 0 is served). A saved layout.
+
+- [ ] 1175. **`check()` and `docs/DATA-QUALITY.md` state no level limit for
+      `multinomial` and `ordinal`**: add them to `_check.py`'s limits at 1e5
+      spreads, with what happens past a million. No outputs move.
+
+- [ ] 1176. **`multinomial`, `ordinal`: a constant non-zero feature without an
+      intercept, and two constant features together**, are outside the grown
+      hold: measure from which row or ridge they withhold for good, and cure.
+
+- [ ] 1177. **`ordinal`'s start depends on a feature's level at a ridge of 100
+      and above**, from about 4,096 spreads (coefficients part from the same
+      stream at 0). Find the cause in the start and measure its size.
+
+- [ ] 1178. **Floors far from 0, unmeasured**: `sarima` forms a regressor's
+      spread as `m2/sw − m²` (`sarima/est.rs`, 0 past 6.7e7 spreads), and fits
+      with regressors of sd 1e-4 to 3e-4 differ, untraced; `garch`'s `ω` floor
+      is a share of the input's mean square.
+
+- [ ] 1179. **`glm` far from 0**: a feature's level puts the fit 0.042 standard
+      errors off at 1e6 spreads and 0.66-2.1 at 1e7, served with no reason
+      (raw Gram; it already keeps the features' means). Also measure `hmm`'s
+      switching regressions, the `sandwich`, `breaks` and `clock_hac` sums and
+      `bandit` without an intercept. Outputs move.
+
+- [ ] 1180. **`glm`'s refit runs all its passes at the rounding floor beside
+      frozen rows** (from 1e3 spreads): under `max_state_bytes` it counts false
+      solve failures and a slide becomes a commit. Give it `tobit`'s rounding
+      bound. Outputs may move; no state.
+
+- [ ] 1181. **The other lattices form `y ± h/2` too** (normal, gamma, lognormal,
+      t, skewt, ged): `log_score` 1e-6 off at 1e11 ticks, the normal's location
+      0.12 SE at 1e14, where t's null pattern flips. Pass the cell's lower edge
+      and step, as `weibull` does. Outputs move far out only.
+
+- [ ] 1182. **The outlier option, left after the bank form**: a fused read for
+      the hot models (B's two calls are the measured cost; bit-identical); the
+      GLM family's target part (on the Pearson residual); `garch`'s cap on the
+      news, then `dcc` and `deco`; and the moment models, measured first
+      against `MinCovDet`. Lags are 1183.
+
+- [ ] 1183. **A wild or light value read back as a lag** is not judged. In `ar`
+      and `vector_ar` a light row's value moves later fits by 6e3 spreads; the
+      outlier option leaves `sarima`'s next row 8e5 spreads off, and
+      `vector_ar` withholds most of a stream as `below_warm_rows` after targets
+      of 1e8, option or not. Recommended: an equation weighs, and takes the
+      factor of, the least of the rows it reads (rings, a later schema; equal
+      weights keep their bits), and `holt`'s seasonal ring with it. Keeping it
+      and documenting a null target is the other: the user's.
+
+- [ ] 1184. **`outlier_threshold` is refused under a log or identity link**:
+      `glm` and `kalman` poisson, tweedie, gamma and inverse_gaussian, `glm`
+      identity, and `ordinal` other than logit, since a far feature moves the
+      fit on a row of little weight (poisson and tweedie: 9 to 15 times the
+      clean error). Bound the
+      feature under the link, then lift each refusal. New settings only.
+
+- [ ] 1185. **A node or rule made by one row takes its target whole at any
+      weight**: `amf_regressor` (one row of weight 1e-12 and target 1e5 makes
+      it predict 14,160 there; wild targets, 1,780 times the clean error) and `amrules`' new
+      default rule (5 predictions up to 9e5 spreads off). Let the say grow with
+      the weight, e.g. shrink to the parent by `w/(w+u)`; underived. Outputs
+      move; `amf_regressor` then takes the option.
+
+- [ ] 1186. **Tree classifiers take structure from a value at any weight**:
+      `hat_classifier`'s error goes 0.039 to 0.106 from rows of weight 1e-10
+      (`hoeffding_tree_classifier`'s does not); under wild features its log
+      loss is 0.515 clean, 0.644, and 0.565 with the option at 5.
+
+- [ ] 1187. **A light wild row still moves three kinds at any weight**:
+      `isotonic` (on the lowest or highest feature it becomes a level), `glm`'s
+      one-time refit (taken or skipped by it), and `knn_regressor` where every
+      neighbour is light.
+
+- [ ] 1188. **`realized`, `power_variation`: a product takes its latest row's
+      weight**, so a far return of weight 1e-100 enters the next product whole
+      (9e6 and 3e9 spreads). Take the least weight of the rows in it; equal
+      weights keep their bits. Check fixtures with uneven weights.
+
+- [ ] 1189. **`dynamic_factor`'s filter does not read the row's weight** (a move
+      of 3.8e4 spreads). Update at noise `R_i·u/w`, as `kalman` does, so weight
+      to 0 is the predict-only step; check the smoother and M-step. Outputs
+      move on uneven weights.
+
+- [ ] 1190. **`fm` learns a far value whole where its feature's scale is in use
+      and too few rows bear on it** (`N·mad²/s²` under `1/0.3²`): the 2nd to
+      17th row after a gap of 4 half-lives, and every row at a half-life of 5-7:
+      3.8e3 times the weight-0 error, 2.7e7 with `fields`. Try the bound
+      wherever the scale is in use, or widened by the scale's uncertainty, on
+      seeded streams against truth, counting rows passed over. Closes 21 of
+      2,520 returning-target families, up to 14% worse than 2.3.0; `gap_cap` of 3 half-lives
+      avoids them. Then turn over
+      `a_wild_light_row_that_no_bound_holds_starts_the_returning_target_again`
+      and drop `Scaler::span`'s one-row reading. Outputs move.
+
+- [ ] 1191. **`tobit`'s target part judges the clamped prediction** past a
+      censoring limit: under the option the censored side stays 23.8 times the
+      clean error (1.6 the other). Judge the latent residual on uncensored rows.
+
+- [ ] 1192. **`ordinal` probit's score of a contradicted label grows as
+      `β·x²`**: 4.0-5.4 times the clean error at `outlier_threshold=5`, 1.0
+      under logit. Bound it as `glm` probit clamps its mean. Outputs move on
+      wild rows.
+
+- [ ] 1193. **Outlier scale, follow-ons**: `outlier_half_life` (a real shift
+      believed sooner); the farthest value kept beside each range and cut again
+      (features first; two rules failed, so Fable first); more than one kept
+      slot a side (32 bytes each, for masked values). State in the option, a
+      schema.
+
+- [ ] 1194. **When the extreme value came**: `min_row`/`max_row` in
+      `ColumnStats`, two ordinals a column (measure in Budgets first), so
+      `dominant_value` can say the row. Also its "one value but one" line still
+      shows on 279 of 2,000 groups of three rows and two values.
+
+- [ ] 1195. **Judge and learn the scale's residual as `e²/(1+h)`** in the Gram
+      kinds (`rls`, `kalman` hold `h`): exact recursive residuals, no state; a
+      wide fit's early residuals hold the cut wide. Outputs move with the
+      option on.
+
+- [ ] 1196. **Two option limits the docs should state**: `pa` at a level of 100
+      needs a half-life, and `sarima` at a level other than 0 gives the
+      target's scale no row (cause untraced).
+
+- [ ] 1197. **The Windows memory check asks for a tightening on one read**
+      (`rss.ewridge_window.windows` 111.66 against 141.629 MiB, one low sample).
+      Take a second read before saying "tighten".
 
 ## 11a. Decisions in force
 
@@ -1000,7 +986,6 @@ window's weight.
 - [ ] 966. **`glm`'s exact step for the negative binomial under the identity link takes the worse of two minima** (from the survivors' work, 2026-12-24). At `alpha` past 1e16, or `alpha y` past 1e22, `y ln(y/mu) - (y + 1/alpha) ln(...)` cancels: alpha 1e18, eta 1, c 2e17, y 0.01 gives u = 0.7297 where 0.010551 is lower. No realistic `alpha` is near it. S.
 - [ ] 969. **`EwCov::shrunk_into` with rows held** (from the survivors' work, 2026-12-24). It shrinks the model's own co-moments and takes the flushed copy's means and weights. No caller holds rows there today. S.
 - [ ] 974. **`dynamic_factor`: one factorization for the series of one null history** (905's review, 2026-12-24; for speed, moves no bit). Each series keeps its own Gram `G_i` of the factors and factors it on every learned row. On a full panel all the `G_i`, `f̄_i` and `V_i` are equal to the bit, and series null on the same rows form such a class (measured, 12 series); `H_i` differs, and is read after. Factor and invert once a class. Measured on arm64, 100 series, order 1, instructions a row before and after 905: 5 factors 299,141 after, 6 factors 467,022 and 990,552, 8 factors 691,509 and 1,822,476. Keep the classes as an index a series, split where a row observes part of a class, never joined again; about 8 bytes a series, or none where they are found by comparing bits. S to M.
-- [ ] 976. **An option that caps an outlier's influence, one for every model where it has a meaning** (the user, 2026-12-24 and 2026-12-29). `outlier_threshold=c`, off by default, multiplies a learned row's weight by the least of `min(1, L²/d²)` over its features and its targets' residuals, `L` a winsorised scale times `c` widened by Student's t; no value is clipped; predictions are from the value as given; `outlier_features=False` leaves the target part alone. Parts: A the estimator, B the bank, the option and the saved state, C each model's proportionality to the weight, D behaviour against simulated truth, E docs; then a fused read, the GLM residual, lag rings, `garch`'s own cap on the news, the moment models. L.
 - [ ] 981. **A window without a half-life keeps a wild value's rounding for good** (975; in 2.2.0). `ewridge(half_life=inf, window_size=200)` with one target 1e9 off: mean squared error 2.32 for ever after the row has left, against 0.031, silently; a feature the same withholds for ever. Also `lasso`, `ew_class`, `ew_cov`, `ar`, `vector_ar`, `marginal`. 1e6 costs 1e-4 of an sd, 1e7 2%. The window is running sums less a snapshot, so the square's rounding stays. Rebuild when the part taken off dominates what is left, as `ddsketch` does. M.
 - [ ] 984. **`gmm` and `hmm` lose a component or state for good after one wild value** (975; in 2.2.0). Half-life 30, 1e6: adjusted Rand index 0.57 against 1.00 and 0.00 against 0.86. The captured component is never seeded again (reasoned). M.
 - [ ] 985. **`sgd` under the sign-valued losses, a wild target in the first 24 rows or so** (975; in 2.2.0). Half-life 30, the fifth target 1e6 off: error 43,439 at rows 3,000 to 4,000 against 0.25. The starting mean takes the value whole and the steps are then bounded. With 906. S to M.
@@ -1028,18 +1013,14 @@ window's weight.
 - [ ] 1025. **`fm` learns far values that recur among ordinary rows** (from 983's last review, 2026-12-24; documented). A run of far rows teaches nothing, but single ones among ordinary rows are learned, since a rare category looks the same. Rms over clean in blocks of 10 half-lives after the last: 20 feature values 1e6 off at half-life 30: 3, 96, 22, 1; 5 at 100 sd with no decay: 20 to 36 for good. Mostly no worse than before 983. Find a condition that tells the two apart, or show that none can; beside 976. M.
 - [ ] 1042. **`holt`'s trend after a very long gap** (from the last review of 908, 2026-12-24). Past about 300 trend half-lives of gap, with a trend that drifts through it, the new form is worse than 2.2.0 from the 51st forecast on: 1.4 times its error after 1,000, 2.4 after 3,000, 4.1 after 10,000, about as the square root of the gap; the exact filter stays at 0.2. The cap bounds how long the gap's slope is held, not how wrong it is. Learn the trend again after such a gap with the gains of a stream's start, judged against the exact filter and on clocks whose long steps recur. After 2.3.0. M.
 - [ ] 1046. **`Sandwich::wald` gives a statistic for a singular block** (from the reading of the survivors' tests, 2026-12-24). Its doc promises `None` where the picked block does not factorize, but a singular block often factorizes by rounding: one coefficient picked twice, 49 random values in 100, and at unequal distances the statistic was then 1e13 to 1e17. A direct caller reaches it; no model is known to. `positive_definite`'s relative pivot rule is the likely cure. Not before 2.3.0 unless a model reaches it.
-- [ ] 1047. **`kalman`'s dense discount leaves a tiny variance at its clamp after a very long gap** (from the reading of the survivors' tests, 2026-12-24; in 2.2.0, by its code). With distinct half-lives a variance of 1e-150 after a gap of 3,000 at half-lives [1, 2] and a cap of 4 reads 1e-10, not 4 (`discount.rs`, about line 950). It needs unstandardized features near 1e70 or above. Several entries of the tolerated list wait on it. After 2.3.0 unless the cure is a line.
 - [ ] 1051. **`ewridge`'s evidence fit is withheld at large units where the same rows in small units have one** (from the
   second reading of `mackay_fixed_point`'s tests, 2026-12-24; 2.2.0 to be checked). With `evidence=True,
   standardize=False` and a weak signal, `lambda` grows by a factor each pass and `lambda / alpha` overflows, so the
   fixed point returns `None`: at 100 rows and a correlation of 0.05, x near 1e60 and y near 1e90 give no fit, where
   units of 1 converge to a slope of 0. A ratio of `+inf` with `lambda` finite and `alpha` above 0 is the limit `c = 0`,
   `gamma = 0`: return that fit; a NaN or negative ratio stays `None`. Low: the units are extreme.
-- [ ] 1052. **`nig`'s `cdf_sf` reads its tail low past the usual cut** (from the survivors' work, 2026-12-24). Past `tau0 ± acosh(1 + 50/zeta)`, `Grid::tail`'s one Gauss-Legendre panel cannot follow the integrand's fall, though the doc says "exact in both tails": at `zeta` = 1 the tail is 0.19% low at the cut, 4.3% half a unit past it, 31% at 1.1e-70 and 91% at 3e-169. The probabilities are under 1e-24, so only a log of one shows it. Read a far tail by `far`, as the quantile does, and hold it to the density integrated in `asinh y`. After 2.3.0. S.
-- [ ] 1054. **`weibull`'s interval likelihood loses its cell far from `floc`** (from the reading of batch AM, 2026-12-24). In `eval_interval` the cell's width cancels: 0.06 off in log likelihood at a value of 1e12 and a step of 0.01. Form the width from the step itself. After 2.3.0. XS.
 - [ ] 1061. **`ew_class` with `diag` covariance withholds after 540 half-lives without a label** (left by 1040, 2026-12-24): `EwCovDiag` keeps no scale of its squared weights, so the cure needs state. After 2.3.0. S.
 - [ ] 1063. **`dcc`'s fit on the ridge `a = g = 0` reads the score of `a` at one `b`** (from 1031's review, 2026-12-24). Every `b` is the same model there, but the score of `a` depends on it, so a fit can end on the ridge where another `b` would rise. A start comes late, none is wrong. After 2.3.0. S.
-- [ ] 1066. **Two far ends in `dist_fit`** (batch AO): `student_t::cdf` is NaN at z = -1e46 with eta 1e-6 (`expand` takes `x^7`), and `NormalLattice::info` is wrong past 1e16 steps from 0. After 2.3.0. XS.
 - [ ] 1067. **What a bounded `ewridge` solve pays to know where to start** (left out of 1019 for its cost, 2026-12-24). The elimination that decides it is still run with a ridge above 0 and under 1.3e-5 of a feature's variance, and with any ridge under a window: 12 to 29% of a warm solve at 3 to 20 features, 23 to 123% at 50 (one target, release, x86-64), and of a whole row on arm64 up to 26% and 43%. The bound is 2.2.0's time. Not tried: the diagonal of the unbounded solve's factor. S.
 - [ ] 1069. **`krls`'s `scale_precision` on skewed or persistent rows** (the same review): asked 0.25, the frozen scale's error is 0.29 on lognormal rows and 0.39 on AR(1) rows at 0.9. After 2.3.0. S.
 - [ ] 1072. **`holt`'s `read_young_start` reads the clock as 0 at a trend half-life near 1e18 steps** (batch BP; by reading), on states saved before schema 76 with the heuristic start only; `-exp_m1` keeps it. After 2.3.0. XS.
@@ -1082,7 +1063,12 @@ window's weight.
 - [ ] 1147. **`sarima`: an exact likelihood at the start** (the level of a column of ones at AR 0.95 is 2.46 innovations off, 1.43 by `SARIMAX.fit`). Leave the first `max(p+sP, q+sQ)` residuals out of the start's sum and information. Moves every start.
 - [ ] 1148. **`lasso` with one tiny penalty serves at k+2 rows**, 3 noise sds off, where `ewridge` waits until its fit is no worse than the mean.
 - [ ] 1149. **Uneven label delays trip the detectors**: ADWIN, KSWIN and DDM flag falsely, `emit_autocorr` changes sign, the calibration test reads 1.58x low (911 covers Page-Hinkley and CUSUM only).
-- [ ] 1150. **Drift detectors that read the row's weight**: `amrules` and `hat_regressor` drop what they learned on 200 wild rows of weight 1e-12. Until then the docs say so.
+- [ ] 1150. **Drift detectors that read the row's weight**: `amrules`,
+      `hat_regressor` and both `online_bagging_*` feed ADWIN each error at unit
+      weight, so 200 wild rows of weight 1e-12 replace a member or subtree with
+      one that has seen only them. An observation should carry its weight in
+      the stream's unit; ADWIN's bound counts observations, so that needs a
+      derivation. Outputs move; until then the docs say so.
 - [ ] 1151. **Banks**: `check_lookahead` passes over an `rp.target` spec in silence; `drain_to` drops a parent in another group; `skip_learned` keeps a learned row; closed groups hold `refit_budget`; `max_total_bytes` depends on the chunking; `knn`'s `window_rows` drops a late row uncounted.
 - [ ] 1152. **`realized` with sessions reads `tv` low for good** (0.85 of `rv` at 13 bars a session, 0.97 at 78).
 - [ ] 1153. **Tooling**: rheon-py's mutant verdicts keyed by function text; six missed mutants in `spec/pinned.rs`'s `d_drift_options`; `huber` pays 3-4% for `quantile`'s checks in `step_row_into`; the 204 s memory test on an optimised CLI.
@@ -1113,12 +1099,26 @@ The order the user set (2026-11-24): the build-out, no slowdown, the review, the
 release, then profiling the new code.
 
 - [ ] 582. **The build-out closes** (the user, 2026-11-24, 17:50 and 18:40). Every planned feature and every known bug has landed, merged, gated and green on every workflow, with no open bug. The scope is every new feature and every bug ("Let's finish all the new features plus bugs before the release"). 2.1.0 and 2.2.0 have been released since, so whether 582, 583 and 585 are closed is the user's call.
-- [ ] 583. **No slowdown of existing code** (the user, 2026-11-24, 17:50). Every model and operator that was in 2.0.0 timed against 2.0.0 on arm64 and x86-64, each with an identical-binary control and both code layouts; each slowdown fixed or raised to the user with its cause. The means: `scripts/benchmark.py`, `scripts/wide_benchmark.py` and the budgets. Timings on x86-64 not known to be done: `glm`'s exact row step and its log-link guard (arm64: +34% for a Tweedie power link at 2 features), `hawkes`' window rebase (+3.1% on arm64), and `marginal`'s exact lag re-centring (1.13 times with a window on arm64). Known and accepted there: the exact mass of a windowed mean costs about 10% over 100 groups, for an error of 7e-17 where it was 0.25.
-  *Owed for 2.3.0* (1057, 2026-12-25): `dist_fit`'s `gamma` row under a `resolution`, 75 to 90 microseconds at a level of 50 spreads against 2.2.0, was timed on x86-64 while it was compiling. On arm64 (5-round ABBA vs `2.2.0`, load `3.34–3.65`), `gamma@50` is `27,990 -> 31,951 ns/row` (`+14.2%`), `gamma@30` `18,165 -> 20,018` (`+10.2%`), `gamma@10` flat (`10,372 -> 10,346`); real `sample` CPU profiling (`prof_220` vs `prof_wave`, `29.41 -> 32.97 µs/row`, `+12.1%`) confirmed `gamma_positive_bin_gl` inside `GammaLattice::info` jumped `30.5% -> 40.1%` (`libm::exp` `28.0% -> 36.4%`) on empty lower-tail bins `k=1..15` (1124). Quiet x86-64 timing still open.
-  *The release's instruction-count sign-off* (2026-11-30, branch `perf-signoff`): CI's counts at 349919d2 against 2.0.0's `budgets-baseline.json` put ten cases past `drift_signoff` (10%); each has a `[[signoff]]` for 2.1.0 in budgets.toml with its cause, traced on arm64 by retired instructions at the first-parent merges since 2.0.0. Slower: `hmm` +18.2% (the stabilized prior, ea67e9d6, +14.7% on arm64), `bank_seqtest` +12.6% and `_groups` +11.3% (539's weightless rows, CLOCK-1/STRM-1, 568 and the W14-15 merges, 571's step-back policy), `sgd` +10.3% (C1, the 578g/578h guards; +5.9% on arm64, where CI's AVX2 lanes moved further). Faster: `ewridge_k20` and `ew_class` (task 479's Cholesky column loop, 79581902), `ewridge_k200`, `corrchange_window_w100`, `window_ewm_mean_w10k`, `window_ewm_sum_w10k` (the Wave 5 recovery, 5d17e53d at 9131c7ca). No cheap bit-identical recovery found: hoisting the history's share out of `sgd`'s standardizing loop saved 0.27% on arm64 and nothing on CI's lanes, so it was not kept; the rest is left for 586.
+- [ ] 583. **No slowdown of existing code** (the user, 2026-11-24, 17:50).
+      Every model and operator that was in 2.0.0 timed against 2.0.0 on arm64
+      and x86-64, each with an identical-binary control and both code layouts;
+      each slowdown fixed or raised to the user with its cause, by
+      `scripts/benchmark.py`, `scripts/wide_benchmark.py` and the budgets.
+      x86-64 timings not known to be done: `glm`'s exact row step and log-link
+      guard (arm64: +34% for a Tweedie power link at 2 features), `hawkes`'
+      window rebase (+3.1% on arm64), `marginal`'s exact lag re-centring (1.13
+      times with a window). Known and accepted: the exact mass of a windowed
+      mean costs about 10% over 100 groups, for an error of 7e-17 where it was
+      0.25. Also owed (1057): `dist_fit`'s `gamma` row under a `resolution`,
+      +14% at a level of 50 spreads on arm64 against 2.2.0 (1124); a quiet
+      x86-64 timing is open.
 - [ ] 584. **The big code review** (the user, 2026-11-24, 17:50). The coordinator tells the user when 582 and 583 are done; the user triggers the review, and the coordinator never starts it.
 - [ ] 585. **The release** (the user, 2026-11-24, 17:50). Dispatch of `release.yml` with `publish=true` on the user's word; the PyPI approval is the user's click; `docs/contributing/cut-a-release.md` has the steps.
-- [ ] 586. **Profile the new code** (the user, 2026-11-24, 17:50: "a deep dive on profiling all the new code"). Task 545's performance round, started after the release. *C4 (P13, the user's approval 2026-12-07; branch `iso-pav`):* `isotonic` repairs its fit by blocks (`isotonic/blocks.rs`): PAV rerun over the block an edit lands in, merged outward; block sums Neumaier, formed from the points; decisions within `16 eps` taken on exact sums (`isotonic/exact.rs`), so the repaired blocks are the exact partition a restore forms in full (to the bit, no layout change). Outputs move within rounding: against the exact rational fit, no worse at worst and on average in each of twenty forms; against scikit-learn up to ~1e-15 (the ledger's `isotonic.isotonic.*` numbers rewritten, all under their floors, so no raise). Cost: O(points of the touched blocks), not O(1); a flat target is one long block. Record: ISOTONIC-DESIGN.md, "Since: the fit repaired by blocks". *Intel side (delegate/2026-12-06):* I1-I3 native x86-64 counts and the wave's ABBA timing done (`vm-tools/delegation-2026-12-06/intel/`); the rest of 586 is open; record: the deleted delegation record of 2026-12-06 (git history, aa9b13d45) §6.
+- [ ] 586. **Profile the new code** (the user, 2026-11-24, 17:50: "a deep dive
+      on profiling all the new code"). Task 545's performance round, started
+      after the release. Done: `isotonic` repairs its fit by blocks
+      (ISOTONIC-DESIGN.md), and the native x86-64 counts and timing of that
+      wave. The rest is open.
 
 ## Closed sections
 
