@@ -115,6 +115,7 @@ FILES: list[str] = [
     "docs/explanation/state-and-resuming.md",
     "docs/explanation/warm-up-and-readiness.md",
     "docs/explanation/robust-scale.md",
+    "docs/explanation/outlier-threshold.md",
     "docs/explanation/grids-and-instances.md",
     "docs/how-to/bound-memory.md",
     "docs/how-to/bound-the-coefficients.md",
