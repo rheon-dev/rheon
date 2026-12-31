@@ -198,7 +198,7 @@ fn a_targets_size_is_its_own_rows() {
     let mut m = bound(cfg(3));
     let rows = learn(&mut m, 9, gappy);
     for (j, want) in target_kish(&rows).iter().enumerate() {
-        close(m.target_kish_acc(j).unwrap(), want.unwrap(), "target");
+        close(m.target_kish_of(j).unwrap(), want.unwrap(), "target");
     }
 }
 

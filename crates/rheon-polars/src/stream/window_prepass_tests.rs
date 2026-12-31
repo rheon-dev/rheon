@@ -40,13 +40,7 @@ fn stream(spec: &Spec) -> Stream {
 /// The bytes one snapshot of the stream's first ring takes, read off its
 /// shadow after one row.
 fn snapshot_bytes(s: &Stream) -> usize {
-    let mut shadows = s.window_shadows(
-        1,
-        WindowGrowth {
-            parts: false,
-            weighs: false,
-        },
-    );
+    let mut shadows = s.window_shadows(1, WindowGrowth { parts: false });
     shadows[0].0.learn(1.0, None);
     shadows[0].0.bytes()
 }
@@ -83,9 +77,8 @@ fn the_growth_of_a_chunks_targets_is_read_from_its_own_rows() {
     let y0 = vec![1.0; 7];
     let y1 = vec![1.0, n, 1.0, 1.0, 1.0, 1.0, n];
     let rows = [0, 1, 2];
-    let sp = spec(RIDGE, r#", "targets": ["y0", "y1"]"#);
     let parts = |y1: &[f64], formulas: bool| {
-        s.growth(&sp, &[y0.clone(), y1.to_vec()], None, &rows, 2, formulas)
+        s.growth(&[y0.clone(), y1.to_vec()], &rows, 2, formulas)
             .parts
     };
     assert!(!parts(&y1, false), "a gap before the run or past it");
@@ -99,34 +92,12 @@ fn the_growth_of_a_chunks_targets_is_read_from_its_own_rows() {
     let none = vec![1.0, 1.0, n, 1.0, 1.0, 1.0, 1.0];
     let mut y0_none = vec![1.0; 7];
     y0_none[2] = n;
-    let g = s.growth(&sp, &[y0_none, none], None, &rows, 2, false);
+    let g = s.growth(&[y0_none, none], &rows, 2, false);
     assert!(!g.parts);
 }
 
-/// A row may give a `prior_weight` fit a mean weight where its weight is not
-/// 1, or where it is learned late (under `label_clock`).
-#[test]
-fn the_growth_of_a_chunks_weights_is_read_from_its_own_rows() {
-    let sp = spec(RIDGE, r#", "targets": ["y0"]"#);
-    let s = stream(&sp);
-    let y = [vec![1.0; 7]];
-    let rows = [0, 1, 2];
-    let weighs = |sp: &Spec, w: Option<&[f64]>| s.growth(sp, &y, w, &rows, 2, false).weighs;
-    assert!(!weighs(&sp, None));
-    assert!(!weighs(&sp, Some(&[1.0; 7])));
-    // Weights other than 1 outside rows 2 to 4 are no part of the run.
-    assert!(!weighs(&sp, Some(&[0.5, 2.0, 1.0, 1.0, 1.0, 0.5, 2.0])));
-    for at in 2..5 {
-        let mut w = vec![1.0; 7];
-        w[at] = 0.5;
-        assert!(weighs(&sp, Some(&w)), "row {at}");
-    }
-    let late = spec(RIDGE, r#", "targets": ["y0"], "label_clock": "t_known""#);
-    assert!(weighs(&late, None));
-}
-
 /// The rows waiting for their labels are learned too: a gap among their
-/// targets parts, and a weight other than 1 weighs.
+/// targets parts.
 #[test]
 fn the_growth_counts_the_rows_held_for_their_labels() {
     let sp = spec(RIDGE, r#", "targets": ["y0", "y1"]"#);
@@ -136,20 +107,15 @@ fn the_growth_counts_the_rows_held_for_their_labels() {
         for r in rows {
             s.persisted.pending.push_back(r.clone());
         }
-        let g = s.growth(&sp, &y, None, &[0, 1], 0, false);
-        (g.parts, g.weighs)
+        s.growth(&y, &[0, 1], 0, false).parts
     };
     let both = [Some(1.0), Some(1.0)];
-    assert_eq!(grow(&[held(1.0, &both)]), (false, false));
-    assert_eq!(grow(&[held(1.0, &[None, None])]), (false, false));
-    assert_eq!(grow(&[held(1.0, &[Some(1.0), None])]), (true, false));
-    assert_eq!(grow(&[held(1.0, &[None, Some(1.0)])]), (true, false));
-    assert_eq!(grow(&[held(0.5, &both)]), (false, true));
+    assert!(!grow(&[held(1.0, &both)]));
+    assert!(!grow(&[held(1.0, &[None, None])]));
+    assert!(grow(&[held(1.0, &[Some(1.0), None])]));
+    assert!(grow(&[held(1.0, &[None, Some(1.0)])]));
     // Any one of several.
-    assert_eq!(
-        grow(&[held(1.0, &both), held(0.5, &[None, Some(1.0)])]),
-        (true, true)
-    );
+    assert!(grow(&[held(1.0, &both), held(0.5, &[None, Some(1.0)])]));
 }
 
 /// A ring could refuse a chunk when the snapshots its rows and the held ones
@@ -195,10 +161,7 @@ fn a_ring_could_refuse_from_the_row_that_passes_its_budget() {
 fn a_residual_ring_is_counted_with_the_models_rings() {
     let sp = ridge(1.0, r#", "targets": ["y0"], "emit_sigma": true"#);
     let s = stream(&sp);
-    let none = WindowGrowth {
-        parts: false,
-        weighs: false,
-    };
+    let none = WindowGrowth { parts: false };
     assert_eq!(s.window_shadows(1, none).len(), 2);
     assert!(s.keeps_window_ring());
 }
@@ -212,13 +175,7 @@ fn a_shadow_is_grown_only_where_the_rows_can_part_the_targets() {
     let sp = ridge(mib(10.5 * size as f64), r#", "targets": ["y0", "y1"]"#);
     let s = stream(&sp);
     let grown = |most: usize, parts: bool| {
-        let shadows = s.window_shadows(
-            most,
-            WindowGrowth {
-                parts,
-                weighs: false,
-            },
-        );
+        let shadows = s.window_shadows(most, WindowGrowth { parts });
         assert_eq!(shadows.len(), 1);
         shadows[0].1
     };

@@ -427,6 +427,21 @@ pub(crate) fn fits(v: &[f64], m: usize) -> bool {
     (v.is_empty() || v.len() == m) && v.iter().all(|&u| u.is_finite() && u > 0.0)
 }
 
+/// The mean weight of two sets of rows, the first's weight `w1` still to
+/// decay by `f`: `m = (W1 + W2) / (W1/m1 + W2/m2)`, each term below a set's
+/// decayed count of rows. Two sets of one mean have it, to the bit, so rows
+/// of weight 0 and 1 read 1.
+pub(crate) fn pooled((m1, w1): (f64, f64), f: f64, (m2, w2): (f64, f64)) -> f64 {
+    let w1 = crate::gaps::decay_into(f, w1, w2) * w1;
+    if m1 == m2 || w1.is_nan() || w1 <= 0.0 {
+        return m2;
+    }
+    if w2.is_nan() || w2 <= 0.0 {
+        return m1;
+    }
+    (w1 + w2) / (w1 / m1 + w2 / m2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

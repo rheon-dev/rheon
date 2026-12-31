@@ -16,9 +16,6 @@ fn the_default_outgrows_nothing() {
         constraints: None,
     })
     .unwrap();
-    let parts = WindowGrowth {
-        parts: true,
-        weighs: true,
-    };
+    let parts = WindowGrowth { parts: true };
     assert_eq!(m.window_could_outgrow(1 << 40, parts), None);
 }

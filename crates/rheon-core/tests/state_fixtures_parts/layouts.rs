@@ -2348,7 +2348,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     // Where a windowed fit stands against the cut a read makes (PLAN 688):
     // due at the save after a row that brought a solve due, current after a
     // read that ran it, and absent where it is served as it is; and the
-    // ring a read past the window emptied, held as one snapshot and flagged.
+    // ring a read past the window emptied, flagged.
     for (name, age, emptied) in [
         ("ewridge_window", Some("due"), false),
         ("ewridge_window_current", Some("current"), false),
@@ -2369,7 +2369,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             let ring = at(&v, &["model", "EwRidge", "win", "snaps", "ring"])
                 .and_then(rmpv::Value::as_array)
                 .unwrap_or_else(|| panic!("{name}: the state has no window ring"));
-            assert_eq!(ring.len(), 1, "{name}: an emptied ring holds one snapshot");
+            assert_eq!(ring.len(), 0, "{name}: an emptied window holds no block");
         }
     }
     // Every windowed model keeps the running products of its decays, one
@@ -2474,12 +2474,12 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     }
 }
 
-/// The low parts of the Kish sums a window without decay keeps (PLAN 778,
-/// schema 75): each `*_window_flat` case writes them live -- `EwCov`'s and
-/// `EwCovDiag`'s `q_lo`, the target moments' `q_lo`, `marginal`'s `qt_lo`
-/// -- and in its snapshots (`ql`, a snapshot's `q_lo` and `qt_lo`), and
-/// some of each is not 0, the form a stream of weights whose squares sum
-/// exactly never takes. The cases under a decay write none.
+/// The low parts of the Kish sums a window without decay kept while it was a
+/// difference of two sums (PLAN 778, schemas 75 to 77), which its conversion
+/// reads: a kept set of each `*_window_flat` case holds them live and in its
+/// snapshots, some of each not 0, the form a stream of weights whose squares
+/// sum exactly never takes. A window whose sums are its own keeps none, under
+/// a decay or without.
 #[test]
 fn a_flat_windows_low_parts_are_written_by_a_fixture() {
     if regenerating() {
@@ -2515,41 +2515,36 @@ fn a_flat_windows_low_parts_are_written_by_a_fixture() {
             _ => {}
         }
     }
-    let found = |name: &str| {
-        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+    let found = |f: &crate::cases::Fixture| {
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
         let mut out = Vec::new();
         lows(&v, &mut Vec::new(), &mut out);
         out
     };
-    for (name, live, snap) in [
-        ("lasso_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
-        ("ewridge_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
-    ] {
-        let out = found(name);
-        let nonzero = |p: &dyn Fn(&str) -> bool| {
-            out.iter()
-                .any(|(path, v)| p(path) && !v.is_empty() && v.iter().any(|x| *x != 0.0))
-        };
-        let in_snap = |path: &str| path.contains("snaps") || path.contains("ring");
-        assert!(
-            nonzero(&|p| !in_snap(p) && p.ends_with(live)),
-            "{name}: no live low part at {live}: {out:?}"
-        );
-        assert!(
-            nonzero(&|p| in_snap(p) && p.ends_with(snap)),
-            "{name}: no snapshot's low part at {snap}: {out:?}"
-        );
+    let mut kept = 0;
+    for name in ["lasso", "ewridge", "ew_cov", "ew_class", "marginal"] {
+        for form in ["window", "window_flat"] {
+            let name = format!("{name}_{form}");
+            let now = frozen::ALL.iter().find(|f| f.name == name).expect(&name);
+            let low = found(now);
+            assert!(low.iter().all(|(_, v)| v.is_empty()), "{name}: {low:?}");
+        }
+        let name = format!("{name}_window_flat");
+        for (schema, set) in previous_sets() {
+            let Some(f) = set.iter().find(|f| f.name == name) else {
+                continue;
+            };
+            let low = found(f);
+            for in_ring in [false, true] {
+                let some = low.iter().any(|(path, v)| {
+                    path.contains("ring") == in_ring && v.iter().any(|x| *x != 0.0)
+                });
+                assert!(some, "v{schema}/{name}: in the ring {in_ring}: {low:?}");
+            }
+            kept += 1;
+        }
     }
-    for name in [
-        "lasso_window",
-        "ewridge_window",
-        "ew_cov_window",
-        "ew_class_window",
-        "marginal_window",
-    ] {
-        assert!(found(name).is_empty(), "{name}: a low part under a decay");
-    }
+    assert_eq!(kept, 15, "three schemas of five cases");
 }
 
 /// Past their first values: a target whose bet stands above where one starts,
@@ -2612,6 +2607,8 @@ fn the_windows_two_stacks_are_written_in_every_form() {
         ("ew_cov", "EwCovModel"),
         ("marginal", "Marginal"),
         ("ew_class", "EwClass"),
+        ("ewridge", "EwRidge"),
+        ("lasso", "Lasso"),
     ] {
         for (form, fronts, coarse, due) in [
             ("late", 2, true, false),
@@ -2648,5 +2645,61 @@ fn the_windows_two_stacks_are_written_in_every_form() {
             let turns = fronts == 0 && oldest + window <= clock + 1.0;
             assert_eq!(turns, due, "{name}: the next row's cut");
         }
+    }
+}
+
+/// The entries of a regression's window hold a Gram a target from the block
+/// its targets parted in on, and one before; a row alone, which keeps no
+/// co-moments, names how it reads its gaps, and pooled sums do not; and
+/// beside a parent's prior each has every target's mean weight.
+#[test]
+fn a_regressions_window_is_written_in_every_form() {
+    if regenerating() {
+        return;
+    }
+    for (name, variant, grams, sized) in [
+        ("ewridge_window_rows", "EwRidge", [1, 2], false),
+        ("ewridge_window_rows_prior", "EwRidge", [1, 1], true),
+        ("lasso_window_rows", "Lasso", [1, 2], false),
+    ] {
+        let f = (frozen::ALL.iter().find(|f| f.name == name))
+            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let snaps = at(&v, &["model", variant, "win", "snaps"]).unwrap();
+        let fronts = at(snaps, &["front"]).and_then(|v| v.as_u64()).unwrap() as usize;
+        let ring = at(snaps, &["ring"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap();
+        let (mut most, mut rows) = (0, 0);
+        for (i, item) in ring.iter().enumerate() {
+            let sums = &item.as_array().unwrap()[2];
+            let len = |path: &[&str]| {
+                at(sums, path)
+                    .and_then(rmpv::Value::as_array)
+                    .map_or(0, Vec::len)
+            };
+            let row = at(sums, &["acc", "row"]).is_some_and(|v| !v.is_nil());
+            // One a late row joined is no longer a row alone.
+            assert!(!(row && i < fronts), "{name}: entry {i}");
+            rows += usize::from(row);
+            assert_eq!(len(&["acc", "cross", "c"]) == 0, row, "{name}: entry {i}");
+            let of = at(sums, &["acc", "grams", "of"]).unwrap();
+            let parts = 1 + of
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(rmpv::Value::as_u64)
+                .max()
+                .unwrap() as usize;
+            most = most.max(parts);
+            assert!(parts >= grams[0], "{name}: entry {i}");
+            assert_eq!(
+                len(&["own_size"]),
+                if sized { 2 } else { 0 },
+                "{name}: entry {i}"
+            );
+        }
+        assert_eq!(most, grams[1], "{name}: the finest entry");
+        assert!(rows > 2 && rows < ring.len() - fronts, "{name}: {rows}");
     }
 }

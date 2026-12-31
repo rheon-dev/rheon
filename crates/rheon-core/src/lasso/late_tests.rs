@@ -141,10 +141,8 @@ fn a_late_row_is_in_the_windows_selection_errors_while_its_stamp_is_in_the_windo
             let rows = held(&fed, last, 5.0);
             assert_eq!(rows.iter().any(|(f, _)| f.at == 20), inside);
             let total: f64 = rows.iter().map(|(_, a)| a).sum();
-            let win = m.win.as_ref().unwrap();
-            let (f, old) = win.snaps.cut(win.clock, m.select_decay(), 1).unwrap();
-            close(m.sel_w[0] - f * old.sel_w[0], total, "selection weight");
-            let got = m.window_sel_err(0, true).unwrap();
+            close(m.window_sel_weight(0), total, "selection weight");
+            let got = m.window_sel_err(0).unwrap();
             for (l, &err) in got.iter().enumerate() {
                 let want = rows
                     .iter()

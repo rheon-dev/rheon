@@ -584,7 +584,7 @@ fn a_blend_mixes_the_target_moments() {
     );
     // And the mixture is still a valid set of moments.
     assert!(tm.vars()[0] > 0.0);
-    assert!(tm.q()[0] > 0.0 && tm.n_kish(slow.target_weights())[0].unwrap() > 1.0);
+    assert!(tm.q()[0] > 0.0 && tm.n_kish(&slow.target_weights())[0].unwrap() > 1.0);
 }
 
 #[test]
@@ -2955,19 +2955,15 @@ fn a_target_not_seen_yet_costs_no_solve_failure() {
     assert!(m.predict(&[0.1, 0.2], 1.0).pred[1].is_nan());
 }
 
-/// Runs are a window's (docs/PLAN.md task 128): the Grams keep them
-/// under a window alone.
+/// The Grams keep no runs of held values, under a window or without: its
+/// sums are of its own rows, so a held feature's variance there is 0.
 #[test]
-fn only_a_windowed_ridge_keeps_runs() {
+fn no_ridge_keeps_runs() {
     for window in [None, Some(40.0)] {
         let mut c = cfg(2, 1);
         c.window = window;
         let m = EwRidge::new(c).unwrap();
-        assert_eq!(
-            m.gram(0).keeps_runs(),
-            window.is_some(),
-            "window {window:?}"
-        );
+        assert!(!m.gram(0).keeps_runs(), "window {window:?}");
     }
 }
 
@@ -2986,7 +2982,7 @@ fn the_window_footprint_counts_every_vector() {
             let y: Vec<Option<f64>> = (0..t).map(|j| Some(x[j % k] + lcg(&mut s))).collect();
             m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, 1.0);
         }
-        m.win.as_ref().unwrap().snaps.boundary().unwrap().1.clone()
+        m.win.as_ref().unwrap().snaps.parts().0.unwrap().0.clone()
     };
     crate::window::assert_footprint_counts_every_vector(&snap(2, 1), &snap(5, 3), "ewridge");
 }
@@ -3011,7 +3007,7 @@ fn the_window_footprint_counts_every_gram() {
             m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, 1.0);
         }
         assert_eq!(m.acc.grams.grams.len(), 2, "the Gram split");
-        m.win.as_ref().unwrap().snaps.boundary().unwrap().1.clone()
+        m.win.as_ref().unwrap().snaps.parts().0.unwrap().0.clone()
     };
     crate::window::assert_footprint_counts_every_vector(
         &snap(2, 2),
@@ -3020,11 +3016,11 @@ fn the_window_footprint_counts_every_gram() {
     );
 }
 
-/// A state from before the runs' flag restored under a spec without a
-/// window keeps no runs, as a model built under it keeps none; a state
-/// whose runs are off under a windowed spec is refused; and a windowed
-/// spec whose state has no ring is refused too (review 2026-09-26, C4
-/// and C5).
+/// A state from before the runs' flag restored keeps no runs, as a model
+/// built now keeps none, under a window or without; a state saved before the
+/// window's sums were its own, whose runs are off, is refused, since its
+/// conversion reads them; and a windowed spec whose state has no ring is
+/// refused too (review 2026-09-26, C4 and C5).
 #[test]
 fn restore_holds_the_runs_and_the_ring_to_the_window() {
     let build = |window: Option<f64>| {
@@ -3044,24 +3040,21 @@ fn restore_holds_the_runs_and_the_ring_to_the_window() {
         serde_json::to_value(m.state()).unwrap()
     };
     let restore = |v: serde_json::Value| EwRidge::restore(&serde_json::from_value(v).unwrap());
-    let mut v = build(None);
-    crate::window::json_edit(&mut v, "runs", &mut |x| {
-        *x = serde_json::json!({"x": [], "start": []});
+    for window in [None, Some(12.0)] {
+        let mut v = build(window);
+        crate::window::json_edit(&mut v, "runs", &mut |x| {
+            *x = serde_json::json!({"x": [], "start": []});
+        });
+        assert!(!restore(v).unwrap().acc.keeps_runs(), "{window:?}");
+    }
+    let mut c = cfg(2, 1);
+    c.window = Some(12.0);
+    let mut v = serde_json::to_value(EwRidge::new(c).unwrap().state()).unwrap();
+    crate::window::json_edit(&mut v, "snaps", &mut |x| {
+        assert!(x.as_object_mut().unwrap().remove("front").is_some());
     });
-    assert!(
-        restore(v)
-            .unwrap()
-            .acc
-            .grams
-            .grams
-            .iter()
-            .all(|g| !g.keeps_runs())
-    );
-    let mut v = build(Some(12.0));
-    crate::window::json_edit(&mut v, "runs", &mut |x| {
-        x["off"] = serde_json::json!(true);
-    });
-    assert!(matches!(restore(v), Err(StateError::Invalid(_))));
+    let refused = restore(v).err().map(|e| e.to_string()).unwrap();
+    assert!(refused.contains("nothing its window reads"), "{refused}");
     let mut v = build(Some(12.0));
     crate::window::json_edit(&mut v, "win", &mut |x| *x = serde_json::Value::Null);
     assert!(
@@ -4580,14 +4573,11 @@ fn windowed_target_moments_are_the_rows_inside(closed: crate::WindowClosed) {
 }
 
 /// What the target moments add to a window's snapshot (docs/PLAN.md task
-/// 136, the user's condition that it not add much): exactly `4·T`
-/// doubles, the mean, variance and `Q` of each target and what its mean
-/// leaves out, beside the Gram's `k_total²` and the cross-moments. The
-/// fourth since review 2026-10-05, CB2: the truncation reads the two
-/// means' difference as the pairs'. A fifth under a window without decay,
-/// what `Q`'s adds left out (PLAN 778). The shares are printed for PLAN.
+/// 136, the user's condition that it not add much): exactly `3·T`
+/// doubles, the mean, variance and `Q` of each target, beside the Gram's
+/// `k_total²` and the cross-moments. The shares are printed for PLAN.
 #[test]
-fn the_target_moments_add_four_doubles_a_target_to_a_snapshot() {
+fn the_target_moments_add_three_doubles_a_target_to_a_snapshot() {
     for ((k, targets), (decay, doubles)) in [
         (1usize, 1usize),
         (5, 1),
@@ -4599,8 +4589,8 @@ fn the_target_moments_add_four_doubles_a_target_to_a_snapshot() {
     .into_iter()
     .flat_map(|kt| {
         [
-            (kt, (Decay::Halflife(1e12), 4)),
-            (kt, (Decay::Halflife(f64::INFINITY), 5)),
+            (kt, (Decay::Halflife(1e12), 3)),
+            (kt, (Decay::Halflife(f64::INFINITY), 3)),
         ]
     }) {
         let mut c = cfg(k, targets);
@@ -4615,7 +4605,7 @@ fn the_target_moments_add_four_doubles_a_target_to_a_snapshot() {
             let y: Vec<Option<f64>> = (0..targets).map(|_| Some(lcg(&mut s))).collect();
             m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, 1.0);
         }
-        let snap = m.acc.snapshot(1.0);
+        let snap = crate::gaps::AccSnap::held(&m.acc, 1.0);
         let with = crate::Footprint::footprint(&snap);
         let mut bare = snap.clone();
         bare.tm = None;

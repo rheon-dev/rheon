@@ -450,8 +450,9 @@ fn the_dynamic_prior_is_free_of_the_weights_unit() {
 }
 
 /// A stream of weights 0 and 1 keeps no mean weight under `prior_weight`
-/// either, in its sums or in a window's snapshots, so its state's bytes and
-/// every number are the build's before PLAN 802.
+/// either in its sums, so its state's bytes and every number are the build's
+/// before PLAN 802. A window's blocks each hold it, 1 a target, so that one
+/// is of the same size whatever its rows weigh.
 #[test]
 fn a_dynamic_prior_at_weights_of_zero_and_one_keeps_no_unit() {
     for window in [None, Some(40.0)] {
@@ -461,12 +462,17 @@ fn a_dynamic_prior_at_weights_of_zero_and_one_keeps_no_unit() {
             m.step(x, y, 1.0, f64::from(i % 13 != 5 && i > 0));
         }
         let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
-        for key in [&b"own_size"[..], b"prior_tau"] {
-            assert!(
-                !bytes.windows(key.len()).any(|w| w == key),
-                "window {window:?}: a stream of weights 0 and 1 wrote {}",
-                String::from_utf8_lossy(key)
-            );
+        let wrote = |key: &[u8]| bytes.windows(key.len()).any(|w| w == key);
+        assert!(!wrote(b"prior_tau"), "window {window:?}");
+        assert_eq!(wrote(b"own_size"), window.is_some(), "window {window:?}");
+        let v = serde_json::to_value(m.state()).unwrap();
+        let v = &v["model"]["EwRidge"];
+        assert!(v.get("own_size").is_none(), "window {window:?}: its own");
+        if window.is_some() {
+            let ring = v["win"]["snaps"]["ring"].as_array().unwrap();
+            assert!(ring.len() > 30, "{}", ring.len());
+            let ones = serde_json::json!([1.0, 1.0]);
+            assert!(ring.iter().all(|e| e[2]["own_size"] == ones), "{ring:?}");
         }
     }
 }

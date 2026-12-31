@@ -1,6 +1,6 @@
-//! [`Acc::snapshot_bytes`]: what a window's snapshot of the accumulators can
-//! come to, held to the footprint of the snapshot they form, and to the one
-//! they form once their Grams have parted and their low parts are kept.
+//! [`sums_bytes`]: what an entry of a window comes to by the partition alone,
+//! held to the footprint of the sums it is of, before their Grams have parted
+//! and after, and of a row alone, counted as the sums it becomes.
 
 use super::*;
 use crate::window::Footprint;
@@ -27,43 +27,25 @@ fn part(acc: &mut Acc) {
     assert_eq!(acc.grams.grams.len(), 3);
 }
 
-fn footprint(acc: &Acc) -> usize {
-    acc.snapshot(1.0).footprint()
-}
-
-/// With neither asked, the bytes are the snapshot's as they stand.
+/// The bytes of a partition are those of the sums and of a row beside them.
 #[test]
-fn the_bytes_as_they_stand_are_the_snapshots() {
-    let acc = shared();
-    assert_eq!(acc.grams.grams.len(), 1);
-    assert_eq!(acc.snapshot_bytes(false, false), footprint(&acc));
-}
-
-/// With `lows`, they are the snapshot's once the low parts are kept; and
-/// once they are kept, asking adds nothing.
-#[test]
-fn the_low_parts_are_counted_once() {
+fn an_entrys_bytes_are_its_partitions() {
     let mut acc = shared();
-    let with = acc.snapshot_bytes(false, true);
-    acc.keep_square_lo();
-    assert_eq!(with, footprint(&acc));
-    assert_eq!(acc.snapshot_bytes(false, true), footprint(&acc));
-    assert_eq!(acc.snapshot_bytes(false, false), footprint(&acc));
-}
-
-/// With `parts`, they are the snapshot's once every target has a Gram of its
-/// own, with the low parts too where both are asked.
-#[test]
-fn the_grams_a_row_may_part_are_counted() {
-    for lows in [false, true] {
-        let mut acc = shared();
-        let most = acc.snapshot_bytes(true, lows);
-        if lows {
-            acc.keep_square_lo();
+    for n in [1, 3] {
+        assert_eq!(acc.grams.grams.len(), n);
+        let sums = AccSnap::held(&acc, 1.0);
+        let row = AccRow {
+            of: &acc.grams.of,
+            z: &[1.0, 2.0, 0.5],
+            y: &[Some(1.0), None, Some(0.0)],
+            w: 1.0,
+            gaps: TargetGaps::OwnRows,
+        };
+        let said = sums_bytes(n, 3, 3);
+        assert_eq!(sums.footprint(), said, "{n}");
+        assert_eq!(row.owned().footprint(), said, "{n}");
+        if n == 1 {
+            part(&mut acc);
         }
-        part(&mut acc);
-        assert_eq!(most, footprint(&acc), "lows {lows}");
-        // Every Gram parted: no more to come.
-        assert_eq!(acc.snapshot_bytes(true, lows), footprint(&acc));
     }
 }

@@ -1,5 +1,5 @@
-//! A target that a far value once left without a variance its window can
-//! resolve (docs/PLAN.md task 981): the fit is still the window's rows',
+//! A target a far value of has left the window (docs/PLAN.md task 981): its
+//! variance and its fit are the window's rows',
 //! against `crate::oracle`'s LU of their normal equations, and a target that
 //! did hold one value over the window still fits no slope.
 
@@ -134,6 +134,21 @@ fn least_squares(rows: &[Row], j: usize, window: f64, half_life: f64) -> Vec<f64
     x
 }
 
+/// Target `j`'s variance over the same window, the last row among it.
+fn spread(rows: &[Row], j: usize, window: f64, half_life: f64) -> f64 {
+    let (mut age, mut held) = (0.0, Vec::new());
+    for r in rows.iter().rev() {
+        if age >= window {
+            break;
+        }
+        held.extend(r.y[j].map(|y| (r.w * 0.5f64.powf(age / half_life), y)));
+        age += r.d;
+    }
+    let sum = |v: &dyn Fn(f64) -> f64| held.iter().map(|&(w, y)| w * v(y)).sum::<f64>();
+    let (w, mean) = (sum(&|_| 1.0), sum(&|y| y - 40.0) / sum(&|_| 1.0) + 40.0);
+    sum(&|y| (y - mean).powi(2)) / w
+}
+
 fn feed(m: &mut impl OnlineModel, rows: &[Row]) {
     for r in rows {
         m.step(&r.x, &r.y, r.d, r.w);
@@ -164,7 +179,6 @@ fn a_far_target_that_has_left_the_window_leaves_the_fit_of_its_rows() {
                 let rows = rows(900, 200, far);
                 let decay = Decay::Halflife(half_life);
                 let (mut r, mut l) = (ridge(window, decay, gaps), lasso(window, decay, gaps));
-                let mut lost = 0;
                 for (i, row) in rows.iter().enumerate() {
                     r.step(&row.x, &row.y, row.d, row.w);
                     l.step(&row.x, &row.y, row.d, row.w);
@@ -172,13 +186,15 @@ fn a_far_target_that_has_left_the_window_leaves_the_fit_of_its_rows() {
                         continue;
                     }
                     let case = format!("{far:e}, half-life {half_life}, {gaps:?}, row {i}");
-                    // Lost reads NaN, not 0, and only for the far target.
-                    let exported = r.gram_parts().1.unwrap();
-                    lost += usize::from(exported.vars()[0].is_nan());
-                    assert!(exported.vars()[1] > 0.0, "{case}");
-                    let flags = r.spreads_lost().unwrap_or(vec![false; 2]);
-                    assert_eq!(flags, [exported.vars()[0].is_nan(), false], "{case}");
-                    assert_eq!(l.spreads_lost().unwrap_or(vec![false; 2]), flags, "{case}");
+                    // Each target's variance is its rows' in the window.
+                    let (tr, tl) = (r.gram_parts().1.unwrap(), l.gram_parts().1.unwrap());
+                    for j in 0..2 {
+                        let want = spread(&rows[..=i], j, window, half_life);
+                        for got in [tr.vars()[j], tl.vars()[j]] {
+                            assert!((got - want).abs() <= 1e-11 * want, "{case}: {got} {want}");
+                        }
+                    }
+                    assert_eq!((r.spreads_lost(), l.spreads_lost()), (None, None), "{case}");
                     let (cr, cl) = (r.coefficients().unwrap(), l.coefficients().unwrap());
                     // Under "pairwise" the second target's Gram holds rows it
                     // is absent on, which is not least squares.
@@ -187,9 +203,6 @@ fn a_far_target_that_has_left_the_window_leaves_the_fit_of_its_rows() {
                         assert_fit(&cr[j], &want, far, &format!("ewridge {j}, {case}"));
                         assert_fit(&cl[j][0], &want, far, &format!("lasso {j}, {case}"));
                     }
-                }
-                if far >= 1e9 && half_life.is_infinite() {
-                    assert_eq!(lost, 14, "the target's variance is lost throughout");
                 }
             }
         }
@@ -330,34 +343,4 @@ fn a_held_target_fits_no_slope_where_the_windows_weight_is_rounded() {
         let case = format!("seed {seed}");
         held_covariances_are_zero(&rows, 502, 100.0, Decay::Halflife(f64::INFINITY), &case);
     }
-}
-
-/// The view the check reads is the thread's, handed from one model to the
-/// next: two models of different widths, targets and Grams asked in turn
-/// each say what a view of their own says.
-#[test]
-fn models_of_two_shapes_asked_in_turn_read_their_own_windows() {
-    let decay = Decay::Halflife(f64::INFINITY);
-    let mut wide = ridge(60.0, decay, TargetGaps::OwnRows);
-    let mut one = EwRidge::new(EwRidgeCfg {
-        n_features: 1,
-        n_targets: 1,
-        ..ridge(60.0, decay, TargetGaps::Pairwise).cfg().clone()
-    })
-    .unwrap();
-    let (mut lost, mut kept) = (0, 0);
-    for (i, row) in rows(600, 200, 1e9).iter().enumerate() {
-        wide.step(&row.x, &row.y, row.d, row.w);
-        // Held from row 400: a variance of 0 that is not lost.
-        let y = if i < 400 { row.y[0] } else { Some(40.0) };
-        one.step(&row.x[..1], &[y], row.d, row.w);
-        let own = |m: &EwRidge| m.gram_parts().1.unwrap().vars().iter().any(|v| v.is_nan());
-        for m in [&wide, &one] {
-            let flags = m.spreads_lost().unwrap_or_default();
-            assert_eq!(flags.contains(&true), own(m), "row {i}");
-            lost += usize::from(flags.contains(&true));
-            kept += usize::from(!flags.is_empty() && !flags.contains(&true));
-        }
-    }
-    assert!(lost > 400 && kept > 100, "{lost} lost, {kept} held");
 }

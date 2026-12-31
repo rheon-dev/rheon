@@ -15,16 +15,11 @@ impl Lasso {
         if !self.min_weight_kish {
             return None;
         }
-        let cut = self.win.as_ref().and_then(|win| {
-            win.snaps
-                .cut(win.clock, self.cfg.decay, 0)
-                .filter(|(_, old)| !old.acc.is_empty())
-        });
+        let older = self.older();
         Some((0..self.cfg.n_targets).map(move |j| {
-            let g = self.acc.grams.of[j];
-            match &cut {
-                Some((f, old)) => self.acc.window_kish_of(&old.acc, *f, g),
-                None => EwCov::n_kish(&self.acc.grams.grams[g]),
+            match older {
+                Some(older) => older.gram_kish(&self.acc, j),
+                None => EwCov::n_kish(&self.acc.grams.grams[self.acc.grams.of[j]]),
             }
             .unwrap_or(0.0)
         }))

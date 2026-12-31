@@ -84,6 +84,7 @@ use flat::Ring;
 #[cfg(test)]
 pub(crate) use flat::words_of;
 pub use flat::{Offer, Pack, Packer, Unpacker};
+pub(crate) use stacks::Part;
 pub use stacks::{Aggregate, Closed, Late, Live, Stacks};
 
 /// Where a snapshot sits: the two clocks of the row it precedes
@@ -452,6 +453,7 @@ pub(crate) fn floats(v: &[f64]) -> usize {
 
 /// The bytes the budget counts of a co-moment matrix: its whole `k²`
 /// entries, as it always has, though only the lower triangle is kept.
+#[cfg(test)]
 pub(crate) fn matrix(c: &crate::LowerTriangle) -> usize {
     c.len() * std::mem::size_of::<f64>()
 }
@@ -1964,12 +1966,14 @@ fn absorb_square(q: &mut Option<f64>, ql: &mut Option<f64>, w: f64) {
 /// [`Moments::of`] as a view: the words it writes, written straight from the
 /// accumulator, so a window's ring copies its co-moments once
 /// ([`Offer`]).
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub struct MomentsOf<'a> {
     pub cov: &'a EwCov,
     pub lam: f64,
 }
 
+#[cfg(test)]
 impl Offer<Moments> for MomentsOf<'_> {
     fn bytes(&self) -> usize {
         3 * std::mem::size_of::<f64>()

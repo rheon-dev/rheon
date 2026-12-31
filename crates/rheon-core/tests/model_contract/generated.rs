@@ -772,23 +772,24 @@ mod generated {
         ]
     }
 
-    /// **A windowed fit at a level reads what it reads at level 0 once a
-    /// dominant row has left the window** (docs/PLAN.md task 217, D4). The
-    /// row of weight `1e100` that leaves takes the window's spread to about
-    /// `1e-106`, and the subtraction left a remainder of the means' rounding
-    /// at the level: 1e-14 at 1,000 and 1.3e-9 at 1e8, which passed for a
-    /// spread (`crate::truncated` has the bound and the numbers). On the
-    /// base, at ±1,000 the windowed `lasso` grew by about `1e45` a row and
-    /// predicted `inf` on the last, and `ewridge` held slopes of -6.6e41
-    /// where the kept rows give 4.5e-49; at ±1e8 both were finite with
-    /// slopes of 2.6e49 and 3.4e46. Now the coefficients after the row has
-    /// left (rows 9 to 11) are level 0's to the bit, under both snapshot
-    /// cadences; before it (row 8), with a snapshot every row, each is the
-    /// fit of the rows inside the window to 1e-9, read from a model fed
-    /// those rows alone; and every level keeps the contract.
+    /// **A windowed fit is the fit of the rows inside its window once a
+    /// dominant row has left it, at any level** (docs/PLAN.md tasks 217 and
+    /// 1205). The row of weight `1e100` that leaves takes the window's spread
+    /// to about `1e-106`. Read as the history less what had left, that was the
+    /// rounding of the means at the level: `lasso` at 1,000 grew by about
+    /// `1e45` a row and predicted `inf` on the last, and later, bounded by the
+    /// rounding, the slopes read 0. The rows inside give 8.8e50 without a
+    /// penalty, the line through the two that carry the target.
+    ///
+    /// At each row from 8 on, with a snapshot every row, each fit is that of a
+    /// model fed the rows inside alone. Normwise, over its intercept and
+    /// slopes (docs/PLAN.md task 273): the window's system is near singular
+    /// (two rows of weight `1e100` and one of 0.01), so a forward error is a
+    /// share of the vector's size, and an entry 1e-14 of it (`lasso`'s second
+    /// slope, 2e36 beside 2e50) carries no digit. And every level keeps the
+    /// contract, under both snapshot cadences.
     #[test]
-    fn a_dominant_row_leaving_a_window_at_a_level_reads_as_level_0() {
-        type Coefs = Vec<f64>;
+    fn a_window_a_dominant_row_has_left_fits_the_rows_inside() {
         let lasso = |every: Option<usize>, window: Option<f64>| {
             let mut c = lasso_cfg();
             c.window = window;
@@ -809,82 +810,54 @@ mod generated {
                 })
                 .collect()
         };
-        let lasso_coefs = |m: &Lasso| -> Coefs { m.coefficients().unwrap().concat().concat() };
-        let ridge_coefs = |m: &EwRidge| -> Coefs { m.coefficients().unwrap().concat() };
-        // Each model's coefficients after rows 8 to 11, and the fit of the
-        // rows inside the window after row 8 (rows 1 to 8: row 0 is 8 clock
-        // units old there, past the window of 7).
-        let fits = |level: f64, every: Option<usize>| -> [(Vec<Coefs>, Coefs); 2] {
-            let rows = dominant_row_leaving(level);
-            let mut l = lasso(every, Some(7.0));
-            let mut e = ridge(every, Some(7.0));
-            let (mut lc, mut ec) = (Vec::new(), Vec::new());
-            for (i, (r, r2)) in rows.iter().zip(two(&rows)).enumerate() {
+        // Each model's fits, a coefficient vector a penalty and target, after
+        // `rows`.
+        let fits = |rows: &[GenRow], window: Option<f64>| -> [Vec<Vec<f64>>; 2] {
+            let (mut l, mut e) = (lasso(None, window), ridge(None, window));
+            for (i, (r, r2)) in rows.iter().zip(two(rows)).enumerate() {
                 let d = if i == 0 { 0.0 } else { r.d };
                 l.step(&r.x, &r.y, d, r.w);
                 e.step(&r2.x, &r2.y, d, r2.w);
-                if i >= 8 {
-                    lc.push(lasso_coefs(&l));
-                    ec.push(ridge_coefs(&e));
-                }
             }
-            let (mut ls, mut es) = (lasso(None, None), ridge(None, None));
-            for (i, (r, r2)) in rows[1..=8].iter().zip(two(&rows[1..=8])).enumerate() {
-                let d = if i == 0 { 0.0 } else { r.d };
-                ls.step(&r.x, &r.y, d, r.w);
-                es.step(&r2.x, &r2.y, d, r2.w);
-            }
-            [(lc, lasso_coefs(&ls)), (ec, ridge_coefs(&es))]
+            [
+                l.coefficients().unwrap().concat(),
+                e.coefficients().unwrap().to_vec(),
+            ]
         };
-        for every in [None, Some(3)] {
-            let base = fits(0.0, every);
-            for level in [0.0, 1e3, -1e3, 1e8, -1e8] {
-                let got = fits(level, every);
-                for (name, (at, inside), (at0, _)) in
-                    [("lasso", &got[0], &base[0]), ("ewridge", &got[1], &base[1])]
-                {
-                    let case = format!("{name} at level {level}, snapshots {every:?}");
-                    // A snapshot every 3 rows draws the boundary later, past
-                    // row 1 already: its window is not rows 1 to 8.
-                    let kept = if every.is_none() {
-                        at[0].as_slice()
-                    } else {
-                        &[]
-                    };
-                    // Normwise, over each fit's intercept and slopes
-                    // (docs/PLAN.md task 273): the window's system is near
-                    // singular (two rows of weight `1e100` and one of 0.01),
-                    // so a forward error is a share of the vector's size,
-                    // and an entry 1e-14 of it (`lasso`'s second slope, 2e36
-                    // beside 2e50) carries no digit. Entrywise it kept its
-                    // sign with Apple's `exp2`, and flipped with it moved by
-                    // 1 ulp. Measured normwise: `ewridge` 4.6e-11 at every
-                    // level and `lasso` 1.4e-13, the same with `exp2` moved
-                    // by up to 4 ulps.
-                    let fits = kept.chunks(K + 1).zip(inside.chunks(K + 1));
-                    for (slot, (us, vs)) in fits.enumerate() {
-                        let size = us.iter().chain(vs).fold(1.0f64, |a, x| a.max(x.abs()));
-                        for (u, v) in us.iter().zip(vs) {
+        let (mut worst, mut largest) = (0.0f64, 0.0f64);
+        for level in [0.0, 1e3, -1e3, 1e8, -1e8] {
+            let rows = dominant_row_leaving(level);
+            for (upto, first) in [(8, 1), (9, 2), (10, 4), (11, 5)] {
+                let win = fits(&rows[..=upto], Some(7.0));
+                let inside = fits(&rows[first..=upto], None);
+                for (name, us, vs) in [
+                    ("lasso", &win[0], &inside[0]),
+                    ("ewridge", &win[1], &inside[1]),
+                ] {
+                    for (u, v) in us.iter().zip(vs) {
+                        let size = u.iter().chain(v).fold(1.0f64, |a, x| a.max(x.abs()));
+                        for (a, b) in u.iter().zip(v) {
+                            let off = (a - b).abs() / size;
+                            worst = worst.max(off);
                             assert!(
-                                (u - v).abs() <= 1e-9 * size,
-                                "{case}: row 8, fit {slot}, {:?} where the rows inside the window fit {inside:?}",
-                                at[0]
+                                off <= 1e-9,
+                                "{name} at level {level}, row {upto}: {u:?} where the rows \
+                                 inside the window fit {v:?}"
                             );
                         }
-                    }
-                    for (row, (c, c0)) in at.iter().zip(at0).enumerate().skip(1) {
-                        assert!(
-                            c.iter().zip(c0).all(|(u, v)| u.to_bits() == v.to_bits()),
-                            "{case}: row {}, {c:?} where level 0 has {c0:?}",
-                            row + 8
-                        );
+                        if upto > 8 {
+                            largest = largest.max(u[1].abs());
+                        }
                     }
                 }
-                let rows = dominant_row_leaving(level);
+            }
+            for every in [None, Some(3)] {
                 contract(|| lasso(every, Some(7.0)), &rows, 0).unwrap();
                 contract(|| ridge(every, Some(7.0)), &two(&rows), 0).unwrap();
             }
         }
+        assert!(largest > 8e50, "{largest:e}: the line through the two rows");
+        eprintln!("the windows' fits within {worst:e} of those of the rows inside");
     }
 
     /// **A windowed `marginal` pair is the moments of the rows inside the
@@ -978,8 +951,8 @@ mod generated {
     }
 
     /// Two rows of weight `1e100` inside a window of 7, their features apart
-    /// and their targets equal, after a third has left: the feature has a
-    /// spread in the window, the target none the subtraction can resolve.
+    /// and their targets equal, after a third has left, and one of weight 1
+    /// with another target.
     fn equal_targets_inside(level: f64) -> Vec<GenRow> {
         let s = level - 1000.0;
         let row = |x0: f64, x1: f64, y0: Option<f64>, d: f64, w: f64| GenRow {
@@ -1004,19 +977,16 @@ mod generated {
         ]
     }
 
-    /// **A target with no spread in the window has no covariance with a
-    /// feature there** (Cauchy-Schwarz; docs/PLAN.md task 217): its
-    /// cross-moments are 0 where the window's target variance is, as a
-    /// feature's are where its variance in the Gram is. On
-    /// [`equal_targets_inside`]'s stream the rows give slopes of about
-    /// `1e-95`; on the base the cross-moments' remainder, the target's mean
-    /// rounded at the level, set them at -4.8e-14 and -1.6e-13 at level 0,
-    /// -1.4e-9 and -4.6e-9 at 1,000, and 2.0e-4 and 6.6e-4 at 1e8, where the
-    /// intercept stood 85,704 from the target's mean. Now the slopes after
-    /// the row has left (rows 9 to 11) are 0 at every level, for `ewridge`
-    /// and `lasso`, and the intercept is the target's mean.
+    /// **A target's slopes over a window are those of the rows inside it,
+    /// however heavy the row that left** (docs/PLAN.md tasks 217 and 1205). On
+    /// [`equal_targets_inside`]'s stream those are about `1e-95`, the light
+    /// row's share. The history less what had left gave the target's mean
+    /// rounded at the level: slopes of -1.6e-13 at level 0, -4.6e-9 at 1,000
+    /// and 6.6e-4 at 1e8, where the intercept stood 85,704 from the target's
+    /// mean. After the row has left (rows 9 to 11) `ewridge` and `lasso` have
+    /// none past 1e-90 at any level, and the intercept is the target's mean.
     #[test]
-    fn a_target_with_no_spread_in_a_window_has_no_slope_there() {
+    fn a_heavy_row_that_left_a_window_leaves_no_slope_there() {
         let two = |rows: &[GenRow]| -> Vec<GenRow> {
             rows.iter()
                 .map(|r| GenRow {
@@ -1053,7 +1023,7 @@ mod generated {
                 ] {
                     for c in c {
                         assert!(
-                            c[1] == 0.0 && c[2] == 0.0,
+                            c[1].abs() < 1e-90 && c[2].abs() < 1e-90,
                             "{name} at level {level}, row {i}: slopes {:?}",
                             &c[1..]
                         );

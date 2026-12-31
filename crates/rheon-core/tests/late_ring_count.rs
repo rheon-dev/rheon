@@ -83,10 +83,7 @@ fn lasso(decay: Decay, gaps: TargetGaps) -> Lasso {
 /// the ring by more than its newest snapshot.
 fn check<S: OnlineModel>(name: &str, mut m: S, decays: bool, weighs: bool) -> usize {
     m.set_window_budget(Some(WindowBudget::Refuse(1.0)));
-    let any = WindowGrowth {
-        parts: true,
-        weighs,
-    };
+    let any = WindowGrowth { parts: true };
     let mut r = Draw(7);
     let mut grew = 0;
     let mut now = 0.0;
@@ -154,18 +151,12 @@ fn the_bytes_counted_are_the_rings_after_every_row() {
     }
 }
 
-/// Rows that part no targets and weigh 1 grow nothing, so a ring near its
+/// Rows that part no targets grow nothing, so a ring near its
 /// budget is asked for no copy of its model.
 #[test]
 fn a_model_whose_rows_part_no_targets_outgrows_nothing() {
-    let plain = WindowGrowth {
-        parts: false,
-        weighs: false,
-    };
-    let parts = WindowGrowth {
-        parts: true,
-        ..plain
-    };
+    let plain = WindowGrowth { parts: false };
+    let parts = WindowGrowth { parts: true };
     let mut e = ewridge(Decay::Halflife(30.0), TargetGaps::OwnRows, true);
     let mut l = lasso(Decay::Halflife(30.0), TargetGaps::OwnRows);
     let mut p = ewridge(Decay::Halflife(30.0), TargetGaps::Pairwise, false);
@@ -184,11 +175,6 @@ fn a_model_whose_rows_part_no_targets_outgrows_nothing() {
     assert_eq!(p.window_could_outgrow(1 << 30, parts), None);
     assert!(e.window_could_outgrow(1 << 30, parts).is_some());
     assert!(l.window_could_outgrow(1 << 30, parts).is_some());
-    let weighs = WindowGrowth {
-        weighs: true,
-        ..plain
-    };
-    assert!(e.window_could_outgrow(1 << 30, weighs).is_some());
     // And none where the ring fits every snapshot at its largest.
     assert_eq!(e.window_could_outgrow(1, parts), None);
 }

@@ -122,6 +122,50 @@ fn ew_class(every: Option<f64>, covariance: Covariance) -> EwClass {
     .unwrap()
 }
 
+/// `ewridge` over the same, its targets' Grams parted where a row lacks one.
+fn ewridge(every: Option<f64>) -> EwRidge {
+    EwRidge::new(EwRidgeCfg {
+        target_gaps: TargetGaps::OwnRows,
+        window: WINDOW.0,
+        window_every: every,
+        max_rows_between_snapshots: None,
+        ..ewridge_cfg()
+    })
+    .unwrap()
+}
+
+/// `ewridge` a block a row, one Gram for every target whatever is absent,
+/// beside a parent's prior, whose size reads each target's mean weight.
+fn ewridge_prior() -> EwRidge {
+    let mut m = EwRidge::new(EwRidgeCfg {
+        feature_sets: Vec::new(),
+        target_gaps: TargetGaps::Pairwise,
+        window: WINDOW.0,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        prior_weight: Some(3.0),
+        prior_include_intercept: true,
+        ..ewridge_cfg()
+    })
+    .unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.2, 1.2, -0.6], vec![-0.4, 2.4, -1.1]]))
+        .unwrap();
+    m
+}
+
+/// `lasso` over the same.
+fn lasso(every: Option<f64>) -> Lasso {
+    Lasso::new(LassoCfg {
+        n_targets: 2,
+        target_gaps: TargetGaps::OwnRows,
+        window: WINDOW.0,
+        window_every: every,
+        max_rows_between_snapshots: None,
+        ..lasso_cfg()
+    })
+    .unwrap()
+}
+
 /// The rows before each save, a late one among the last: at a block a row and
 /// at a coarse cadence, with both stacks holding some; before any row has
 /// left; and with the older stack drained and the next row due to turn the
@@ -259,6 +303,89 @@ pub(super) fn cases() -> Vec<Case> {
             K,
             Targets::Class(3),
             ROWS
+        ),
+        // The second target joins at row 30: the older blocks hold one Gram and
+        // the newer ones a Gram a target.
+        stacks!(
+            "ewridge_window_late",
+            "EwRidge",
+            EwRidge,
+            ewridge(WINDOW.1),
+            K,
+            Targets::JoiningFrom(2, 30),
+            COARSE
+        ),
+        stacks!(
+            "ewridge_window_rows",
+            "EwRidge",
+            EwRidge,
+            ewridge(None),
+            K,
+            Targets::JoiningFrom(2, 30),
+            ROWS
+        ),
+        stacks!(
+            "ewridge_window_rows_filling",
+            "EwRidge",
+            EwRidge,
+            ewridge(None),
+            K,
+            Targets::JoiningFrom(2, 30),
+            FILLING
+        ),
+        stacks!(
+            "ewridge_window_rows_due",
+            "EwRidge",
+            EwRidge,
+            ewridge(None),
+            K,
+            Targets::JoiningFrom(2, 30),
+            DUE
+        ),
+        stacks!(
+            "ewridge_window_rows_prior",
+            "EwRidge",
+            EwRidge,
+            ewridge_prior(),
+            K,
+            Targets::JoiningFrom(2, 30),
+            ROWS
+        ),
+        stacks!(
+            "lasso_window_late",
+            "Lasso",
+            Lasso,
+            lasso(WINDOW.1),
+            K,
+            Targets::JoiningFrom(2, 30),
+            COARSE
+        ),
+        stacks!(
+            "lasso_window_rows",
+            "Lasso",
+            Lasso,
+            lasso(None),
+            K,
+            Targets::JoiningFrom(2, 30),
+            ROWS
+        ),
+        stacks!(
+            "lasso_window_rows_filling",
+            "Lasso",
+            Lasso,
+            lasso(None),
+            K,
+            Targets::JoiningFrom(2, 30),
+            FILLING
+        ),
+        stacks!(
+            "lasso_window_rows_due",
+            "Lasso",
+            Lasso,
+            lasso(None),
+            K,
+            Targets::JoiningFrom(2, 30),
+            DUE
         ),
     ]
 }

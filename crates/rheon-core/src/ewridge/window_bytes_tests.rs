@@ -64,6 +64,11 @@ fn grow(m: &mut EwRidge, from: usize) {
 
 const ROWS: usize = 1 << 40;
 
+/// The bytes of the model's sums as a block of its window.
+fn next(m: &EwRidge) -> usize {
+    m.entry_bytes(false)
+}
+
 /// The bytes of the next snapshot are what the ring holds more of after the
 /// next row, with and without decay (without, the ring keeps low parts from
 /// its first row), before the Grams part and after.
@@ -73,7 +78,7 @@ fn next_bytes_is_what_the_next_row_adds_to_the_ring() {
         for gaps in [TargetGaps::OwnRows, TargetGaps::Pairwise] {
             let mut m = model(decay, gaps, Some(1.0));
             for i in 0..4 {
-                let (held, next) = (m.window_bytes(), m.next_bytes());
+                let (held, next) = (m.window_bytes(), m.entry_bytes(false));
                 step(&mut m, i, None, 1.0);
                 assert_eq!(
                     m.window_bytes() - held,
@@ -82,7 +87,7 @@ fn next_bytes_is_what_the_next_row_adds_to_the_ring() {
                 );
             }
             grow(&mut m, 4);
-            let (held, next) = (m.window_bytes(), m.next_bytes());
+            let (held, next) = (m.window_bytes(), m.entry_bytes(false));
             step(&mut m, 10, None, 1.0);
             assert_eq!(m.window_bytes() - held, next as u64, "{decay:?} {gaps:?}");
         }
@@ -98,41 +103,32 @@ fn the_bound_is_the_grown_snapshots_size() {
             for gaps in [TargetGaps::OwnRows, TargetGaps::Pairwise] {
                 for prior_weight in [None, Some(1.0)] {
                     for parts in [false, true] {
-                        for weighs in [false, true] {
-                            if !(parts || weighs) {
-                                continue;
-                            }
-                            let why = format!(
-                                "{decay:?} {rows_before} {gaps:?} {prior_weight:?} \
-                                 parts {parts} weighs {weighs}"
-                            );
-                            let mut m = model(decay, gaps, prior_weight);
-                            for i in 0..rows_before {
-                                step(&mut m, i, None, 1.0);
-                            }
-                            let got = m.window_could_outgrow(ROWS, WindowGrowth { parts, weighs });
-                            // What this growth can do: part the Grams only
-                            // under own rows, weigh only with a prior weight.
-                            let parting = parts && gaps == TargetGaps::OwnRows;
-                            let weighing = weighs && prior_weight.is_some();
-                            if !parting && !weighing {
-                                assert_eq!(got, None, "{why}");
-                                continue;
-                            }
-                            let mut grown = model(decay, gaps, prior_weight);
-                            for i in 0..rows_before {
-                                step(&mut grown, i, None, 1.0);
-                            }
-                            for i in rows_before..rows_before + 6 {
-                                let w = if weighing {
-                                    1.0 + 0.25 * (i % 3) as f64
-                                } else {
-                                    1.0
-                                };
-                                step(&mut grown, i, parting.then_some(i % 3), w);
-                            }
-                            assert_eq!(got, Some(grown.next_bytes()), "{why}");
+                        let why = format!(
+                            "{decay:?} {rows_before} {gaps:?} {prior_weight:?} \
+                                 parts {parts}"
+                        );
+                        let mut m = model(decay, gaps, prior_weight);
+                        for i in 0..rows_before {
+                            step(&mut m, i, None, 1.0);
                         }
+                        let got = m.window_could_outgrow(ROWS, WindowGrowth { parts });
+                        // What this growth can do: part the Grams, and
+                        // only under own rows. A block holds its rows'
+                        // mean weights from the first under a prior.
+                        let parting = parts && gaps == TargetGaps::OwnRows;
+                        if !parting {
+                            assert_eq!(got, None, "{why}");
+                            continue;
+                        }
+                        let mut grown = model(decay, gaps, prior_weight);
+                        for i in 0..rows_before {
+                            step(&mut grown, i, None, 1.0);
+                        }
+                        for i in rows_before..rows_before + 6 {
+                            let w = 1.0 + 0.25 * (i % 3) as f64;
+                            step(&mut grown, i, parting.then_some(i % 3), w);
+                        }
+                        assert_eq!(got, Some(next(&grown)), "{why}");
                     }
                 }
             }
@@ -141,8 +137,8 @@ fn the_bound_is_the_grown_snapshots_size() {
 }
 
 /// Once grown, the bound is the model's own size, whichever growth is named:
-/// the snapshots held from before are smaller. With nothing named to grow
-/// there is no bound, smaller snapshots or not.
+/// the blocks held from before are smaller. With nothing named to grow it is
+/// the same, since those are parted as the rest are when the back turns over.
 #[test]
 fn on_a_grown_model_the_bound_is_its_own_size() {
     for decay in [Decay::Halflife(20.0), Decay::Lam(1.0)] {
@@ -151,19 +147,14 @@ fn on_a_grown_model_the_bound_is_its_own_size() {
             step(&mut m, i, None, 1.0);
         }
         grow(&mut m, 4);
-        let next = m.next_bytes();
-        for (parts, weighs) in [(true, true), (true, false), (false, true)] {
+        let next = next(&m);
+        for parts in [true, false] {
             assert_eq!(
-                m.window_could_outgrow(ROWS, WindowGrowth { parts, weighs }),
+                m.window_could_outgrow(ROWS, WindowGrowth { parts }),
                 Some(next),
-                "{decay:?} parts {parts} weighs {weighs}"
+                "{decay:?} parts {parts}"
             );
         }
-        let nothing = WindowGrowth {
-            parts: false,
-            weighs: false,
-        };
-        assert_eq!(m.window_could_outgrow(ROWS, nothing), None, "{decay:?}");
     }
 }
 
@@ -174,9 +165,6 @@ fn a_model_without_a_window_has_no_bound() {
     c.window = None;
     let mut m = EwRidge::new(c).unwrap();
     step(&mut m, 0, None, 1.0);
-    let all = WindowGrowth {
-        parts: true,
-        weighs: true,
-    };
+    let all = WindowGrowth { parts: true };
     assert_eq!(m.window_could_outgrow(ROWS, all), None);
 }

@@ -35,10 +35,7 @@ fn the_fit_says_how_far_a_snapshot_grows() {
     let before = m.window_bytes();
     m.step(&[], &[Some(0.25), Some(0.5)], 1.0, 1.0);
     let taken = m.window_bytes() - before;
-    let parts = WindowGrowth {
-        parts: true,
-        weighs: true,
-    };
+    let parts = WindowGrowth { parts: true };
     let most = m.window_could_outgrow(1 << 40, parts).unwrap();
     assert!(most as u64 >= taken && taken > 1, "{most} {taken}");
 }

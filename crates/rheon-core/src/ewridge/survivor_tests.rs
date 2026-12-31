@@ -1212,9 +1212,9 @@ fn a_targets_kish_size_is_its_own_rows() {
         let x = [i as f64, 1.0 - i as f64];
         m.step(&x, &[Some(1.0), (i == 1).then_some(2.0)], 1.0, w);
     }
-    let size = m.target_kish_acc(0).unwrap();
+    let size = m.target_kish_of(0).unwrap();
     assert!((size - 36.0 / 14.0).abs() < 1e-12, "{size}");
-    assert_eq!(m.target_kish_acc(1), Some(1.0));
+    assert_eq!(m.target_kish_of(1), Some(1.0));
 }
 
 /// The floor of a row a coefficient is met by a size within rounding of it
@@ -1261,54 +1261,40 @@ fn a_due_solve_at_the_margin_under_the_floor_is_run() {
     }
 }
 
-/// A window's mean weight of a target is read from the rows inside it;
-/// where the sums at its edge cancel to no positive count and mean, it is
-/// the mean over every row so far.
+/// A window's mean weight of a target is of the rows inside it, over the
+/// count they decay to; a state saved before the window kept its own sums
+/// took it as a difference, and where the two sums cancel to no positive
+/// count and mean it is the mean over every row.
 #[test]
-fn a_window_whose_sums_cancel_reads_the_mean_over_every_row() {
+fn a_windows_mean_weight_is_its_rows() {
     let mut c = cfg(1);
     c.window = Some(3.0);
+    let lam = c.decay.factor(1.0);
     let mut m = EwRidge::new(c).unwrap();
     m.set_dynamic_prior(Some(vec![vec![0.2, 0.6, -0.1]]))
         .unwrap();
-    for i in 0..8 {
-        m.stamp_next(Stamp::from(i as f64));
-        m.step(&[i as f64, 1.0], &[Some(i as f64)], 1.0, 5.0);
-        m.settle(Stamp::from(i as f64 + 0.5));
+    let mut rows: Vec<f64> = Vec::new();
+    for i in 0..9 {
+        let w = 5.0 + f64::from(i % 4);
+        m.stamp_next(Stamp::from(f64::from(i)));
+        m.step(&[f64::from(i), 1.0], &[Some(f64::from(i))], 1.0, w);
+        rows.push(w);
+        let ages = rows.iter().rev().take(3).enumerate();
+        let decayed: Vec<(f64, f64)> = ages.map(|(a, w)| (lam.powi(a as i32), *w)).collect();
+        let sum: f64 = decayed.iter().map(|(d, w)| d * w).sum();
+        let count: f64 = decayed.iter().map(|(d, _)| d).sum();
+        let (got, want) = (m.prior_unit(0), sum / count);
+        assert!((got - want).abs() < 1e-13 * want, "row {i}: {got} {want}");
     }
-    let edge = |m: &EwRidge| {
-        let win = m.win.as_ref().unwrap();
-        let (f, old) = win.snaps.cut(win.clock, m.cfg.decay, 0).unwrap();
-        (
-            f,
-            old.acc.weight_of(0),
-            crate::own_size::of(&old.own_size, 0),
-        )
-    };
-    let (f, w_old, m_old) = edge(&m);
-    assert_eq!((f, m_old), (1.0, 5.0));
-    // The weight and the rows' mean weight set so the window's sum and count
-    // are what rounding can leave: of (W_R, count), only both above 0 is a
-    // mean.
-    for (w, live, want) in [
-        // Rows inside: (10 / 2 - 1) rows' 5 units of weight.
-        (
-            w_old + 5.0,
-            2.0,
-            5.0 / ((w_old + 5.0) / 2.0 - w_old / m_old),
-        ),
-        // A negative count and a negative sum, whose ratio is positive.
-        (w_old * 0.5, 2.0 * m_old, 2.0 * m_old),
-        // No sum left over a positive count.
-        (w_old, 0.5 * m_old, 0.5 * m_old),
+    // Of the rows since: their weight, over their count; then a negative
+    // count and sum, whose ratio is positive; then no sum over a count.
+    let then = (30.0, 5.0);
+    for (now, want) in [
+        ((40.0, 4.0), 10.0 / 4.0),
+        ((15.0, 10.0), 10.0),
+        ((30.0, 2.5), 2.5),
     ] {
-        m.acc.wj[0] = w;
-        m.own_size = Some(Box::new(vec![live]));
-        let got = m.prior_unit(0);
-        assert!(
-            (got - want).abs() < 1e-12 * want,
-            "{w} {live}: {got} {want}"
-        );
+        assert_eq!(super::window::unit_since(now, then), want, "{now:?}");
     }
 }
 

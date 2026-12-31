@@ -1104,9 +1104,6 @@ pub struct WindowGrowth {
     /// A row may have one target and lack another, which parts the Grams of
     /// targets that shared one.
     pub parts: bool,
-    /// A row may have a weight other than 1, or be learned late, which gives
-    /// a fit with a `prior_weight` a mean weight to keep.
-    pub weighs: bool,
 }
 
 /// One row in, one [`Step`] out (docs/PLAN.md §2).

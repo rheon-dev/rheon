@@ -86,8 +86,8 @@ fn a_windows_fit_at_no_penalty_is_the_one_of_its_rows_alone() {
     assert!(short > 150, "{short} descents ended short of `tol`");
 }
 
-/// After a target is absent longer than `window_size` (so its selection
-/// weight decays to a subnormal fixed point), rows that fold no error must
+/// After a target is absent longer than `window_size` (so that none of its
+/// scored rows is inside), rows that fold no error must
 /// leave its choice at 0.05: weight 0, null target, its first row back, and
 /// subsequent unscored rows back while the window still holds fewer rows than
 /// the scoring floor (PLAN 1126, PLAN 1143). Once re-warmed and scored, the
@@ -123,12 +123,7 @@ fn a_row_that_folds_no_error_leaves_an_empty_selection_window_empty() {
         m.step(&x, &[Some(y0), None], 1.0, 1.0);
     }
     assert_eq!(m.lam_selected()[1], 0.05, "the fixture: the choice before");
-    assert!(m.sel_err[1][1] < m.sel_err[1][0], "the fixture: the errors");
-    assert!(
-        m.sel_w[1] > 0.0 && m.sel_w[1] < 1e-320,
-        "the fixture: {:e}",
-        m.sel_w[1]
-    );
+    assert_eq!(m.sel_w[1], 0.0, "the fixture: no scored row");
     let (x, y0, y1) = row(&mut s);
     m.step(&x, &[Some(y0), Some(y1)], 1.0, 0.0);
     assert_eq!(m.lam_selected()[1], 0.05, "the target at weight 0");
@@ -155,9 +150,9 @@ fn a_row_that_folds_no_error_leaves_an_empty_selection_window_empty() {
     for step_idx in 0..12 {
         let (x, y0, _) = row(&mut s);
         let y1 = 0.8 * x[0] + 0.4 * x[1];
-        let was_unscored = m.sel_w[1].is_subnormal();
+        let was_unscored = m.sel_w[1] == 0.0;
         let out = m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
-        if m.sel_w[1].is_subnormal() {
+        if m.sel_w[1] == 0.0 {
             assert_eq!(
                 m.lam_selected()[1],
                 0.05,
@@ -184,66 +179,5 @@ fn a_row_that_folds_no_error_leaves_an_empty_selection_window_empty() {
         m.lam_selected()[1],
         0.0,
         "once re-warmed and scored, selection updates to 0.0"
-    );
-}
-
-/// Every clause of PLAN 1143's subnormal-remainder guard in `window_sel_err`
-/// is required.
-#[test]
-fn window_sel_err_subnormal_guard_clauses() {
-    let mut c = cfg(1, 1, vec![0.05, 0.0]);
-    c.decay = Decay::Lam(0.75);
-    c.window = Some(4.0);
-    c.max_rows_between_snapshots = Some(1);
-    c.min_weight = 0.0;
-    let build = || {
-        let mut m = Lasso::new(c.clone()).unwrap();
-        for i in 0..10 {
-            let x = [f64::from(i % 3) + 1.0];
-            let y = 2.0 * x[0];
-            m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-        }
-        m
-    };
-    let set_old_sel = |m: &mut Lasso, w: f64, e: [f64; 2]| {
-        let win = m.win.as_mut().unwrap();
-        for snap in win.snaps.edit().iter_mut() {
-            snap.sel_w[0] = w;
-            snap.sel_err[0] = e.to_vec();
-        }
-    };
-
-    let mut m = build();
-    set_old_sel(&mut m, 2e-322, [1.0, 0.2]);
-    m.sel_w[0] = 1.5e-322;
-    m.sel_err[0] = vec![1.0, 0.2];
-    assert!(
-        m.window_sel_err(0, false).is_none(),
-        "strictly smaller subnormal"
-    );
-    assert!(
-        m.window_sel_err(0, true).is_some(),
-        "this_row bypasses guard"
-    );
-
-    set_old_sel(&mut m, 1e-323, [1.0, 0.2]);
-    m.sel_w[0] = 1e-310;
-    m.sel_err[0] = vec![1.0, 0.2];
-    assert!(m.window_sel_err(0, false).is_some(), "subnormal grew");
-
-    set_old_sel(&mut m, 1e-310, [1.0, 0.2]);
-    m.sel_w[0] = 5e-311;
-    m.sel_err[0] = vec![0.9, 0.2];
-    assert!(
-        m.window_sel_err(0, false).is_some(),
-        "subnormal changed sel_err"
-    );
-
-    set_old_sel(&mut m, 2.0, [0.0, 0.0]);
-    m.sel_w[0] = 1.5;
-    m.sel_err[0] = vec![0.0, 0.0];
-    assert!(
-        m.window_sel_err(0, false).is_some(),
-        "normal sel_w with equal sel_err"
     );
 }

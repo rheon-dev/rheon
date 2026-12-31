@@ -236,20 +236,27 @@ fn the_window_kish_size_is_exact_where_the_squares_round() {
     eprintln!("the window's Kish size within {worst:.2} ε of the exact sums'");
 }
 
-/// Under decay the snapshot's sum is decayed forward, `f²·Q_u`, whose
-/// rounding is the live sum's own scale, so no pair recovers the window's
-/// digits there: past a heavy row the size is the count of rows, as it was.
-/// A half-life of `1e7` clock units, the heavy row `1e8` (`f²` within a
-/// thousandth of 1 over the run, so the gone square stays near `1e16`).
+/// Under decay too, on the same uneven weights: past a heavy row the size is
+/// that of the window's own rows, each at its weight decayed by its age. A
+/// half-life of `1e7` clock units, and of 5.
 #[test]
-fn under_decay_a_heavy_rows_window_reads_the_count() {
+fn under_decay_a_heavy_rows_window_reads_its_own_rows() {
     let mut wrong = Vec::new();
-    let (rows, _) = kw_stream(1, kish_line, 100_000_000, |i| 1 + (i % 2) as u64);
-    let cfg = LassoCfg { decay: Decay::Halflife(1e7), window: Some(KW_WINDOW), ..lasso_cfg() };
-    let run = kw_run(Lasso::new(cfg).unwrap(), &rows, 1, kw_pred_served);
-    for (i, &(kish, _, served)) in run.iter().enumerate().skip(kw_after()) {
-        if !(kish == 39.0 && served) {
-            wrong.push(format!("row {i}: Kish's size {kish}, served {served}"));
+    let (rows, weights) = kw_stream(1, kish_line, 100_000_000, |i| 1 + (i % 2) as u64);
+    for half_life in [1e7, 5.0] {
+        let decay = Decay::Halflife(half_life);
+        let cfg = LassoCfg { decay, window: Some(KW_WINDOW), ..lasso_cfg() };
+        let run = kw_run(Lasso::new(cfg).unwrap(), &rows, 1, kw_pred_served);
+        for (i, &(kish, _, served)) in run.iter().enumerate().skip(kw_after()) {
+            let inside = (0..i).filter(|&j| ((i - j) as f64) < KW_WINDOW);
+            let (s, q) = inside.fold((0.0, 0.0), |(s, q), j| {
+                let w = weights[j] as f64 * 0.5f64.powf((i - j) as f64 / half_life);
+                (s + w, q + w * w)
+            });
+            let want = s * s / q;
+            if (kish - want).abs() > 1e-12 * want || !served {
+                wrong.push(format!("{half_life}: row {i}: Kish's size {kish}, the rows' {want}, served {served}"));
+            }
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");

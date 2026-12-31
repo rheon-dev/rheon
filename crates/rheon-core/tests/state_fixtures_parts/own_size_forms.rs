@@ -116,7 +116,7 @@ fn the_priors_mean_weights_are_written() {
                 .and_then(rmpv::Value::as_array)
                 .unwrap();
             let held = format!("{ring:?}").matches("own_size").count();
-            assert!(held > 3, "{name}: {held} snapshots with a mean weight");
+            assert_eq!(held, ring.len(), "{name}: {ring:?}");
         }
     }
     let v = decoded("bandit_scale_free");

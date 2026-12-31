@@ -44,17 +44,14 @@ fn row(m: &mut Lasso, i: usize, gap: Option<usize>) {
     m.step(&[t.sin(), t.cos()], &y, 1.0, 1.0);
 }
 
-const PARTS: WindowGrowth = WindowGrowth {
-    parts: true,
-    weighs: false,
-};
+const PARTS: WindowGrowth = WindowGrowth { parts: true };
 
 #[test]
 fn the_next_snapshot_is_what_the_ring_counts() {
     for h in [30.0, f64::INFINITY] {
         let mut m = lasso(h, TargetGaps::OwnRows, Some(1000.0));
         for i in 0..6 {
-            let said = m.next_bytes();
+            let said = m.entry_bytes(false);
             let before = m.window_bytes();
             row(&mut m, i, None);
             assert_eq!(m.window_bytes() - before, said as u64, "{h} row {i}");
@@ -71,12 +68,12 @@ fn the_most_a_snapshot_reaches_is_that_of_a_gram_a_target() {
         for i in 0..3 {
             row(&mut m, i, None);
         }
-        let one = m.next_bytes();
+        let one = m.entry_bytes(false);
         let most = m.window_could_outgrow(1 << 40, PARTS).unwrap();
         for i in 0..M {
             row(&mut m, 3 + i, Some(i));
         }
-        assert_eq!(most, m.next_bytes(), "{h}");
+        assert_eq!(most, m.entry_bytes(false), "{h}");
         assert!(most > one, "{h}");
     }
 }
@@ -85,10 +82,7 @@ fn the_most_a_snapshot_reaches_is_that_of_a_gram_a_target() {
 /// pairwise gaps, or where the ring fits every snapshot at its largest.
 #[test]
 fn nothing_outgrows_where_no_gram_can_part() {
-    let none = WindowGrowth {
-        parts: false,
-        weighs: false,
-    };
+    let none = WindowGrowth { parts: false };
     let mut plain = lasso(30.0, TargetGaps::OwnRows, None);
     let mut kept = lasso(30.0, TargetGaps::OwnRows, Some(1000.0));
     let mut pairs = lasso(30.0, TargetGaps::Pairwise, Some(1000.0));

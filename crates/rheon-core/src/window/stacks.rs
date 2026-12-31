@@ -1164,7 +1164,7 @@ impl<S: Aggregate> Stacks<S> {
 
     /// The snapshots of a state saved before the stacks, not yet converted
     /// ([`Self::convert`]).
-    pub(crate) fn prefixes(&self) -> impl Iterator<Item = S> + '_ {
+    pub fn prefixes(&self) -> impl Iterator<Item = S> + '_ {
         self.prefixes
             .iter()
             .flat_map(|ring| ring.entries().map(|e| e.snap))
@@ -1186,7 +1186,7 @@ impl<S: Aggregate> Stacks<S> {
 
     /// Whether the window is of a state saved before the stacks, and waits
     /// for [`Self::convert`].
-    pub(crate) fn is_of_prefixes(&self) -> bool {
+    pub fn is_of_prefixes(&self) -> bool {
         self.prefixes.is_some()
     }
 
@@ -1196,11 +1196,7 @@ impl<S: Aggregate> Stacks<S> {
     /// its sums and the factors that bring them there (`None` in a state
     /// older than the products). The rows are then all the front's, and the
     /// model's live sums start again. `n` is the decays the model keeps.
-    pub(crate) fn convert(
-        &mut self,
-        n: usize,
-        mut suffix: impl FnMut(At, Option<[f64; 2]>, S) -> S,
-    ) {
+    pub fn convert(&mut self, n: usize, mut suffix: impl FnMut(At, Option<[f64; 2]>, S) -> S) {
         let Some(mut ring) = self.prefixes.take() else {
             return;
         };
@@ -1227,7 +1223,7 @@ impl<S: Aggregate> Stacks<S> {
     }
 
     /// Whether the window's parts are ones a stream makes.
-    pub(crate) fn is_whole(&self) -> bool {
+    pub fn is_whole(&self) -> bool {
         let stamps: Vec<Stamp> = self.places().map(|(_, s, _)| s).collect();
         self.prefixes.is_none()
             && stamps

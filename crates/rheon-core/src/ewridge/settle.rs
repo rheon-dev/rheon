@@ -312,19 +312,7 @@ impl EwRidge {
         if !self.defers_solve() {
             return false;
         }
-        let moved = if let Some(win) = self.win.as_mut() {
-            win.snaps.settle(now, win.clock, || RidgeOf {
-                acc: crate::gaps::AccSnapOf {
-                    acc: &self.acc,
-                    lam: 1.0,
-                },
-                wsig: &self.wsig,
-                sig2: &self.sig2,
-                own_size: self.own_size.as_deref().map_or(&[], Vec::as_slice),
-            })
-        } else {
-            false
-        };
+        let moved = self.settle_window(now);
         let read_lam = self.read_lam_at(now);
         let solved = self.settle_fit(moved, read_lam);
         moved || solved
@@ -404,15 +392,20 @@ impl EwRidge {
         }
     }
 
-    /// The model, its ring replaced by `snaps`: every field but the ring
-    /// copied, so a copy costs the sums and not the snapshots.
-    fn with_ring(&self, snaps: crate::Snapshots<RidgeMoments>) -> Self {
-        let clock = self.win.as_ref().map_or(0.0, |w| w.clock);
-        self.clone_with_win(Some(Box::new(Windowed {
-            clock,
+    /// The model with its window cut at a read at `now`: every field but the
+    /// ring copied, so a copy costs the sums and not the blocks.
+    fn cut_at(&self, win: &Windowed, now: crate::Stamp) -> Self {
+        let (snaps, live) = win.snaps.cut_copy_at(now);
+        let mut copy = self.clone_with_win(Some(Box::new(Windowed {
+            clock: win.clock,
             snaps,
+            resids: crate::window::Kept::default(),
             view: crate::window::Kept::default(),
-        })))
+        })));
+        if !live {
+            copy.clear_rows();
+        }
+        copy
     }
 
     /// An unwindowed read copy of the model, transient buffers clean.
@@ -483,10 +476,7 @@ impl EwRidge {
                     self.copy_fields_into(&mut old, Some(now));
                     (old, true)
                 }
-                _ => (
-                    self.with_ring(win.snaps.cut_copy_at(now, win.clock, || self.ridge_of())),
-                    false,
-                ),
+                _ => (self.cut_at(win, now), false),
             };
             copy.settle_fit(moved, read_lam);
             // A missed field, or a buffer read before it is written, is caught
@@ -494,8 +484,7 @@ impl EwRidge {
             // made afresh ([`same_copy`]).
             #[cfg(debug_assertions)]
             if reused {
-                let mut fresh =
-                    self.with_ring(win.snaps.cut_copy_at(now, win.clock, || self.ridge_of()));
+                let mut fresh = self.cut_at(win, now);
                 fresh.settle_fit(moved, read_lam);
                 same_copy(&copy, &fresh);
             }
@@ -528,19 +517,6 @@ impl EwRidge {
         #[cfg(not(debug_assertions))]
         let _ = reused;
         Some(copy)
-    }
-
-    /// The sums a snapshot of this model's window holds, as a view.
-    fn ridge_of(&self) -> RidgeOf<'_> {
-        RidgeOf {
-            acc: crate::gaps::AccSnapOf {
-                acc: &self.acc,
-                lam: 1.0,
-            },
-            wsig: &self.wsig,
-            sig2: &self.sig2,
-            own_size: self.own_sizes(),
-        }
     }
 
     /// Copy every state field of `self` into `into`, reusing `into`'s heap
@@ -613,9 +589,12 @@ impl EwRidge {
         *settle_held = SettleHeld::default();
         *all_fit = self.all_fit;
         if let (Some(now), Some(src), Some(dst)) = (cut_at, self.win.as_ref(), win.as_mut()) {
+            let live;
             dst.clock = src.clock;
-            src.snaps
-                .cut_copy_into(now, src.clock, || self.ridge_of(), &mut dst.snaps);
+            (dst.snaps, live) = src.snaps.cut_copy_at(now);
+            if !live {
+                into.clear_rows();
+            }
         }
     }
 
@@ -654,8 +633,7 @@ impl EwRidge {
         }
         if let Some(win) = self.win.as_ref() {
             let front = win.snaps.boundary_stamp()?;
-            let snaps = win.snaps.cut_copy_at(front, win.clock, || self.ridge_of());
-            let mut copy = self.with_ring(snaps);
+            let mut copy = self.cut_at(win, front);
             copy.solve_arithmetic_at(1.0);
             return Some(copy);
         }
@@ -772,18 +750,16 @@ impl EwRidge {
         } else {
             self.stamp_only(stamp);
         }
-        if let Some(win) = self.win.as_mut() {
-            // The ring's part of the settle; the fit's part is the copy's, whose
-            // cut moved exactly where this one does (the same key).
-            win.snaps.settle(stamp, win.clock, || RidgeOf {
-                acc: crate::gaps::AccSnapOf {
-                    acc: &self.acc,
-                    lam: 1.0,
-                },
-                wsig: &self.wsig,
-                sig2: &self.sig2,
-                own_size: self.own_size.as_deref().map_or(&[], Vec::as_slice),
-            });
+        if self.win.is_some() {
+            // The window's part of the settle; the fit's is the copy's, whose
+            // cut moved exactly where this one does (the same key). A window's
+            // sums hold no block to flush, so they are the model's, as the
+            // window has just left them.
+            self.settle_window(stamp);
+            std::mem::swap(&mut read.acc, &mut self.acc);
+            std::mem::swap(&mut read.wsig, &mut self.wsig);
+            std::mem::swap(&mut read.sig2, &mut self.sig2);
+            std::mem::swap(&mut read.own_size, &mut self.own_size);
         } else if !self.prior_decays_at_read() {
             return;
         }

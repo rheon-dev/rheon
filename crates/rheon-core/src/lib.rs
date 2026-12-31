@@ -532,9 +532,10 @@ pub use vector_ar::{
 };
 pub use warmup::{WARMUP_PRECISION, Warmup};
 pub use window::{
-    At, Bytes, Cadence, CutKey, DiagMoments, Edit, FitAge, Footprint, Moments, Offer, Pack, Packer,
-    Snapshots, Stacks, Unpacker, WindowBudget, WindowClosed, WindowShadow, truncated,
-    truncated_diag, truncated_mean, truncated_scalar, truncated_scalar_resolved,
+    Aggregate, At, Bytes, Cadence, CutKey, DiagMoments, Edit, FitAge, Footprint, Late, Live,
+    Moments, Offer, Pack, Packer, Snapshots, Stacks, Unpacker, WindowBudget, WindowClosed,
+    WindowShadow, truncated, truncated_diag, truncated_mean, truncated_scalar,
+    truncated_scalar_resolved,
 };
 
 /// Version of the serialized model-state layout.

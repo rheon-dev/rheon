@@ -54,7 +54,7 @@ impl Stream {
         if !self.could_refuse_window(rows.len()) {
             return Prepass::Fits;
         }
-        let growth = self.growth(spec, targets, weight, rows, base, formulas.is_some());
+        let growth = self.growth(targets, rows, base, formulas.is_some());
         let outgrow = self
             .models
             .iter()
@@ -174,9 +174,7 @@ impl Stream {
     /// of the chunk and those waiting for their labels.
     fn growth(
         &self,
-        spec: &Spec,
         targets: &[Vec<f64>],
-        weight: Option<&[f64]>,
         rows: &[usize],
         base: usize,
         formulas: bool,
@@ -193,9 +191,6 @@ impl Stream {
                 || held
                     .iter()
                     .any(|r| parts(Box::new(r.ys.iter().map(Option::is_some)))),
-            weighs: spec.label_clock.is_some()
-                || weight.is_some_and(|w| w[base..base + rows.len()].iter().any(|&w| w != 1.0))
-                || held.iter().any(|r| r.w != 1.0),
         }
     }
 
@@ -203,10 +198,7 @@ impl Stream {
     /// past its budget: what the window pre-pass replays for.
     pub(crate) fn could_refuse_window(&self, rows: usize) -> bool {
         let rows = rows + self.persisted.pending.len();
-        let any = WindowGrowth {
-            parts: true,
-            weighs: true,
-        };
+        let any = WindowGrowth { parts: true };
         self.rings_could_refuse(rows)
             || self
                 .models

@@ -3,7 +3,7 @@
 //! (`certified`'s module docs). The quantities are checked against an LU and
 //! an eigendecomposition of the system as given (`oracle`).
 
-use super::certified::{Certificate, StepAt, Subtracted, Wide};
+use super::certified::{Certificate, Levels, StepAt};
 use super::judged_ladder_tests::{Rows, cfg, fed, fit, judge, rows};
 use super::sweep_af_support_tests::{assert_close, lcg};
 use super::*;
@@ -180,69 +180,27 @@ fn each_clause_of_the_verdict_has_two_sides() {
     };
     assert!(loss(&at(1.001 * bound), 4.0, 104.0, 4.0));
     assert!(!loss(&at(0.999 * bound), 4.0, 104.0, 4.0));
-    // The sums a window's were subtracted from: more rows, a wider target and
-    // a wider column each make more rounding of it, and a column's in every
-    // equation, as do means far from 0 once the window's have moved from
-    // them, over the window's own rows. It is never less than the window's.
-    let wide = |scale: f64, mean: f64, moved: f64| Wide { scale, mean, moved };
-    let level = |scale: f64| wide(scale, 1e9, 0.0);
-    let still = [level(2.0), level(2.0)];
-    let judged = |n: f64, target: Wide, columns: &[Wide], left: f64| {
-        let from = Subtracted { n, target, columns };
-        at(left).shows_a_loss(at(left).of_square(4.0), 104.0, 4.0, Some(from))
+    // A window's sums hold their means' rounding too, one part in 2^53 of
+    // them whatever the rows: a mean of the target's in every equation, and
+    // column `i`'s in every one at its coefficient, 1/2, and in its own at
+    // the 4 of the sums over its scale, 2.
+    let judged = |target: f64, columns: [f64; 2], left: f64| {
+        let levels = Levels {
+            target,
+            columns: &columns,
+        };
+        at(left).shows_a_loss(at(left).of_square(4.0), 104.0, 4.0, Some(levels))
     };
-    for (what, n, target, columns, times) in [
-        ("its own", 104.0, level(2.0), still, 1.0),
-        ("under its own", 104.0, level(1.0), [level(1.0); 2], 1.0),
-        ("four times the rows", 423.5, level(2.0), still, 2.0),
-        ("a wider target", 104.0, level(6.0), still, 2.0),
-        (
-            "a wider column",
-            104.0,
-            level(2.0),
-            [level(10.0), level(2.0)],
-            10.0,
-        ),
-        (
-            "the other",
-            104.0,
-            level(2.0),
-            [level(2.0), level(4.0)],
-            2.5,
-        ),
-        // Column 0 at a mean of 3 and moved by 5, over its scale of 2: 5 of
-        // the means' 1.5 and 3 of the moves' 2.5, 15 beside the 8 of the sums.
-        (
-            "a column moved",
-            104.0,
-            wide(2.0, 0.0, 0.0),
-            [wide(2.0, 3.0, 5.0), wide(2.0, 0.0, 0.0)],
-            (8.0 + 15.0) / 8.0,
-        ),
-        // The target alone moved, column 1 at a mean of 6: 6 of the moves' 4.
-        (
-            "the target moved",
-            104.0,
-            wide(2.0, 0.0, 4.0),
-            [wide(2.0, 0.0, 0.0), wide(2.0, 6.0, 0.0)],
-            (8.0 + 24.0) / 8.0,
-        ),
+    for (what, target, columns, most) in [
+        ("all at 0", 0.0, [0.0, 0.0], 0.0),
+        ("the target", 300.0, [0.0, 0.0], 300.0),
+        ("the column judged", 0.0, [0.0, 400.0], 200.0 + 800.0),
+        ("the other", 0.0, [200.0, 0.0], 100.0 + 400.0),
+        ("all", 300.0, [200.0, 400.0], 300.0 + 100.0 + 200.0 + 800.0),
     ] {
-        assert!(judged(n, target, &columns, 1.001 * times * bound), "{what}");
-        assert!(
-            !judged(n, target, &columns, 0.999 * times * bound),
-            "{what}"
-        );
-    }
-    // More rows behind the window do not make more rounding of its means.
-    let moved = [wide(0.0, 3.0, 5.0), wide(0.0, 0.0, 0.0)];
-    for n in [104.0, 1e6] {
-        let target = wide(0.0, 0.0, 0.0);
-        assert!(judged(n, target, &moved, 1.001 * 15.0 / 8.0 * bound), "{n}");
-        assert!(
-            !judged(n, target, &moved, 0.999 * 15.0 / 8.0 * bound),
-            "{n}"
-        );
+        let line = bound + 2f64.powi(-53) * most;
+        assert!(judged(target, columns, 1.001 * line), "{what}");
+        assert!(!judged(target, columns, 0.999 * line), "{what}");
     }
     // A residual sum of squares that rounds under 0 is 0, and any loss past
     // the rounding is above it.

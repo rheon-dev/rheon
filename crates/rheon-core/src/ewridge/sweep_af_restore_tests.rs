@@ -216,13 +216,12 @@ fn a_held_settle_is_only_a_deferring_models() {
     assert!(windowed.settle_held.0);
 }
 
-/// A window's sum of squares can keep no digit after a heavy row has left
-/// it, while its weights keep theirs: each target's size is then the count of
-/// its rows in the window.
+/// A window a heavy row has left holds its light rows alone: each target's
+/// size is the count of them, their weights being one.
 #[test]
-fn a_size_with_no_digit_left_is_the_windows_count() {
+fn a_size_after_a_heavy_row_has_left_is_the_windows_count() {
     let mut c = cfg(1, 2);
-    // All but no decay, so the squares are a difference of two sums.
+    // All but no decay, so the rows inside are of one weight.
     c.decay = Decay::Halflife(1e12);
     c.target_gaps = TargetGaps::Pairwise;
     c.window = Some(6.0);
@@ -232,12 +231,13 @@ fn a_size_with_no_digit_left_is_the_windows_count() {
         let w = if i == 0 { 1e11 } else { 2.0 };
         m.step(&[x], &[Some(x), Some(-x)], f64::from(u8::from(i > 0)), w);
     }
-    let (mut sizes, mut wj) = (Vec::new(), Vec::new());
-    m.pairwise_sizes_into(&mut sizes, &mut wj);
+    let (mut sizes, wj) = (Vec::new(), m.target_weights());
+    m.pairwise_sizes_into(&mut sizes);
     for t in 0..2 {
         let rows = (wj[t] / 2.0).round();
         assert!(rows >= 3.0, "{}", wj[t]);
-        assert_eq!(sizes[t], Some(rows), "{}", wj[t]);
+        // Their 1e-11 of decay a row is in the size too.
+        assert!((sizes[t].unwrap() - rows).abs() < 1e-9, "{:?}", sizes[t]);
     }
 }
 

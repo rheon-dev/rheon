@@ -260,6 +260,19 @@ pub(crate) fn entry_bytes(k: usize, prior: bool) -> usize {
 }
 
 impl Moments {
+    /// Sums of no row over `k` columns.
+    pub(crate) fn none(k: usize) -> Self {
+        Self {
+            w: 0.0,
+            m: vec![0.0; k],
+            c: LowerTriangle::zeros(k),
+            rows: Some(0),
+            q: Some(0.0),
+            ql: None,
+            prior: None,
+        }
+    }
+
     /// `cov`'s own sums decayed by `lam`, as an entry of a window whose sums
     /// they are.
     pub(crate) fn held(cov: &EwCov, lam: f64) -> Self {
@@ -287,6 +300,7 @@ impl Moments {
             && (self.c.len() == k * k || row && self.is_row())
             && self.w.is_finite()
             && self.w >= 0.0
+            && self.q.is_none_or(|q| q.is_finite() && q >= 0.0)
             && self.rows.is_some()
             && self.ql.is_none()
             && self.prior.is_some() == prior
@@ -376,15 +390,9 @@ impl Aggregate for Moments {
     }
 
     fn emptied(&self) -> Self {
-        let k = self.m.len();
         Self {
-            w: 0.0,
-            m: vec![0.0; k],
-            c: LowerTriangle::zeros(k),
-            rows: Some(0),
-            q: Some(0.0),
-            ql: None,
             prior: self.prior,
+            ..Self::none(self.m.len())
         }
     }
 
@@ -785,3 +793,107 @@ impl EwCov {
 
 #[cfg(test)]
 mod tests;
+
+impl TargetMoments {
+    /// The moments of no row of `t` targets, as an entry of a window holds
+    /// them: a mean of one double, no low parts.
+    pub(crate) fn none(t: usize) -> Self {
+        Self {
+            mean_lo: Vec::new(),
+            ..Self::new(t)
+        }
+    }
+
+    /// These decayed by `lam`, as an entry of a window whose sums they are.
+    pub(crate) fn held(&self, lam: f64) -> Self {
+        Self {
+            mean: self.mean.clone(),
+            var: self.var.clone(),
+            q: (0..self.q.len())
+                .map(|j| self.q_value(j) * lam * lam)
+                .collect(),
+            mean_lo: Vec::new(),
+            q_scale: Vec::new(),
+            q_lo: Vec::new(),
+        }
+    }
+
+    /// Whether these are an entry of a window over `t` targets.
+    pub(crate) fn fits(&self, t: usize) -> bool {
+        self.mean.len() == t
+            && self.var.len() == t
+            && self.q.len() == t
+            && self.q.iter().all(|q| q.is_finite() && *q >= 0.0)
+            && self.mean_lo.is_empty()
+            && self.q_scale.is_empty()
+            && self.q_lo.is_empty()
+    }
+
+    /// Target `j`'s moments with those of another set of its rows: their
+    /// mean and variance, and their squares as the pooled sum has them.
+    /// `shares` are the two sets', `None` where these hold no row.
+    pub(crate) fn pool(
+        &mut self,
+        j: usize,
+        (y2, v2, q2): (f64, f64, f64),
+        shares: Option<(f64, f64)>,
+    ) {
+        let Some((a, b)) = shares else {
+            (self.mean[j], self.var[j], self.q[j]) = (y2, v2, q2 + self.q[j]);
+            return;
+        };
+        let y1 = self.mean[j];
+        let dy = y2 - y1;
+        self.var[j] = pooled_variance(a * self.var[j] + b * v2, dy, y1, y2, a, b);
+        self.mean[j] = pooled_mean(y1, (y2, 0.0), dy, a, b).0;
+        self.q[j] += q2;
+    }
+
+    /// Hold no row.
+    pub(crate) fn clear_rows(&mut self) {
+        let Self {
+            mean,
+            var,
+            q,
+            mean_lo,
+            q_scale,
+            q_lo,
+        } = self;
+        for v in [mean, var, q, mean_lo] {
+            v.fill(0.0);
+        }
+        q_scale.clear();
+        q_lo.clear();
+    }
+
+    /// Target `j`'s moments as `other` has them, the squares as one double.
+    pub(crate) fn set_from(&mut self, j: usize, other: &Self) {
+        let mean = (other.mean[j], other.mean_lo[j]);
+        self.set(j, mean, other.var[j], other.q_value(j));
+    }
+
+    /// Target `j`'s mean, variance and sum of squared weights.
+    pub(crate) fn set(&mut self, j: usize, (mean, lo): (f64, f64), var: f64, q: f64) {
+        (self.mean[j], self.mean_lo[j]) = (mean, lo);
+        (self.var[j], self.q[j]) = (var, q);
+        self.q_scale.clear();
+        self.q_lo.clear();
+    }
+
+    /// A target of weight 0 in `wj` has no mean and no variance: NaN.
+    pub(crate) fn none_without_rows(&mut self, wj: &[f64]) {
+        self.fill_without_rows(wj, f64::NAN);
+    }
+
+    /// A target of weight 0 in `wj` as an entry of a window has it, 0.
+    pub(crate) fn zero_without_rows(&mut self, wj: &[f64]) {
+        self.fill_without_rows(wj, 0.0);
+        self.mean_lo = Vec::new();
+    }
+
+    fn fill_without_rows(&mut self, wj: &[f64], v: f64) {
+        for (j, _) in wj.iter().enumerate().filter(|(_, w)| no_weight(**w)) {
+            (self.mean[j], self.var[j]) = (v, v);
+        }
+    }
+}

@@ -24,10 +24,7 @@
 //!
 //! The bound is no more than the sums hold: of two columns closer than their
 //! rounding resolves, the difference is in no sum, and they are fitted as
-//! one whatever the target does along it. A window's sums, a difference of
-//! two, hold the rounding of the whole stream's ([`Subtracted`]), so a short
-//! window late in a long stream, or one with a column whose mean is far from
-//! 0 in units of its spread, resolves less than the same rows fed alone.
+//! one whatever the target does along it.
 
 use super::{Cross, EwRidge, Parts, Solved, TargetGaps, TargetMoments, prior};
 use crate::EwCov;
@@ -61,27 +58,13 @@ pub(crate) struct StepAt {
     pub(crate) scale: f64,
 }
 
-/// What a window's sums were subtracted from, in the system's units: `C_R =
-/// g C − (g − 1) C_u − g (g − 1) d dᵀ`, `C` over every row so far (weight
-/// `W`), `C_u` over those before the window, `g = W / W_R` and `d` between
-/// the two's means (`crate::window`).
+/// Where the columns of a window's sums lie, in the system's units.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Subtracted<'a> {
-    /// Kish's size of every row so far.
-    pub(super) n: f64,
-    pub(super) target: Wide,
-    pub(super) columns: &'a [Wide],
-}
-
-/// One column's part in the rounding of a difference of sums.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Wide {
-    /// `√(g C_ii)`.
-    pub(crate) scale: f64,
-    /// `√g |m_i|`, `m` the mean of every row so far.
-    pub(super) mean: f64,
-    /// `√g |m_R − m|`, how far the window's mean is from it: `(g − 1) d`.
-    pub(super) moved: f64,
+pub(crate) struct Levels<'a> {
+    /// `|ȳ|`.
+    pub(super) target: f64,
+    /// Each column's `|m_i|`.
+    pub(super) columns: &'a [f64],
 }
 
 impl Certificate {
@@ -130,8 +113,8 @@ impl Certificate {
     /// Whether the sums show the solution to be more than [`SE_SHARE`]
     /// standard errors from least squares: `square` the target's second
     /// moment in the system's units and `rss` its residual sum of squares, `n`
-    /// Kish's size of its rows, `p` the unknowns solved for and `from` what a
-    /// window's sums were formed from.
+    /// Kish's size of its rows, `p` the unknowns solved for and `at` where a
+    /// window's columns lie.
     ///
     /// With no degree of freedom left there is no standard error to measure
     /// by, and the gates on a fit of too few rows judge it. And where the
@@ -144,10 +127,10 @@ impl Certificate {
         (square, rss): (f64, f64),
         n: f64,
         p: f64,
-        from: Option<Subtracted<'_>>,
+        at: Option<Levels<'_>>,
     ) -> bool {
         let nu = n - p;
-        if nu.is_nan() || nu <= 0.0 || self.inside_rounding(square, n, from) {
+        if nu.is_nan() || nu <= 0.0 || self.inside_rounding(square, n, at) {
             return false;
         }
         self.rise * nu > SE_SHARE * SE_SHARE * p * rss
@@ -163,59 +146,35 @@ impl Certificate {
     /// mean form is off by about `√n u s_i s_j`, so equation `i` by `√n u
     /// s_i (s_y + Σ_j s_j |β_j + d_j|)`.
     ///
-    /// A window's is a difference, and holds the rounding of what it is a
-    /// difference of ([`Subtracted`]): `g` times that of the sums over every
-    /// row so far, and that of the means. A mean is off by about `√n u |m|`
-    /// after the window's `n` rows, what came before being in both means
-    /// alike, so `g (g − 1) d dᵀ` is by `√n u g (|Δ_i| |m_j| + |Δ_j| |m_i|)`,
-    /// `Δ = (g − 1) d`: about `s / √n` while the level stays, so felt where a
-    /// mean is far from 0 in units of its column's spread, and the larger of
-    /// the two just after a level has moved far.
+    /// A window's sums are pooled from sums whose means are one double each
+    /// ([`crate::Stacks`]), so the difference of two of them is off by the
+    /// means' rounding, which the sums over every row keep beside their
+    /// means. Over `n` poolings a mean is off by about `√n u |m|`, the later
+    /// ones the more, and a co-moment by about `u (s_i |m_j| + s_j |m_i|)`:
+    /// felt where a mean is some `√n` of its column's spreads from 0.
     ///
     /// The step takes that rounding through `ε (H + ε I)⁻¹`, `H` the system
     /// scaled to a unit diagonal, which lengthens no vector but spreads one
     /// equation's part over the others. So the residual is read in the
     /// system's own scales, against the most any equation can bring in them.
-    ///
-    /// Under a window both are upper bounds, looser than this needs, and so
-    /// serve some fits a closer one would withhold. The sums' term counts every
-    /// row of the stream, though the rounding from before the window is in the
-    /// sums and in those subtracted alike, as the means' is, and the window's
-    /// rows would do. And every equation is allowed the largest one's rounding,
-    /// though the residual is owed only that of the equations it sits in: a
-    /// column at a far level speaks for a dependence it has no part in.
-    pub(crate) fn inside_rounding(
-        &self,
-        square: f64,
-        n: f64,
-        from: Option<Subtracted<'_>>,
-    ) -> bool {
-        let rounding = |n: f64| (2.0 * n + 5.0).sqrt() * (0.5 * f64::EPSILON);
+    pub(crate) fn inside_rounding(&self, square: f64, n: f64, at: Option<Levels<'_>>) -> bool {
+        let unit = 0.5 * f64::EPSILON;
         let (mut left, mut reach) = (0.0f64, 0.0);
         for at in &self.step {
             left = left.max(at.left / at.scale);
             reach += at.scale * at.next;
         }
-        let own = rounding(n) * (square.max(0.0).sqrt() + reach);
-        let Some(from) = from else {
+        let scales = square.max(0.0).sqrt() + reach;
+        let own = (2.0 * n + 5.0).sqrt() * unit * scales;
+        let Some(at) = at else {
             return left <= own;
         };
-        let total = |of: fn(&Wide) -> f64| {
-            let columns = self.step.iter().zip(from.columns);
-            of(&from.target) + columns.map(|(at, c)| of(c) * at.next).sum::<f64>()
-        };
-        let (scales, means, moves) = (total(|c| c.scale), total(|c| c.mean), total(|c| c.moved));
-        let most = self
-            .step
-            .iter()
-            .zip(from.columns)
-            .map(|(at, c)| {
-                let sums = rounding(from.n) * (c.scale * scales);
-                let levels = rounding(n) * (c.moved * means + c.mean * moves);
-                (sums + levels) / at.scale
-            })
-            .fold(own, f64::max);
-        left <= most
+        let columns = || self.step.iter().zip(at.columns);
+        let levels = at.target + columns().map(|(c, m)| m * c.next).sum::<f64>();
+        let most = columns()
+            .map(|(c, m)| levels + m * scales / c.scale)
+            .fold(0.0, f64::max);
+        left <= own + unit * most
     }
 }
 
@@ -266,37 +225,21 @@ impl EwRidge {
             let about = if solved.centred { 0.0 } else { mean * mean };
             tm.vars()[j] + about
         };
-        // A window's sums, by what they were subtracted from.
-        let by = (!std::ptr::eq(live, held.cov))
-            .then(|| (solved.scale * live.n_eff() / held.cov.n_eff()).sqrt());
-        let columns: Option<Vec<Wide>> = by.map(|by| {
+        // A window's sums are pooled, and hold their means' rounding.
+        let by = solved.scale.sqrt();
+        let columns: Option<Vec<f64>> = (!std::ptr::eq(live, held.cov)).then(|| {
             let of = |(pos, &at): (usize, &usize)| {
-                let z = zidx[at];
-                let square = if solved.centred {
-                    live.cov(z, z)
-                } else {
-                    live.raw(z, z)
-                };
-                let by = by / self.unit_of(solved, pos, at, parts);
-                Wide {
-                    scale: by * square.sqrt(),
-                    mean: by * live.mean(z).abs(),
-                    moved: by * (held.cov.mean(z) - live.mean(z)).abs(),
-                }
+                by * held.cov.mean(zidx[at]).abs() / self.unit_of(solved, pos, at, parts)
             };
             solved.keep.iter().enumerate().map(of).collect()
         });
-        let from = |tm: &TargetMoments, n: f64, j: usize| {
-            let (by, columns) = (by?, columns.as_deref()?);
-            let mean = self.acc.tm.means()[j];
-            let target = Wide {
-                scale: by * second_moment(&self.acc.tm, j).max(0.0).sqrt(),
-                mean: by * mean.abs(),
-                moved: by * (tm.means()[j] - mean).abs(),
-            };
-            Some(Subtracted { n, target, columns })
+        let levels = |tm: &TargetMoments, j: usize| {
+            Some(Levels {
+                target: by * tm.means()[j].abs(),
+                columns: columns.as_deref()?,
+            })
         };
-        let (size, live_size) = (self.gram_kish().of(g), live.n_kish());
+        let size = self.gram_kish().of(g);
         let p = (solved.keep.len() + usize::from(solved.centred)) as f64;
         let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
         let mut withheld = std::mem::take(&mut parts.withheld);
@@ -306,7 +249,7 @@ impl EwRidge {
                 .iter()
                 .zip(&parts.raised.certificates)
                 .map(|(&j, c)| {
-                    let (Some(tm), Some(n), Some(live_n)) = (held.tm, size, live_size) else {
+                    let (Some(tm), Some(n)) = (held.tm, size) else {
                         return false;
                     };
                     if pairwise && held.wj[j] != held.cov.n_eff() {
@@ -316,7 +259,7 @@ impl EwRidge {
                         + self.penalty_at_its_centres(solved, j, zidx, held.cross, parts);
                     #[cfg(test)]
                     LAST_JUDGED.set((square - c.explained, n, p));
-                    c.shows_a_loss(c.of_square(square), n, p, from(tm, live_n, j))
+                    c.shows_a_loss(c.of_square(square), n, p, levels(tm, j))
                 }),
         );
         let any = withheld.contains(&true);

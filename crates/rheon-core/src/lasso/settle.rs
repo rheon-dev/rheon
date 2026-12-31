@@ -53,18 +53,10 @@ impl Lasso {
     /// Bring the window to a read at `now` ([`crate::Snapshots::settle`])
     /// and the path to it ([`Self::settle_fit`]); whether the window moved.
     pub(super) fn settle_at(&mut self, now: crate::Stamp) -> bool {
-        let Some(win) = self.win.as_mut() else {
+        if self.win.is_none() {
             return false;
-        };
-        let moved = win.snaps.settle(now, win.clock, || LassoOf {
-            acc: crate::gaps::AccSnapOf {
-                acc: &self.acc,
-                lam: 1.0,
-            },
-            sel_w: &self.sel_w,
-            sel_lam: 1.0,
-            sel_err: &self.sel_err,
-        });
+        }
+        let moved = self.settle_window(now);
         self.settle_fit(moved);
         moved
     }
@@ -104,24 +96,17 @@ impl Lasso {
     /// Each target's penalty, the least windowed error on the path.
     fn rechoose(&mut self) {
         for j in 0..self.cfg.n_targets {
-            let Some(err) = self.window_sel_err(j, false) else {
+            let Some(err) = self.window_sel_err(j) else {
                 continue;
             };
-            let mut best: Option<usize> = None;
-            for li in 0..err.len() {
-                if best.is_none_or(|b| err[li] < err[b]) {
-                    best = Some(li);
-                }
-            }
-            if let Some(best) = best {
+            if let Some(best) = least(&err, |_| false) {
                 self.sel_idx[j] = best;
             }
         }
     }
 
     /// The model, its ring replaced by `snaps`.
-    fn with_ring(&self, snaps: crate::Snapshots<LassoMoments>) -> Self {
-        let clock = self.win.as_ref().map_or(0.0, |w| w.clock);
+    fn with_ring(&self, win: Windowed) -> Self {
         Self {
             cfg: self.cfg.clone(),
             acc: self.acc.clone(),
@@ -135,7 +120,7 @@ impl Lasso {
             solve_failures: self.solve_failures,
             solve_attempts: self.solve_attempts,
             first_period_by_share: self.first_period_by_share,
-            win: Some(Windowed { clock, snaps }),
+            win: Some(win),
             fit_age: self.fit_age,
             row_age: Default::default(),
             zbuf: self.zbuf.clone(),
@@ -159,16 +144,17 @@ impl Lasso {
     /// The copy with its ring cut at `now`, the fit as it stands.
     fn cut_unsettled(&self, now: crate::Stamp) -> Option<Self> {
         let win = self.win.as_ref()?;
-        let snaps = win.snaps.cut_copy_at(now, win.clock, || LassoOf {
-            acc: crate::gaps::AccSnapOf {
-                acc: &self.acc,
-                lam: 1.0,
-            },
-            sel_w: &self.sel_w,
-            sel_lam: 1.0,
-            sel_err: &self.sel_err,
+        let (snaps, inside) = win.snaps.cut_copy_at(now);
+        let mut copy = self.with_ring(Windowed {
+            clock: win.clock,
+            snaps,
+            learned: win.learned.clone(),
+            scored: crate::window::Kept::default(),
         });
-        Some(self.with_ring(snaps))
+        if !inside {
+            copy.clear_rows();
+        }
+        Some(copy)
     }
 
     pub(super) fn copy_read_at(&self, now: crate::Stamp) -> Option<Self> {

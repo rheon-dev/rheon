@@ -1000,17 +1000,6 @@ fn a_value_at_its_mean_takes_the_ordinary_step() {
     assert_eq!(taken(&mut c, [mean * (1.0 + f64::EPSILON), 9.0]), 1);
 }
 
-/// Forgetting the runs leaves no held value until a new one starts.
-#[test]
-fn forgetting_the_runs_leaves_none_held() {
-    let mut c = EwCov::new(1);
-    c.update(&[3.0], 1.0, 1.0);
-    c.update(&[3.0], 1.0, 1.0);
-    assert_eq!(c.held_from(0, 1), Some(3.0));
-    c.forget_runs();
-    assert_eq!(c.held_from(0, 1), None);
-}
-
 /// A mask made from a spec is marked as made, and holds a bit for each of
 /// the statistics that need more than the moments.
 #[test]

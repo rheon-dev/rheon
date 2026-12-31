@@ -69,11 +69,13 @@ impl EwRidge {
         own_none || n.is_some_and(|n| n >= unknowns * (1.0 - KISH_ROUNDING))
     }
 
-    /// Target `j`'s Kish size on the accumulator, which a target's own
-    /// first solve reads (a target that has just joined has all its rows in
-    /// a window).
-    pub(super) fn target_kish_acc(&self, j: usize) -> Option<f64> {
-        self.acc.tm.n_kish_of(j, self.acc.wj[j])
+    /// Target `j`'s Kish size, the window's under one, which a target's own
+    /// first solve reads.
+    pub(super) fn target_kish_of(&self, j: usize) -> Option<f64> {
+        match self.older() {
+            Some(o) => o.target_kish(&self.acc, j),
+            None => self.acc.tm.n_kish_of(j, self.acc.wj[j]),
+        }
     }
 
     /// Under `Bound`, whether the model's first solve may fall on this row:
@@ -130,7 +132,7 @@ impl EwRidge {
             })
         };
         (0..self.cfg.n_targets)
-            .filter(|&j| y[j].is_some() && !fit(j) && !self.kish_floor_met(self.target_kish_acc(j)))
+            .filter(|&j| y[j].is_some() && !fit(j) && !self.kish_floor_met(self.target_kish_of(j)))
             .collect()
     }
 
@@ -139,7 +141,7 @@ impl EwRidge {
     pub(super) fn any_candidate_reached(&self, candidates: &[usize]) -> bool {
         candidates
             .iter()
-            .any(|&j| self.kish_floor_met(self.target_kish_acc(j)))
+            .any(|&j| self.kish_floor_met(self.target_kish_of(j)))
     }
 
     /// Per target, Kish's size the noise gate reads
@@ -149,22 +151,10 @@ impl EwRidge {
     /// on every row allocates nothing.
     fn gate_sizes_into(&self, b: &mut DeflatorBufs) {
         if self.cfg.target_gaps == TargetGaps::Pairwise {
-            self.pairwise_sizes_into(&mut b.sizes, &mut b.wj);
-            return;
+            self.pairwise_sizes_into(&mut b.sizes);
+        } else {
+            self.gram_sizes_into(&mut b.sizes);
         }
-        let m = self.cfg.n_targets;
-        let of = &self.acc.grams.of;
-        b.sizes.clear();
-        if let Some(win) = self.win.as_ref()
-            && let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0)
-            && self.acc.window_kish_into(&old.acc, f, &mut b.kish)
-        {
-            b.sizes
-                .extend((0..m).map(|j| b.kish.get(of[j]).copied().flatten()));
-            return;
-        }
-        let grams = &self.acc.grams.grams;
-        b.sizes.extend((0..m).map(|j| grams[of[j]].n_kish()));
     }
 
     /// Whether some slot has no fit, a coefficient NaN: the rows on which
@@ -365,15 +355,12 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// What a row's deflators are read in: each target's size, a window's
-/// per-Gram sizes or target weights, and each target's `eps`. Each written
-/// in full before it is read.
+/// What a row's deflators are read in: each target's size and its `eps`.
+/// Each written in full before it is read.
 #[derive(Default)]
 pub(super) struct DeflatorBufs {
     eps: Vec<f64>,
     sizes: Vec<Option<f64>>,
-    kish: Vec<Option<f64>>,
-    wj: Vec<f64>,
 }
 
 /// [`EwRidge::sig2_deflators`]: each target's deflator, or none.

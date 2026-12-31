@@ -1872,17 +1872,6 @@ impl EwCov {
         self.runs.forget();
     }
 
-    /// No run stands any more, each starting again from the next learned
-    /// row: after a row learned late (PLAN 670), which every snapshot
-    /// younger than it holds already, so that the rows a window holds are no
-    /// longer the last ones learned, and a run's count of them says nothing
-    /// of the window's. A window then reads a held feature from its
-    /// subtraction until a run starts after the late row, never the
-    /// reverse.
-    pub(crate) fn forget_runs(&mut self) {
-        self.runs.forget();
-    }
-
     /// [`Self::set_moments`] with the co-moments given as their lower
     /// triangle, packed ([`LowerTriangle::packed`]).
     pub(crate) fn set_moments_packed(
@@ -2414,6 +2403,7 @@ impl TargetMoments {
     /// pairs': from the doubles alone it was off by a rounding step of the
     /// level, which at 1e8 left a held target a variance of 2.5e-9 (review
     /// 2026-10-05, CB2).
+    #[cfg(test)]
     pub(crate) fn decayed(&self, lam: f64) -> Self {
         Self {
             mean: self.mean.clone(),

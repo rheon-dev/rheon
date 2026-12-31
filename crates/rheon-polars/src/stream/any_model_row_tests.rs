@@ -99,10 +99,7 @@ fn a_snapshot_can_outgrow_up_to_what_a_parted_gram_takes() {
         r.step(&[0.5], &[Some(1.0), Some(2.0)], 0.0, 1.0);
         m
     };
-    let both = WindowGrowth {
-        parts: true,
-        weighs: false,
-    };
+    let both = WindowGrowth { parts: true };
     let shared = size(&learned(1.0));
     // Room for ten shared snapshots and a half.
     let budget = (10 * shared + shared / 2) as f64 / (1024.0 * 1024.0);
@@ -121,10 +118,7 @@ fn a_snapshot_can_outgrow_up_to_what_a_parted_gram_takes() {
     // the targets, and no window.
     let m = learned(budget);
     assert_eq!(m.window_could_outgrow(2, both), None);
-    let neither = WindowGrowth {
-        parts: false,
-        weighs: false,
-    };
+    let neither = WindowGrowth { parts: false };
     assert_eq!(m.window_could_outgrow(10, neither), None);
     let plain = built(r#"{"type": "ewridge"}"#, r#""y0", "y1""#, r#""a""#);
     assert_eq!(plain.window_could_outgrow(1000, both), None);

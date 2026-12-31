@@ -89,13 +89,14 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 // The sweep with no dependent chain, from `split::SPLIT_MIN_K` features
 // (task 479).
-mod bytes;
 mod face;
 mod kish;
 mod settle;
 mod split;
 mod walk;
+mod window;
 use settle::{Served, SettleHeld};
+use window::{LassoView, Windowed};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LassoCfg {
@@ -538,143 +539,6 @@ thread_local! {
 /// every one was, so a thread holds no more than this between solves.
 const CORR_KEEP: usize = 1 << 19;
 
-/// The accumulators a windowed path is fitted from, truncated to the window.
-/// The selection reads its errors per target ([`Lasso::window_sel_err`]).
-#[derive(Default)]
-struct LassoView {
-    acc: AccView,
-}
-
-/// The window's clock and the snapshots it subtracts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Windowed {
-    clock: f64,
-    snaps: crate::Snapshots<LassoMoments>,
-}
-
-/// Every accumulator the path is read from, before a row and decayed to it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct LassoMoments {
-    acc: AccSnap,
-    sel_w: Vec<f64>,
-    sel_err: Vec<Vec<f64>>,
-}
-
-impl LassoMoments {
-    /// Take a row learned late (PLAN 670): its accumulators at weight `w`
-    /// ([`AccSnap::absorb`]), and, per target the selection scored it on,
-    /// its squared errors at the selection's weight `w_sel`, as the step
-    /// folds them: `e' = (W e + w e²)/(W + w)` for each path point whose
-    /// error is a number.
-    fn absorb(
-        &mut self,
-        z: &[f64],
-        y: &[Option<f64>],
-        err: &[Option<Vec<f64>>],
-        w: f64,
-        w_sel: f64,
-        gaps: crate::gaps::TargetGaps,
-    ) {
-        if w <= 0.0 || w.is_nan() {
-            return;
-        }
-        self.acc.absorb(z, y, w, gaps);
-        for ((sw, se), e) in self.sel_w.iter_mut().zip(self.sel_err.iter_mut()).zip(err) {
-            let Some(e) = e else { continue };
-            let w_new = *sw + w_sel;
-            let (a, b) = (*sw / w_new, w_sel / w_new);
-            for (s, &e2) in se.iter_mut().zip(e) {
-                if e2.is_finite() {
-                    *s = a * *s + b * e2;
-                }
-            }
-            *sw = w_new;
-        }
-    }
-}
-
-crate::pack_fields!(LassoMoments {
-    acc,
-    sel_w,
-    sel_err
-});
-
-/// The window's snapshot as a view: [`LassoMoments`]' words, written
-/// straight from the model's accumulators and selection ([`crate::Offer`]).
-#[derive(Clone, Copy)]
-struct LassoOf<'a> {
-    acc: crate::gaps::AccSnapOf<'a>,
-    sel_w: &'a [f64],
-    sel_lam: f64,
-    sel_err: &'a [Vec<f64>],
-}
-
-impl crate::Offer<LassoMoments> for LassoOf<'_> {
-    fn bytes(&self) -> usize {
-        self.acc.bytes()
-            + crate::window::floats(self.sel_w)
-            + self
-                .sel_err
-                .iter()
-                .map(|v| crate::window::floats(v))
-                .sum::<usize>()
-    }
-
-    fn write(&self, out: &mut crate::Packer) {
-        self.acc.write(out);
-        out.dim(self.sel_w.len());
-        for w in self.sel_w {
-            out.f64(w * self.sel_lam);
-        }
-        out.dim(self.sel_err.len());
-        for e in self.sel_err {
-            out.dim(e.len());
-            out.f64s(e);
-        }
-    }
-
-    fn into_snapshot(self) -> LassoMoments {
-        LassoMoments {
-            acc: self.acc.owned(),
-            sel_w: self.sel_w.iter().map(|w| w * self.sel_lam).collect(),
-            sel_err: self.sel_err.to_vec(),
-        }
-    }
-}
-
-impl crate::Footprint for LassoMoments {
-    fn footprint(&self) -> usize {
-        crate::Footprint::footprint(&self.acc)
-            + crate::window::floats(&self.sel_w)
-            + self
-                .sel_err
-                .iter()
-                .map(|v| crate::window::floats(v))
-                .sum::<usize>()
-    }
-}
-
-impl LassoMoments {
-    /// Whether a snapshot is the shape of `n` targets over `k` slots and a
-    /// path of `np` points, as the live accumulators and selection are:
-    /// what the window's truncation and [`Lasso::window_sel_err`] read.
-    fn has_shape(&self, n: usize, k: usize, np: usize) -> bool {
-        self.acc.has_shape(n, k)
-            && self.sel_w.len() == n
-            && self.sel_err.len() == n
-            && self.sel_err.iter().all(|e| e.len() == np)
-    }
-
-    /// Whether the snapshot's weights and selection errors are ones a stream
-    /// writes: finite and not negative (review 2026-11-23, STATE-3).
-    fn has_valid_weights(&self) -> bool {
-        let non_neg = |v: f64| v.is_finite() && v >= 0.0;
-        self.acc.has_valid_weights()
-            && self.sel_w.iter().copied().all(non_neg)
-            && self.sel_err.iter().flatten().copied().all(non_neg)
-    }
-}
-
 impl Lasso {
     /// The most bytes the first solve adds to a state that has not solved
     /// yet, as the compact encoding counts them at most (9 a number, 5 a
@@ -694,43 +558,17 @@ impl Lasso {
 }
 
 impl Lasso {
-    /// Take a late row ([`crate::Snapshots::next_is_late`]; PLAN 670) into
-    /// the window's snapshots, with each target's squared selection errors
-    /// as the step scored them (`late_err`, none past the last scored
-    /// target). Out of [`OnlineModel::step_into`] and cold, so the rows
-    /// learned in order pay one test for it.
-    #[cold]
-    #[inline(never)]
-    fn absorb_late_row(
-        &mut self,
-        y: &[Option<f64>],
-        mut late_err: Vec<Option<Vec<f64>>>,
-        lams: [f64; 2],
-        (weight, w_sel): (f64, f64),
-    ) {
-        late_err.resize(self.cfg.n_targets, None);
-        if let Some(win) = self.win.as_mut() {
-            let (z, gaps) = (&self.zbuf, self.cfg.target_gaps);
-            win.snaps.absorb_late(&lams, |snap, f| {
-                snap.absorb(z, y, &late_err, weight / f[0], w_sel / f[1], gaps);
-            });
-        }
-    }
-
     pub fn new(cfg: LassoCfg) -> Result<Self, String> {
         cfg.validate()?;
         let k_total = cfg.k_total();
         let (m, np) = (cfg.n_targets, cfg.n_lambdas());
         let cadence = crate::Cadence::of(cfg.window_every, cfg.max_rows_between_snapshots);
         let win = match cfg.window {
-            Some(w) => Some(Windowed {
-                clock: 0.0,
-                snaps: crate::Snapshots::with_cadence(w, cadence)?,
-            }),
+            Some(w) => Some(Windowed::new(crate::Stacks::with_cadence(w, cadence)?)),
             None => None,
         };
         Ok(Self {
-            acc: Acc::new(m, k_total, 0, cfg.window.is_some()),
+            acc: Acc::new(m, k_total, 0, false),
             beta: None,
             sel_err: vec![vec![0.0; np]; m],
             sel_w: vec![0.0; m],
@@ -797,11 +635,11 @@ impl Lasso {
     /// fresh model's first solve falls on the row its weight reaches
     /// `min_weight`. Read before the row is learned; a target's weight grows
     /// only on a row that carries it, `lam · W_j + w` there as `Acc::learn`
-    /// forms it. The accumulator's weight, not a window's: a target that has
-    /// just joined has all its rows in the window. Only where the gate holds
-    /// learning back ([`LassoCfg::min_weight_holds_learning`]); otherwise
+    /// forms it, `own` its weight, inside the window under one. Only where
+    /// the gate holds learning back
+    /// ([`LassoCfg::min_weight_holds_learning`]); otherwise
     /// [`Self::reaches_floor`].
-    fn own_first_solve(&self, y: &[Option<f64>], lam: f64, weight: f64) -> bool {
+    fn own_first_solve(&self, y: &[Option<f64>], own: &[f64], lam: f64, weight: f64) -> bool {
         if !(weight > 0.0 && weight.is_finite()) {
             return false;
         }
@@ -813,19 +651,9 @@ impl Lasso {
         y.iter().enumerate().any(|(j, yj)| {
             let t = self.cfg.min_weight_of(j);
             let reached = |w: f64| w >= t && w > 0.0;
-            let before = self.acc.wj[j];
+            let before = own[j];
             yj.is_some() && !reached(before) && reached(lam * before + weight) && !fitted(j)
         })
-    }
-
-    /// The window's boundary snapshot's rows of positive weight, per target
-    /// and over every row ([`crate::gaps::AccSnap::rows_of_targets`]): the
-    /// rows that have aged out of the window. `None` without a window, or
-    /// while it holds every row.
-    fn window_boundary_rows(&self) -> Option<(Vec<u64>, u64)> {
-        let win = self.win.as_ref()?;
-        let (_, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        Some((old.acc.rows_of_targets().to_vec(), old.acc.rows()))
     }
 
     /// Target `j`'s Kish size in `kish` ([`Self::gram_kish`]): its Gram's,
@@ -885,17 +713,14 @@ impl Lasso {
             .collect()
     }
 
-    /// Per target, whether its variance over the window is lost to a value
-    /// far off that has left it, though the target moved there
-    /// ([`crate::gaps::AccView::spreads_lost`]): the residuals' spread, whose
-    /// sum lost its digits to the same row, is then unknown and not 0.
-    /// `None` where every target's variance is resolved, as it is without a
-    /// window.
+    /// Per target, whether its variance over the window is lost, though the
+    /// target moved there: only while the window holds rows a state saved
+    /// before its sums were its own brought, one a value far off had taken
+    /// every digit of ([`crate::EwRidge::spreads_lost`]). `None` where every
+    /// target's variance is known.
     #[cold]
     pub fn spreads_lost(&self) -> Option<Vec<bool>> {
-        let win = self.win.as_ref()?;
-        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        self.acc.spreads_lost(&old.acc, f)
+        self.older()?.lost(self.cfg.n_targets)
     }
 
     /// The Grams the path is read from, one entry per Gram with the targets
@@ -915,27 +740,46 @@ impl Lasso {
                     &self.acc.wj,
                     gaps,
                 ),
-                Some(self.acc.tm.clone()),
+                Some(self.live_moments()),
             ),
         }
     }
 
     /// Per-target **uncentered** cross-moments `E[z·y_t]` over each target's
     /// rows, `k_total` long; see `EwRidge::cross_moments`.
+    /// Inside the window under one, as every read of the sums is.
     pub fn cross_moments(&self) -> Vec<Vec<f64>> {
-        (0..self.cfg.n_targets)
-            .map(|j| self.acc.cross.raw(j))
-            .collect()
+        let of = |cross: &Cross| (0..self.cfg.n_targets).map(|j| cross.raw(j)).collect();
+        match self.view() {
+            Some(v) => of(&v.acc.cross),
+            None => of(&self.acc.cross),
+        }
     }
 
     /// Per-target accumulated weight behind [`Self::cross_moments`].
-    pub fn target_weights(&self) -> &[f64] {
-        &self.acc.wj
+    pub fn target_weights(&self) -> Cow<'_, [f64]> {
+        match self.window_weights() {
+            Some((_, wj)) => Cow::Owned(wj),
+            None => Cow::Borrowed(&self.acc.wj),
+        }
     }
 
     /// Per-target mean, variance and `Sum w^2` (docs/ENHANCEMENTS.md E45).
-    pub fn target_moments(&self) -> Option<&TargetMoments> {
-        Some(&self.acc.tm)
+    pub fn target_moments(&self) -> Option<Cow<'_, TargetMoments>> {
+        match self.view() {
+            Some(v) => v.acc.exported_moments().map(Cow::Owned),
+            None => Some(Cow::Borrowed(&self.acc.tm)),
+        }
+    }
+
+    /// The target moments of the model's own sums, where they are every row
+    /// there is: under a window, those of no row where a target has none.
+    fn live_moments(&self) -> TargetMoments {
+        let mut tm = self.acc.tm.clone();
+        if self.win.is_some() {
+            tm.none_without_rows(&self.acc.wj);
+        }
+        tm
     }
 
     /// The decay the selection error ages by: `select_half_life`'s, or the
@@ -959,63 +803,8 @@ impl Lasso {
     /// The accumulated weight over every row: under a `window`, the weight
     /// inside it.
     pub fn n_eff(&self) -> f64 {
-        self.window_weights().map_or(self.acc.cross.w, |(w, _)| w)
-    }
-
-    /// The accumulators the path is fitted from: the live ones, or -- with a
-    /// `window` -- the same ones with everything older than the window
-    /// subtracted off (docs/PLAN.md §13), as `EwRidge::view` takes them. The
-    /// selection error is truncated with them, so the `lambda` chosen is the
-    /// one that fits the window rather than one that fitted a history the
-    /// window has dropped. An empty window is an empty view, never the live
-    /// state, and a target with no row inside it keeps weight 0 while the
-    /// others stay windowed (review 2026-09-12, C2).
-    fn view(&self) -> Option<LassoView> {
-        let mut view = LassoView::default();
-        self.view_into(&mut view).then_some(view)
-    }
-
-    /// [`Self::view`] into `view`, written over in place once it has its
-    /// shape ([`crate::gaps::Acc::window_into`]): `false`, and `view` not to
-    /// be read, where that is `None`.
-    fn view_into(&self, view: &mut LassoView) -> bool {
-        let Some(win) = self.win.as_ref() else {
-            return false;
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return false;
-        };
-        self.acc.window_into(&old.acc, f, &mut view.acc)
-    }
-
-    /// The selection errors [`Self::view`] carried, every target's, until the
-    /// selection read them one target at a time (review 2026-09-12, P1):
-    /// kept, as it was, to hold [`Self::window_sel_err`] to it. `None` where
-    /// the view is.
-    #[cfg(test)]
-    fn view_sel_err(&self) -> Option<Vec<Vec<f64>>> {
-        let win = self.win.as_ref()?;
-        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        let acc = self.acc.window(&old.acc, f)?;
-        let (f_sel, _) = win.snaps.cut(win.clock, self.select_decay(), 1)?;
-        let mut sel_err = self.sel_err.clone();
-        if acc.cross.w > 0.0 {
-            for (j, err) in sel_err.iter_mut().enumerate() {
-                if old.sel_w[j] == 0.0 {
-                    continue;
-                }
-                if let Some((_w, e)) = crate::truncated_mean(
-                    self.sel_w[j],
-                    &self.sel_err[j],
-                    old.sel_w[j],
-                    &old.sel_err[j],
-                    f_sel,
-                ) {
-                    *err = e.into_iter().map(|v| v.max(0.0)).collect();
-                }
-            }
-        }
-        Some(sel_err)
+        self.older()
+            .map_or(self.acc.cross.w, |o| o.weight(&self.acc))
     }
 
     /// Kish's effective sample size behind each Gram, as it stands before
@@ -1030,14 +819,14 @@ impl Lasso {
 
     /// [`Self::gram_kish`] written over `out`.
     fn gram_kish_into(&self, out: &mut Vec<Option<f64>>) {
-        let windowed = self.win.as_ref().is_some_and(|win| {
-            win.snaps
-                .cut(win.clock, self.cfg.decay, 0)
-                .is_some_and(|(f, old)| self.acc.window_kish_into(&old.acc, f, out))
-        });
-        if !windowed {
-            out.clear();
-            out.extend(self.acc.grams.grams.iter().map(EwCov::n_kish));
+        let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);
+        out.clear();
+        match self.older() {
+            Some(older) => out.extend((0..grams.len()).map(|g| {
+                let reader = of.iter().position(|&o| o == g)?;
+                older.gram_kish(&self.acc, reader)
+            })),
+            None => out.extend(grams.iter().map(EwCov::n_kish)),
         }
     }
 
@@ -1046,9 +835,12 @@ impl Lasso {
     /// (review 2026-09-12, P1). `None` where the live accumulators are the
     /// answer.
     fn window_weights(&self) -> Option<(f64, Vec<f64>)> {
-        let win = self.win.as_ref()?;
-        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        self.acc.window_weights(&old.acc, f)
+        let older = self.older()?;
+        let of = |j: usize| older.weight_of(&self.acc, j);
+        Some((
+            older.weight(&self.acc),
+            (0..self.cfg.n_targets).map(of).collect(),
+        ))
     }
 
     /// `predict` from the window's weights, [`Self::window_weights`], which
@@ -1116,66 +908,6 @@ impl Lasso {
                 });
             }
         }
-    }
-
-    /// Target `j`'s selection errors inside the window, as it stands at the
-    /// row just learned: the errors less the boundary snapshot's, aged by
-    /// the selection's own decay; the live ones where there is no window or
-    /// no error inside it. One target's, without the Gram truncation: the
-    /// selection loop built the whole view once per target per row (review
-    /// 2026-09-12, P1).
-    ///
-    /// The truncation ages the snapshot by `select_half_life`, the decay the
-    /// errors age by, where it used the model's (PLAN task 95). Whether the
-    /// window is empty is the errors' own question: it used to be the
-    /// Gram's, which the choice now reads before this row is learned. An
-    /// empty window -- no scored row of this target inside it -- is `None`,
-    /// and the choice stands: the whole-history errors it used to fall back
-    /// on are the rows the window has dropped (review 2026-09-25).
-    /// `this_row` says whether the selection has folded in an error of the
-    /// target on the row the step is on, which the accumulators have yet to
-    /// learn.
-    ///
-    /// The live errors are lent, not copied: the choice reads them once for
-    /// an argmin, and a copy was an allocation per target per row (task
-    /// 270, C-2).
-    fn window_sel_err(&self, j: usize, this_row: bool) -> Option<Cow<'_, [f64]>> {
-        let live = || Some(Cow::Borrowed(self.sel_err[j].as_slice()));
-        let Some(win) = self.win.as_ref() else {
-            return live();
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.select_decay(), 1) else {
-            return live();
-        };
-        if old.sel_w[j] == 0.0 {
-            // Nothing has aged out of the errors: the live ones, to the bit,
-            // rather than the same numbers through a subtraction of zero.
-            return live();
-        }
-        // A window that holds no row of the target holds no scored row of
-        // it, counted (`gaps::Acc::holds_rows_of`; task 217), where the
-        // errors' weights could leave a subnormal remainder.
-        if !(this_row || self.acc.holds_rows_of(&old.acc, j)) {
-            return None;
-        }
-        // Unscored returning rows enter `self.acc` while `sel_w` stays at its
-        // decayed subnormal remainder (never growing, `sel_err` untouched): no
-        // scored row of target `j` lies inside the window yet (PLAN 1143).
-        if !this_row
-            && self.sel_w[j].is_subnormal()
-            && self.sel_w[j] <= old.sel_w[j]
-            && self.sel_err[j] == old.sel_err[j]
-        {
-            return None;
-        }
-        crate::truncated_mean(
-            self.sel_w[j],
-            &self.sel_err[j],
-            old.sel_w[j],
-            &old.sel_err[j],
-            f,
-        )
-        .map(|(_w, e)| Cow::Owned(e.into_iter().map(|v| v.max(0.0)).collect()))
     }
 
     /// One Gram's statistics in correlation form, for the targets `readers`
@@ -1327,10 +1059,10 @@ impl Lasso {
         let k = self.cfg.n_features;
         let k_total = self.cfg.k_total();
         let off = usize::from(self.cfg.fit_intercept);
-        // With a `window`, the path is fitted from the truncated
-        // accumulators: no row older than the window is in a Gram, the
-        // right-hand side, or the selection error. The selection error is
-        // read where the path point is chosen, in `step`.
+        // With a `window`, the path is fitted from the sums of its rows
+        // alone: no row older is in a Gram, the right-hand side, or the
+        // selection error. The selection error is read where the path point
+        // is chosen, in `step`.
         let view = match self.win {
             Some(_) => {
                 let view = kept.get();
@@ -1357,20 +1089,12 @@ impl Lasso {
         let mut unconverged = 0u64;
         let mut attempts = 0u64;
 
-        // Which Grams a window holds at its limit: those a row of has aged
-        // out of it, the boundary snapshot holding one (review 584, M7-8).
-        let boundary = view.and_then(|_| self.window_boundary_rows());
-        let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
         // One set of statistics per Gram, for the targets that read it.
         for (g, gram) in grams.iter().enumerate() {
             let readers = self.acc.grams.readers(g);
-            let at_limit = boundary.as_ref().is_some_and(|(per, all)| {
-                if pairwise {
-                    *all > 0
-                } else {
-                    readers.iter().any(|&j| per[j] > 0)
-                }
-            });
+            // Whether a window holds this Gram at its limit: a row of it has
+            // aged out (review 584, M7-8).
+            let at_limit = self.at_limit(g);
             let (c, d, s, means) = self.standardized_in(gram, cross, &readers, CORR_BUF.take());
             // A new correlation matrix, its finiteness not yet read.
             support.reset();
@@ -1395,7 +1119,7 @@ impl Lasso {
                     .beta
                     .as_ref()
                     .is_some_and(|b| !b[j].iter().flatten().any(|v| v.is_nan()));
-                if wj[j] <= 0.0 && (view.is_some() || !fit_before) {
+                if wj[j] <= 0.0 && (self.win.is_some() || !fit_before) {
                     out[j] = vec![vec![f64::NAN; k_total]; np];
                     continue;
                 }
@@ -1893,22 +1617,16 @@ fn cd_sweep<const POSITIVE: bool>(
     max_delta
 }
 
-/// A late row's squared selection errors for target `j` (PLAN 670): one per
-/// path point of `row`, NaN where it is not a number, as the selection
-/// scores them. Out of [`Lasso`]'s step and cold, so the rows learned in
-/// order pay one test for it.
-#[cold]
-#[inline(never)]
-fn late_errors(late_err: &mut Vec<Option<Vec<f64>>>, j: usize, yj: f64, row: &[f64]) {
-    late_err.resize(j, None);
-    late_err.push(Some(
-        row.iter()
-            .map(|&p| {
-                let e = yj - p;
-                if (e * e).is_finite() { e * e } else { f64::NAN }
-            })
-            .collect(),
-    ));
+/// The path point of least error, but those `out` leaves out and those no
+/// row has scored, the first of several that tie.
+fn least(err: &[f64], out: impl Fn(usize) -> bool) -> Option<usize> {
+    let mut best: Option<usize> = None;
+    for li in (0..err.len()).filter(|&li| !out(li) && err[li] < f64::INFINITY) {
+        if best.is_none_or(|b| err[li] < err[b]) {
+            best = Some(li);
+        }
+    }
+    best
 }
 
 impl OnlineModel for Lasso {
@@ -1952,9 +1670,7 @@ impl OnlineModel for Lasso {
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
-        if let Some(win) = self.win.as_mut() {
-            win.snaps.set_budget(budget);
-        }
+        self.set_budget(budget);
     }
 
     fn set_window_closed(&mut self, closed: crate::WindowClosed) {
@@ -1971,11 +1687,7 @@ impl OnlineModel for Lasso {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(
-            win.clock,
-            &win.snaps,
-            self.next_bytes(),
-        ))
+        Some(win.snaps.shadow(win.clock, self.entry_bytes(false)))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -1985,7 +1697,7 @@ impl OnlineModel for Lasso {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.entry_bytes(false)))
     }
 
     fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
@@ -2100,13 +1812,7 @@ impl OnlineModel for Lasso {
         // it). One target's own history, the others going on, is its rule
         // in `gaps::Acc::learn` (task 217).
         let lam_decay =
-            crate::gaps::decay_into(self.cfg.decay.factor(d_clock), self.acc.cross.w, weight);
-        // A window without decay subtracts its snapshots' Kish sums as pairs
-        // (PLAN 778): kept from the first row, or from the first after a
-        // state saved before them is loaded.
-        if self.win.is_some() && !self.cfg.decay.decays() {
-            self.acc.keep_square_lo();
-        }
+            crate::gaps::decay_into(self.cfg.decay.factor(d_clock), self.n_eff(), weight);
         if self.zbuf.len() != self.cfg.k_total() {
             self.zbuf = vec![0.0; self.cfg.k_total()];
         }
@@ -2144,6 +1850,7 @@ impl OnlineModel for Lasso {
         // Each target's own weight before the row, inside the window under
         // one: what its own `min_weight` is checked against, here as on the
         // output (hard rule 8), where the gate holds learning back.
+        let mut kept = self.scored_buffer();
         let own: &[f64] = weights.as_ref().map_or(&self.acc.wj, |(_, wj)| wj);
         // Otherwise each Gram's Kish size before the row, inside the window
         // under one, checked against the floor (review 584, M7-6).
@@ -2157,35 +1864,7 @@ impl OnlineModel for Lasso {
         let before = &sizes.before;
         let floor = self.cfg.floor() as f64;
 
-        // ---- the window moves to this row ----
-        // The snapshot is every accumulator before this row, decayed to this
-        // row's clock, so subtracting it later retains this row and after.
-        // The selection's part too: its errors and weights before this row's
-        // error is folded in, aged over the row by the selection's own decay.
-        // It was taken after, with the weight aged twice, and the choice
-        // below read the window as it stood a row earlier (PLAN task 95).
         let sel_lam = self.select_decay().factor(d_clock);
-        // A row older than the newest snapshot, learned when its label came
-        // (PLAN 670): taken into the snapshots below, once its selection
-        // errors are known.
-        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
-        let mut late_err: Vec<Option<Vec<f64>>> = Vec::new();
-        if let Some(win) = self.win.as_mut().filter(|_| !late) {
-            // Built inside the closure so the snapshot is only formed on the
-            // rows `offer` keeps, not on every row (review 2026-09-18, P1).
-            // Two products: the moments' decay and the selection's
-            // (`Snapshots::cut`'s `which`, 0 and 1; docs/PLAN.md task 275).
-            win.snaps
-                .learn_decayed(&mut win.clock, d_clock, &[lam_decay, sel_lam], || LassoOf {
-                    acc: crate::gaps::AccSnapOf {
-                        acc: &self.acc,
-                        lam: lam_decay,
-                    },
-                    sel_w: &self.sel_w,
-                    sel_lam,
-                    sel_err: &self.sel_err,
-                });
-        }
 
         // ---- lambda selection: EW mean squared OOS error, free from preds ----
         // A target's errors count once its Gram's Kish size reaches a row
@@ -2195,75 +1874,90 @@ impl OnlineModel for Lasso {
         // withholds from the output adds none, so its choice is the same
         // whatever the other targets' thresholds, which the model's own gate
         // takes the least of (review 2026-10-05, CA3).
-        for j in 0..m {
-            let aged = sel_lam * self.sel_w[j];
-            let shown = if holds {
-                own[j] >= self.cfg.min_weight_of(j)
+        let shown = |m: &Self, j: usize| {
+            if holds {
+                own[j] >= m.cfg.min_weight_of(j)
             } else {
-                self.kish_of(before, j) >= floor
-            };
-            // Each path point is scored where its squared error is a
-            // number: a prediction withheld as not finite, or an error whose
-            // square overflows, would leave that point's mean error NaN or
-            // infinite for good, and NaN loses every comparison below, the
-            // choice stuck where it stood (review fable2, C8). A point that
-            // is not keeps its mean as it was, and is out of the choice on
-            // this row; the others are scored. The row was once scored only
-            // where every point was, so one point that failed -- the least
-            // penalised, the likeliest -- stopped the selection for all
-            // (review 584, M7-8).
-            // Read again where it is needed rather than kept in a buffer: a
-            // row's selection allocates nothing.
-            let row = &pred[j * np..(j + 1) * np];
-            let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();
-            let scored =
-                y[j].filter(|&yj| shown && w_sel > 0.0 && row.iter().any(|&p| fine(yj, p)));
-            match scored {
-                Some(yj) => {
-                    if late {
-                        late_errors(&mut late_err, j, yj, row);
+                m.kish_of(before, j) >= floor
+            }
+        };
+        let own_first = holds && self.own_first_solve(y, own, lam_decay, weight);
+        let mut learned = weight;
+        sizes.pre.clear();
+        if self.win.is_some() {
+            let scored = kept.get();
+            scored.clear();
+            for j in 0..m {
+                let yj = y[j].filter(|_| shown(self, j) && w_sel > 0.0);
+                scored.push(yj, &pred[j * np..(j + 1) * np], w_sel);
+            }
+            // The rows that leave at this one are out of the size it is held
+            // to before it is learned.
+            if let Some(now) = self.next_stamp(d_clock) {
+                self.settle_window(now);
+            }
+            if !holds && weight > 0.0 {
+                self.gram_kish_into(&mut sizes.pre);
+            }
+            // The choice reads the errors of the rows inside the window at
+            // this row, this row's among them.
+            if !self.window_step(y, weight, scored, (d_clock, [lam_decay, sel_lam])) {
+                learned = 0.0;
+            }
+            self.keep_scored(kept);
+        } else {
+            if !holds && weight > 0.0 {
+                self.gram_kish_into(&mut sizes.pre);
+            }
+            for j in 0..m {
+                let aged = sel_lam * self.sel_w[j];
+                // Each path point is scored where its squared error is a
+                // number: a prediction withheld as not finite, or an error whose
+                // square overflows, would leave that point's mean error NaN or
+                // infinite for good, and NaN loses every comparison below, the
+                // choice stuck where it stood (review fable2, C8). A point that
+                // is not keeps its mean as it was, and is out of the choice on
+                // this row; the others are scored. The row was once scored only
+                // where every point was, so one point that failed -- the least
+                // penalised, the likeliest -- stopped the selection for all
+                // (review 584, M7-8).
+                // Read again where it is needed rather than kept in a buffer: a
+                // row's selection allocates nothing.
+                let row = &pred[j * np..(j + 1) * np];
+                let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();
+                let scored = y[j].filter(|&yj| {
+                    shown(self, j) && w_sel > 0.0 && row.iter().any(|&p| fine(yj, p))
+                });
+                match scored {
+                    Some(yj) => {
+                        let w_new = aged + w_sel;
+                        let (a, b) = (aged / w_new, w_sel / w_new);
+                        for li in 0..np {
+                            if fine(yj, pred[j * np + li]) {
+                                let e = yj - pred[j * np + li];
+                                self.sel_err[j][li] = a * self.sel_err[j][li] + b * e * e;
+                            }
+                        }
+                        self.sel_w[j] = w_new;
                     }
-                    let w_new = aged + w_sel;
-                    let (a, b) = (aged / w_new, w_sel / w_new);
-                    for li in 0..np {
-                        if fine(yj, pred[j * np + li]) {
-                            let e = yj - pred[j * np + li];
-                            self.sel_err[j][li] = a * self.sel_err[j][li] + b * e * e;
+                    _ => {
+                        // No error to fold -- the target is null, not predicted
+                        // or below its own threshold, or the row has no weight --
+                        // so the errors only age. A zero-weight row folded in the
+                        // mean form is `0/0` before the first error, and the NaN
+                        // it left in every `sel_err` never washed out: every
+                        // comparison below false, the choice stuck at the
+                        // heaviest penalty (hard rule 9; review 2026-09-12, C7).
+                        self.sel_w[j] = aged;
+                        if aged <= 0.0 {
+                            continue;
                         }
                     }
-                    self.sel_w[j] = w_new;
                 }
-                _ => {
-                    // No error to fold -- the target is null, not predicted
-                    // or below its own threshold, or the row has no weight --
-                    // so the errors only age. A zero-weight row folded in the
-                    // mean form is `0/0` before the first error, and the NaN
-                    // it left in every `sel_err` never washed out: every
-                    // comparison below false, the choice stuck at the
-                    // heaviest penalty (hard rule 9; review 2026-09-12, C7).
-                    self.sel_w[j] = aged;
-                    if aged <= 0.0 {
-                        continue;
-                    }
-                }
-            }
-            // Under a `window`, the path point is chosen on the error
-            // *inside* it: selecting on the whole history while fitting on
-            // the window would pick a lambda for rows the coefficients no
-            // longer see. And it is chosen again on every row, scored or
-            // not, since the rows inside the window change on every row; a
-            // choice left standing from the last scored row read errors the
-            // window had since dropped (PLAN task 95). Without a window only
-            // the common age moved, and the choice is the one it was.
-            if let Some(err) = self.window_sel_err(j, scored.is_some()) {
+                // Chosen again on every row: only the common age moved where the
+                // row was not scored, and the choice is the one it was.
                 let out = |li: usize| scored.is_some_and(|yj| !fine(yj, row[li]));
-                let mut best: Option<usize> = None;
-                for li in (0..np).filter(|&li| !out(li)) {
-                    if best.is_none_or(|b| err[li] < err[b]) {
-                        best = Some(li);
-                    }
-                }
-                if let Some(best) = best {
+                if let Some(best) = least(&self.sel_err[j], out) {
                     self.sel_idx[j] = best;
                 }
             }
@@ -2278,23 +1972,11 @@ impl OnlineModel for Lasso {
         }
 
         // ---- update accumulators ----
+        self.acc
+            .learn(&self.zbuf, y, lam_decay, learned, self.cfg.target_gaps);
         // Read before the row moves the target weights, where the gate holds
         // learning back; after it, from the counts it moved, otherwise.
-        let mut own_first = holds && self.own_first_solve(y, lam_decay, weight);
-        if holds || weight <= 0.0 {
-            sizes.pre.clear();
-        } else {
-            self.gram_kish_into(&mut sizes.pre);
-        }
-        if late {
-            self.absorb_late_row(y, late_err, [lam_decay, sel_lam], (weight, w_sel));
-        }
-        self.acc
-            .learn(&self.zbuf, y, lam_decay, weight, self.cfg.target_gaps);
-        if late {
-            self.acc.forget_runs();
-        }
-        own_first =
+        let own_first =
             own_first || (!holds && self.reaches_floor(y, weight, &sizes.pre, &mut sizes.now));
         self.kish.put(kish);
 
@@ -2494,46 +2176,42 @@ impl OnlineModel for Lasso {
                         "its running sums have the wrong shape",
                     ));
                 }
-                // Every snapshot of the window too (review 2026-10-06, CA2).
-                if let Some(win) = &m.win
-                    && !win
-                        .snaps
-                        .iter()
-                        .all(|s| s.has_shape(n, k, np) && s.acc.lows_follow(&m.acc))
-                {
+                // Every sum the window keeps too (review 2026-10-06, CA2).
+                if !m.window_fits() {
                     return Err(crate::model::damaged(
                         "lasso",
                         "the snapshots it keeps for its hard window have the wrong shape",
                     ));
                 }
-                // Weights across the live accumulators, selection state, and
-                // window snapshots (review 2026-11-23, STATE-3).
+                // Weights across the live accumulators and selection state
+                // (review 2026-11-23, STATE-3). A window's own errors are
+                // infinite where none of its newest rows scored a path point.
                 let non_neg = |v: f64| v.is_finite() && v >= 0.0;
+                let error = |v: f64| non_neg(v) || (m.win.is_some() && v == f64::INFINITY);
                 let weights_ok = m.acc.has_valid_weights()
                     && non_neg(m.weight_since_solve)
                     && m.sel_w.iter().copied().all(non_neg)
-                    && m.sel_err.iter().flatten().copied().all(non_neg)
-                    && m.win.as_ref().is_none_or(|win| {
-                        non_neg(win.clock) && win.snaps.iter().all(|s| s.has_valid_weights())
-                    });
+                    && m.sel_err.iter().flatten().copied().all(error);
                 if !weights_ok {
                     return Err(crate::model::damaged(
                         "lasso",
                         "its saved weights hold a value no stream writes",
                     ));
                 }
-                // The runs follow the window, not the file (review 2026-09-26,
-                // C4; `EwCovModel::restore` says why).
-                match m.cfg.window {
-                    None => m.acc.set_runs_off(),
-                    Some(_) if !m.acc.keeps_runs() => {
+                // A window saved before its sums were its own reads the runs
+                // of held values beside its snapshots, so one whose runs are
+                // off is refused (review 2026-09-26, C4). Nothing else reads
+                // them.
+                if (m.win.as_ref()).is_some_and(|w| w.snaps.is_of_prefixes()) {
+                    if !m.acc.keeps_runs() {
                         return Err(crate::model::damaged(
                             "lasso",
                             "it has a hard window, but it saved nothing its window reads",
                         ));
                     }
-                    Some(_) => {}
+                    m.convert_window();
                 }
+                m.acc.set_runs_off();
                 m.zbuf = vec![0.0; k];
                 Ok(m)
             }
@@ -2774,7 +2452,7 @@ mod tests {
         let m = run(c, &rows);
         assert!(m.view().is_some(), "rows have aged out of the window");
         assert!(Lasso::restore(&m.state()).is_ok(), "the state as saved");
-        type Damage<'a> = (&'a str, &'a dyn Fn(&mut LassoMoments));
+        type Damage<'a> = (&'a str, &'a dyn Fn(&mut super::window::LassoMoments));
         let damage: [Damage; 3] = [
             ("selection weights a target short", &|s| {
                 s.sel_w.pop();
@@ -2791,14 +2469,7 @@ mod tests {
             let ModelState::Lasso(inner) = &mut st.model else {
                 unreachable!()
             };
-            inner
-                .win
-                .as_mut()
-                .unwrap()
-                .snaps
-                .edit()
-                .iter_mut()
-                .for_each(f);
+            inner.win.as_mut().unwrap().snaps.edit_each(f);
             match Lasso::restore(&st) {
                 Err(StateError::Invalid(e)) => assert!(e.contains("snapshots"), "{what}: {e}"),
                 Ok(mut back) => {
@@ -4059,7 +3730,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_weights_and_errors_are_the_views_to_the_bit() {
+    fn the_window_weights_are_the_views_to_the_bit() {
         let mut c = cfg(2, 2, vec![0.1, 0.0]);
         c.decay = Decay::Halflife(15.0);
         c.window = Some(12.0);
@@ -4085,15 +3756,6 @@ mod tests {
                 .map_or_else(|| live.clone(), |v| (v.acc.cross.w, v.acc.wj.clone()));
             assert_eq!(cheap.0.to_bits(), full.0.to_bits(), "row {i}");
             assert_eq!(cheap.1, full.1, "row {i}");
-            let errs = m.view_sel_err();
-            for j in 0..2 {
-                let want = errs
-                    .as_ref()
-                    .map_or_else(|| m.sel_err[j].clone(), |e| e[j].clone());
-                if let Some(got) = m.window_sel_err(j, false) {
-                    assert_eq!(got, want, "row {i} target {j}");
-                }
-            }
         }
     }
 
@@ -4122,7 +3784,7 @@ mod tests {
             }
             if i > 50 + 24 + 2 {
                 assert!(
-                    m.window_sel_err(0, false).is_none(),
+                    m.window_sel_err(0).is_none(),
                     "row {i}: the window has no scored row"
                 );
                 assert_eq!(Some(m.sel_idx[0]), chosen, "row {i}: the choice stands");
@@ -4313,18 +3975,14 @@ mod tests {
         }
     }
 
-    /// Runs are a window's (docs/PLAN.md task 128).
+    /// The Grams keep no runs of held values, under a window or without.
     #[test]
-    fn only_a_windowed_lasso_keeps_runs() {
+    fn no_lasso_keeps_runs() {
         for window in [None, Some(40.0)] {
             let mut c = cfg(2, 1, vec![0.1]);
             c.window = window;
             let m = Lasso::new(c).unwrap();
-            assert_eq!(
-                m.acc.grams.grams[0].keeps_runs(),
-                window.is_some(),
-                "window {window:?}"
-            );
+            assert!(!m.acc.keeps_runs(), "window {window:?}");
         }
     }
 
@@ -4350,7 +4008,7 @@ mod tests {
                 let y: Vec<Option<f64>> = (0..t).map(|j| Some(x[j % k] + lcg(&mut s))).collect();
                 m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, 1.0);
             }
-            m.win.as_ref().unwrap().snaps.boundary().unwrap().1.clone()
+            m.win.as_ref().unwrap().snaps.parts().0.unwrap().0.clone()
         };
         crate::window::assert_footprint_counts_every_vector(&snap(2, 1), &snap(5, 3), "lasso");
     }
@@ -4380,10 +4038,10 @@ mod tests {
         assert_eq!(m.lam_selected(), vec![100.0]);
     }
 
-    /// As `ewridge`'s: the runs follow the window on restore (review
-    /// 2026-09-26, C4).
+    /// As `ewridge`'s: no runs are kept past a load, and a state that needs
+    /// them for its window and holds none is refused (review 2026-09-26, C4).
     #[test]
-    fn restore_sets_the_runs_from_the_window() {
+    fn restore_keeps_no_runs_and_refuses_a_window_without_those_it_needs() {
         let build = |window: Option<f64>| {
             let mut c = cfg(2, 1, vec![0.1, 0.0]);
             c.window = window;
@@ -4401,24 +4059,21 @@ mod tests {
             serde_json::to_value(m.state()).unwrap()
         };
         let restore = |v: serde_json::Value| Lasso::restore(&serde_json::from_value(v).unwrap());
-        let mut v = build(None);
-        crate::window::json_edit(&mut v, "runs", &mut |x| {
-            *x = serde_json::json!({"x": [], "start": []});
+        for window in [None, Some(12.0)] {
+            let mut v = build(window);
+            crate::window::json_edit(&mut v, "runs", &mut |x| {
+                *x = serde_json::json!({"x": [], "start": []});
+            });
+            assert!(!restore(v).unwrap().acc.keeps_runs(), "{window:?}");
+        }
+        let mut c = cfg(2, 1, vec![0.1, 0.0]);
+        c.window = Some(12.0);
+        let mut v = serde_json::to_value(Lasso::new(c).unwrap().state()).unwrap();
+        crate::window::json_edit(&mut v, "snaps", &mut |x| {
+            assert!(x.as_object_mut().unwrap().remove("front").is_some());
         });
-        assert!(
-            restore(v)
-                .unwrap()
-                .acc
-                .grams
-                .grams
-                .iter()
-                .all(|g| !g.keeps_runs())
-        );
-        let mut v = build(Some(12.0));
-        crate::window::json_edit(&mut v, "runs", &mut |x| {
-            x["off"] = serde_json::json!(true);
-        });
-        assert!(matches!(restore(v), Err(StateError::Invalid(_))));
+        let refused = restore(v).err().map(|e| e.to_string()).unwrap();
+        assert!(refused.contains("nothing its window reads"), "{refused}");
     }
 
     // --- the mutation baseline's survivors (docs/PLAN.md task 113) --------
@@ -5882,14 +5537,17 @@ mod tests {
         ] {
             for bad in [-1.0, f64::NAN, f64::INFINITY] {
                 let mut damaged = w.clone();
-                damaged
-                    .win
-                    .as_mut()
-                    .unwrap()
-                    .snaps
-                    .edit()
-                    .iter_mut()
-                    .for_each(|s| *s = mutate_msgpack(s, path, rmpv::Value::F64(bad)));
+                damaged.win.as_mut().unwrap().snaps.edit_each(|s| {
+                    // A row alone keeps no moments of its targets.
+                    if name != "snap.acc.tm.q" || s.acc.has_target_moments() {
+                        *s = mutate_msgpack(s, path, rmpv::Value::F64(bad));
+                    }
+                });
+                // An error is infinite where no row of the block scored it.
+                if name == "snap.sel_err" && bad == f64::INFINITY {
+                    assert!(Lasso::restore(&damaged.state()).is_ok());
+                    continue;
+                }
                 assert!(Lasso::restore(&damaged.state()).is_err(), "{name} = {bad}");
             }
         }

@@ -77,6 +77,7 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 use certified::{Certificate, Held};
 use readiness::{KeptSpare, Readiness, Spare, System, same_bits, serialize_settled};
+use window::{RidgeView, Windowed};
 
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct EwRidgeCfg {
@@ -1071,149 +1072,6 @@ impl PartialEq for ResidualHeld {
     }
 }
 
-/// What a window needs beyond the accumulators: where the clock has got to,
-/// and the snapshots to subtract.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Windowed {
-    clock: f64,
-    snaps: crate::Snapshots<RidgeMoments>,
-    /// The window's view a solve reads, kept between solves and written over
-    /// ([`EwRidge::view_into`]). Not state.
-    #[serde(skip)]
-    view: crate::window::Kept<RidgeView>,
-}
-
-/// Every accumulator a fit is read from, as it stood before a row and decayed
-/// to that row's clock. The Grams and the per-target cross-moments are what
-/// the solve reads; the residual variance is what `sigma` and `zscore` read,
-/// and truncating one without the other would report a windowed fit beside an
-/// unwindowed spread.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-struct RidgeMoments {
-    acc: AccSnap,
-    wsig: Vec<f64>,
-    sig2: Vec<f64>,
-    /// [`EwRidge::own_size`] as it stood, by which a window's `prior_weight`
-    /// counts the rows that have left it ([`EwRidge::prior_unit`]). Empty,
-    /// and not written, while every one is 1.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    own_size: Vec<f64>,
-}
-
-crate::clone_fields!(RidgeMoments {
-    acc,
-    wsig,
-    sig2,
-    own_size
-});
-
-impl RidgeMoments {
-    /// Take a row learned late (PLAN 670): its accumulators
-    /// ([`crate::gaps::AccSnap::absorb`]) and, per target with a residual,
-    /// its squared residual into the residual variance at weight `w`, as
-    /// the step takes it: `σ²' = (W σ² + w r²)/(W + w)`; and, where the fit
-    /// reads the rows' mean weight, each present target's, at the row's
-    /// `age` in the snapshot's frame.
-    #[allow(clippy::too_many_arguments)]
-    fn absorb(
-        &mut self,
-        z: &[f64],
-        y: &[Option<f64>],
-        resid: &[Option<f64>],
-        w: f64,
-        age: Option<f64>,
-        gaps: crate::gaps::TargetGaps,
-    ) {
-        if w <= 0.0 || w.is_nan() {
-            return;
-        }
-        if let Some(age) = age {
-            for (j, _) in y.iter().enumerate().filter(|(_, yj)| yj.is_some()) {
-                let at = crate::own_size::of(&self.own_size, j);
-                let next = crate::own_size::after_late(at, self.acc.weight_of(j), w, age);
-                crate::own_size::set(&mut self.own_size, y.len(), j, next);
-            }
-        }
-        self.acc.absorb(z, y, w, gaps);
-        for ((ws, s2), r) in self.wsig.iter_mut().zip(self.sig2.iter_mut()).zip(resid) {
-            let Some(r) = *r else { continue };
-            let ws_new = *ws + w;
-            let next = (*ws * *s2 + w * r * r) / ws_new;
-            if next.is_finite() {
-                *s2 = next;
-                *ws = ws_new;
-            }
-        }
-    }
-}
-
-crate::pack_fields!(RidgeMoments {
-    acc,
-    wsig,
-    sig2,
-    own_size
-});
-
-/// The window's snapshot as a view: [`RidgeMoments`]' words, written
-/// straight from the model's accumulators ([`crate::Offer`]).
-#[derive(Clone, Copy)]
-struct RidgeOf<'a> {
-    acc: crate::gaps::AccSnapOf<'a>,
-    wsig: &'a [f64],
-    sig2: &'a [f64],
-    own_size: &'a [f64],
-}
-
-impl crate::Offer<RidgeMoments> for RidgeOf<'_> {
-    fn bytes(&self) -> usize {
-        self.acc.bytes()
-            + crate::window::floats(self.wsig)
-            + crate::window::floats(self.sig2)
-            + crate::window::floats(self.own_size)
-    }
-
-    fn write(&self, out: &mut crate::Packer) {
-        self.acc.write(out);
-        out.dim(self.wsig.len());
-        for w in self.wsig {
-            out.f64(w * self.acc.lam);
-        }
-        out.dim(self.sig2.len());
-        out.f64s(self.sig2);
-        out.dim(self.own_size.len());
-        out.f64s(self.own_size);
-    }
-
-    fn into_snapshot(self) -> RidgeMoments {
-        RidgeMoments {
-            acc: self.acc.owned(),
-            wsig: self.wsig.iter().map(|w| w * self.acc.lam).collect(),
-            sig2: self.sig2.to_vec(),
-            own_size: self.own_size.to_vec(),
-        }
-    }
-}
-
-impl crate::Footprint for RidgeMoments {
-    fn footprint(&self) -> usize {
-        crate::Footprint::footprint(&self.acc)
-            + crate::window::floats(&self.wsig)
-            + crate::window::floats(&self.sig2)
-            + crate::window::floats(&self.own_size)
-    }
-}
-
-impl RidgeMoments {
-    /// Whether a snapshot is the shape of `n` targets over `k` slots, as the
-    /// live accumulators are: what [`EwRidge::view`] reads of the boundary.
-    fn has_shape(&self, n: usize, k: usize) -> bool {
-        self.acc.has_shape(n, k)
-            && self.wsig.len() == n
-            && self.sig2.len() == n
-            && crate::own_size::fits(&self.own_size, n)
-    }
-}
-
 /// One target's system as its fit reads it, borrowed: the Gram it is
 /// solved against, its centred cross-moments and their means, its weight
 /// and the target's own moments. What [`EwRidge::gram_parts`] reports for
@@ -1250,16 +1108,6 @@ impl PartialEq for SystemKept {
     fn eq(&self, _: &Self) -> bool {
         true
     }
-}
-
-/// The accumulators a windowed fit reads, with everything older than the
-/// window subtracted off.
-#[derive(Default)]
-struct RidgeView {
-    /// A target with no row left in the window has weight 0 here, and then
-    /// reports nothing (review 2026-09-12, C2).
-    acc: AccView,
-    sig2: Vec<f64>,
 }
 
 impl EwRidge {
@@ -1301,16 +1149,6 @@ impl EwRidge {
         total
     }
 
-    /// The bytes of the snapshot the window's ring would take of the model
-    /// as it stands, undecayed, with the low parts a window without decay
-    /// keeps from its first row: what its shadow sizes the next one by.
-    fn next_bytes(&self) -> usize {
-        let acc = self.acc.snapshot_bytes(false, !self.cfg.decay.decays());
-        acc + crate::window::floats(&self.wsig)
-            + crate::window::floats(&self.sig2)
-            + crate::window::floats(self.own_sizes())
-    }
-
     pub fn new(cfg: EwRidgeCfg) -> Result<Self, String> {
         Self::new_shared(Arc::new(cfg))
     }
@@ -1326,14 +1164,14 @@ impl EwRidge {
         // ones: its update is the same cost, and its matrices are read only at
         // a blend.
         let block = cfg.gram_block_rows;
-        let windowed = cfg.window.is_some();
-        let acc = move || Acc::new(m, k_total, block, windowed);
+        let acc = move || Acc::new(m, k_total, block, false);
         let slow = cfg.session_shrink.map(|_| Box::new(acc()));
         let cadence = crate::Cadence::of(cfg.window_every, cfg.max_rows_between_snapshots);
         let win = match cfg.window {
             Some(w) => Some(Box::new(Windowed {
                 clock: 0.0,
-                snaps: crate::Snapshots::with_cadence(w, cadence)?,
+                snaps: crate::Stacks::with_cadence(w, cadence)?,
+                resids: crate::window::Kept::default(),
                 view: crate::window::Kept::default(),
             })),
             None => None,
@@ -1647,14 +1485,14 @@ impl EwRidge {
     /// own weight across its own threshold while no solve has fit it: the
     /// row its own first solve falls on (S9b). Read before the row is
     /// learned; a target's weight grows only on a row that carries it, `lam
-    /// · W_j + w` there as `Acc::learn` forms it. The accumulator's weight,
-    /// not a window's: a target that has just joined has all its rows in
-    /// the window.
+    /// · W_j + w` there as `Acc::learn` forms it. Inside the window under
+    /// one, so a target whose rows have all left it joins again.
     fn own_first_solve(&self, y: &[Option<f64>], lam: f64, weight: f64) -> bool {
         if !(weight > 0.0 && weight.is_finite()) {
             return false;
         }
         let nc = self.cfg.n_combos();
+        let older = self.older();
         y.iter().enumerate().any(|(j, yj)| {
             // Under the output-only floor, no higher than a row per unknown.
             let t = self.capped(crate::model::min_weight_of(
@@ -1663,7 +1501,7 @@ impl EwRidge {
                 j,
             ));
             let reached = |w: f64| w >= t && w > 0.0;
-            let before = self.acc.wj[j];
+            let before = older.map_or(self.acc.wj[j], |o| o.weight_of(&self.acc, j));
             yj.is_some()
                 && !reached(before)
                 && reached(lam * before + weight)
@@ -1691,17 +1529,15 @@ impl EwRidge {
         }
     }
 
-    /// Per target, whether its variance over the window is lost to a value
-    /// far off that has left it, though the target moved there
-    /// ([`crate::gaps::AccView::spreads_lost`]): the residuals' spread, whose
-    /// sum lost its digits to the same row, is then unknown and not 0.
-    /// `None` where every target's variance is resolved, as it is without a
-    /// window.
+    /// Per target, whether its variance over the window is lost, though the
+    /// target moved there: only while the window holds rows a state saved
+    /// before its sums were its own brought, one a value far off had taken
+    /// every digit of. The residuals' spread, whose sum lost its digits to
+    /// the same row, is then unknown and not 0. `None` where every target's
+    /// variance is known.
     #[cold]
     pub fn spreads_lost(&self) -> Option<Vec<bool>> {
-        let win = self.win.as_ref()?;
-        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        self.acc.spreads_lost(&old.acc, f)
+        self.older()?.lost(self.cfg.n_targets)
     }
 
     /// The Grams the fit is read from, one entry per Gram with the targets
@@ -1722,9 +1558,13 @@ impl EwRidge {
             // where it was.
             None => {
                 let acc = self.acc.flushed();
+                let mut tm = acc.tm.clone();
+                if self.win.is_some() {
+                    tm.none_without_rows(&acc.wj);
+                }
                 (
                     gram_parts(&acc.grams.grams, of, &acc.cross, &acc.wj, gaps),
-                    Some(acc.tm.clone()),
+                    Some(tm),
                 )
             }
         }
@@ -1771,13 +1611,8 @@ impl EwRidge {
     /// 8): under a `window`, the weight *inside* it, which stops growing once
     /// the window fills. That is what `min_weight` then gates on.
     pub fn n_eff(&self) -> f64 {
-        self.win
-            .as_ref()
-            .and_then(|win| {
-                let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-                self.acc.window_weight(&old.acc, f)
-            })
-            .unwrap_or(self.acc.cross.w)
+        self.older()
+            .map_or(self.acc.cross.w, |o| o.weight(&self.acc))
     }
 
     /// Per target, Kish's size its errors are read at, as it stands before
@@ -1796,24 +1631,35 @@ impl EwRidge {
     /// `crate::gaps::Cross`), so at a level `L` it carries the `L²·ε` of
     /// rounding that the model's own solves with an intercept do not see
     /// (review 2026-09-12, N1). [`Self::gram_parts`] pairs each with the Gram
-    /// it is solved against.
+    /// it is solved against. Inside the window under one, as every number
+    /// here is.
     pub fn cross_moments(&self) -> Vec<Vec<f64>> {
-        let acc = self.acc.flushed();
-        (0..self.cfg.n_targets).map(|j| acc.cross.raw(j)).collect()
+        let of =
+            |cross: &crate::gaps::Cross| (0..self.cfg.n_targets).map(|j| cross.raw(j)).collect();
+        match self.view() {
+            Some(v) => of(&v.acc.cross),
+            None => of(&self.acc.flushed().cross),
+        }
     }
 
     /// Per-target accumulated weight, the denominator behind
     /// [`Self::cross_moments`]. This is `n_eff` *per target*, which differs
     /// from the shared [`Self::n_eff`] when targets have different null
     /// patterns.
-    pub fn target_weights(&self) -> &[f64] {
-        &self.acc.wj
+    pub fn target_weights(&self) -> std::borrow::Cow<'_, [f64]> {
+        match self.window_weights() {
+            Some((_, wj)) => std::borrow::Cow::Owned(wj),
+            None => std::borrow::Cow::Borrowed(&self.acc.wj),
+        }
     }
 
     /// Per-target mean, variance and `Sum w^2` -- the other half of what a
     /// saved Gram needs (docs/ENHANCEMENTS.md E45).
-    pub fn target_moments(&self) -> Option<&TargetMoments> {
-        Some(&self.acc.tm)
+    pub fn target_moments(&self) -> Option<std::borrow::Cow<'_, TargetMoments>> {
+        match self.view() {
+            Some(v) => v.acc.exported_moments().map(std::borrow::Cow::Owned),
+            None => Some(std::borrow::Cow::Borrowed(&self.acc.tm)),
+        }
     }
 
     /// Current coefficients per output slot, if solved.
@@ -1942,69 +1788,17 @@ impl EwRidge {
         }
     }
 
-    /// The accumulators a fit is read from: the live ones, or -- with a
-    /// `window` -- the same ones with everything older than the window
-    /// subtracted off (docs/PLAN.md §13).
-    ///
-    /// The Grams, the per-target cross-moments and the residual variance are
-    /// all sums of per-row contributions, so each is truncated by the same
-    /// identity, `A(t) - lam^(t-u)·A(u)` for the boundary snapshot at `u` --
-    /// the first two in the centred form they are kept in, by the pooling
-    /// identity (`crate::truncated`, `Acc::window`). The solve then runs on
-    /// Grams that provably contain no row older than the window, which is the
-    /// whole point -- a rolling regression with a guarantee rather than a
-    /// decay. `None` when there is no window or nothing has aged out of it;
-    /// nothing inside the window at all -- a clock gap longer than it -- is an
-    /// *empty* view, never the live state (review 2026-09-12, C2).
-    fn view(&self) -> Option<RidgeView> {
-        let mut view = RidgeView::default();
-        self.view_into(&mut view).then_some(view)
-    }
-
-    /// [`Self::view`] into `view`, written over in place once it has its
-    /// shape ([`crate::gaps::Acc::window_into`]): `false`, and `view` not to
-    /// be read, where that is `None`.
-    fn view_into(&self, view: &mut RidgeView) -> bool {
-        let Some(win) = self.win.as_ref() else {
-            return false;
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return false;
-        };
-        let RidgeView { acc, sig2 } = view;
-        if !self.acc.window_into(&old.acc, f, acc) {
-            return false;
-        }
-        let m = self.cfg.n_targets;
-        sig2.clear();
-        if acc.cross.w > 0.0 {
-            // The residual variance is one number per target, so the same
-            // subtraction on a one-element mean. A target whose residual
-            // history is entirely outside the window reports no spread rather
-            // than a stale one: one with no row inside it, counted
-            // (`gaps::Acc::holds_rows_of`; task 217), has no residual there.
-            // `crate::truncated_mean` of the one element, to the bit.
-            sig2.extend((0..m).map(|j| {
-                if acc.wj[j] == 0.0 {
-                    return 0.0;
-                }
-                crate::truncated_scalar(self.wsig[j], self.sig2[j], old.wsig[j], old.sig2[j], f)
-                    .map_or(0.0, |(_w, s2)| s2.max(0.0))
-            }));
-        } else {
-            sig2.resize(m, 0.0);
-        }
-        true
-    }
-
     /// The window's weights alone, over every row and per target, as
     /// [`Self::view`] has them: what `predict` and `n_eff` read on every row,
-    /// without the view's O(k²) truncation (review 2026-09-12, P1). `None`
+    /// without the view's O(k²) pooling (review 2026-09-12, P1). `None`
     /// where the live accumulators are the answer.
     fn window_weights(&self) -> Option<(f64, Vec<f64>)> {
-        let win = self.win.as_ref()?;
-        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        self.acc.window_weights(&old.acc, f)
+        let older = self.older()?;
+        let of = |j: usize| older.weight_of(&self.acc, j);
+        Some((
+            older.weight(&self.acc),
+            (0..self.cfg.n_targets).map(of).collect(),
+        ))
     }
 
     /// Each target's weight ([`OnlineModel::target_n_eff_into`]: the
@@ -2012,12 +1806,9 @@ impl EwRidge {
     /// step reads it every row into a kept buffer, and `ar` a fit's after
     /// another's.
     pub(crate) fn push_target_n_eff(&self, out: &mut Vec<f64>) {
-        let windowed = self.win.as_ref().and_then(|win| {
-            let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-            self.acc.window_weights_onto(&old.acc, f, out)
-        });
-        if windowed.is_none() {
-            out.extend_from_slice(&self.acc.wj);
+        match self.older() {
+            Some(o) => out.extend((0..self.cfg.n_targets).map(|j| o.weight_of(&self.acc, j))),
+            None => out.extend_from_slice(&self.acc.wj),
         }
     }
 
@@ -2188,9 +1979,10 @@ impl EwRidge {
         };
         let mut work = work.or_else(|| tls_work.take()).unwrap_or_default();
         let keep_factor = self.keep_factor;
-        // With a `window`, the fit is solved from the truncated accumulators:
-        // no row older than the window is in a Gram at all. Without one, and
-        // before anything has aged out, these borrow the live state.
+        // With a `window`, the fit is solved from the live accumulators pooled
+        // with the window's older sums: no row older than the window is in
+        // either. Without one, and where the live ones hold every row, these
+        // borrow the live state.
         let view = match self.win {
             Some(_) => {
                 let view = kept.get();
@@ -2198,7 +1990,7 @@ impl EwRidge {
             }
             None => None,
         };
-        if view.is_some_and(|v| v.acc.cross.w <= 0.0) {
+        if self.win.is_some() && view.map_or(self.acc.cross.w, |v| v.acc.cross.w) <= 0.0 {
             // An empty window has nothing to solve and no fit to report
             // (C2), and no readiness shares beside it: the last solve's
             // stood there, so the row after a gap reported the row before's
@@ -2818,7 +2610,7 @@ impl EwRidge {
             } else if wj_view.get(j).is_some_and(|&w| {
                 if self.inflation_form.is_bound() {
                     !self
-                        .target_kish_acc(j)
+                        .target_kish_of(j)
                         .is_some_and(|n| w > 0.0 && n >= k_total as f64)
                 } else {
                     w < plain_floor
@@ -3914,14 +3706,13 @@ impl EwRidge {
     /// The live accumulators are read where they stand, so a model with no
     /// window makes no list for it: the bank's gate reads this on every row.
     fn gram_kish(&self) -> GramKish<'_> {
-        let windowed = self.win.as_ref().and_then(|win| {
-            let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-            self.acc.window_kish(&old.acc, f)
-        });
-        match windowed {
-            Some(sizes) => GramKish::Window(sizes),
-            None => GramKish::Live(&self.acc.grams.grams),
-        }
+        let Some(older) = self.older() else {
+            return GramKish::Live(&self.acc.grams.grams);
+        };
+        let of = &self.acc.grams.of;
+        let reader = |g: usize| of.iter().position(|&o| o == g);
+        let size = |g: usize| older.gram_kish(&self.acc, reader(g)?);
+        GramKish::Window((0..self.acc.grams.grams.len()).map(size).collect())
     }
 
     /// Per target, Kish's size its errors are read at and, under
@@ -3944,101 +3735,50 @@ impl EwRidge {
     /// readers keep one list between rows, where the list was one
     /// allocation a call.
     fn error_sizes_into(&self, sizes: &mut Vec<Option<f64>>) -> Option<Vec<Vec<f64>>> {
-        self.error_sizes_kept(sizes, &mut Vec::new())
+        if self.cfg.target_gaps != TargetGaps::Pairwise {
+            self.gram_sizes_into(sizes);
+            return None;
+        }
+        self.pairwise_sizes_into(sizes);
+        Some(match self.view() {
+            Some(v) => v.acc.cross.mj,
+            None => self.acc.cross.mj.clone(),
+        })
     }
 
-    /// [`Self::error_sizes_into`] with the window's per-Gram sizes written
-    /// into `kish`, a list the row's reader keeps: the identification rule
-    /// reads the sizes on every row under a window (PLAN 538 Q6), where
-    /// [`Self::gram_kish`] formed the list afresh. The same sizes.
-    fn error_sizes_kept(
-        &self,
-        sizes: &mut Vec<Option<f64>>,
-        kish: &mut Vec<Option<f64>>,
-    ) -> Option<Vec<Vec<f64>>> {
+    /// Kish's size of the Gram each target reads, the window's where there is
+    /// one, written over `sizes`.
+    pub(super) fn gram_sizes_into(&self, sizes: &mut Vec<Option<f64>>) {
         let m = self.cfg.n_targets;
-        if self.cfg.target_gaps != TargetGaps::Pairwise
-            && let Some(win) = self.win.as_ref()
-            && let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0)
-            && self.acc.window_kish_into(&old.acc, f, kish)
-        {
-            sizes.clear();
-            sizes.extend((0..m).map(|j| kish.get(self.acc.grams.of[j]).copied().flatten()));
-            return None;
+        sizes.clear();
+        match self.older() {
+            Some(o) => sizes.extend((0..m).map(|j| o.gram_kish(&self.acc, j))),
+            None => {
+                let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);
+                sizes.extend((0..m).map(|j| grams[of[j]].n_kish()));
+            }
         }
-        if self.cfg.target_gaps != TargetGaps::Pairwise {
-            let kish = self.gram_kish();
-            sizes.clear();
-            sizes.extend((0..m).map(|j| kish.of(self.acc.grams.of[j])));
-            return None;
-        }
-        let own = |tm: Option<&crate::ewcov::TargetMoments>, wj: &[f64], mj: &[Vec<f64>]| {
-            let sizes = tm.map_or_else(|| vec![None; m], |tm| tm.n_kish(wj));
-            (sizes, Some(mj.to_vec()))
-        };
-        let (own_sizes, means) = match self.view() {
-            Some(v) => own(v.acc.tm.as_ref(), &v.acc.wj, &v.acc.cross.mj),
-            None => own(Some(&self.acc.tm), &self.acc.wj, &self.acc.cross.mj),
-        };
-        *sizes = own_sizes;
-        means
     }
 
     /// Each target's own Kish size under `pairwise`, as [`Self::error_sizes`]
     /// reads it, from the weights and the targets' Kish sums alone: the
-    /// live accumulator's, or under a window `W_R = W − f·W_u` and `Q_R = Q
-    /// − f²·Q_u` per target with the view's rules for a target with no row
-    /// left and a sum with no digit. The gate reads it on every row, where
-    /// the view truncated every Gram (`O(k²)` a target) and cloned every
-    /// target's means to read `m` numbers.
+    /// live accumulator's, with the window's older rows' under one. The gate
+    /// reads it on every row, where the view pools every Gram (`O(k²)` a
+    /// target).
     fn pairwise_sizes(&self) -> Vec<Option<f64>> {
         let mut sizes = Vec::new();
-        self.pairwise_sizes_into(&mut sizes, &mut Vec::new());
+        self.pairwise_sizes_into(&mut sizes);
         sizes
     }
 
-    /// [`Self::pairwise_sizes`] written over `sizes`, the window's target
-    /// weights in `wj`: two lists a reader on every row keeps.
-    pub(super) fn pairwise_sizes_into(&self, sizes: &mut Vec<Option<f64>>, wj: &mut Vec<f64>) {
-        let m = self.cfg.n_targets;
+    /// [`Self::pairwise_sizes`] written over `sizes`.
+    pub(super) fn pairwise_sizes_into(&self, sizes: &mut Vec<Option<f64>>) {
+        let (m, tm) = (self.cfg.n_targets, &self.acc.tm);
         sizes.clear();
-        wj.clear();
-        if let Some(win) = self.win.as_ref()
-            && let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0)
-            && self.acc.window_weights_onto(&old.acc, f, wj).is_some()
-        {
-            let Some(told) = old.acc.tm.as_ref() else {
-                sizes.resize(m, None);
-                return;
-            };
-            let tm = &self.acc.tm;
-            sizes.extend((0..m).map(|t| {
-                if wj[t] <= 0.0 {
-                    return None;
-                }
-                let n = self.acc.window_rows_of(&old.acc, t);
-                let (q, keeps) = crate::sqsum::window_q(
-                    tm.q_value(t),
-                    tm.q_lo_value(t),
-                    told.q_value(t),
-                    told.q_lo_value(t),
-                    f,
-                    Some(n),
-                );
-                // Without decay the pairs keep the squares to their last
-                // bits (PLAN 778). No digit left of them even so, where the
-                // weight keeps its digits: the window's count of the
-                // target's rows (`crate::sqsum::window_rows`).
-                if keeps {
-                    Some(wj[t] * wj[t] / q)
-                } else {
-                    Some(n as f64).filter(|&n| n > 0.0)
-                }
-            }));
-            return;
+        match self.older() {
+            Some(o) => sizes.extend((0..m).map(|j| o.target_kish(&self.acc, j))),
+            None => sizes.extend((0..m).map(|j| tm.n_kish_of(j, self.acc.wj[j]))),
         }
-        let tm = &self.acc.tm;
-        sizes.extend((0..m).map(|t| tm.n_kish_of(t, self.acc.wj[t])));
     }
 
     /// `sqrt(1 + edf / n_kish)` per slot, as it stands before the row
@@ -4136,49 +3876,6 @@ impl EwRidge {
             if zi == 0 { 1.0 } else { x[zi - 1] }
         } else {
             x[zi]
-        }
-    }
-
-    /// Take a late row ([`crate::Snapshots::next_is_late`]; PLAN 670) into
-    /// the window's snapshots, with the residual per target the step folded
-    /// into `σ²`: the one it reads off `pred` where the row has a target, a
-    /// weight and a prediction and the caller does not hold it. Out of
-    /// [`OnlineModel::step_into`] and cold, so the rows learned in order pay
-    /// one test for it.
-    #[cold]
-    #[inline(never)]
-    #[allow(clippy::too_many_arguments)]
-    fn absorb_late_row(
-        &mut self,
-        x: &[f64],
-        y: &[Option<f64>],
-        pred: &[f64],
-        held: bool,
-        lam: f64,
-        weight: f64,
-        age: Option<f64>,
-    ) {
-        let nc = self.cfg.n_combos();
-        let gaps = self.cfg.target_gaps;
-        let resid: Vec<Option<f64>> = (0..self.cfg.n_targets)
-            .map(|j| {
-                y[j].filter(|_| !held && weight > 0.0 && pred[j * nc].is_finite())
-                    .map(|yj| yj - pred[j * nc])
-            })
-            .collect();
-        // The row's `z`, as `step_into` learns it: `[1, x]` beside an
-        // intercept, `x` without one (`zbuf` is left empty for narrow models).
-        let z: Vec<f64> = if self.cfg.fit_intercept {
-            std::iter::once(1.0).chain(x.iter().copied()).collect()
-        } else {
-            x.to_vec()
-        };
-        let sized = self.cfg.prior_weight.is_some();
-        if let Some(win) = self.win.as_mut() {
-            win.snaps.absorb_late(&[lam], |snap, f| {
-                let age = sized.then(|| age.unwrap_or(1.0) / f[0]);
-                snap.absorb(&z, y, &resid, weight / f[0], age, gaps);
-            });
         }
     }
 }
@@ -4458,8 +4155,6 @@ struct InfluenceBufs {
     work: QuadWork,
     /// The identification rule's forward substitution.
     fw: Vec<f64>,
-    /// The window's per-Gram Kish sizes ([`EwRidge::error_sizes_kept`]).
-    kish: Vec<Option<f64>>,
 }
 
 thread_local! {
@@ -4742,6 +4437,31 @@ impl GramKish<'_> {
             Self::Window(sizes) => sizes.get(g).copied().flatten(),
             Self::Live(grams) => grams.get(g).and_then(EwCov::n_kish),
         }
+    }
+}
+
+/// The residual variance `sig2`, of weight `wsig`, after a row of `weight`:
+/// aged by `lam`, and moved by the row's squared residual where it has one.
+#[inline(always)]
+fn fold_resid(sig2: &mut f64, wsig: &mut f64, resid: Option<f64>, lam: f64, weight: f64) {
+    let aged = lam * *wsig;
+    *wsig = aged;
+    let Some(resid) = resid else { return };
+    let ws_new = aged + weight;
+    let next = (aged * *sig2 + weight * resid * resid) / ws_new;
+    // `w·r²` or `W·σ²` past the largest double, where the mean is in range:
+    // the mean of shares, each in [0, 1]. A square past it too ages `σ²`'s
+    // weight as a row with no prediction does: an infinite `σ²` was NaN for
+    // good at the next decay of 0 (review 2026-11-23, REG-10). A finite mean
+    // takes neither branch, its bits as before.
+    let next = if next.is_finite() {
+        next
+    } else {
+        (aged / ws_new) * *sig2 + (weight / ws_new) * (resid * resid)
+    };
+    if next.is_finite() {
+        *sig2 = next;
+        *wsig = ws_new;
     }
 }
 
@@ -5043,14 +4763,9 @@ impl EwRidge {
         limit: f64,
     ) {
         let InfluenceBufs {
-            sizes,
-            v,
-            work,
-            fw,
-            kish,
-            ..
+            sizes, v, work, fw, ..
         } = b;
-        let means = self.error_sizes_kept(sizes, kish);
+        let means = self.error_sizes_into(sizes);
         if let Some(ev) = &self.evidence {
             for (j, size) in sizes.iter().enumerate().take(m) {
                 let Some(n) = *size else {
@@ -5202,9 +4917,7 @@ impl OnlineModel for EwRidge {
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
-        if let Some(win) = self.win.as_mut() {
-            win.snaps.set_budget(budget);
-        }
+        self.set_budget(budget);
     }
 
     /// Every Gram's, the slow twin's too: a block's merge under
@@ -5230,11 +4943,7 @@ impl OnlineModel for EwRidge {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(
-            win.clock,
-            &win.snaps,
-            self.next_bytes(),
-        ))
+        Some(win.snaps.shadow(win.clock, self.entry_bytes(false)))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -5244,31 +4953,19 @@ impl OnlineModel for EwRidge {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.entry_bytes(false)))
     }
 
-    /// A Gram a target where a row can part them, and the mean weights where
-    /// a row can give the fit some.
+    /// A Gram a target where a row can part them; and every block as many
+    /// Grams as the live sums have, which one learned before they parted has
+    /// from the next turn-over on.
     fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
         let win = self.win.as_ref()?;
         let parts = growth.parts && self.cfg.target_gaps != TargetGaps::Pairwise;
-        let own = crate::window::floats(self.own_sizes());
-        let weighs = growth.weighs && self.cfg.prior_weight.is_some();
-        if !parts && !weighs {
-            return None;
-        }
-        let lows = !self.cfg.decay.decays();
-        let now = self.acc.snapshot_bytes(false, lows);
-        let most = self.acc.snapshot_bytes(parts, lows);
-        let own_most = if weighs {
-            self.cfg.n_targets * std::mem::size_of::<f64>()
-        } else {
-            own
-        };
-        let next = self.next_bytes();
-        win.snaps
-            .could_outgrow(rows, next, next - now - own + most + own_most)
+        let (next, most) = (self.entry_bytes(false), self.entry_bytes(parts));
+        win.snaps.could_outgrow(rows, next, most)
     }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         self.push_target_n_eff(out);
@@ -5727,38 +5424,6 @@ impl OnlineModel for EwRidge {
         };
 
         // ---- update ----
-        // The snapshot is every accumulator as it stands *before* this row,
-        // decayed to this row's clock, so subtracting it later retains this
-        // row and everything after. Keyed by the row's stamp (task 175)
-        // beside a clock the model accumulates itself, so the boundary cannot
-        // depend on the chunking.
-        // A row older than the newest snapshot, learned when its label came
-        // (PLAN 670): taken into the snapshots below, once its residual is
-        // known.
-        // A window without decay subtracts its snapshots' Kish sums as pairs
-        // (PLAN 778): kept from the first row, or from the first after a
-        // state saved before them is loaded.
-        if self.win.is_some() && !self.cfg.decay.decays() {
-            self.acc.keep_square_lo();
-        }
-        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
-        if let Some(win) = self.win.as_mut().filter(|_| !late) {
-            // Built inside the closure, so the O(k²) snapshot is only formed
-            // on the rows `offer` actually keeps -- the cadence's --
-            // rather than on every row and then dropped (review 2026-09-18,
-            // P1). The closure reads `acc`/`wsig`/`sig2`, disjoint fields from
-            // `win`, so the borrows do not collide.
-            win.snaps
-                .learn_decayed(&mut win.clock, d_clock, &[lam], || RidgeOf {
-                    acc: crate::gaps::AccSnapOf {
-                        acc: &self.acc,
-                        lam,
-                    },
-                    wsig: &self.wsig,
-                    sig2: &self.sig2,
-                    own_size: self.own_size.as_deref().map_or(&[], Vec::as_slice),
-                });
-        }
         let pred = below.as_deref().unwrap_or(&out.pred);
         // EW residual variance from the primary (first-combo) pred. Its
         // weight ages on every row, and a row with a target, a weight and a
@@ -5769,40 +5434,15 @@ impl OnlineModel for EwRidge {
         // holds the residual ([`Self::hold_residual`]).
         let held = std::mem::take(&mut self.residual_held.0);
         let age = self.step_prior.0.as_deref_mut().and_then(|p| p.age.take());
-        for j in 0..m {
-            let aged = lam * self.wsig[j];
-            let eps_j = eps.at(j);
-            match y[j] {
-                Some(yj)
-                    if !held && weight > 0.0 && pred[j * nc].is_finite() && eps_j.is_finite() =>
-                {
-                    let resid = (yj - pred[j * nc]) / eps_j;
-                    let ws_new = aged + weight;
-                    let next = (aged * self.sig2[j] + weight * resid * resid) / ws_new;
-                    // `w·r²` or `W·σ²` past the largest double, where the
-                    // mean is in range: the mean of shares, each in [0, 1].
-                    // A square past it too ages `σ²`'s weight as a row with
-                    // no prediction does: an infinite `σ²` was NaN for good
-                    // at the next decay of 0 (review 2026-11-23, REG-10). A
-                    // finite mean takes neither branch, its bits as before.
-                    let next = if next.is_finite() {
-                        next
-                    } else {
-                        (aged / ws_new) * self.sig2[j] + (weight / ws_new) * (resid * resid)
-                    };
-                    if next.is_finite() {
-                        self.sig2[j] = next;
-                        self.wsig[j] = ws_new;
-                    } else {
-                        self.wsig[j] = aged;
-                    }
-                }
-                _ => self.wsig[j] = aged,
+        // What target `j`'s residual teaches its variance, over its row's
+        // deflator.
+        let resid_of = |j: usize| match y[j] {
+            Some(yj) if !held && weight > 0.0 && pred[j * nc].is_finite() => {
+                let eps_j = eps.at(j);
+                eps_j.is_finite().then(|| (yj - pred[j * nc]) / eps_j)
             }
-        }
-        if late {
-            self.absorb_late_row(x, y, pred, held, lam, weight, age);
-        }
+            _ => None,
+        };
         // Read before the row moves the target weights.
         let own_first = !bound && self.own_first_solve(y, lam, weight);
         let first_candidates = if bound && !self.all_fit {
@@ -5810,12 +5450,31 @@ impl OnlineModel for EwRidge {
         } else {
             Vec::new()
         };
+        let zbuf = std::mem::take(&mut self.zbuf);
         let z: &[f64] = if !fit_intercept {
             x
         } else if k_total <= STACK_Z {
             &stack_z[..k_total]
         } else {
-            self.zbuf.as_slice()
+            zbuf.as_slice()
+        };
+        // Under a window the row goes to its ring first, which may take the
+        // sums below into its older rows' and leave them none: what is
+        // learned below is then the window's newest rows alone, and nothing
+        // where the ring kept a late row among its older ones.
+        let learned = if self.win.is_some() {
+            self.window_step((z, y), (weight, age), resid_of, (d_clock, lam))
+        } else {
+            for j in 0..m {
+                fold_resid(
+                    &mut self.sig2[j],
+                    &mut self.wsig[j],
+                    resid_of(j),
+                    lam,
+                    weight,
+                );
+            }
+            weight
         };
         if let (Some(slow), Some(h)) = (self.slow.as_mut(), long_half_life) {
             Self::learn_slow(slow, h, z, y, d_clock, weight, gaps);
@@ -5826,13 +5485,11 @@ impl OnlineModel for EwRidge {
             &self.cfg,
             y,
             lam,
-            weight,
+            learned,
             age,
         );
-        self.acc.learn(z, y, lam, weight, gaps);
-        if late {
-            self.acc.forget_runs();
-        }
+        self.acc.learn(z, y, lam, learned, gaps);
+        self.zbuf = zbuf;
         let own_first = own_first
             || (!first_candidates.is_empty() && self.any_candidate_reached(&first_candidates));
 
@@ -6065,15 +5722,9 @@ impl OnlineModel for EwRidge {
                         "its running sums have the wrong shape",
                     ));
                 }
-                // Every snapshot of the window too: `view()` reads the
-                // boundary's per-target vectors and Grams (review
-                // 2026-10-06, CA2).
-                if let Some(win) = &m.win
-                    && !win
-                        .snaps
-                        .iter()
-                        .all(|s| s.has_shape(n, k) && s.acc.lows_follow(&m.acc))
-                {
+                // Every sum the window keeps too: a read indexes its
+                // per-target vectors and Grams (review 2026-10-06, CA2).
+                if !m.window_fits() {
                     return Err(crate::model::damaged(
                         "ewridge",
                         "the snapshots it keeps for its hard window have the wrong shape",
@@ -6087,22 +5738,22 @@ impl OnlineModel for EwRidge {
                         "its saved per-target min_weight values do not match its targets",
                     ));
                 }
-                // The runs follow the window, not the file (review 2026-09-26,
-                // C4; `EwCovModel::restore` says why).
-                match m.cfg.window {
-                    None => {
-                        m.acc.set_runs_off();
-                        if let Some(slow) = m.slow.as_mut() {
-                            slow.set_runs_off();
-                        }
-                    }
-                    Some(_) if !m.acc.keeps_runs() => {
+                // A window saved before its sums were its own reads the runs
+                // of held values beside its snapshots, so one whose runs are
+                // off is refused (review 2026-09-26, C4). Nothing else reads
+                // them.
+                if (m.win.as_ref()).is_some_and(|w| w.snaps.is_of_prefixes()) {
+                    if !m.acc.keeps_runs() {
                         return Err(crate::model::damaged(
                             "ewridge",
                             "it has a hard window, but it saved nothing its window reads",
                         ));
                     }
-                    Some(_) => {}
+                    m.convert_window();
+                }
+                m.acc.set_runs_off();
+                if let Some(slow) = m.slow.as_mut() {
+                    slow.set_runs_off();
                 }
                 m.zbuf = if !m.cfg.fit_intercept || k <= STACK_Z {
                     Vec::new()
@@ -6148,6 +5799,7 @@ mod sum_unit;
 mod warmup;
 #[cfg(test)]
 mod warmup_tests;
+mod window;
 pub use evidence::EvidenceCfg;
 mod identify;
 mod prior;
@@ -6266,6 +5918,9 @@ mod judged_ladder_tests;
 
 #[cfg(test)]
 mod certified_tests;
+
+#[cfg(test)]
+mod window_tests;
 
 #[cfg(test)]
 mod certified_window_tests;

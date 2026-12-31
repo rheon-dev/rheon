@@ -123,7 +123,7 @@ fn a_row_learned_late_is_in_the_window_by_its_own_time() {
                     }
                 }
                 let want: Vec<f64> = sum.iter().map(|s| s / weight).collect();
-                let got = m.window_sel_err(j, false).unwrap();
+                let got = m.window_sel_err(j).unwrap();
                 for (li, (&got, &want)) in got.iter().zip(&want).enumerate() {
                     assert!(
                         (got - want).abs() <= 1e-9 * want,

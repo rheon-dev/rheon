@@ -26,10 +26,7 @@ fn no_snapshot_of_an_ars_fits_can_grow() {
         })
         .unwrap();
         m.set_window_budget(Some(WindowBudget::Refuse(0.01)));
-        let parts = WindowGrowth {
-            parts: true,
-            weighs: true,
-        };
+        let parts = WindowGrowth { parts: true };
         for i in 0..8 {
             let t = f64::from(i);
             let y = (i != 5).then_some(t.sin());

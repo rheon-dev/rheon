@@ -138,16 +138,9 @@ impl EwRidge {
             return true;
         }
         crate::scratch::lend(&INFLUENCE_BUFS, |b| {
-            // The weight the floor reads, the window's where there is one,
-            // into a kept list (`window_weights` formed one a row).
-            if floor > 0.0 {
-                let windowed = self.win.as_ref().and_then(|win| {
-                    let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-                    self.acc.window_weights_onto(&old.acc, f, &mut b.wj)
-                });
-                if windowed.unwrap_or(self.acc.cross.w) < floor {
-                    return;
-                }
+            // The window's weight, where there is one.
+            if floor > 0.0 && self.n_eff() < floor {
+                return;
             }
             self.row_inflation_slots(x, m, nc, out, b, limit);
         });

@@ -61,34 +61,18 @@ impl EwRidge {
     /// window the mean of the rows inside it,
     ///
     /// ```text
-    /// m = (W − f W_u) / (W/m − f W_u/m_u)
+    /// m = (W_1 + W_2) / (W_1/m_1 + W_2/m_2)
     /// ```
     ///
-    /// `W_u` and `m_u` the target's at the window's edge and `f` their decay
-    /// since: each term of the denominator is a decayed count of rows, as
-    /// each of the numerator is a decayed weight. The mean over every row
-    /// would size a window's prior by rows that have left it.
+    /// over the sums its rows are kept in: each term of the denominator is
+    /// a decayed count of rows, as each of the numerator is a decayed
+    /// weight. The mean over every row would size a window's prior by rows
+    /// that have left it.
     pub(super) fn prior_unit(&self, j: usize) -> f64 {
-        if self.own_size.is_none() {
-            return 1.0;
-        }
-        let live = self.sum_unit(j);
-        let Some((f, old)) = self
-            .win
-            .as_ref()
-            .and_then(|win| win.snaps.cut(win.clock, self.cfg.decay, 0))
-        else {
-            return live;
-        };
-        let (w, w_old) = (self.acc.wj[j], old.acc.weight_of(j));
-        let count = w / live - f * w_old / crate::own_size::of(&old.own_size, j);
-        let m = (w - f * w_old) / count;
-        // A target with no row inside has no fit, and one whose sums cancel
-        // to the rounding no mean: the mean over its rows so far.
-        if count > 0.0 && m.is_finite() && m > 0.0 {
-            m
+        if self.win.is_some() {
+            self.window_unit(j)
         } else {
-            live
+            self.sum_unit(j)
         }
     }
 

@@ -159,7 +159,8 @@ impl EwRidge {
     /// unscaled: predicted from a prior alone, before any row of its own, or
     /// by a fit solved under one ([`Self::form_of`]).
     pub(super) fn read_under_prior(&self, j: usize) -> bool {
-        if self.acc.wj[j] <= 0.0 {
+        let older = self.older();
+        if older.map_or(self.acc.wj[j], |o| o.weight_of(&self.acc, j)) <= 0.0 {
             self.cold_prior_for(None, j).is_some()
         } else {
             self.solved_with_prior(j)

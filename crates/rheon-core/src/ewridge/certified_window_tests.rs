@@ -1,6 +1,6 @@
-//! What a window's sums were subtracted from, as `judge_raised` reads it into
-//! the rounding bound a verdict turns on (`certified`'s module docs): each
-//! term against the rows themselves, on both sides of the line it draws.
+//! Where a window's columns lie, as `judge_raised` reads it into the rounding
+//! bound a verdict turns on (`certified`'s module docs): each term against the
+//! rows themselves, on both sides of the line it draws.
 
 use super::certified::{Certificate, Held, LAST_JUDGED, StepAt};
 use super::certified_tests::near;
@@ -108,37 +108,31 @@ fn withheld(m: &EwRidge, step: Vec<StepAt>) -> bool {
     any
 }
 
-/// The bound worked out from the rows, in every form of the solve: 240 of
+/// The bound worked out from the rows, in every form of the solve: 250 of
 /// them, of which the window holds the last 40. In the units of the system,
 /// whose sums are the window's mean form, or `S = 40` times it beside a
 /// parent's prior, and whose column `i` is divided by its spread `s_i` where
-/// it is standardized, the sums the window's were taken from bring column `i`
+/// it is standardized, with `d_i` the root of its diagonal, `D_i = sqrt(S)
+/// |m_i| / s_i` its level, the target the same with no divisor and `|x_j|` the
+/// step's coefficients, equation `i`'s rounding in its own scale is
 ///
 /// ```text
-/// scale_i = sqrt(S g C_ii) / s_i     mean_i = sqrt(S g) |m_i| / s_i
-/// moved_i = sqrt(S g) |m_Ri - m_i| / s_i     g = 240 / 40
+/// u sqrt(2n + 5) (d_y + Σ d_j |x_j|)
+///  + u (D_y + Σ D_j |x_j| + D_i (d_y + Σ d_j |x_j|) / d_i)        n = 40
 /// ```
 ///
-/// `C` and `m` over every row and `m_R` over the window's, and the target the
-/// same with no divisor. With `u_n = sqrt(2n + 5) u` and `|x_j|` the step's
-/// coefficients, equation `i`'s rounding in its own scale `d_i` is
-///
-/// ```text
-/// [u_240 scale_i (scale_y + Σ scale_j |x_j|)
-///  + u_40 (moved_i (mean_y + Σ mean_j |x_j|) + mean_i (moved_y + Σ moved_j |x_j|))] / d_i
-/// ```
-///
-/// and a step that leaves a millionth more than the largest is a loss, one
-/// that leaves a millionth less is not.
+/// the sums' own and that of their means, one double each. A step that leaves
+/// a millionth more than the largest is a loss, one that leaves a millionth
+/// less is not. Nothing of the 210 rows that have left is in it.
 #[test]
-fn a_windows_bound_is_the_rounding_of_what_it_was_taken_from() {
+fn a_windows_bound_is_the_rounding_of_its_own_sums() {
     let mut s = 3;
-    let data: Rows = (0..240)
+    let data: Rows = (0..250)
         .map(|i| {
             let [a, b, c, e] = std::array::from_fn(|_| lcg(&mut s));
             // The level of one column and of the target move as the window
             // begins.
-            let up = if i < 200 { 0.0 } else { 1.0 };
+            let up = if i < 210 { 0.0 } else { 1.0 };
             let x = vec![8.0 * a + 3.0 + 5.0 * up, 0.05 * b - 0.2, 40.0 + 2.0 * c];
             (x, 2.0 + a - 0.5 * b + 0.3 * e + up)
         })
@@ -158,13 +152,12 @@ fn a_windows_bound_is_the_rounding_of_what_it_was_taken_from() {
             let read = |rows: &[Vec<f64>]| -> Vec<Column> {
                 (0..=k).map(|j| column(rows, j, centred)).collect()
             };
-            let (all, own) = (read(&table), read(&table[200..]));
+            let own = read(&table[210..]);
             let unit = if m.cfg.prior_weight.is_some() {
                 40.0
             } else {
                 1.0
             };
-            let by = (unit * 240.0 / 40.0f64).sqrt();
             let spread = |j: usize| {
                 if standardize && j < k {
                     own[j].square.sqrt()
@@ -172,25 +165,19 @@ fn a_windows_bound_is_the_rounding_of_what_it_was_taken_from() {
                     1.0
                 }
             };
-            let scale = |j: usize| by * all[j].square.sqrt() / spread(j);
-            let mean = |j: usize| by * all[j].mean.abs() / spread(j);
-            let moved = |j: usize| by * (own[j].mean - all[j].mean).abs() / spread(j);
+            let level = |j: usize| f64::sqrt(unit) * own[j].mean.abs() / spread(j);
             // The root of the system's diagonal, and coefficients under which
             // every column brings a part.
             let root = |j: usize| (unit * own[j].square).sqrt() / spread(j);
             let next = |j: usize| (1.0 + j as f64) / root(j);
             let total =
                 |of: &dyn Fn(usize) -> f64| of(k) + (0..k).map(|j| of(j) * next(j)).sum::<f64>();
-            let u = |n: f64| (2.0 * n + 5.0).sqrt() * 2f64.powi(-53);
+            let (u, sums) = (2f64.powi(-53), total(&root));
             let bound = (0..k)
-                .map(|i| {
-                    let sums = u(240.0) * scale(i) * total(&scale);
-                    let levels = moved(i) * total(&mean) + mean(i) * total(&moved);
-                    (sums + u(40.0) * levels) / root(i)
-                })
+                .map(|i| u * (85f64.sqrt() * sums + total(&level) + level(i) * sums / root(i)))
                 .fold(0.0, f64::max);
-            // It is what the window's own sums hold that is under it.
-            assert!(bound > 2.0 * u(40.0) * total(&root), "{what}");
+            // The means bring a part that shows.
+            assert!(bound > 1.1 * u * 85f64.sqrt() * sums, "{what}");
 
             for at in 0..k {
                 for (times, want) in [(1.0 + 1e-6, true), (1.0 - 1e-6, false)] {
@@ -216,8 +203,8 @@ fn a_windows_bound_is_the_rounding_of_what_it_was_taken_from() {
 }
 
 /// A power of two on any column or on the target moves no row's verdict under
-/// a window either, in any form of the solve: the bound its sums' history sets
-/// is in the units of the system it is compared in.
+/// a window either, in any form of the solve: the bound its means set is in
+/// the units of the system it is compared in.
 #[test]
 fn a_windows_verdict_has_no_units() {
     let data = near(330, 1e-7, 0.05, 0.3, 6);
@@ -247,12 +234,13 @@ fn a_windows_verdict_has_no_units() {
 /// A parent's prior too weak to be seen multiplies the system by the weight in
 /// the window and changes nothing else, so it changes no verdict: with a target
 /// whose part along the pair is near what the sums resolve, so that the bound
-/// of the sums they were taken from decides, the same rows are withheld and
-/// the same served. The window holds 64 rows, a power of two, and a row or two
-/// at an edge falls the other way as the prior's solve rounds in its own order.
+/// of their rounding decides, the same rows of 636 are withheld and the same
+/// served, but for those within the solve's own rounding of the bound, which
+/// rounds in another order beside a prior: under a tenth, where a bound in the
+/// units of the other system, 64 times this one's, moves hundreds.
 #[test]
 fn a_weak_prior_moves_no_windows_verdict() {
-    for load in [3e-7, 6e-7] {
+    for load in [1.4e-7, 1.6e-7] {
         let data = near(700, 6e-8, load, 0.0, 6);
         let verdicts = |form: usize| -> (String, Vec<bool>) {
             let (what, mut m) = windows(64.0).swap_remove(form);
@@ -266,9 +254,9 @@ fn a_weak_prior_moves_no_windows_verdict() {
             let (what, plain) = verdicts(form);
             let (_, pooled) = verdicts(form + 4);
             let lost = plain.iter().filter(|w| **w).count();
-            assert!(lost > 30 && lost < 200, "{what} {load:e}: {lost} withheld");
+            assert!(lost > 200 && lost < 600, "{what} {load:e}: {lost} withheld");
             let differ = plain.iter().zip(&pooled).filter(|(a, b)| a != b).count();
-            assert!(differ < 10, "{what} {load:e}: {differ} of {lost} differ");
+            assert!(differ < 60, "{what} {load:e}: {differ} of {lost} differ");
         }
     }
 }
