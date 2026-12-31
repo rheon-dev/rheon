@@ -206,7 +206,7 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 | `outlier_rows_target` | rows learned at less than their weight because a target was far |
 | `outlier_weight_target` | the weight lost to targets, after the features' share is taken |
 
-Under `label_clock` the four also count a far row whose label came after the row had left the window, though the fit never takes that row.
+Under `label_clock` the four also count a far row whose label came after the row had left the window, though the fit never takes that row. Such a row also counts at its lower weight in `r2`, `ic` and `hit_rate`, which have no window.
 
 In the example, `outlier_rows_target` is 20 and not 10, because a wild feature value also makes a far prediction. A count that keeps rising over a long stream means the data has a heavier tail, a skewed feature or a shifting level, and is worth a look before the threshold is lowered.
 

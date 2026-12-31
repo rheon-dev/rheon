@@ -157,23 +157,30 @@ functions or window operators, outside the `Moves:` grammar.
   of 0. After a gap of 25 it was null again on the last 14 rows of the stream's
   75. It now equals `sigma` at a `min_weight` of 0 on every row. In a windowed
   bank of 600 rows with three such gaps it moves by up to 0.19 where the noise
-  is 0.3. This was wrong since 2.2.0. The default `min_weight` and
-  `max_error_inflation=inf` were not affected. It moves banks with and without
-  `outlier_threshold`; with it, a far row below `min_weight` is now judged.
+  is 0.3. Under `error_inflation_form="in_sample"`, `sigma` was also read at a
+  weight of no less than a row per coefficient, or `min_weight` where that is
+  lower, so even a low `min_weight` moved it on rows of small weight. This was
+  wrong since 2.2.0. The default `min_weight` was not affected, nor
+  `max_error_inflation=inf` under the default form. It moves banks with and
+  without `outlier_threshold`; with it, a far row below `min_weight` is now
+  judged.
   - What reads `sigma` moves with it: `zscore`, the choice of `emit_selected`
-    and the weights of `emit_averaged`, and the drift detector. Under
+    and the weights of `emit_averaged`, the drift detector, and the conformal
+    fields `lo`, `hi`, `coverage` and `conformal_p`. Under
     `drift_action="reset"` a detection on another row restarts the fit there,
-    and every field follows.
+    and every field follows, `pred`, `resid`, `weight_sum` and
+    `withheld_reason` among them.
   - Apart from such a restart, and from a row `outlier_threshold` now judges,
     each fit's own predictions, coefficients, `weight_sum` and `withheld_reason`
     are the same to the bit.
   - The sums of `sigma` in a saved bank move with it. A bank saved before loads
     as it was: its `sigma` goes on from the residuals it holds, and takes in the
     rows below `min_weight` from the next one on.
-
-  Moves: `ewridge.sigma_*`, `ewridge.zscore_*`, `ewridge.pred_*`,
-  `ewridge.resid_*`, `ewridge.selected_*`, `ewridge.drift_*`,
-  `ewridge.weight_sum*`, `ewridge.withheld_reason*`, `ewridge.coef*`.
+    Moves: `ewridge.sigma_*`, `ewridge.zscore_*`, `ewridge.lo_*`,
+    `ewridge.hi_*`, `ewridge.coverage_*`, `ewridge.width_*`,
+    `ewridge.winkler_*`, `ewridge.conformal_p_*`, `ewridge.pred_*`,
+    `ewridge.resid_*`, `ewridge.selected_*`, `ewridge.drift_*`,
+    `ewridge.weight_sum*`, `ewridge.withheld_reason*`, `ewridge.coef*`.
 - **`fm`: a far feature value on a light row no longer throws the fit away.**
   Two rules read such a row at a weight that its step did not have.
   - A target starts again once its latents are so long that their products

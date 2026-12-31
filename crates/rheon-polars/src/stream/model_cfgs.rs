@@ -2478,12 +2478,19 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
 /// per unknown -- `k + 1`, `k` without an intercept -- is in it.
 ///
 /// Under the bound warm-up ([`Persisted::bound_warmup`]) the model's own
-/// floor is its first solve's, Kish's size, and no weight: 0.
+/// floor is its first solve's, Kish's size, and no weight: 0. So it is under
+/// a hierarchical prior, and under a window, where the identification rule
+/// judges each row in place of a weight; neither runs under bounds.
 pub(crate) fn read_floor(spec: &Spec, min_weight: &[f64], bound_warmup: bool) -> f64 {
     match &spec.model {
         ModelKind::EwRidge { .. } if bound_warmup => 0.0,
-        ModelKind::EwRidge { prior_weight, .. } => {
-            let own = if prior_weight.is_some() && !spec.ewridge_has_bounds() {
+        ModelKind::EwRidge {
+            prior_weight,
+            window_size,
+            ..
+        } => {
+            let no_floor = prior_weight.is_some() || window_size.is_some();
+            let own = if no_floor && !spec.ewridge_has_bounds() {
                 0.0
             } else {
                 (spec.k() + usize::from(spec.fit_intercept)) as f64

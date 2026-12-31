@@ -262,16 +262,30 @@ fn a_gate_never_moves_the_residual_spread_or_what_reads_it() {
 /// which judges each row by its own leverage as well: below the floor the
 /// spread folds what the model predicts there, and `outlier_threshold` judges
 /// the row by it, as with no `min_weight` given. The rows the floor lets through are
-/// served what they are there.
+/// served what they are there. Under the in-sample form the rows are light, a
+/// whole window of them under a row per coefficient, which the rule asks for in
+/// place of a weight; under bounds, or with no window, that weight is the
+/// floor with no `min_weight` given and so the one it is read at.
 #[test]
 fn a_min_weight_never_moves_a_windows_spread_or_its_outliers() {
     let mut df = frame();
     // Every target known half a unit after its row.
     let known = df.column("t").unwrap().as_materialized_series() + 0.5;
     df.with_column(known.with_name("k".into()).into()).unwrap();
-    for model in [
-        r#"{"type": "ewridge", "window_size": 20.0}"#,
-        r#"{"type": "lasso", "window_size": 20.0, "penalties": [0.1]}"#,
+    let mut light = df.clone();
+    let tenth = df.column("w").unwrap().as_materialized_series() * 0.1;
+    light.with_column(tenth.into()).unwrap();
+    let ewridge = r#"{"type": "ewridge", "window_size": 20.0}"#;
+    let lasso = r#"{"type": "lasso", "window_size": 20.0, "penalties": [0.1]}"#;
+    let bounded = r#"{"type": "ewridge", "window_size": 20.0, "coef_min": -9.0}"#;
+    let whole = r#"{"type": "ewridge"}"#;
+    let in_sample = r#", "error_inflation_form": "in_sample""#;
+    for (model, df, form, floor) in [
+        (ewridge, &df, "", 14.0),
+        (lasso, &df, "", 14.0),
+        (ewridge, &light, in_sample, 1.4),
+        (bounded, &df, in_sample, 14.0),
+        (whole, &df, in_sample, 14.0),
     ] {
         for clock in [
             "",
@@ -281,12 +295,12 @@ fn a_min_weight_never_moves_a_windows_spread_or_its_outliers() {
         ] {
             for option in ["", r#", "outlier_threshold": 2.0"#] {
                 let at = |floor: &str| {
-                    let more = format!(r#", "half_life": [50.0, 1e6]{clock}{option}{floor}"#);
-                    run(&spec(model, &more), &df)
+                    let more = format!(r#", "half_life": [50.0, 1e6]{clock}{option}{form}{floor}"#);
+                    run(&spec(model, &more), df)
                 };
-                let what = format!("{model}{clock}{option}");
+                let what = format!("{model}{clock}{option}{form}");
                 let ((open, open_bytes), (shut, shut_bytes)) =
-                    (at(""), at(r#", "min_weight": 14.0"#));
+                    (at(""), at(&format!(r#", "min_weight": {floor:?}"#)));
                 assert!(withheld(&shut) > withheld(&open) + 5, "{what}");
                 for name in ["sigma_y", "weight_sum"] {
                     for s in with_prefix(&open, name) {
