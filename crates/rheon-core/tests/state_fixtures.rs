@@ -4587,11 +4587,11 @@ fn the_scales_from_every_row_are_written() {
 /// the origin, the sides now over the rows a lagged one was matched with
 /// and those rows' weights, in one vector, `matched` (review 2026-11-23,
 /// MARG-1): every current set of a windowed lag case writes it, in the live
-/// moments and in every snapshot, non-empty, and the case whose second
-/// target joins late holds a weight over the matched rows below its rows'
-/// where the rows before it lacked a partner. A set of 71 or earlier
-/// writes none, the form a state saved before them takes (its load starts
-/// them).
+/// moments and in every block, non-empty, and the case whose window holds
+/// the row its second target joins at holds a weight over the matched rows
+/// below its rows', that row lacking a partner. A set of 71 or earlier
+/// writes none, the form a state saved before them takes (its load takes
+/// every row it held as matched).
 #[test]
 fn the_sides_over_the_matched_rows_are_written() {
     if regenerating() {
@@ -4620,15 +4620,19 @@ fn the_sides_over_the_matched_rows_are_written() {
             .map(|v| v.as_f64().unwrap())
             .collect()
     };
-    for name in ["marginal_window_lags", "marginal_window_lags_joining"] {
+    for name in [
+        "marginal_window_lags",
+        "marginal_window_lags_joining",
+        "marginal_window_rows_lags",
+    ] {
         let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
         let v = decoded(f);
         let mut out = Vec::new();
         found(&v, &mut out);
-        // The live moments and at least one snapshot.
+        // The live moments and at least one block.
         assert!(out.len() >= 2, "{name}: written {} times", out.len());
         assert!(out.iter().all(|m| !floats(m).is_empty()), "{name}");
-        if name == "marginal_window_lags_joining" {
+        if name == "marginal_window_rows_lags" {
             // Some value strictly inside (0, 1): a weight over the matched
             // rows below the rows' own (the weights are each target's share).
             let inside = out

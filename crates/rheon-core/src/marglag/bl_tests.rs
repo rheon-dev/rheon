@@ -232,35 +232,30 @@ fn the_moments_about_an_origin_are_their_sums_over_the_rows() {
     }
 }
 
-/// A state from before the sides over the matched rows were kept holds
-/// none; it starts them at 0 where it loads and keeps them from then on,
-/// and never reads them as covering every row.
+/// The sums back to those of no row, the ring and the origin kept: what a
+/// window that turns over does to them, and what one that held no sides over
+/// the matched rows starts them from.
 #[test]
-fn the_matched_sides_start_at_0_where_a_state_held_none() {
-    let mut l = windowed(None);
-    let mut g = SplitMix64::new(3);
-    let whole = |l: &MarginalLags| (l.origin().unwrap().matching(), l.origin().unwrap().whole());
-    assert_eq!(whole(&l), (true, true));
-    assert!(l.moments().matching());
-    for i in 0..6 {
-        let (x, y, mix) = row(&mut g, i);
-        learn(&mut l, &x, &y, mix);
+fn cleared_sums_are_of_no_row_and_keep_the_ring_and_the_origin() {
+    for held in [true, false] {
+        let mut l = windowed(None);
+        let mut g = SplitMix64::new(3);
+        for i in 0..6 {
+            let (x, y, mix) = row(&mut g, i);
+            learn(&mut l, &x, &y, mix);
+        }
+        assert_ne!(l.moments(), l.moments().emptied());
+        let (origin, ring) = (l.origin().unwrap().x.clone(), l.ring_x.clone());
+        if !held {
+            let o = l.origin.as_mut().unwrap();
+            (o.matched, o.whole) = (Vec::new(), false);
+        }
+        l.clear_sums();
+        let o = l.origin().unwrap();
+        assert_eq!((&o.x, &l.ring_x, o.whole()), (&origin, &ring, true));
+        assert_eq!(l.moments(), windowed(None).moments());
+        assert_eq!(o.matched, vec![0.0; matched_len(3)]);
     }
-    l.forget_matching();
-    assert_eq!(whole(&l), (false, false));
-    assert!(!l.moments().matching());
-    let before = l.moments();
-    l.start_matching();
-    assert_eq!(whole(&l), (true, false));
-    assert_eq!(l.origin().unwrap().matched, vec![0.0; matched_len(3)]);
-    // A snapshot taken before them matches the state that keeps them now.
-    assert!(before.matches(&l));
-    let (x, y, mix) = row(&mut g, 7);
-    learn(&mut l, &x, &y, mix);
-    let held = l.origin().unwrap().matched.clone();
-    assert!(held.iter().any(|&v| v != 0.0));
-    l.start_matching();
-    assert_eq!(l.origin().unwrap().matched, held);
 }
 
 /// A snapshot's sides over the matched rows are those of the lags it is
@@ -274,9 +269,12 @@ fn a_snapshot_with_sides_matches_only_lags_that_keep_as_many() {
     short.matched.pop();
     assert!(!short.matches(&l));
     let mut none = l.clone();
-    none.forget_matching();
+    none.origin = None;
     assert!(!snap.matches(&none));
     assert!(none.moments().matches(&none));
+    // One saved before them holds none.
+    short.matched.clear();
+    assert!(short.matches(&l));
 }
 
 /// Without a window there is no origin: no side, no matched row.

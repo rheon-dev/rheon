@@ -4016,7 +4016,13 @@ impl EwCovModel {
     /// unknown (a state saved before it was kept). Where the squares are
     /// below the doubles beside a weight that is not, the count of rows.
     fn window_kish(&self) -> f64 {
-        match self.window_weights() {
+        // One rule wherever the window stands: whether the accumulator holds
+        // all of it depends on when it last turned over.
+        let all = || {
+            let all = (self.cov.n_eff(), self.cov.q_sum(), self.cov.rows_learned());
+            self.win.as_ref().map(|_| all)
+        };
+        match self.window_weights().or_else(all) {
             None => self.cov.n_kish().unwrap_or(0.0),
             Some((w, Some(q), rows)) if q < f64::MIN_POSITIVE && w > 0.0 => rows as f64,
             Some((w, q, _)) => q.and_then(|q| crate::sqsum::count(w, q, 0)).unwrap_or(0.0),

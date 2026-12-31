@@ -2527,7 +2527,6 @@ fn a_flat_windows_low_parts_are_written_by_a_fixture() {
             "diag_classes/*/q_lo",
             "diag_classes/*/ql",
         ),
-        ("marginal_window_flat", "Marginal/qt_lo", "ring/*/*/qt_lo"),
     ] {
         let out = found(name);
         let nonzero = |p: &dyn Fn(&str) -> bool| {
@@ -2611,7 +2610,7 @@ fn the_windows_two_stacks_are_written_in_every_form() {
     if regenerating() {
         return;
     }
-    for (model, variant) in [("ew_cov", "EwCovModel")] {
+    for (model, variant) in [("ew_cov", "EwCovModel"), ("marginal", "Marginal")] {
         for (form, fronts, coarse, due) in [
             ("late", 2, true, false),
             ("rows", 3, false, false),

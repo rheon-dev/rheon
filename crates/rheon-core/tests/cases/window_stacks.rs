@@ -97,6 +97,19 @@ fn ew_cov(every: Option<f64>) -> EwCovModel {
     .unwrap()
 }
 
+/// `marginal` over the same, `lags` of it or none.
+fn marginal(every: Option<f64>, lags: Vec<usize>) -> Marginal {
+    Marginal::new(MarginalCfg {
+        cross_lags: lags.last().map(|&l| vec![l]),
+        lags,
+        window: WINDOW.0,
+        window_every: every,
+        max_rows_between_snapshots: None,
+        ..marginal_cfg()
+    })
+    .unwrap()
+}
+
 /// The rows before each save, a late one among the last: at a block a row and
 /// at a coarse cadence, with both stacks holding some; before any row has
 /// left; and with the older stack drained and the next row due to turn the
@@ -143,6 +156,52 @@ pub(super) fn cases() -> Vec<Case> {
             3,
             Targets::None,
             DUE
+        ),
+        stacks!(
+            "marginal_window_late",
+            "Marginal",
+            Marginal,
+            marginal(WINDOW.1, vec![]),
+            K,
+            Targets::JoiningFrom(2, 30),
+            COARSE
+        ),
+        stacks!(
+            "marginal_window_rows",
+            "Marginal",
+            Marginal,
+            marginal(None, vec![]),
+            K,
+            Targets::JoiningFrom(2, 30),
+            ROWS
+        ),
+        stacks!(
+            "marginal_window_rows_filling",
+            "Marginal",
+            Marginal,
+            marginal(None, vec![]),
+            K,
+            Targets::JoiningFrom(2, 30),
+            FILLING
+        ),
+        stacks!(
+            "marginal_window_rows_due",
+            "Marginal",
+            Marginal,
+            marginal(None, vec![]),
+            K,
+            Targets::JoiningFrom(2, 30),
+            DUE
+        ),
+        // A block a row beside lag moments, whose rows come in order.
+        case!(
+            "marginal_window_rows_lags",
+            "Marginal",
+            Marginal,
+            marginal(None, vec![1, 2]),
+            K,
+            Targets::JoiningFrom(2, 30),
+            ROWS
         ),
     ]
 }

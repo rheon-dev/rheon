@@ -344,32 +344,18 @@ fn the_windows_bytes_are_its_snapshots() {
     assert_eq!(model(None, 20.0).window_bytes(), 0);
 }
 
-/// A saved undecayed window keeps each target's squared weights' low parts,
-/// its own and its snapshots', and loads; one whose low parts are of another
-/// length, not finite, or beside none, is refused.
+/// A saved window holds no low part of the squared weights, which only a
+/// state saved before its sums were its own has: one that does is refused.
 #[test]
-fn a_saved_windows_low_parts_are_checked_each_alone() {
-    let saved = || {
-        let mut m = model(Some(100.0), f64::INFINITY);
-        for i in 0..8 {
-            feed(&mut m, i, i as f64, if i == 0 { 0.0 } else { 1.0 });
-        }
-        m
-    };
-    let m = saved();
-    assert!(!m.qt_lo.is_empty());
+fn a_saved_windows_low_parts_are_refused() {
+    let mut m = model(Some(100.0), f64::INFINITY);
+    for i in 0..8 {
+        feed(&mut m, i, i as f64, if i == 0 { 0.0 } else { 1.0 });
+    }
     let refused = |m: &Marginal| Marginal::restore(&m.state()).is_err();
     assert!(!refused(&m), "a whole state loads");
-    type Edit<'a> = (&'a str, &'a dyn Fn(&mut Marginal));
-    let broken: [Edit; 2] = [
-        ("another length", &|m| m.qt_lo.push(0.0)),
-        ("not finite", &|m| m.qt_lo[0] = f64::NAN),
-    ];
-    for (what, edit) in broken {
-        let mut m = saved();
-        edit(&mut m);
-        assert!(refused(&m), "{what}");
-    }
+    m.qt_lo.push(0.0);
+    assert!(refused(&m));
 }
 
 /// Without a span of the clock a saved state holds no first stamp, no

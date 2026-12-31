@@ -963,6 +963,28 @@ impl<S: Aggregate> Stacks<S> {
         self.limit.over.is_none() && self.due(self.since.saturating_add(1), now.into())
     }
 
+    /// Whether a read at `now` starts the live sums again, so that a model
+    /// that holds rows back learns them first.
+    pub fn reads_live_at(&self, now: Stamp) -> bool {
+        let gone = |stamp| self.left(now, stamp);
+        let front = || self.front.newest().is_none_or(|(_, stamp)| gone(stamp));
+        if !self.each_row() {
+            // They are the newest block's, the open one or, with none open,
+            // the front's newest, which leaves last.
+            return self.moves_at(now) && self.open.map_or_else(front, |o| gone(o.stamp));
+        }
+        self.moves_at(now) && front() && self.back.front().is_none_or(|e| gone(e.stamp))
+    }
+
+    /// Whether [`Self::learn`] of the next row, whose block counts `bytes`,
+    /// may read the live sums or start them again ([`Self::reads_live_at`]).
+    pub fn reads_live_next(&self, clock: f64, d_clock: f64, bytes: usize) -> bool {
+        let now = self.next_at(clock, d_clock).stamp;
+        self.reads_live_at(now)
+            || self.thins(self.limit.held + bytes)
+            || !self.each_row() && self.takes(now)
+    }
+
     /// Bound the window's memory ([`WindowBudget`]), `None` for no bound.
     pub fn set_budget(&mut self, budget: Option<WindowBudget>, live: &mut impl Live<S>) {
         let held = self.bytes();
@@ -1045,6 +1067,20 @@ impl<S: Aggregate> Stacks<S> {
         self.prefixes
             .iter()
             .flat_map(|ring| ring.entries().map(|e| e.snap))
+    }
+
+    /// Those snapshots handed to `edit`: a state older still, made one of
+    /// the last to keep them.
+    pub(crate) fn edit_prefixes(&mut self, mut edit: impl FnMut(&mut S)) {
+        let Some(ring) = self.prefixes.as_mut() else {
+            return;
+        };
+        let mut edited = Ring::new();
+        for mut e in ring.entries() {
+            edit(&mut e.snap);
+            edited.push_back(e);
+        }
+        **ring = edited;
     }
 
     /// Whether the window is of a state saved before the stacks, and waits

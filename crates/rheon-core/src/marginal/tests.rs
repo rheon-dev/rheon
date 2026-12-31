@@ -278,33 +278,17 @@ fn a_window_of_light_rows_reads_their_moments() {
     );
 }
 
-/// Kish's size inside a window is `W_R² / Q_R`, both remainders of a
-/// subtraction, and `Q_R` loses its digits first: a window of light rows
-/// holds the squares of their weights. Without decay each `Q_t` is kept
-/// with what its adds left out, and `Q_R` is the difference of two exact
-/// sums: the rows inside the window, at every light weight whose window
-/// weight keeps its digits (PLAN 778). Under a decay no pair is kept:
-/// where `Q_R` keeps some digits, the size is the definition's, to the
-/// digits kept -- three at rows of `1e-5`, whose squares are `1e-10`
-/// against a sum of 1000; where the subtraction has none left -- `Q_R`
-/// within `64 ε` of the sum it came from -- it is the window's count of the
-/// target's rows, not the `inf` of a remainder of 0 or a number made of
-/// rounding (review 2026-10-05, CE6: 2% off with the window at 1e-8 of the
-/// history, `inf` at 1e-11; NaN, no size, until PLAN 778). A thousand unit
-/// rows, then twelve light ones, a window of 10 clock units.
+/// Kish's size inside a window is that of the rows inside, however light
+/// they are next to the rows that have left: a thousand unit rows, then
+/// twelve light ones, a window of 10 clock units, whose eleven rows of one
+/// weight are a size of 11. Read by a subtraction it was 2% off with the
+/// window at 1e-8 of the history and `inf` at 1e-11 (review 2026-10-05, CE6).
 #[test]
-fn kish_size_inside_a_window_is_the_rows_inside_or_nothing() {
-    // `None`: the weights' subtraction keeps none either (`1.1e-14` of the
-    // live weight, under `EMPTY_FRACTION`), and the window holds no weight.
-    for (light, digits) in [
-        (1e-3, Some(true)),
-        (1e-5, Some(true)),
-        (1e-9, Some(false)),
-        (1e-12, None),
-    ] {
-        for decays in [false, true] {
+fn kish_size_inside_a_window_is_the_rows_inside() {
+    for light in [1e-3, 1e-9, 1e-12, 1e-90] {
+        for half_life in [1e12, f64::INFINITY] {
             let mut c = cfg(1, 1);
-            c.decay = Decay::Halflife(if decays { 1e12 } else { f64::INFINITY });
+            c.decay = Decay::Halflife(half_life);
             c.window = Some(10.0);
             let mut m = Marginal::new(c).unwrap();
             // Eleven rows inside, the row exactly a window old among them.
@@ -313,72 +297,12 @@ fn kish_size_inside_a_window_is_the_rows_inside_or_nothing() {
             for i in 0..1012 {
                 let x = lcg(&mut s);
                 let w = if i < 1000 { 1.0 } else { light };
-                m.step(
-                    &[x],
-                    &[Some(0.7 * x + lcg(&mut s))],
-                    if i == 0 { 0.0 } else { 1.0 },
-                    w,
-                );
+                m.step(&[x], &[Some(0.7 * x + lcg(&mut s))], step_clock(i), w);
             }
             let got = m.pair(0, 0).n_kish;
-            match digits {
-                None => {
-                    assert!(got.is_nan(), "{light}: {got}");
-                    assert_eq!(m.target_kish(0), 0.0, "{light}: the floor's");
-                }
-                // The pairs: eleven rows of one weight, `(11 w)² / (11 w²)`,
-                // to the digits the window's weight `W − W_u` keeps of its
-                // own, about `ε·W / W_R`, which `W_R²` doubles.
-                Some(_) if !decays => {
-                    let tol = 4.0 * f64::EPSILON * 1000.0 / (11.0 * light);
-                    assert!((got - 11.0).abs() <= tol * 11.0, "{light}: {got}");
-                    assert_eq!(m.target_kish(0), got, "{light}: the floor's");
-                }
-                Some(true) => assert!((got - 11.0).abs() <= 1e-3 * 11.0, "{light}: {got}"),
-                Some(false) => {
-                    assert!(
-                        (got - 11.0).abs() <= 1e-9,
-                        "{light}: the window's count, {got}"
-                    );
-                    assert_eq!(m.target_kish(0), got, "{light}: the floor's");
-                }
-            }
+            assert!((got - 11.0).abs() <= 1e-12, "{light}: {got}");
+            assert_eq!(m.target_kish(0), got, "{light}: the floor's");
         }
-    }
-}
-
-/// The floor is `64 ε` of the live sum, and exclusive: a remainder of
-/// exactly that keeps no digit, and the size is the window's count of rows
-/// (here its weight, of unit rows; PLAN 778); one of twice that keeps one,
-/// and the size is `W_R² / Q_R`. The Kish sums are set by hand, the live
-/// one at 2 and every snapshot's below it by the remainder, so both
-/// subtractions are exact and the floor is `2^-45`. Their low parts are
-/// dropped, as in a state saved before they were kept: with them the
-/// window reads its sum from the pairs (`crate::sqsum::window_q`).
-#[test]
-fn the_windowed_kish_floor_is_sixty_four_epsilons_of_the_live_sum() {
-    for (left, kept) in [(2f64.powi(-45), false), (2f64.powi(-44), true)] {
-        let mut c = cfg(1, 1);
-        c.decay = Decay::Halflife(f64::INFINITY);
-        c.window = Some(10.0);
-        let mut m = Marginal::new(c).unwrap();
-        let mut s = 5u64;
-        for i in 0..30 {
-            let x = lcg(&mut s);
-            let y = 0.7 * x + lcg(&mut s);
-            m.step(&[x], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-        }
-        for snap in m.win.as_mut().unwrap().snaps.edit().iter_mut() {
-            snap.qt[0] = 2.0 - left;
-            snap.qt_lo.clear();
-        }
-        m.qt[0] = 2.0;
-        m.qt_lo.clear();
-        let got = m.pair(0, 0).n_kish;
-        let w = m.target_weight(0);
-        let want = if kept { w * w / left } else { w };
-        assert_eq!(got, want, "{left:e}");
-        assert_eq!(m.target_kish(0), want, "{left:e}: the floor's");
     }
 }
 
@@ -1014,11 +938,11 @@ fn lagged_pair_moments_are_ew_covs_for_every_feature_and_target() {
     }
 }
 
-/// The runs are a window's, and a model without one keeps none: every
-/// slot's run stays unstarted, where under a window each slot's run
-/// starts at its first learned row.
+/// No model keeps runs of held values, which only a window saved before its
+/// sums were its own was read by; the learned rows are counted with a window
+/// and without.
 #[test]
-fn only_a_window_keeps_the_runs() {
+fn a_model_keeps_no_runs_and_counts_its_rows() {
     for window in [None, Some(50.0)] {
         let mut c = cfg(2, 2);
         c.window = window;
@@ -1028,22 +952,8 @@ fn only_a_window_keeps_the_runs() {
             let x = [lcg(&mut s), 0.25];
             m.step(&x, &[Some(lcg(&mut s)), Some(1.0)], step_clock(i), 1.0);
         }
-        assert_eq!(m.rows_t, vec![10, 10], "the counts are kept either way");
-        // Not even allocated without one (docs/PLAN.md task 128).
-        assert_eq!(m.x_runs.is_off(), window.is_none());
-        assert_eq!(m.y_runs.is_off(), window.is_none());
-        let started = |r: &crate::Runs, k: usize| {
-            (0..k)
-                .filter(|&i| r.started_by(k, i, u64::MAX).is_some())
-                .count()
-        };
-        let (xs, ys) = (started(&m.x_runs, 4), started(&m.y_runs, 2));
-        if window.is_some() {
-            assert_eq!((xs, ys), (4, 2), "every slot has a run under a window");
-            assert_eq!(m.x_runs.started_by(4, 1, 1), Some(0.25), "the held feature");
-        } else {
-            assert_eq!((xs, ys), (0, 0), "no run without one");
-        }
+        assert_eq!([0, 1].map(|t| m.target_sums(t).2), [10, 10]);
+        assert!(m.x_runs.is_off() && m.y_runs.is_off());
     }
 }
 
@@ -1519,81 +1429,6 @@ fn validation_rejects_each_bad_field() {
     c.lags = vec![1];
     Marginal::new(c).unwrap();
     Marginal::new(cfg(3, 2)).unwrap();
-}
-
-/// A windowed state saved before its lag moments took an origin (task
-/// 280, phase 3) keeps the rule it was fitted under: a windowed lag moment
-/// is the increments made inside the window, each centred at the running
-/// mean as it stood (docs/PLAN.md task 137). An unwindowed twin's weight
-/// and moments, after the row before the window's first and after the
-/// last, give it in sum form, `(W·C − f·λ·W_u·C_u) / (W − f·λ·W_u)`, read
-/// through `lag_corr` against the window's own variances. The target is
-/// missing on every fifth row, where its moments hold and its weight ages.
-#[test]
-fn an_old_windowed_state_keeps_the_increments_about_the_running_mean() {
-    let (hl, window, n) = (30.0, 50.0, 200usize);
-    let mut c = cfg(2, 1);
-    c.decay = Decay::Halflife(hl);
-    c.lags = vec![1, 2];
-    c.cross_lags = Some(vec![1]);
-    c.min_weight = vec![0.0];
-    let mut live = Marginal::new(c.clone()).unwrap();
-    c.window = Some(window);
-    let mut win = Marginal::new(c).unwrap();
-    // A state saved before the origin: none.
-    win.lag.as_mut().unwrap().drop_origin();
-    // The inclusive edge, which the boundary row `u` below is placed by.
-    crate::OnlineModel::set_window_closed(&mut win, crate::WindowClosed::Both);
-    let mut s = 11u64;
-    let mut hist: Vec<(f64, Vec<f64>, Vec<f64>, f64)> = Vec::new();
-    for i in 0..n {
-        let x = [lcg(&mut s), lcg(&mut s)];
-        let y = (i % 5 != 0).then(|| x[0] + 0.3 * lcg(&mut s));
-        let d = if i == 0 { 0.0 } else { 1.0 };
-        live.step(&x, &[y], d, 1.0);
-        win.step(&x, &[y], d, 1.0);
-        let l = live.lag.as_ref().unwrap();
-        hist.push((
-            live.wt[0],
-            (0..2).map(|li| l.cyy(li, 0)).collect(),
-            (0..2).map(|li| l.cxx(li, 0, 1)).collect(),
-            l.cxy(0, 0, 1),
-        ));
-    }
-    // The last row's clock is n − 1; the window keeps the rows at most
-    // `window` behind it, so the snapshot is the one before row `u`.
-    let lam = 0.5f64.powf(1.0 / hl);
-    let u = n - 1 - window as usize;
-    let f = 0.5f64.powf((n - 1 - u) as f64 / hl);
-    let (w_now, yy_now, xx_now, xy_now) = &hist[n - 1];
-    let (w_then, yy_then, xx_then, xy_then) = &hist[u - 1];
-    let wo = f * lam * w_then;
-    let cut = |now: f64, then: f64| (w_now * now - wo * then) / (w_now - wo);
-    let pair = win.pair(0, 1);
-    let close = |a: f64, b: f64| (a - b).abs() <= 1e-10 * b.abs().max(1.0);
-    for li in 0..2 {
-        let yy = cut(yy_now[li], yy_then[li]) / pair.var_y;
-        let xx = cut(xx_now[li], xx_then[li]) / pair.var_x;
-        assert!(
-            close(pair.lag_corr_yy[li], yy),
-            "lag {li}: {} against {yy}",
-            pair.lag_corr_yy[li]
-        );
-        assert!(
-            close(pair.lag_corr_xx[li], xx),
-            "lag {li}: {} against {xx}",
-            pair.lag_corr_xx[li]
-        );
-    }
-    let xy = cut(*xy_now, *xy_then) / (pair.var_x.sqrt() * pair.var_y.sqrt());
-    assert!(
-        close(pair.lag_corr_xy[0], xy),
-        "{} against {xy}",
-        pair.lag_corr_xy[0]
-    );
-    // The window truncated: the whole history's reads otherwise.
-    let whole = live.pair(0, 1);
-    assert!((whole.lag_corr_yy[0] - pair.lag_corr_yy[0]).abs() > 1e-4);
 }
 
 /// A windowed lag correlation is the window's rows' own: each lagged
@@ -3553,14 +3388,15 @@ fn the_window_footprint_counts_every_vector() {
         c.window = Some(10.0);
         let mut m = Marginal::new(c).unwrap();
         let mut s = 9u64;
-        for i in 0..30 {
+        for i in 0..26 {
             let x: Vec<f64> = (0..p).map(|_| lcg(&mut s)).collect();
             let y: Vec<Option<f64>> = (0..t)
                 .map(|k| (k == 0 || i % 3 != 1).then(|| lcg(&mut s)))
                 .collect();
             m.step(&x, &y, step_clock(i), 1.0);
         }
-        m.win.as_ref().unwrap().snaps.boundary().unwrap().1.clone()
+        let win = m.win.as_ref().unwrap();
+        win.snaps.iter().find(|(_, row)| !row).unwrap().0
     };
     crate::window::assert_footprint_counts_every_vector(&snap(2, 1), &snap(5, 3), "marginal");
 }
@@ -3577,15 +3413,15 @@ fn a_state_read_with_rows_held_is_refused() {
     let _ = m.state();
 }
 
-/// `"auto"` counts what a windowed row flushes: a snapshot every row
-/// flushes every row, which no width can keep busy, so it is not split;
-/// a coarser cadence is, and one past the batch is bounded by the batch
-/// (review 2026-09-26, A1).
+/// `"auto"` counts the rows between a window's flushes: at a block a row
+/// the configuration does not say how many, so it is not split; a coarser
+/// cadence is, and one past the batch is bounded by the batch (review
+/// 2026-09-26, A1).
 #[test]
-fn auto_does_not_split_a_window_snapshotted_every_row() {
+fn auto_does_not_split_a_window_of_a_block_a_row() {
     let mut c = cfg(10_000, 9);
     c.window = Some(40.0);
-    assert_eq!(c.auto_shards(14), 1, "a snapshot every row");
+    assert_eq!(c.auto_shards(14), 1, "a block every row");
     c.max_rows_between_snapshots = Some(64);
     assert!(c.auto_shards(14) > 1);
     c.max_rows_between_snapshots = Some(1_000);
@@ -3600,7 +3436,7 @@ fn auto_does_not_split_a_window_snapshotted_every_row() {
     c.window_every = Some(64.0);
     assert_eq!(c.auto_shards(14), cfg(10_000, 9).auto_shards(14));
     c.window_every = Some(0.0);
-    assert_eq!(c.auto_shards(14), 1, "a snapshot every row");
+    assert_eq!(c.auto_shards(14), 1, "a block every row");
 }
 
 /// `"auto"` at the Python suite's widths (`tests/test_marginal_shards.py`):
@@ -3643,16 +3479,17 @@ fn auto_shards_at_the_python_suites_widths() {
     );
 }
 
-/// A windowed model flushes before every snapshot: every row at the
-/// default cadence, one row in eight at a row cap of 8, and at eight clock
-/// units, a unit a row here (docs/PLAN.md task 162). Counted with a runner
+/// A windowed model flushes where its own sums are read or start again: at a
+/// block a row, only where the window turns over, once a window of rows; one
+/// row in eight at a row cap of 8, and at eight clock units, a unit a row
+/// here (docs/PLAN.md task 162), where a block closes. Counted with a runner
 /// of its own, so the regime is a fact and not an inference.
 #[test]
-fn a_window_snapshotted_every_row_flushes_every_row() {
+fn a_window_flushes_where_its_sums_are_read() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let rows = shard_stream(100, 3);
     for (every, rows_cap, at_least, at_most) in [
-        (None, Some(1usize), 100, 100),
+        (None, Some(1usize), 3, 5),
         (None, Some(8), 12, 14),
         (Some(8.0), None, 12, 14),
     ] {
@@ -4158,25 +3995,21 @@ fn models_weights_under_a_window_are_the_rows_inside(closed: crate::WindowClosed
     assert!(aged_out > 50, "rows aged out on {aged_out} reads");
 }
 
-/// A window left a crumb of its weight -- 1e-10 beside a row of 1e3
-/// that has aged out -- is empty: `EMPTY_FRACTION` of the untruncated
-/// weight is the line, at a weight above one as below it, and the
-/// model's `n_eff`, the target's weight and the pair all say 0.
+/// A window of one light row beside a row 1e13 times its weight that has
+/// left it holds that row, at its own weight: a subtraction left a crumb of
+/// the whole there, which read as no row.
 #[test]
-fn a_window_left_a_crumb_of_its_weight_is_empty() {
+fn a_light_row_is_a_window_of_its_own_once_a_heavy_one_leaves() {
     let mut c = cfg(1, 1);
     c.decay = Decay::Halflife(f64::INFINITY);
     c.window = Some(2.0);
     let mut m = Marginal::new(c).unwrap();
     OnlineModel::step(&mut m, &[1.0], &[Some(2.0)], 0.0, 1e3);
     OnlineModel::step(&mut m, &[3.0], &[Some(5.0)], 3.0, 1e-10);
-    let left = m.w_sum - m.boundary().expect("the first row aged out").0.w_sum;
-    assert!(left > 0.0 && left <= crate::window::EMPTY_FRACTION * m.w_sum);
-    assert_eq!(m.n_eff(), 0.0);
-    assert_eq!(m.target_weight(0), 0.0);
+    assert_eq!((m.n_eff(), m.target_weight(0)), (1e-10, 1e-10));
     let q = m.pair(0, 0);
-    assert_eq!(q.n_eff, 0.0);
-    assert!(q.mean_x.is_nan() && q.cov.is_nan());
+    assert_eq!((q.n_eff, q.mean_x, q.mean_y), (1e-10, 3.0, 5.0));
+    assert_eq!((q.var_x, q.var_y, q.cov), (0.0, 0.0, 0.0));
 }
 
 /// A window's statistics are means, so the scale of the weights does
@@ -4196,7 +4029,7 @@ fn a_windows_statistics_do_not_depend_on_the_weights_scale() {
         let mut m = Marginal::new(c).unwrap();
         let mut seed = 13u64;
         let mut x = 0.0;
-        for i in 0..120 {
+        for i in 0..110 {
             x = 0.7 * x + lcg(&mut seed);
             let y = 0.5 * x + lcg(&mut seed);
             let w = s * (0.5 + lcg(&mut seed).abs());
@@ -4205,7 +4038,10 @@ fn a_windows_statistics_do_not_depend_on_the_weights_scale() {
         m
     };
     let (a, b) = (run(1.0), run(scale));
-    assert!(a.boundary().is_some(), "rows aged out of the window");
+    assert!(
+        a.older().0.iter().any(Option::is_some),
+        "rows aged out of the window"
+    );
     assert!(b.n_eff() < 1e-6, "light rows: {}", b.n_eff());
     assert_eq!(b.n_eff(), a.n_eff() * scale);
     assert_eq!(b.target_weight(0), a.target_weight(0) * scale);
@@ -4627,16 +4463,6 @@ fn each_part_of_a_state_is_checked_alone() {
     let mut c = cfg(3, 2);
     c.lags = vec![1, 2];
     let lagged = run(c);
-    let snapshot = |m: &mut Marginal| {
-        let win = m.win.as_mut().unwrap();
-        win.snaps
-            .edit()
-            .iter_mut()
-            .next()
-            .expect("a snapshot")
-            .clone()
-    };
-    assert!(snapshot(&mut windowed.clone()).sxy.len() == 6);
     let restored = |m: &Marginal, f: &dyn Fn(&mut Marginal)| {
         let mut s = m.state();
         let ModelState::Marginal(inner) = &mut s.model else {
@@ -4650,15 +4476,8 @@ fn each_part_of_a_state_is_checked_alone() {
         state_bytes(&windowed)
     );
     assert!(restored(&lagged, &|_| {}).is_ok());
-    fn first(m: &mut Marginal, f: impl FnOnce(&mut MarginalMoments)) {
-        f(m.win
-            .as_mut()
-            .unwrap()
-            .snaps
-            .edit()
-            .iter_mut()
-            .next()
-            .unwrap());
+    fn each(m: &mut Marginal, f: impl FnMut(&mut window::MarginalMoments)) {
+        m.win.as_mut().unwrap().snaps.edit_each(f);
     }
     // A threshold short a target is the cfg's own refusal, by name, since
     // every `restore` runs the cfg's check (review 2026-10-06, CF4).
@@ -4672,30 +4491,22 @@ fn each_part_of_a_state_is_checked_alone() {
         other => panic!("min_weight short a target: {other:?}"),
     }
     type Case<'a> = (&'a str, &'a Marginal, &'a dyn Fn(&mut Marginal));
-    // The runs and the snapshots' counts of learned rows, which a window
-    // reads to say a slot held one value over it: unchecked, a damaged one
-    // silently lost that, and runs kept without a window cost a row's
-    // tracking for nothing (review 2026-11-23, MARG-2).
-    let cases: [Case; 11] = [
-        (
-            "a snapshot short a target's count of rows",
-            &windowed,
-            &|m| {
-                first(m, |s| {
-                    if let Some(r) = s.rows.as_mut() {
-                        r.pop();
-                    }
-                });
-            },
-        ),
-        ("runs off under a window", &windowed, &|m| {
-            m.x_runs = crate::Runs::off();
+    // The counts of learned rows, which a target's size falls back on, and
+    // the runs, which only a window saved before its sums were its own has
+    // (review 2026-11-23, MARG-2).
+    let cases: [Case; 10] = [
+        ("sums short a target's count of rows", &windowed, &|m| {
+            each(m, |s| {
+                if let Some(r) = s.rows.as_mut() {
+                    r.pop();
+                }
+            });
         }),
-        ("a target's runs off under a window", &windowed, &|m| {
-            m.y_runs = crate::Runs::off();
+        ("runs beside a window of its own sums", &windowed, &|m| {
+            m.x_runs = crate::Runs::new(m.cfg.n_features * m.cfg.n_targets);
         }),
-        ("runs of another width", &windowed, &|m| {
-            m.x_runs = crate::Runs::new(m.cfg.n_features * m.cfg.n_targets + 1);
+        ("a target's runs beside such a window", &windowed, &|m| {
+            m.y_runs = crate::Runs::new(m.cfg.n_targets);
         }),
         ("runs kept without a window", &lagged, &|m| {
             m.y_runs = crate::Runs::new(m.cfg.n_targets);
@@ -4709,17 +4520,17 @@ fn each_part_of_a_state_is_checked_alone() {
             m.cfg.bins = Some(bins_cfg(3, 50))
         }),
         ("a snapshot short a weight", &windowed, &|m| {
-            first(m, |s| {
+            each(m, |s| {
                 s.wt.pop();
             });
         }),
         ("a snapshot short a mean", &windowed, &|m| {
-            first(m, |s| {
+            each(m, |s| {
                 s.mx.pop();
             });
         }),
         ("a snapshot short a covariance", &windowed, &|m| {
-            first(m, |s| {
+            each(m, |s| {
                 s.sxy.pop();
             });
         }),
@@ -4988,7 +4799,7 @@ fn the_cut_bound_holds_at_its_edge() {
     for (m, resolved) in [(67.0, false), (68.0, false), (69.0, true)] {
         let (s, s_old) = (1.5 - m * unit, 1.5 + 3.0 * m * unit);
         let (wn, _, _, cut, got) =
-            Marginal::cut(6.0, 2.0, 1.0, (3.0, 5.0), (4.0, 7.0), s, s_old).expect("a window");
+            convert::cut((6.0, 2.0, 1.0), (3.0, 5.0), (4.0, 7.0), s, s_old).expect("a window");
         assert_eq!(wn, 4.0);
         assert_eq!(cut.abs(), 3.0 * m * unit, "the remainder is exact");
         let bound = 64.0 * f64::EPSILON * 12.75;
@@ -5039,7 +4850,7 @@ fn a_windowed_state_with_lags_round_trips_and_stray_lag_moments_are_refused() {
     }
     let win = m.win.as_ref().expect("windowed");
     assert!(
-        win.snaps.iter().next().is_some() && win.snaps.iter().all(|s| s.lag.is_some()),
+        win.snaps.iter().next().is_some() && win.snaps.iter().all(|(s, _)| s.lag.is_some()),
         "every snapshot holds lag moments"
     );
     let back = Marginal::restore(&m.state()).unwrap();
@@ -5624,57 +5435,6 @@ fn every_windowed_lag_correlation_is_its_definition() {
     }
 }
 
-/// A windowed lag state saved before the sides over the matched rows were
-/// kept, loaded while its window still holds every row (no boundary yet),
-/// reads the old way -- its sides, started at the load, cover only the rows
-/// since -- until its boundary is a snapshot taken after the load (review
-/// 584, M7-3). The load is what `restore` does to such a state (the sides
-/// started at 0); the old way is the same model read with no sides.
-#[test]
-fn a_kept_lag_state_with_no_boundary_reads_the_old_way() {
-    let mut c = cfg(1, 1);
-    c.lags = vec![1];
-    c.decay = Decay::Halflife(f64::INFINITY);
-    c.window = Some(1000.0);
-    let mut m = Marginal::new(c).unwrap();
-    let mut s = 31u64;
-    let row = |i: usize, s: &mut u64| {
-        let x = 0.01 * i as f64 + lcg(s);
-        let y = (i % 7 != 3).then(|| 0.02 * i as f64 + lcg(s));
-        (x, y)
-    };
-    for i in 0..100 {
-        let (x, y) = row(i, &mut s);
-        m.step(&[x], &[y], step_clock(i), 1.0);
-    }
-    let mut kept = m.clone();
-    let lag = kept.lag.as_mut().unwrap();
-    lag.forget_matching();
-    lag.start_matching();
-    for i in 100..200 {
-        let (x, y) = row(i, &mut s);
-        kept.step(&[x], &[y], 1.0, 1.0);
-        let mut old_way = kept.clone();
-        old_way.lag.as_mut().unwrap().forget_matching();
-        let (a, b) = (kept.pair(0, 0), old_way.pair(0, 0));
-        assert_eq!(
-            a.lag_corr_yy[0].to_bits(),
-            b.lag_corr_yy[0].to_bits(),
-            "row {i}: {} against the old way's {}",
-            a.lag_corr_yy[0],
-            b.lag_corr_yy[0]
-        );
-    }
-    // A model that ran from its first row reads its sides: here they move
-    // the reading off the old way.
-    let (a, b) = (m.pair(0, 0), {
-        let mut o = m.clone();
-        o.lag.as_mut().unwrap().forget_matching();
-        o.pair(0, 0)
-    });
-    assert_ne!(a.lag_corr_yy[0], b.lag_corr_yy[0]);
-}
-
 #[test]
 fn default_bin_warm_rows_matches_quantile_edge_se_formula() {
     assert_eq!(crate::default_bin_warm_rows(4), 63);
@@ -5703,13 +5463,12 @@ fn default_bin_warm_rows_matches_quantile_edge_se_formula() {
     assert!(crate::margbins::hold_bytes(capped, 10, 2) <= 64 * 1024);
 }
 
-/// Past a far value that has left the window, a pair's covariance and slope
-/// are its rows' (docs/PLAN.md task 981): the far column's variance alone is
-/// lost to it. Both were 0 from there on, on either side, without a
-/// half-life. A column held over the window still has a covariance of 0.
+/// Past a far value that has left the window, a pair's variances, covariance
+/// and slope are its rows', on either side, however far it was; and a column
+/// held over the window has neither a variance nor a covariance.
 #[test]
-fn a_far_value_that_has_left_the_window_leaves_the_pairs_covariance() {
-    for far in [1e7, 1e9, 1e11] {
+fn a_far_value_that_has_left_the_window_leaves_nothing_in_the_pairs() {
+    for far in [1e7, 1e11, 1e100] {
         for on_target in [true, false] {
             for h in [f64::INFINITY, 30.0] {
                 let mut c = cfg(2, 1);
@@ -5739,32 +5498,25 @@ fn a_far_value_that_has_left_the_window_leaves_the_pairs_covariance() {
                     .map(|(r, w)| w * (r.0 - mx) * (r.1 - my))
                     .sum::<f64>()
                     / total;
-                let var = each().map(|(r, w)| w * (r.0 - mx).powi(2)).sum::<f64>() / total;
+                let sq = |f: fn(&(f64, f64, f64)) -> f64, m: f64| {
+                    each().map(|(r, w)| w * (f(r) - m).powi(2)).sum::<f64>() / total
+                };
+                let (vx, vy) = (sq(|r| r.0, mx), sq(|r| r.1, my));
                 let case = format!("{far:e}, on the target {on_target}, half-life {h}");
-                let (got, tol) = (m.pair(0, 0), 1e-9 + 1e-15 * far);
-                assert!(
-                    (got.cov - cov).abs() <= tol,
-                    "{case}: {} against {cov}",
-                    got.cov
-                );
-                if on_target {
+                let got = m.pair(0, 0);
+                for (what, got, want) in [
+                    ("mean_x", got.mean_x, mx),
+                    ("mean_y", got.mean_y, my),
+                    ("var_x", got.var_x, vx),
+                    ("var_y", got.var_y, vy),
+                    ("cov", got.cov, cov),
+                    ("beta", got.beta, cov / vx),
+                    ("corr", got.corr, cov / (vx * vy).sqrt()),
+                ] {
                     assert!(
-                        (got.beta - cov / var).abs() <= tol / var,
-                        "{case}: {}",
-                        got.beta
+                        (got - want).abs() <= 1e-13,
+                        "{case}: {what} {got} against {want}"
                     );
-                }
-                if far >= 1e9 && h.is_infinite() {
-                    // The target's reads NaN on every pair of its, one with
-                    // a held feature too; a feature's reads 0.
-                    if on_target {
-                        assert!(got.var_y.is_nan(), "{case}: {}", got.var_y);
-                        assert!(m.pair(0, 1).var_y.is_nan(), "{case}: the held pair");
-                        assert!(got.corr.is_nan() && got.t.is_nan(), "{case}");
-                    } else {
-                        assert_eq!(got.var_x, 0.0, "{case}");
-                        assert!(got.var_y > 0.0, "{case}");
-                    }
                 }
                 let held = m.pair(0, 1);
                 assert_eq!((held.var_x, held.cov), (0.0, 0.0), "{case}: held");

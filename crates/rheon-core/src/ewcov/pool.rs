@@ -195,7 +195,7 @@ fn rank_one_out(out: &mut [f64], c: &[f64], d: &[f64], a: f64, b: f64) {
 /// ([`crate::comp::resolved`]), as the accumulator's own step does. `was` is
 /// `a C1 + b C2` of the variance.
 #[inline]
-fn pooled_variance(was: f64, d: f64, m1: f64, m2: f64, a: f64, b: f64) -> f64 {
+pub(crate) fn pooled_variance(was: f64, d: f64, m1: f64, m2: f64, a: f64, b: f64) -> f64 {
     let r = crate::comp::resolved(d, m2, m1);
     was + a * b * r * r
 }
@@ -203,7 +203,7 @@ fn pooled_variance(was: f64, d: f64, m1: f64, m2: f64, a: f64, b: f64) -> f64 {
 /// The mean of two sets pooled, as a pair, formed from the heavier side:
 /// `m2` is `m2 + lo2`, `d` their difference.
 #[inline]
-fn pooled_mean(m1: f64, (m2, lo2): (f64, f64), d: f64, a: f64, b: f64) -> (f64, f64) {
+pub(crate) fn pooled_mean(m1: f64, (m2, lo2): (f64, f64), d: f64, a: f64, b: f64) -> (f64, f64) {
     let (mut hi, mut lo) = if a >= b { (m1, 0.0) } else { (m2, lo2) };
     let step = if a >= b { b * d } else { -(a * d) };
     crate::comp::add(&mut hi, &mut lo, step);
@@ -240,7 +240,7 @@ fn pooled_means(m: &mut [f64], m1: &[f64], m2: &[f64], d: &[f64], a: f64, b: f64
 
 /// Whether a weight is of no row.
 #[inline]
-fn no_weight(w: f64) -> bool {
+pub(crate) fn no_weight(w: f64) -> bool {
     w.is_nan() || w <= 0.0
 }
 
@@ -479,7 +479,12 @@ impl Offer<Moments> for RowOf<'_> {
         // `Moments`' fields in their order, the co-moments left out.
         self.w.pack(out);
         out.dim(self.x.len());
-        out.f64s(self.x);
+        if self.w > 0.0 {
+            out.f64s(self.x);
+        } else {
+            // It teaches nothing, so its values are nowhere.
+            self.x.iter().for_each(|_| out.f64(0.0));
+        }
         LowerTriangle::default().pack(out);
         Some(u64::from(self.w > 0.0)).pack(out);
         Some(self.w * self.w).pack(out);
@@ -490,7 +495,11 @@ impl Offer<Moments> for RowOf<'_> {
     fn into_snapshot(self) -> Moments {
         Moments {
             w: self.w,
-            m: self.x.to_vec(),
+            m: if self.w > 0.0 {
+                self.x.to_vec()
+            } else {
+                vec![0.0; self.x.len()]
+            },
             c: LowerTriangle::default(),
             rows: Some(u64::from(self.w > 0.0)),
             q: Some(self.w * self.w),

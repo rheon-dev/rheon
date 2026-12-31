@@ -81,6 +81,8 @@ mod flat;
 mod stacks;
 
 use flat::Ring;
+#[cfg(test)]
+pub(crate) use flat::words_of;
 pub use flat::{Offer, Pack, Packer, Unpacker};
 pub use stacks::{Aggregate, Closed, Late, Live, Stacks};
 

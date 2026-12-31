@@ -184,6 +184,14 @@ impl<'a> Unpacker<'a> {
     }
 }
 
+/// The words and the dimensions a snapshot is written as.
+#[cfg(test)]
+pub(crate) fn words_of(s: &impl Pack) -> (Vec<f64>, Vec<usize>) {
+    let mut out = Packer::default();
+    s.pack(&mut out);
+    (out.words, out.dims)
+}
+
 /// A snapshot written as words and read back to the same bits: what a window's
 /// ring holds of every snapshot but its boundary (the module docs). `unpack`
 /// reads exactly what `pack` wrote, in the same order; `unpack_into` reads it

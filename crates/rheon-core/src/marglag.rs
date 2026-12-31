@@ -89,6 +89,8 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+mod window;
+
 /// The fixed point a windowed spec's lag moments are taken about: each
 /// feature's and each target's first value on a learned row.
 ///
@@ -105,8 +107,8 @@ use serde::{Deserialize, Serialize};
 /// rows back adds nothing to either sum, which the old rule's moment did
 /// not add to either. The origin is a value of the series, so the
 /// subtraction cancels only what the series' drift from its first value
-/// puts there. A state saved before it has none and keeps the running
-/// mean ([`MarginalLags::origin`]).
+/// puts there. A windowed state saved before it takes one where it loads
+/// ([`MarginalLags::take_origin`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LagOrigin {
     x: Vec<f64>,
@@ -130,19 +132,15 @@ pub struct LagOrigin {
     /// the same rows, `wx`, their weight, `ay` and `wy`, the target now and
     /// the weight over the rows whose target was present `ℓ` back, each per
     /// target; per cross lag `axy`, the features now over those. One vector,
-    /// so a window's snapshot copies it in one allocation. Empty in a state
-    /// saved before them, which starts them where it loads (their sums then
-    /// cover only the rows since, and a window reads them once its boundary
-    /// is a snapshot taken after the load).
+    /// so a window's block copies it in one allocation. Empty only in a state
+    /// saved before them, until its window is converted
+    /// ([`LagMoments::completed`]).
     #[serde(default)]
     matched: Vec<f64>,
-    /// Whether [`Self::matched`] covers every row the other sums do: true
-    /// from a model's first row; false in a state loaded from before the
-    /// sides were kept, whose sides start at its load and so cover only the
-    /// rows since. Such a window reads its sides only once its boundary is
-    /// a snapshot taken after the load, never from the live sums alone,
-    /// which would read half-started sums as the window's (review 584,
-    /// M7-3). A state written before the flag loads it as false.
+    /// Whether [`Self::matched`] covers every row the other sums do: false
+    /// only in a state saved by a build that started them at its load, until
+    /// its window is converted. A state written before the flag loads it as
+    /// false.
     #[serde(default)]
     whole: bool,
     /// `p` zeros, the low parts the origin's deviations take: none.
@@ -166,33 +164,23 @@ impl PartialEq for LagOrigin {
 
 impl LagOrigin {
     fn new(p: usize, t: usize, l: usize, n_cross: usize) -> Self {
-        let mut o = Self {
+        Self {
             x: vec![0.0; p],
             y: vec![0.0; t],
             x_set: vec![false; p],
             y_set: vec![false; t],
             bx: vec![vec![0.0; p * t]; l],
             by: vec![vec![0.0; t]; l],
-            matched: Vec::new(),
+            matched: vec![0.0; Matched::len(p, t, l, n_cross)],
             whole: true,
             zeros: vec![0.0; p],
-        };
-        o.start_matching(p, t, l, n_cross);
-        o
+        }
     }
 
-    /// Whether the sides over the matched rows cover every row the live
-    /// sums do ([`Self::whole`]'s doc), so a window with no boundary may
-    /// read them.
+    /// Whether the sides over the matched rows cover every row the other
+    /// sums do ([`Self::whole`]'s doc).
     pub(crate) fn whole(&self) -> bool {
         self.whole
-    }
-
-    /// Whether the sides over the matched rows are kept ([`Self::ax`]'s
-    /// doc): every state this build writes, none it loaded from before them
-    /// until [`Self::start_matching`].
-    pub(crate) fn matching(&self) -> bool {
-        !self.matched.is_empty()
     }
 
     /// The layout of [`Self::matched`].
@@ -202,14 +190,6 @@ impl LagOrigin {
             t: self.y.len(),
             l: self.bx.len(),
         }
-    }
-
-    /// Start the sides over the matched rows at 0, where they are not kept.
-    pub(crate) fn start_matching(&mut self, p: usize, t: usize, l: usize, n_cross: usize) {
-        if self.matching() {
-            return;
-        }
-        self.matched = vec![0.0; Matched::len(p, t, l, n_cross)];
     }
 
     /// The lagged sides' sums of one learned row of target `t`, its mix
@@ -229,7 +209,6 @@ impl LagOrigin {
     ) {
         let p = self.x.len();
         let r = t * p..(t + 1) * p;
-        let matching = self.matching();
         let dy = crate::comp::dev(yt, self.y[t], 0.0);
         // The next cross lag to meet, walking `lags` in order: `cross` is a
         // subsequence of it.
@@ -248,35 +227,31 @@ impl LagOrigin {
                         Some(v) => a * *by + b * crate::comp::dev(v, self.y[t], 0.0),
                         None => a * *by,
                     };
-                    if matching {
-                        let d = self.dims();
-                        let m = &mut self.matched;
-                        step_side(a, b, x, &self.x, &mut m[d.ax(li, t)]);
-                        step_target_x(a, b, Some(dy), m, &d, li, t);
-                        let present = y_lag.is_some();
-                        step_target_y(a, b, present.then_some(dy), m, &d, li, t);
-                        if let Some(ci) = ci {
-                            let axy = &mut m[d.axy(ci, t)];
-                            if present {
-                                step_side(a, b, x, &self.x, axy);
-                            } else {
-                                wait(a, axy);
-                            }
+                    let d = self.dims();
+                    let m = &mut self.matched;
+                    step_side(a, b, x, &self.x, &mut m[d.ax(li, t)]);
+                    step_target_x(a, b, Some(dy), m, &d, li, t);
+                    let present = y_lag.is_some();
+                    step_target_y(a, b, present.then_some(dy), m, &d, li, t);
+                    if let Some(ci) = ci {
+                        let axy = &mut m[d.axy(ci, t)];
+                        if present {
+                            step_side(a, b, x, &self.x, axy);
+                        } else {
+                            wait(a, axy);
                         }
                     }
                 }
                 None => {
                     wait(a, bx);
                     self.by[li][t] *= a;
-                    if matching {
-                        let d = self.dims();
-                        let m = &mut self.matched;
-                        wait(a, &mut m[d.ax(li, t)]);
-                        step_target_x(a, b, None, m, &d, li, t);
-                        step_target_y(a, b, None, m, &d, li, t);
-                        if let Some(ci) = ci {
-                            wait(a, &mut m[d.axy(ci, t)]);
-                        }
+                    let d = self.dims();
+                    let m = &mut self.matched;
+                    wait(a, &mut m[d.ax(li, t)]);
+                    step_target_x(a, b, None, m, &d, li, t);
+                    step_target_y(a, b, None, m, &d, li, t);
+                    if let Some(ci) = ci {
+                        wait(a, &mut m[d.axy(ci, t)]);
                     }
                 }
             }
@@ -350,8 +325,7 @@ pub struct MarginalLags {
     shared: bool,
     /// Under a `window`, the origin the moments are taken about
     /// ([`LagOrigin`]); `None` for the running means as they stood, which a
-    /// spec without a window takes, and a windowed state saved before the
-    /// origin existed keeps. `default`, as `shared` is.
+    /// spec without a window takes. `default`, as `shared` is.
     #[serde(default)]
     origin: Option<LagOrigin>,
 }
@@ -456,7 +430,7 @@ impl LagMoments {
         // The sides over the matched rows: none (a snapshot taken before
         // they were kept), or those the lags keep.
         let matched = match lags.origin.as_ref() {
-            Some(o) if o.matching() => !self.matching() || self.matched.len() == o.matched.len(),
+            Some(o) => !self.matching() || self.matched.len() == o.matched.len(),
             _ => self.matched.is_empty(),
         };
         self.p == lags.p
@@ -708,13 +682,6 @@ impl MarginalLags {
             .map(|o| (&o.x[..], &o.zeros[..], o.y[t]))
     }
 
-    /// The state as one saved before the origin existed: its moments about
-    /// the running means from here on.
-    #[cfg(test)]
-    pub(crate) fn drop_origin(&mut self) {
-        self.origin = None;
-    }
-
     /// Whether the feature's autocovariance is kept once per feature.
     pub fn is_shared(&self) -> bool {
         self.shared
@@ -753,25 +720,6 @@ impl MarginalLags {
             bx: take(|o| &o.bx),
             by: take(|o| &o.by),
             matched: o.map_or_else(Vec::new, |o| o.matched.clone()),
-        }
-    }
-
-    /// Start the sides over the matched rows of a state saved before they
-    /// were kept ([`LagOrigin`]): at 0, from this row on.
-    pub(crate) fn start_matching(&mut self) {
-        let (p, t, l, n_cross) = (self.p, self.t, self.lags.len(), self.cross_lags().len());
-        if let Some(o) = self.origin.as_mut() {
-            o.start_matching(p, t, l, n_cross);
-        }
-    }
-
-    /// Strip the sides over the matched rows, as a state saved before they
-    /// were kept holds none: a test's stand-in for such a state.
-    #[cfg(test)]
-    pub(crate) fn forget_matching(&mut self) {
-        if let Some(o) = self.origin.as_mut() {
-            o.matched.clear();
-            o.whole = false;
         }
     }
 
@@ -1214,13 +1162,11 @@ impl MarginalLags {
             };
             // The target's sides now over the matched rows, as
             // [`LagOrigin::step_sides`] steps them.
-            if o.matching() {
-                let dy = crate::comp::dev(yt, o.y[t], 0.0);
-                let d = o.dims();
-                step_target_x(a, b, reached.then_some(dy), &mut o.matched, &d, li, t);
-                let present = reached && y_back.is_some();
-                step_target_y(a, b, present.then_some(dy), &mut o.matched, &d, li, t);
-            }
+            let dy = crate::comp::dev(yt, o.y[t], 0.0);
+            let d = o.dims();
+            step_target_x(a, b, reached.then_some(dy), &mut o.matched, &d, li, t);
+            let present = reached && y_back.is_some();
+            step_target_y(a, b, present.then_some(dy), &mut o.matched, &d, li, t);
         }
     }
 }

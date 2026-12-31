@@ -127,6 +127,7 @@ impl Pair {
         let key = self.new.cut_key_at(stamp);
         assert!(self.new.cut_holds(stamp, &key));
         assert_eq!(key, self.old.cut_key_at(stamp), "at {t}");
+        let (starts, live) = (self.new.reads_live_at(stamp), self.live.clone());
         let moved = self.new.settle(
             stamp,
             &mut LiveRows {
@@ -135,6 +136,10 @@ impl Pair {
                 lam: 1.0,
             },
         );
+        // A model that holds rows back is told where its sums start again.
+        let cleared = self.live != live;
+        assert!(starts || !cleared, "at {t}: cleared unannounced");
+        assert!(!starts || cleared || live == Rows::default(), "at {t}");
         let all = self.all.clone();
         assert_eq!(moved, self.old.settle(stamp, self.old_clock, || all));
         self.now = t;

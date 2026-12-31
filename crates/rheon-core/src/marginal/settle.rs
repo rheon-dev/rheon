@@ -1,6 +1,5 @@
 //! `marginal`'s window cut at the row read (PLAN 688; `ewridge`'s `settle`
-//! module has the account): the snapshots that have left are dropped at the
-//! read. Nothing is solved, so there is no fit to bring due.
+//! module has the account): the rows that have left are dropped at the read. Nothing is solved, so there is no fit to bring due.
 
 use super::*;
 
@@ -10,34 +9,20 @@ impl Marginal {
         Some(win.snaps.next_at(win.clock, d_clock).stamp)
     }
 
-    /// Bring the window to a read at `now`. Where nothing is left inside
-    /// it, the snapshot that empties it copies the pairs as they stand, so
-    /// rows held for a sharded flush are learned first.
+    /// Bring the window to a read at `now`. Where it turns over there, the
+    /// model's own sums start again, so rows held for a sharded flush are
+    /// learned first.
     pub(super) fn settle_at(&mut self, now: crate::Stamp) -> bool {
-        let Some(win) = self.win.as_mut() else {
+        let Some(win) = self.win.as_ref().filter(|w| w.snaps.moves_at(now)) else {
             return false;
         };
-        if !win.snaps.moves_at(now) {
-            return false;
-        }
-        win.snaps.trim(now);
-        if win.snaps.moves_at(now) && self.defer.n > 0 {
+        if self.defer.n > 0 && win.snaps.reads_live_at(now) {
             self.flush(&Shards::inline());
         }
-        let Some(win) = self.win.as_mut() else {
+        let (Some(win), mut live) = self.beside(&[], &[], 1.0, 0.0) else {
             return false;
         };
-        win.snaps.settle(now, win.clock, || MarginalOf {
-            w_sum: self.w_sum,
-            wt: &self.wt,
-            qt: &self.qt,
-            kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
-            rows: &self.rows_t,
-            lag: self.lag.as_ref().map(|l| l.moments()),
-            qt_lo: &self.qt_lo,
-            lam: 1.0,
-        });
-        true
+        win.snaps.settle(now, &mut live)
     }
 
     /// [`Self::settle_at`] the stamp the next step takes; whether the window
@@ -48,53 +33,29 @@ impl Marginal {
     }
 
     /// The copy a read at `now` reads, where it differs from the model: its
-    /// ring cut there. Read for its weight alone, which the pairs held for
+    /// window cut there. Read for its weight alone, which the pairs held for
     /// a flush do not move.
     pub(super) fn copy_read_at(&self, now: crate::Stamp) -> Option<Self> {
-        let win = self.win.as_ref()?;
-        if !win.snaps.moves_at(now) {
-            return None;
-        }
-        let snaps = win.snaps.cut_copy_at(now, win.clock, || MarginalOf {
-            w_sum: self.w_sum,
-            wt: &self.wt,
-            qt: &self.qt,
-            kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
-            rows: &self.rows_t,
-            lag: self.lag.as_ref().map(|l| l.moments()),
-            qt_lo: &self.qt_lo,
-            lam: 1.0,
-        });
+        let win = self.win.as_ref().filter(|w| w.snaps.moves_at(now))?;
+        let (snaps, live) = win.snaps.cut_copy_at(now);
         let mut copy = self.clone();
-        copy.win = Some(Windowed {
+        copy.win = Some(window::Windowed {
             clock: win.clock,
             snaps,
         });
+        if !live {
+            copy.clear_rows();
+        }
         Some(copy)
     }
 
     /// [`Self::n_eff`] as a read at `now` has it, without a copy of the
     /// pairs.
     pub(super) fn n_eff_at(&self, now: crate::Stamp) -> f64 {
-        let Some(win) = self.win.as_ref() else {
+        let Some(win) = self.win.as_ref().filter(|w| w.snaps.moves_at(now)) else {
             return self.n_eff();
         };
-        if !win.snaps.moves_at(now) {
-            return self.n_eff();
-        }
-        let snaps = win.snaps.cut_copy_at(now, win.clock, || MarginalOf {
-            w_sum: self.w_sum,
-            wt: &self.wt,
-            qt: &self.qt,
-            kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
-            rows: &self.rows_t,
-            lag: self.lag.as_ref().map(|l| l.moments()),
-            qt_lo: &self.qt_lo,
-            lam: 1.0,
-        });
-        match snaps.cut(win.clock, self.cfg.decay, 0) {
-            Some((f, old)) if old.w_sum != 0.0 => empty_or(self.w_sum - f * old.w_sum, self.w_sum),
-            _ => self.w_sum,
-        }
+        let (snaps, live) = win.snaps.cut_copy_at(now);
+        window::Older::of(&snaps).weight(if live { self.w_sum } else { 0.0 })
     }
 }

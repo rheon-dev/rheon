@@ -72,18 +72,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Decay, OnlineModel, State, StateError, Step};
 
-/// A windowed weight `wn` (current minus the aged boundary), zeroed when it
-/// is a rounding crumb below `EMPTY_FRACTION` of the untruncated weight `w` --
-/// the same emptiness test `Marginal::cut` applies to each pair, so the
-/// model's `n_eff` and its pairs agree after a gap (review 2026-09-18, S4).
-fn empty_or(wn: f64, w: f64) -> f64 {
-    if wn <= crate::window::EMPTY_FRACTION * w || !wn.is_finite() {
-        0.0
-    } else {
-        wn
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MarginalCfg {
     pub n_features: usize,
@@ -441,26 +429,23 @@ pub struct Marginal {
     /// Ahead of `win`, as every saved state holds them.
     mx_lo: Vec<f64>,
     my_lo: Vec<f64>,
-    /// Per (target, feature) pair and per target, the value it has held on
-    /// the target's rows since it last changed, and the weight of those rows
-    /// ([`crate::Runs`]): what lets a window say that a slot held one value
-    /// over it, which its subtraction cannot (docs/PLAN.md task 94). Ahead
-    /// of `win`.
+    /// The runs of held values ([`crate::Runs`]) of a state saved before a
+    /// window's sums were its own, which its window was read by, until
+    /// [`Self::convert_window`] has read them: off in every other state.
+    /// Ahead of `win`.
     x_runs: crate::Runs,
     y_runs: crate::Runs,
-    /// Per target, its learned rows so far: what its runs' start rows count
-    /// in, and what the window's snapshot records.
+    /// Per target, its learned rows: under a window, those of the model's
+    /// own sums.
     rows_t: Vec<u64>,
     /// The hard-cutoff window, when the spec asks for one; skipped when
     /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    win: Option<Windowed>,
-    /// What each `Q_t`'s adds left out ([`crate::sqsum::add_pair_plain`]),
-    /// kept only under a window without decay, whose snapshots then hold
-    /// them, so a target's Kish size keeps its digits past a row far
-    /// heavier than the window's (PLAN 778). Empty, and not written,
-    /// otherwise. After `win`, which is
-    /// there wherever they are.
+    win: Option<window::Windowed>,
+    /// What each `Q_t`'s adds left out, in a state saved before a window's
+    /// sums were its own whose window has no decay, until
+    /// [`Self::convert_window`] has read it: empty, and not written, in every
+    /// other. After `win`, which is there wherever it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     qt_lo: Vec<f64>,
     /// Rows whose pair work waits for a sharded flush
@@ -481,203 +466,6 @@ pub struct Marginal {
     #[serde(skip)]
     min_weight_kish: bool,
 }
-/// The window's clock and the snapshots it subtracts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Windowed {
-    clock: f64,
-    snaps: crate::Snapshots<MarginalMoments>,
-}
-
-/// Every accumulator a pair is read from, before a row and decayed to it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct MarginalMoments {
-    w_sum: f64,
-    wt: Vec<f64>,
-    qt: Vec<f64>,
-    my: Vec<f64>,
-    syy: Vec<f64>,
-    mx: Vec<f64>,
-    sxx: Vec<f64>,
-    sxy: Vec<f64>,
-    /// Each target's count of learned rows when the snapshot was taken
-    /// (`crate::window::Moments::rows`); `None` in a snapshot written before
-    /// it, which then holds nothing.
-    #[serde(default)]
-    rows: Option<Vec<u64>>,
-    /// The lag moments, under a `window` with `lags` (docs/PLAN.md task 137):
-    /// `6L·T + 3(L + C)·p·T` doubles beside the `(3p + 5)·T` above (the
-    /// lagged sides' sums about the origin, `crate::LagOrigin`, and the
-    /// sides over the matched rows among them), `C` the cross lags.
-    /// `default`, so a snapshot saved without it reads as `None`.
-    #[serde(default)]
-    lag: Option<crate::LagMoments>,
-    /// Each `Q_t`'s low part ([`Marginal::qt_lo`]), where the model keeps
-    /// them and the snapshot is not decayed; empty, and not written,
-    /// otherwise.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    qt_lo: Vec<f64>,
-}
-
-impl MarginalMoments {
-    /// Take a row learned late (PLAN 670; [`crate::Snapshots::absorb_late`])
-    /// at weight `w` in the snapshot's frame, with no step of decay, by the
-    /// steps [`Marginal::advance_target`] and [`pair_kernel`] take it: per
-    /// present target `a = W_t/(W_t + w)`, `b = w/(W_t + w)`, its variance
-    /// and each pair's from the deviations against the means before the row,
-    /// then the means. The all-row weight takes it whatever the targets. A
-    /// window is kept per target alone, with no lags and no bins (the model's
-    /// own refusals), so a snapshot holding either is left as it is.
-    fn absorb(&mut self, x: &[f64], y: &[Option<f64>], w: f64) {
-        let p = x.len();
-        if w <= 0.0 || w.is_nan() || self.lag.is_some() || self.mx.len() != p * y.len() {
-            return;
-        }
-        self.w_sum += w;
-        for (t, yt) in y.iter().enumerate() {
-            let Some(yt) = *yt else { continue };
-            let w_new = self.wt[t] + w;
-            let (a, b) = (self.wt[t] / w_new, w / w_new);
-            let dy = yt - self.my[t];
-            self.syy[t] = a * self.syy[t] + a * b * dy * dy;
-            self.my[t] += b * dy;
-            self.wt[t] = w_new;
-            match self.qt_lo.get_mut(t) {
-                Some(lo) => crate::sqsum::add_pair_plain(&mut self.qt[t], lo, 1.0, w),
-                None => self.qt[t] += w * w,
-            }
-            if let Some(n) = self.rows.as_mut().and_then(|r| r.get_mut(t)) {
-                *n += 1;
-            }
-            let r = t * p..(t + 1) * p;
-            let moments = self.sxx[r.clone()].iter_mut().zip(&mut self.sxy[r.clone()]);
-            for ((m, (s, c)), &xi) in self.mx[r].iter_mut().zip(moments).zip(x) {
-                let dx = xi - *m;
-                *s = a * *s + a * b * dx * dx;
-                *c = a * *c + a * b * dx * dy;
-                *m += b * dx;
-            }
-        }
-    }
-}
-
-/// The window's snapshot, decayed by `lam`, as a view that writes its words
-/// straight from the model's accumulators ([`crate::Offer`]): the fields
-/// [`MarginalMoments`] holds, in its order, before they are decayed.
-#[derive(Clone)]
-struct MarginalOf<'a> {
-    w_sum: f64,
-    wt: &'a [f64],
-    qt: &'a [f64],
-    /// `my`, `syy`, `mx`, `sxx` and `sxy`.
-    kept: [&'a [f64]; 5],
-    rows: &'a [u64],
-    lag: Option<crate::LagMoments>,
-    /// The low parts, empty where none are kept.
-    qt_lo: &'a [f64],
-    lam: f64,
-}
-
-impl MarginalOf<'_> {
-    /// The low parts the snapshot keeps: none under a decay.
-    fn lo(&self) -> &[f64] {
-        if self.lam == 1.0 { self.qt_lo } else { &[] }
-    }
-}
-
-impl crate::Offer<MarginalMoments> for MarginalOf<'_> {
-    fn bytes(&self) -> usize {
-        std::mem::size_of::<f64>()
-            + crate::window::floats(self.wt)
-            + crate::window::floats(self.qt)
-            + self
-                .kept
-                .iter()
-                .map(|v| crate::window::floats(v))
-                .sum::<usize>()
-            + std::mem::size_of_val(self.rows)
-            + self.lag.as_ref().map_or(0, crate::Footprint::footprint)
-            + crate::window::floats(self.lo())
-    }
-
-    fn write(&self, out: &mut crate::Packer) {
-        use crate::Pack;
-        let lam = self.lam;
-        (self.w_sum * lam).pack(out);
-        out.dim(self.wt.len());
-        for w in self.wt {
-            out.f64(w * lam);
-        }
-        out.dim(self.qt.len());
-        for q in self.qt {
-            out.f64(q * lam * lam);
-        }
-        for v in self.kept {
-            out.dim(v.len());
-            out.f64s(v);
-        }
-        out.dim(1);
-        out.dim(self.rows.len());
-        for &n in self.rows {
-            out.word(n);
-        }
-        self.lag.pack(out);
-        out.dim(self.lo().len());
-        out.f64s(self.lo());
-    }
-
-    fn into_snapshot(self) -> MarginalMoments {
-        let lam = self.lam;
-        let [my, syy, mx, sxx, sxy] = self.kept.map(<[f64]>::to_vec);
-        MarginalMoments {
-            w_sum: self.w_sum * lam,
-            wt: self.wt.iter().map(|w| w * lam).collect(),
-            qt: self.qt.iter().map(|q| q * lam * lam).collect(),
-            my,
-            syy,
-            mx,
-            sxx,
-            sxy,
-            rows: Some(self.rows.to_vec()),
-            qt_lo: self.lo().to_vec(),
-            lag: self.lag,
-        }
-    }
-}
-
-crate::pack_fields!(MarginalMoments {
-    w_sum,
-    wt,
-    qt,
-    my,
-    syy,
-    mx,
-    sxx,
-    sxy,
-    rows,
-    lag,
-    qt_lo
-});
-
-impl crate::Footprint for MarginalMoments {
-    /// Every vector the snapshot holds, the per-target row counts included
-    /// (docs/PLAN.md task 130).
-    fn footprint(&self) -> usize {
-        std::mem::size_of::<f64>()
-            + [
-                &self.wt, &self.qt, &self.my, &self.syy, &self.mx, &self.sxx, &self.sxy,
-            ]
-            .iter()
-            .map(|v| crate::window::floats(v))
-            .sum::<usize>()
-            + self
-                .rows
-                .as_ref()
-                .map_or(0, |r| std::mem::size_of_val(r.as_slice()))
-            + self.lag.as_ref().map_or(0, crate::Footprint::footprint)
-            + crate::window::floats(&self.qt_lo)
-    }
-}
-
 /// Where a held row's lag reads the row `lag` learned rows back.
 #[derive(Debug, Clone, Copy)]
 enum Src {
@@ -1162,29 +950,6 @@ pub(crate) struct MergeParts<'a> {
 }
 
 impl Marginal {
-    /// The bytes of the snapshot the window's ring would take of the model
-    /// as it stands, undecayed, with the low parts a window without decay
-    /// keeps from its first row: what its shadow sizes the next one by.
-    fn next_bytes(&self) -> usize {
-        let floats = crate::window::floats;
-        // One low part a target, as `qt` has one sum.
-        let lows = if self.cfg.decay.decays() {
-            floats(&self.qt_lo)
-        } else {
-            floats(&self.qt)
-        };
-        std::mem::size_of::<f64>()
-            + [
-                &self.wt, &self.qt, &self.my, &self.syy, &self.mx, &self.sxx, &self.sxy,
-            ]
-            .iter()
-            .map(|v| floats(v))
-            .sum::<usize>()
-            + std::mem::size_of_val(self.rows_t.as_slice())
-            + self.lag.as_ref().map_or(0, |l| l.moments_bytes())
-            + lows
-    }
-
     pub fn new(cfg: MarginalCfg) -> Result<Self, String> {
         cfg.validate()?;
         let (p, t) = (cfg.n_features, cfg.n_targets);
@@ -1203,11 +968,10 @@ impl Marginal {
                 cfg.window.is_some(),
             )?))
         };
-        let windowed = cfg.window.is_some();
         let win = match cfg.window {
-            Some(w) => Some(Windowed {
+            Some(w) => Some(window::Windowed {
                 clock: 0.0,
-                snaps: crate::Snapshots::with_cadence(w, cfg.cadence())?,
+                snaps: crate::Stacks::with_cadence(w, cfg.cadence())?,
             }),
             None => None,
         };
@@ -1258,19 +1022,8 @@ impl Marginal {
             bins,
             mx_lo: vec![0.0; fx],
             my_lo: vec![0.0; t],
-            // Runs are a window's (docs/PLAN.md tasks 124 and 128): without
-            // one they are not even allocated, where at `p·T` slots they
-            // were 16 bytes a pair in memory and in every state file.
-            x_runs: if windowed {
-                crate::Runs::new(p * t)
-            } else {
-                crate::Runs::off()
-            },
-            y_runs: if windowed {
-                crate::Runs::new(t)
-            } else {
-                crate::Runs::off()
-            },
+            x_runs: crate::Runs::off(),
+            y_runs: crate::Runs::off(),
             rows_t: vec![0; t],
             qt_lo: Vec::new(),
             win,
@@ -1624,8 +1377,6 @@ impl Marginal {
         out.sxx = sxx;
         out.sxy = sxy;
         out.rows_t = rows_t;
-        out.x_runs.forget();
-        out.y_runs.forget();
         if let Some(h) = hist {
             out.bins = Some(Box::new(Binned {
                 hist: Some(h),
@@ -1649,207 +1400,24 @@ impl Marginal {
         out
     }
 
-    /// The boundary snapshot and the factor that decays it forward, when a
-    /// `window` is set and something has aged out of it.
-    fn boundary(&self) -> Option<(&MarginalMoments, f64)> {
-        let win = self.win.as_ref()?;
-        let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
-        if old.w_sum == 0.0 {
-            return None;
-        }
-        Some((old, f))
-    }
-
-    /// One truncated `(weight, mean, centred second moment)` triple:
-    /// `A(t) - f·A(u)` by the centred pooling identity `window::truncated`
-    /// uses, one pair at a time so a readout stays O(1). Every term is a
-    /// centred moment or a difference of two means, so a pair against a
-    /// price-level column keeps its precision; going back through the raw
-    /// moment `s + ma·mb` did not (review 2026-09-12, C17).
-    ///
-    /// Last, whether the second moment is above the subtraction's rounding,
-    /// by `crate::truncated`'s bound: `64 ε` of the terms subtracted and of
-    /// the means' rounding at their level, `ratio·g·|d|·(|m| + |m_u|)` for a
-    /// variance. A variance no larger carries no digit of the window's
-    /// spread (docs/PLAN.md task 217: with a row of weight `1e100` leaving
-    /// the window, `var_y` read `6.1e82` where the rows inside give `4e-4`).
-    fn cut(
-        w: f64,
-        w_old: f64,
-        f: f64,
-        (ma, mb): (f64, f64),
-        (ma_old, mb_old): (f64, f64),
-        s: f64,
-        s_old: f64,
-    ) -> Option<(f64, f64, f64, f64, bool)> {
-        let wo = f * w_old;
-        let wn = w - wo;
-        // A remainder at rounding size is an empty window, not a tiny one
-        // (`window::EMPTY_FRACTION`, review C2).
-        if wn <= crate::window::EMPTY_FRACTION * w || !wn.is_finite() {
-            return None;
-        }
-        let (ratio, g) = (wo / wn, w / wn);
-        let (da, db) = (ma_old - ma, mb_old - mb);
-        let a = ma - ratio * da;
-        let b = mb - ratio * db;
-        let cut = g * s - ratio * s_old - ratio * g * da * db;
-        let terms = g * s.abs() + ratio * s_old.abs();
-        let level = 0.5
-            * ratio
-            * g
-            * (da.abs() * (mb.abs() + mb_old.abs()) + db.abs() * (ma.abs() + ma_old.abs()));
-        let resolved = cut.abs() > 64.0 * f64::EPSILON * (terms + level);
-        Some((wn, a, b, cut, resolved))
-    }
-
-    /// Whether pair `i` of target `t`, a side of which has a variance the
-    /// window cannot resolve, still has a covariance `sxy` above every
-    /// rounding it can hold ([`crate::window::covariance_resolved`];
-    /// docs/PLAN.md task 981). `w` is the target's weight in the window and
-    /// `left` the two variances there. A snapshot with no count of rows
-    /// bounds the rounding by every row. The rows counted are the target's,
-    /// the only count kept; a column held over the window never asks, its
-    /// run having said so ([`Self::pair`]).
-    #[cold]
-    fn moved_together(
-        &self,
-        old: &MarginalMoments,
-        (t, i): (usize, usize),
-        w: f64,
-        left: (f64, f64),
-        sxy: f64,
-    ) -> bool {
-        use crate::window::{Side, covariance_resolved};
-        let x = Side {
-            mean: self.mx[i],
-            then: old.mx[i],
-            live: self.sxx[i],
-            left: left.0,
-        };
-        let y = Side {
-            mean: self.my[t],
-            then: old.my[t],
-            live: self.syy[t],
-            left: left.1,
-        };
-        let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
-        let rows = self.rows_t[t].saturating_sub(then.unwrap_or(0));
-        covariance_resolved(sxy, self.wt[t] / w, x, y, rows)
-    }
-
-    /// Whether target `t`, whose variance the window cannot resolve, moved
-    /// there with any feature ([`Self::moved_together`]), as [`Self::pair`]
-    /// reads each pair: its variance is then lost, not 0. `false` for a
-    /// target or a feature whose run says it held one value.
-    #[cold]
-    fn target_moved(&self, old: &MarginalMoments, f: f64, t: usize) -> bool {
-        let (p, n) = (self.cfg.n_features, self.cfg.n_targets);
-        let Some(first) = old.rows.as_ref().and_then(|r| r.get(t)).map(|r| r + 1) else {
-            return false;
-        };
-        if self.y_runs.started_by(n, t, first).is_some() {
-            return false;
-        }
-        let (w, w_old) = (self.wt[t], old.wt[t]);
-        (t * p..(t + 1) * p).any(|i| {
-            if self.x_runs.started_by(n * p, i, first).is_some() {
-                return false;
-            }
-            let (x, x_old) = (self.mx[i], old.mx[i]);
-            let (y, y_old) = (self.my[t], old.my[t]);
-            let var = Self::cut(w, w_old, f, (x, x), (x_old, x_old), self.sxx[i], old.sxx[i]);
-            let cov = Self::cut(w, w_old, f, (x, y), (x_old, y_old), self.sxy[i], old.sxy[i]);
-            let (Some((wn, _, _, sxx, spread)), Some((_, _, _, sxy, _))) = (var, cov) else {
-                return false;
-            };
-            let left = if spread { sxx.max(0.0) } else { 0.0 };
-            self.moved_together(old, (t, i), wn, (left, 0.0), sxy)
-        })
-    }
-
     /// The accumulated weight the pairs are read from: under a `window`, the
-    /// weight inside it. The remainder is zeroed below the same
-    /// `EMPTY_FRACTION` the pairs use, so after a gap that empties the window
-    /// this reports 0 exactly rather than the rounding crumb the subtraction
-    /// leaves, matching every `Pair::n_eff` (review 2026-09-18, S4).
+    /// weight inside it, 0 where it holds no row.
     pub fn n_eff(&self) -> f64 {
-        match self.boundary() {
-            Some((old, f)) => empty_or(self.w_sum - f * old.w_sum, self.w_sum),
-            None => self.w_sum,
-        }
+        self.older().weight(self.w_sum)
     }
 
     /// Kish's size `W_t² / Q_t` of target `t`'s rows, inside the window
-    /// under one, as [`Self::pair`] reads it: 0 where the window holds none
-    /// of them, and where the squared weights have faded below the doubles.
-    /// Where the squares' subtraction keeps no digit and the weight keeps
-    /// its digits, the window's count of the target's rows
-    /// (`crate::sqsum::window_rows`; PLAN 778), 0 in a snapshot with no
-    /// count.
-    /// Target `t`'s sum of squared weights inside the window from the
-    /// boundary snapshot `old`, `f` the decay since, `then` its count of
-    /// the target's rows, and whether it keeps a digit
-    /// ([`crate::sqsum::window_q`]).
-    fn window_q(&self, old: &MarginalMoments, f: f64, t: usize, then: Option<u64>) -> (f64, bool) {
-        crate::sqsum::window_q(
-            self.qt[t],
-            self.qt_lo.get(t).copied(),
-            old.qt[t],
-            old.qt_lo.get(t).copied(),
-            f,
-            then.map(|r| self.rows_t[t].saturating_sub(r)),
-        )
-    }
-
-    /// Keep each target's low part of `Q_t` from here on: for a window
-    /// without decay, as [`crate::EwCov::keep_square_lo`].
-    fn keep_square_lo(&mut self) {
-        if self.qt_lo.len() != self.qt.len() {
-            self.qt_lo = vec![0.0; self.qt.len()];
-        }
-    }
-
+    /// under one, as [`Self::pair`] reads it: 0 where there are none, and
+    /// where the squared weights have faded below the doubles, except that a
+    /// window counts its rows there.
     pub fn target_kish(&self, t: usize) -> f64 {
-        match self.boundary() {
-            None if self.qt[t] > 0.0 => self.wt[t] * self.wt[t] / self.qt[t],
-            None => 0.0,
-            Some((old, f)) => {
-                let w = self.target_weight(t);
-                let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
-                let (q, keeps) = self.window_q(old, f, t, then);
-                if w > 0.0 && keeps {
-                    w * w / q
-                } else if w > 0.0 {
-                    crate::sqsum::window_rows(self.rows_t[t], then).unwrap_or(0.0)
-                } else {
-                    0.0
-                }
-            }
-        }
+        let (w, q, rows) = self.target_sums(t);
+        self.kish_of(w, q, rows).unwrap_or(0.0)
     }
 
     /// `W_t`, the weight behind target `t`'s pairs.
     pub fn target_weight(&self, t: usize) -> f64 {
-        match self.boundary() {
-            Some((old, _)) if !self.holds_rows_of(old, t) => 0.0,
-            Some((old, f)) => empty_or(self.wt[t] - f * old.wt[t], self.wt[t]),
-            None => self.wt[t],
-        }
-    }
-
-    /// Whether the window since the snapshot `old` holds a row of positive
-    /// weight of target `t`: its learned rows now less the snapshot's, an
-    /// exact count where the weights' difference is a remainder that
-    /// rounding leaves above 0, as a target absent for some 1,060
-    /// half-lives leaves its weight stuck a few subnormal steps above 0
-    /// (docs/PLAN.md task 217; `gaps::Acc::holds_rows_of`). A snapshot with
-    /// no count, from before it, reads as holding rows.
-    fn holds_rows_of(&self, old: &MarginalMoments, t: usize) -> bool {
-        old.rows
-            .as_ref()
-            .and_then(|r| r.get(t))
-            .is_none_or(|&r| self.rows_t[t] > r)
+        self.target_sums(t).0
     }
 
     /// The statistics of feature `j` against target `t`. The moments are
@@ -1862,150 +1430,32 @@ impl Marginal {
             self.defer.n, 0,
             "marginal: rows held for a sharded flush are flushed before a pair is read"
         );
-        let i = t * self.cfg.n_features + j;
-        // The feature's moments: the pair's own, or the feature's under
-        // `"shared"`, which takes no window.
-        let fi = self.cfg.feature_at(t, j);
-        // With a `window`, every moment this pair is built from is truncated
-        // to it first: the weight, the two means, and the three centred
-        // second moments. Each is the same subtraction `EwCov` makes.
-        let (n_eff, n_kish, mean_x, mean_y, var_x, var_y, cov) = match self.boundary() {
-            None => (
-                self.wt[t],
-                // Unknown where the squared weights have faded below the
-                // doubles and the weight has not (a missing target across
-                // 538 half-lives), as the windowed read and
-                // `TargetMoments::n_kish` have it: it read `+inf`, and `t`
-                // an infinity on noise (review 2026-11-23, MARG-3).
-                if self.qt[t] > 0.0 {
-                    self.wt[t] * self.wt[t] / self.qt[t]
-                } else {
-                    f64::NAN
-                },
-                self.mx[fi],
-                self.my[t],
-                self.sxx[fi].max(0.0),
-                self.syy[t].max(0.0),
-                self.sxy[i],
-            ),
-            Some((old, f)) => {
-                // A window that holds none of the target's rows is empty for
-                // it, counted (`Self::holds_rows_of`), whatever the weights'
-                // difference leaves.
-                let held = self.holds_rows_of(old, t);
-                let cut = |ms, ms_old, s, s_old| {
-                    Self::cut(self.wt[t], old.wt[t], f, ms, ms_old, s, s_old).filter(|_| held)
-                };
-                match (
-                    cut(
-                        (self.mx[i], self.mx[i]),
-                        (old.mx[i], old.mx[i]),
-                        self.sxx[i],
-                        old.sxx[i],
-                    ),
-                    cut(
-                        (self.my[t], self.my[t]),
-                        (old.my[t], old.my[t]),
-                        self.syy[t],
-                        old.syy[t],
-                    ),
-                    cut(
-                        (self.mx[i], self.my[t]),
-                        (old.mx[i], old.my[t]),
-                        self.sxy[i],
-                        old.sxy[i],
-                    ),
-                ) {
-                    (
-                        Some((w, mx, _, sxx, x_spread)),
-                        Some((_, my, _, syy, y_spread)),
-                        Some((_, _, _, sxy, _)),
-                    ) => {
-                        // Kish's size from `Q_R = Q − f²·Q_u`, a remainder
-                        // that keeps no digit once the window's squared
-                        // weights are within a rounding of the history's:
-                        // a window of light rows, or a row far heavier than
-                        // the window's gone from it. Not `W²/0 = inf` or a
-                        // ratio of rounding (review 2026-10-05, CE6: 2% off
-                        // with the window at 1e-8 of the history, `inf` at
-                        // 1e-11), but the window's count of the target's
-                        // rows, which the state holds exactly, and no size
-                        // in a snapshot with no count
-                        // (`crate::sqsum::window_rows`; PLAN 778). Without
-                        // decay the pairs keep the digits
-                        // (`crate::sqsum::window_q`), and the count is the
-                        // last resort.
-                        let then = old.rows.as_ref().and_then(|r| r.get(t).copied());
-                        let (q, keeps) = self.window_q(old, f, t, then);
-                        let n_kish = if keeps {
-                            w * w / q
-                        } else {
-                            crate::sqsum::window_rows(self.rows_t[t], then)
-                                .filter(|&n| n > 0.0)
-                                .unwrap_or(f64::NAN)
-                        };
-                        let (mut mx, mut my, mut sxx, mut syy, mut sxy) =
-                            (mx, my, sxx.max(0.0), syy.max(0.0), sxy);
-                        // A slot that held one value over every row inside
-                        // the window has no spread there, and the subtraction
-                        // cannot say so; its run can, when it started at or
-                        // before the first of the target's learned rows
-                        // inside the window (`crate::truncated`, docs/PLAN.md
-                        // task 94).
-                        let (p, n) = (self.cfg.n_features, self.cfg.n_targets);
-                        let first = old.rows.as_ref().and_then(|r| r.get(t)).map(|r| r + 1);
-                        if let Some(first) = first {
-                            if let Some(value) = self.x_runs.started_by(n * p, i, first) {
-                                (mx, sxx, sxy) = (value, 0.0, 0.0);
-                            }
-                            if let Some(value) = self.y_runs.started_by(n, t, first) {
-                                (my, syy, sxy) = (value, 0.0, 0.0);
-                            }
-                        }
-                        // A variance no larger than the subtraction's
-                        // rounding is no spread ([`Self::cut`]), and a side
-                        // with none has no covariance (Cauchy-Schwarz), as
-                        // `crate::truncated` zeroes a slot's row (task 217):
-                        // unless the covariance is above every rounding it
-                        // can hold, where the side moved and its variance
-                        // alone lost its digits, to a value far off that has
-                        // left the window (docs/PLAN.md task 981). Read after
-                        // the runs, which leave no covariance to ask about
-                        // where a side is held.
-                        if !(x_spread && y_spread) {
-                            let left = (
-                                if x_spread { sxx } else { 0.0 },
-                                if y_spread { syy } else { 0.0 },
-                            );
-                            if sxy != 0.0 && !self.moved_together(old, (t, i), w, left, sxy) {
-                                sxy = 0.0;
-                            }
-                            if !x_spread {
-                                sxx = 0.0;
-                            }
-                            if !y_spread {
-                                // Lost, not 0, where the target moved with
-                                // some feature: every pair of the target's
-                                // says the same.
-                                let moved = sxy != 0.0 || self.target_moved(old, f, t);
-                                syy = if moved { f64::NAN } else { 0.0 };
-                            }
-                        }
-                        (w, n_kish, mx, my, sxx, syy, sxy)
-                    }
-                    // Nothing inside the window: report nothing, not stale
-                    // moments (hard rule 9).
-                    _ => (
-                        0.0,
-                        f64::NAN,
-                        f64::NAN,
-                        f64::NAN,
-                        f64::NAN,
-                        f64::NAN,
-                        f64::NAN,
-                    ),
-                }
-            }
+        // Every moment over the window's rows under a `window`: the weight,
+        // the two means and the three centred second moments.
+        let m = self.pair_sums(t, j);
+        let empty = self.win.is_some() && (m.w.is_nan() || m.w <= 0.0);
+        let (n_eff, n_kish, mean_x, mean_y, var_x, var_y, cov) = if empty {
+            // Nothing inside the window: report nothing, not stale moments
+            // (hard rule 9).
+            let none = f64::NAN;
+            (0.0, none, none, none, none, none, none)
+        } else {
+            // Unknown where the squared weights have faded below the doubles
+            // and the weight has not (a missing target across 538
+            // half-lives), as `TargetMoments::n_kish` has it: it read
+            // `+inf`, and `t` an infinity on noise (review 2026-11-23,
+            // MARG-3).
+            let n_kish = self.kish_of(m.w, m.q, m.rows).unwrap_or(f64::NAN);
+            (
+                m.w,
+                n_kish,
+                m.mx.0,
+                m.my.0,
+                m.sxx.max(0.0),
+                // `NaN` stays: a variance a state's old window had lost.
+                if m.syy < 0.0 { 0.0 } else { m.syy },
+                m.sxy,
+            )
         };
         // `min_weight`'s gate: below it the statistics read off the pair --
         // the correlation, its slope and t, the lag correlations and the
@@ -2051,26 +1501,24 @@ impl Marginal {
             let sd_x = var_x.sqrt();
             let sd_y = var_y.sqrt();
             let norm = |v: f64, d: f64| if d > 0.0 { v / d } else { f64::NAN };
-            // Under a `window` each lag moment is truncated as the pair's
-            // are, in sum form with the target's weight: `(W_t·C −
-            // f·W_u·C_u) / W_R`, the increments made inside the window
-            // (docs/PLAN.md task 137). A snapshot without them -- none is
-            // taken unless the spec asks for lags under the window -- has no
-            // lag statistics to give.
-            let cut = self
-                .boundary()
-                .map(|(old, f)| old.lag.as_ref().map(|m| (f * old.wt[t], m)));
-            let at = |live: f64, then: &dyn Fn(&crate::LagMoments) -> f64| match cut {
-                None => live,
-                Some(None) => f64::NAN,
-                Some(Some((wo, m))) => {
-                    let wn = self.wt[t] - wo;
-                    if wn > crate::window::EMPTY_FRACTION * self.wt[t] && wn.is_finite() {
-                        (self.wt[t] * live - wo * then(m)) / wn
-                    } else {
-                        f64::NAN
-                    }
+            // Under a `window` each lag moment is pooled over the window's
+            // parts by the target's weight in each: a mean over its rows, as
+            // the sums each part holds are (docs/PLAN.md task 137).
+            let older = self.older();
+            let at = |live: f64, then: &dyn Fn(&crate::LagMoments) -> f64| {
+                let mut held = older
+                    .0
+                    .iter()
+                    .flatten()
+                    .filter_map(|&(s, f)| s.lag.as_ref().map(|l| (f * s.wt[t], l)))
+                    .filter(|&(w, _)| w > 0.0)
+                    .peekable();
+                if held.peek().is_none() {
+                    return live;
                 }
+                held.fold(self.wt[t] / m.w * live, |sum, (w, l)| {
+                    sum + w / m.w * then(l)
+                })
             };
             // About an origin (`crate::LagOrigin`) the moments are raw, and
             // are read about the window's own means: less the side now's
@@ -2103,19 +1551,8 @@ impl Marginal {
             // first rows after a break) left `−e_b·Σ_unmatched w(a −
             // m_a)/W` in the moment, growing with the series' drift from
             // its origin: a lag correlation of 20 on noise (review
-            // 2026-11-23, MARG-1). Kept by every state this build writes;
-            // one saved before them reads without them until its window's
-            // boundary is a snapshot taken after the load. With no boundary
-            // the live sides are read only where they cover every row, from
-            // the model's first: a kept state's started at its load (review
-            // 584, M7-3).
-            let matched = lag
-                .origin()
-                .filter(|o| o.matching())
-                .filter(|o| match self.boundary() {
-                    None => o.whole(),
-                    Some((old, _)) => old.lag.as_ref().is_some_and(|m| m.matching()),
-                });
+            // 2026-11-23, MARG-1).
+            let matched = lag.origin();
             for li in 0..lag.lags().len() {
                 let mut cxx = at(lag.cxx(li, t, j), &|m| m.cxx(li, t, j)) - ex * side_x(li);
                 let mut cyy = at(lag.cyy(li, t), &|m| m.cyy(li, t)) - ey * side_y(li);
@@ -2324,7 +1761,7 @@ impl Marginal {
         if w < 0.0 {
             return;
         }
-        let (p, n_targets) = (self.cfg.n_features, self.cfg.n_targets);
+        let p = self.cfg.n_features;
         // The model-level weight: every row, present targets or not. A
         // zero-weight first row leaves it at zero, which is legal (rule 9).
         let w_before = self.w_sum;
@@ -2362,11 +1799,6 @@ impl Marginal {
                 continue;
             };
             let r = t * p..(t + 1) * p;
-            if let Some(row) = mix.runs_row
-                && let Some((values, start)) = self.x_runs.slots_mut(n_targets * p)
-            {
-                crate::runs::track_slots(&mut values[r.clone()], &mut start[r.clone()], x, row);
-            }
             pair_kernel(
                 mix,
                 x,
@@ -2376,50 +1808,6 @@ impl Marginal {
                 &mut self.sxy[r],
             );
         }
-    }
-
-    /// The window's snapshot, when the row is one it keeps: every
-    /// accumulator as it stands *before* this row, decayed to this row's
-    /// clock, so subtracting it later retains this row and everything
-    /// after. Keyed by the row's stamp (task 175) beside a clock the model
-    /// accumulates itself, so the boundary cannot depend on the chunking.
-    fn offer_snapshot(&mut self, d_clock: f64, lam: f64) {
-        // A window without decay subtracts its snapshots' Kish sums as pairs
-        // (PLAN 778): kept from the first row, or from the first after a
-        // state saved before them is loaded.
-        if self.win.is_some() && !self.cfg.decay.decays() {
-            self.keep_square_lo();
-        }
-        if self.win.as_ref().is_some_and(|w| w.snaps.next_is_late()) {
-            return;
-        }
-        if let Some(win) = self.win.as_mut() {
-            // Built inside the closure so the snapshot is only formed on the
-            // rows `offer` keeps, not on every row (review 2026-09-18, P1).
-            win.snaps
-                .learn_decayed(&mut win.clock, d_clock, &[lam], || MarginalOf {
-                    w_sum: self.w_sum,
-                    wt: &self.wt,
-                    qt: &self.qt,
-                    kept: [&self.my, &self.syy, &self.mx, &self.sxx, &self.sxy],
-                    rows: &self.rows_t,
-                    lag: self.lag.as_ref().map(|l| l.moments()),
-                    qt_lo: &self.qt_lo,
-                    lam,
-                });
-        }
-    }
-
-    /// A row older than the window's newest snapshot, learned when its label
-    /// came (PLAN 670): taken into every snapshot younger than it. Whether it
-    /// was.
-    fn absorb_late(&mut self, x: &[f64], y: &[Option<f64>], lam: f64, w: f64) -> bool {
-        let Some(win) = self.win.as_mut().filter(|w| w.snaps.next_is_late()) else {
-            return false;
-        };
-        win.snaps
-            .absorb_late(&[lam], |snap, f| snap.absorb(x, y, w / f[0]));
-        true
     }
 
     /// [`OnlineModel::step`], with the row's pair work held back and done
@@ -2473,20 +1861,23 @@ impl Marginal {
         let Some(now) = self.span_row(d_clock, weight) else {
             return self.refused_over_cap(d_clock);
         };
+        // A window that closes a block copies the pairs as they stand before
+        // this row, and one that turns over starts them again; a row's own
+        // lagged products are read from the rows before it.
+        let bytes = self.next_bytes();
+        if self
+            .win
+            .as_ref()
+            .is_some_and(|w| self.lag.is_some() || w.snaps.reads_live_next(w.clock, d_clock, bytes))
+        {
+            self.flush_rows(shards, true);
+        }
         if !std::mem::take(&mut self.settle_held) {
             self.settle_for_step(d_clock);
         }
         let out = self.predict(x, d_clock);
         let lam = self.cfg.decay.factor(d_clock);
-        // The snapshot copies the pairs as they stand before this row.
-        if self
-            .win
-            .as_ref()
-            .is_some_and(|w| w.snaps.takes_next(w.clock, d_clock))
-        {
-            self.flush_rows(shards, true);
-        }
-        self.offer_snapshot(d_clock, lam);
+        self.window_row(x, y, d_clock, lam, weight);
         self.defer_row(x, y, (lam, weight), now, shards);
         self.note_held();
         out
@@ -2708,10 +2099,6 @@ impl Marginal {
         let count = shards.count.clamp(1, p.max(1));
         let cuts = shard_cuts(p, count);
         let cross_of = self.lag.as_ref().map(|l| l.cross_of()).unwrap_or_default();
-        let tracks_runs = d
-            .mixes
-            .iter()
-            .any(|m| m.is_some_and(|m| m.runs_row.is_some()));
         let writes_cells = d.u.iter().any(Option::is_some);
         let shared = self.cfg.shared();
         if p > 0 {
@@ -2722,7 +2109,6 @@ impl Marginal {
                 sxy,
                 lag,
                 bins,
-                x_runs,
                 ..
             } = self;
             let (moments, ring_x, origin, sides) = match lag.as_deref_mut() {
@@ -2766,10 +2152,6 @@ impl Marginal {
             deal(mx_lo, p, &cuts, |k, v| parts[k].mx_lo.push(v));
             deal(sxx, p, &cuts, |k, v| parts[k].sxx.push(v));
             deal(sxy, p, &cuts, |k, v| parts[k].sxy.push(v));
-            if tracks_runs && let Some((values, start)) = x_runs.slots_mut(n_targets * p) {
-                deal(values, p, &cuts, |k, v| parts[k].runs.push(v));
-                deal(start, p, &cuts, |k, v| parts[k].runs_start.push(v));
-            }
             if let Some((bx, ax, axy)) = sides {
                 for v in bx.iter_mut() {
                     deal(v, p, &cuts, |k, v| parts[k].bx.push(v));
@@ -2845,9 +2227,6 @@ impl Marginal {
             // its moments hold, as `ewridge` treats a missing target.
             self.wt[t] *= lam;
             self.qt[t] *= lam * lam;
-            if let Some(lo) = self.qt_lo.get_mut(t) {
-                *lo *= lam * lam;
-            }
             return None;
         };
         let w_new = lam * self.wt[t] + w;
@@ -2860,9 +2239,6 @@ impl Marginal {
             // gap while the model's does not.
             self.wt[t] = 0.0;
             self.qt[t] = 0.0;
-            if let Some(lo) = self.qt_lo.get_mut(t) {
-                *lo = 0.0;
-            }
             return None;
         }
         if w == 0.0 {
@@ -2873,28 +2249,14 @@ impl Marginal {
             // row's cost at width (task 270, E-3).
             self.wt[t] = w_new;
             self.qt[t] *= lam * lam;
-            if let Some(lo) = self.qt_lo.get_mut(t) {
-                *lo *= lam * lam;
-            }
             return None;
         }
         let a = lam * self.wt[t] / w_new;
         let b = w / w_new;
-        let mut runs_row = None;
-        // Every row with a weight counts for the runs, however light next to
-        // the target's weight: the window alone says what is nothing
-        // (`EwCov::update`, `crate::Runs`; review 2026-10-05, CE3).
+        // Every row with a weight is counted, however light next to the
+        // target's (review 2026-10-05, CE3).
         if w > 0.0 {
             self.rows_t[t] += 1;
-            // The runs are read by a window's truncated pair alone, and a
-            // window is fixed when the model is built: without one they were
-            // kept for nothing, and at `p·T` slots that was half the model's
-            // time at width.
-            if self.win.is_some() {
-                self.y_runs
-                    .track_one(self.cfg.n_targets, t, yt, self.rows_t[t]);
-                runs_row = Some(self.rows_t[t]);
-            }
         }
         use crate::comp::{add, dev};
         let (my, my_lo) = (self.my[t], self.my_lo[t]);
@@ -2908,25 +2270,20 @@ impl Marginal {
             add(&mut self.my[t], &mut self.my_lo[t], b * dy);
         }
         self.wt[t] = w_new;
-        match self.qt_lo.get_mut(t) {
-            Some(lo) => crate::sqsum::add_pair_plain(&mut self.qt[t], lo, lam, w),
-            None => self.qt[t] = lam * lam * self.qt[t] + w * w,
-        }
+        self.qt[t] = lam * lam * self.qt[t] + w * w;
         Some(TargetMix {
             a,
             b,
             dy,
             my,
             my_lo,
-            runs_row,
         })
     }
 }
 
 /// What a target's pairs take from a row ([`Marginal::advance_target`]):
 /// the mix `a = lam·W/W'` and `b = w/W'`, the target's deviation from its
-/// mean before the row, that mean itself (the lags centre on it), and the
-/// learned row the target's runs start from when the row counts for them.
+/// mean before the row, and that mean itself (the lags centre on it).
 #[derive(Debug, Clone, Copy)]
 struct TargetMix {
     a: f64,
@@ -2934,7 +2291,6 @@ struct TargetMix {
     dy: f64,
     my: f64,
     my_lo: f64,
-    runs_row: Option<u64>,
 }
 
 /// One target's pair moments over a range of features, the module doc's
@@ -3137,7 +2493,7 @@ impl MarginalCfg {
     /// millisecond each, and up to twice the threads, since more ranges
     /// than threads lets the fast cores take the slow ones' share. A row
     /// with too little work for two shards is not split. The flush's work
-    /// is its rows -- the batch's, or under a window the snapshot cadence's
+    /// is its rows -- the batch's, or under a window the cadence's
     /// where that is shorter -- times the row's pairs times each pair's
     /// cost, from the moments, the lagged moments and the bins.
     pub fn auto_shards(&self, threads: usize) -> usize {
@@ -3146,9 +2502,10 @@ impl MarginalCfg {
         let cross = self.cross_lags.as_ref().map_or(lags, Vec::len);
         let bins = if self.bins.is_some() { BIN_UNITS } else { 0.0 };
         let per_pair = PAIR_NS * (1.0 + LAG_UNITS * (lags + 2 * cross) as f64 + bins);
-        // A windowed row flushes before every snapshot, so a flush holds at
-        // most the snapshot cadence's rows: every row at the default, which
-        // no width can keep busy (review 2026-09-26, A1). A clock spacing
+        // A window flushes where it closes a block, so a flush holds at most
+        // the cadence's rows. At a block a row it flushes where the window
+        // turns over, after rows this configuration does not count, and the
+        // cadence's one row stands for them: not split. A clock spacing
         // bounds no count of rows, so under one alone it is the batch's.
         let rows = match self.window {
             Some(_) => batch_rows(p).min(self.cadence().rows),
@@ -3241,9 +2598,6 @@ pub struct MarginalShard<'a> {
     mx_lo: Vec<&'a mut [f64]>,
     sxx: Vec<&'a mut [f64]>,
     sxy: Vec<&'a mut [f64]>,
-    /// Per target, this range of its runs, where a window keeps them.
-    runs: Vec<&'a mut [f64]>,
-    runs_start: Vec<&'a mut [u64]>,
     /// `[lag · T + t]` and `[cross lag · T + t]`: this range of each lagged
     /// moment.
     cxx: Vec<&'a mut [f64]>,
@@ -3277,8 +2631,6 @@ impl<'a> MarginalShard<'a> {
             mx_lo: Vec::new(),
             sxx: Vec::new(),
             sxy: Vec::new(),
-            runs: Vec::new(),
-            runs_start: Vec::new(),
             cxx: Vec::new(),
             cxy: Vec::new(),
             cyx: Vec::new(),
@@ -3490,9 +2842,6 @@ impl<'a> MarginalShard<'a> {
                         None => step_xx(lagged, self.cxx[xx]),
                     }
                 }
-                if let (Some(row), Some(values)) = (m.runs_row, self.runs.get_mut(t)) {
-                    crate::runs::track_slots(values, self.runs_start[t], x, row);
-                }
                 pair_kernel(m, x, self.mx[t], self.mx_lo[t], self.sxx[t], self.sxy[t]);
             }
         }
@@ -3682,8 +3031,9 @@ impl OnlineModel for Marginal {
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
-        if let Some(win) = self.win.as_mut() {
-            win.snaps.set_budget(budget);
+        self.flush(&Shards::inline());
+        if let (Some(win), mut live) = self.beside(&[], &[], 1.0, 0.0) {
+            win.snaps.set_budget(budget, &mut live);
         }
     }
 
@@ -3701,11 +3051,7 @@ impl OnlineModel for Marginal {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(
-            win.clock,
-            &win.snaps,
-            self.next_bytes(),
-        ))
+        Some(win.snaps.shadow(win.clock, self.next_bytes()))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -3760,22 +3106,15 @@ impl OnlineModel for Marginal {
         out.n_eff = self.n_eff();
         out.extra = None;
         let lam = self.cfg.decay.factor(d_clock);
-        self.offer_snapshot(d_clock, lam);
-        let late = self.absorb_late(x, y, lam, weight);
+        let held = self.window_row(x, y, d_clock, lam, weight);
         if self.lag.is_some() {
-            self.learn_lags(x, y, lam, weight);
+            self.learn_lags(x, y, lam, held);
         }
         if self.bins.is_some() {
             self.feed_bins(x, y, lam, weight, now);
             self.note_held();
         }
-        self.learn(x, y, lam, weight);
-        if late {
-            // The runs count the rows learned, which a window no longer
-            // holds in order ([`crate::EwCov`]'s `forget_runs` says why).
-            self.x_runs.forget();
-            self.y_runs.forget();
-        }
+        self.learn(x, y, lam, held);
         // The ring holds rows that *taught* something, so a later row can be
         // `l` of them back. A zero-weight row aged the moments above and is
         // deliberately not pushed.
@@ -3884,26 +3223,17 @@ impl OnlineModel for Marginal {
                     (None, None) => true,
                     _ => false,
                 };
-                // Every snapshot at the same widths, its lag moments those of
-                // the lags the model keeps: a narrower one indexed out of
-                // bounds when a pair was read (B3).
+                // Every sum the window holds at the same widths, its lag
+                // moments those of the lags the model keeps: a narrower one
+                // indexed out of bounds when a pair was read (B3).
                 let fx = m.cfg.feature_len();
+                let of_prefixes = m.win.as_ref().is_some_and(|w| w.snaps.is_of_prefixes());
                 let snaps_ok = m.win.as_ref().is_none_or(|w| {
-                    w.snaps.iter().all(|s| {
-                        [&s.wt, &s.qt, &s.my, &s.syy].iter().all(|v| v.len() == t)
-                            && (s.qt_lo.is_empty() || s.qt_lo.len() == t)
-                            && s.qt_lo.iter().all(|v| v.is_finite())
-                            // A low part only beside a live one (PLAN 778).
-                            && (s.qt_lo.is_empty() || !m.qt_lo.is_empty())
-                            && s.rows.as_ref().is_none_or(|r| r.len() == t)
-                            && [&s.mx, &s.sxx].iter().all(|v| v.len() == fx)
-                            && s.sxy.len() == p * t
-                            && match (&s.lag, &m.lag) {
-                                (Some(sl), Some(l)) => sl.matches(l),
-                                (Some(_), None) => false,
-                                (None, _) => true,
-                            }
-                    })
+                    w.snaps.prefixes().all(|s| m.has_prefix(&s))
+                        && w.snaps
+                            .iter()
+                            .all(|(s, row)| s.fits((p, t), row, m.lag.as_deref()))
+                        && (of_prefixes || w.snaps.is_whole())
                 });
                 // The means' low parts and each target's learned rows too,
                 // which a state written before them lacked and a repair
@@ -3911,7 +3241,7 @@ impl OnlineModel for Marginal {
                 if [&m.wt, &m.qt, &m.my, &m.syy, &m.my_lo]
                     .iter()
                     .any(|v| v.len() != t)
-                    || !(m.qt_lo.is_empty() || m.qt_lo.len() == t)
+                    || !(m.qt_lo.is_empty() || of_prefixes && m.qt_lo.len() == t)
                     || m.qt_lo.iter().any(|v| !v.is_finite())
                     || [&m.mx, &m.sxx, &m.mx_lo].iter().any(|v| v.len() != fx)
                     || m.rows_t.len() != t
@@ -3921,9 +3251,10 @@ impl OnlineModel for Marginal {
                     || !bins_ok
                     || !snaps_ok
                     || m.win.is_some() != m.cfg.window.is_some()
-                    // The runs, a window's alone (review 2026-11-23, MARG-2).
-                    || m.x_runs.is_off() != m.cfg.window.is_none()
-                    || m.y_runs.is_off() != m.cfg.window.is_none()
+                    // The runs, which only a window saved before its sums
+                    // were its own reads (review 2026-11-23, MARG-2).
+                    || m.x_runs.is_off() == of_prefixes
+                    || m.y_runs.is_off() == of_prefixes
                     || !m.x_runs.fits(p * t)
                     || !m.y_runs.fits(t)
                 {
@@ -3965,15 +3296,7 @@ impl OnlineModel for Marginal {
                 // number and the clearing went with task 791. A released
                 // build clears the mark at the freeze and never writes it
                 // past one.
-                // A windowed state saved before the lag moments kept their
-                // sides over the matched rows starts them here, at 0
-                // ([`crate::LagOrigin`]; review 2026-11-23, MARG-1), marked
-                // as covering only the rows since: its window reads them
-                // once its boundary is a snapshot taken after the load, and
-                // without them until then, as it did (review 584, M7-3).
-                if let Some(l) = m.lag.as_mut() {
-                    l.start_matching();
-                }
+                m.convert_window();
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -4001,7 +3324,11 @@ impl OnlineModel for Marginal {
 #[cfg(test)]
 mod tests;
 
+mod convert;
 mod settle;
+mod window;
+#[cfg(test)]
+mod window_tests;
 
 #[cfg(test)]
 mod mutant_tests;

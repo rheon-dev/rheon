@@ -1,8 +1,9 @@
-//! A late row taken into a window's snapshot, and what the bins hold while
+//! Rows pooled into a window's sums, and what the bins hold while
 //! their edges or a refit wait.
 
+use super::window::MarginalMoments;
 use super::*;
-use crate::OnlineModel;
+use crate::window::Aggregate;
 
 fn cfg(p: usize, t: usize) -> MarginalCfg {
     MarginalCfg {
@@ -109,52 +110,48 @@ fn close(a: &MarginalMoments, b: &MarginalMoments, what: &str) {
     assert_eq!(a.rows, b.rows, "{what}: rows");
 }
 
-/// Rows taken in one by one are the moments of the definition over them, on
-/// every count of rows, with and without the low parts of `Q_t`.
-#[test]
-fn absorbing_rows_is_the_definition_over_them() {
-    let data = rows();
-    for low in [false, true] {
-        let mut m = empty();
-        if low {
-            m.qt_lo = vec![0.0; T];
-        }
-        for (i, (x, y, w)) in data.iter().enumerate() {
-            m.absorb(x, y, *w);
-            if i >= 2 {
-                close(&m, &definition(&data[..=i]), &format!("low {low} row {i}"));
-            }
-        }
+/// One row as a window's block, held short.
+fn row((x, y, w): &Row) -> MarginalMoments {
+    MarginalMoments {
+        w_sum: *w,
+        wt: y
+            .iter()
+            .map(|y| if y.is_some() { *w } else { 0.0 })
+            .collect(),
+        qt: Vec::new(),
+        my: y.iter().map(|y| y.unwrap_or(0.0)).collect(),
+        syy: Vec::new(),
+        mx: x.to_vec(),
+        sxx: Vec::new(),
+        sxy: Vec::new(),
+        rows: None,
+        lag: None,
+        qt_lo: Vec::new(),
     }
 }
 
-/// A row that teaches nothing is left out of the snapshot whole: a weight of 0
-/// or under it or not a number, a snapshot holding lags, or one of another
-/// shape.
+/// Rows pooled one by one, and two halves of them pooled, are the moments of
+/// the definition over them, on every count of rows.
 #[test]
-fn a_row_the_snapshot_cannot_take_leaves_it_as_it_was() {
+fn pooling_rows_is_the_definition_over_them() {
     let data = rows();
-    let mut held = empty();
-    for (x, y, w) in &data {
-        held.absorb(x, y, *w);
-    }
-    let (x, y) = (data[0].0, [Some(1.0), Some(2.0)]);
-    let mut lagged = held.clone();
-    let mut c = cfg(P, T);
-    c.lags = vec![1];
-    let mut with_lags = Marginal::new(c).unwrap();
-    with_lags.step(&x, &y, 0.0, 1.0);
-    lagged.lag = Some(with_lags.lag.as_ref().unwrap().moments());
-    for (what, mut m, x, w) in [
-        ("weight 0", held.clone(), x.to_vec(), 0.0),
-        ("weight below 0", held.clone(), x.to_vec(), -1.0),
-        ("weight not a number", held.clone(), x.to_vec(), f64::NAN),
-        ("lags", lagged, x.to_vec(), 1.0),
-        ("features of another count", held, vec![1.0; 4], 1.0),
-    ] {
-        let before = m.clone();
-        m.absorb(&x, &y, w);
-        assert_eq!(m, before, "{what}");
+    let sums = |rows: &[Row]| {
+        let mut m = empty();
+        for r in rows {
+            m.pool_in(&row(r), &[1.0], false);
+        }
+        m
+    };
+    for i in 2..data.len() {
+        let want = definition(&data[..=i]);
+        close(&sums(&data[..=i]), &want, &format!("row {i}"));
+        let mut halves = sums(&data[i / 2..=i]);
+        halves.pool_in(&sums(&data[..i / 2]), &[1.0], true);
+        close(&halves, &want, &format!("halves of {i}"));
+        // A row other rows join.
+        let mut from_row = row(&data[i]);
+        from_row.pool_in(&sums(&data[..i]), &[1.0], true);
+        close(&from_row, &want, &format!("onto row {i}"));
     }
 }
 
