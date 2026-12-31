@@ -35,48 +35,74 @@ functions or window operators, outside the `Moves:` grammar.
 ### Changed
 
 - **State files are schema 78**, which holds the references of `tobit`,
-  `multinomial` and `ordinal`. Files of every released schema load. An earlier
-  version refuses a schema 78 file by its number.
+  `multinomial` and `ordinal`, and a hard window as the sums of its own rows.
+  Files of every released schema load. An earlier version refuses a schema 78
+  file by its number.
 
 ### Fixed
 
-- **A target value far off no longer costs a windowed fit its slopes after
-  its row has left the window.** Under `window_size`, a value `d` spreads
-  from the rest leaves a rounding of about `1e-16 d^2` in its own column's
-  variance, all of the variance from about `1e8` spreads on, and only
-  `1e-16 d` in the covariances. With the variance lost, the covariances were
-  set to 0 with it, so `ewridge` and `lasso` predicted the target's mean:
-  for good at `half_life=inf`, and until the rounding faded under a
-  half-life. The covariances are now kept wherever they are above every
-  rounding the subtraction can leave in them, a bound computed from the sums
-  themselves. With one target `1e9` spreads off at row 600 of
-  4,000, a window of 200 rows and `half_life=inf`, `ewridge`'s mean squared
-  error from row 803 on was 1.17 and is 0.257, as on the stream without the
-  value. Over the same rows its predictions differ from that stream's by a
-  root mean square of `7.5e-9`, and of `7.4e-6` after a value `1e12` spreads
-  off. `marginal`'s `cov` is kept the same way after a far value in either
-  column, and its `beta` after one in the target; both were 0. A target held
-  at one value over the window is read as it was before.
+- **A row that has left a hard window leaves nothing behind in the fit** (PLAN
+  981, 1205). Under `window_size`, `ewridge`, `lasso`, `ar`, `vector_ar`,
+  `marginal`, `ew_cov` and `ew_class`, and the residual spread behind `sigma`
+  of every windowed model that predicts a target, read their window as the
+  difference of two running sums, and those hold the rounding of every row so
+  far. They now keep the sums of the window's own rows, by block, and pool
+  them: nothing is subtracted. Which rows a window holds has not changed.
+  - *After a far value.* A value `d` spreads from the rest left a rounding of
+    about `1e-16 d^2` in its column's variance, all of it from about `1e8`
+    spreads on: for good at `half_life=inf`, and until it faded under a
+    half-life. A far target cost `ewridge` and `lasso` their slopes, so they
+    predicted the target's mean, and `sigma` and what is read from it were 0
+    or a rounding. A far feature had `ewridge`, `ar` and `vector_ar` withhold,
+    and `ew_class` give probabilities of exactly 0 and 1. With one target
+    `1e9` spreads off at row 600 of 4,000, a window of 200 rows and
+    `half_life=inf`, `ewridge`'s mean squared error from row 803 on was 1.17
+    and is 0.257, as on the stream without the value. Once a value of `1e3` to
+    `1e12` spreads has left, in a target or a feature, every field of the
+    seven models equals that of the stream without it, to the bit at
+    `half_life=inf`.
+  - *On a long stream* the rounding grew with no far value. With a feature that
+    counts the rows, a window of 200 and `half_life=inf`, `ewridge`'s
+    prediction was off a refit of the window's rows by `1e-10` of the residual's
+    standard deviation after 20,000 rows and by `1.5e-3` after 2,000,000, and
+    was withheld at 20,000,000. It is within `2e-9` at 20,000 and at 2,000,000,
+    which is the ridge of `1e-9` in the fit compared.
+  - *A column held at one value over the window* has a variance of 0, and a
+    held target slopes of 0, exactly. Of a million rows of random streams with
+    a held target after far ones, `ewridge` and `lasso` solved on every row
+    predict the held value on all they serve.
+  - *Two features close together*: at `ridge=0`, a pair `3e-7` of their spread
+    apart, a window of 400 rows and a target that needs the difference, the
+    median prediction was 0.09 to 0.21 residual standard deviations off after
+    1,200 rows and is 0.05 to 0.06, the error of fitting 400 rows.
 
-  The far column's own variance is not recovered. After a far target, what is
-  read from that variance is now null, where it was 0 or a rounding: `sigma`,
-  `zscore`, `se_coef`, `pred_std`, the conformal bounds, `conformal_p`, and
-  `marginal`'s `var_y`. In `gram()`, `target_vars` is `nan`. The predictions
-  stand beside them, and a target held at one value still reads a `sigma` and
-  a variance of 0. A far *feature* still makes `ewridge`, `ar` and
-  `vector_ar` withhold, and `ew_class` can still give probabilities of
-  exactly 0 and 1
-  ([a hard window](docs/explanation/time-and-decay.md#a-hard-window)).
-  Moves: `ewridge.pred_*`, `ewridge.resid_*`, `ewridge.coef`,
-  `ewridge.sigma_*`, `ewridge.zscore_*`, `ewridge.lo_*`, `ewridge.hi_*`,
-  `ewridge.coverage_*`, `ewridge.conformal_p_*`, `ewridge.se_coef`,
-  `ewridge.pred_std_*`, `ewridge.support_coef`, `lasso.pred_*`,
-  `lasso.resid_*`, `lasso.coef`, `lasso.penalty_selected_*`,
-  `lasso.sigma_*`, `lasso.zscore_*`, `lasso.lo_*`, `lasso.hi_*`,
-  `lasso.coverage_*`, `lasso.conformal_p_*`, `ar.pred_*`, `ar.resid_*`,
-  `ar.sigma_*`, `ar.zscore_*`, `vector_ar.pred_*`, `vector_ar.resid_*`,
-  `vector_ar.sigma_*`, `vector_ar.zscore_*`, `marginal.cov`,
-  `marginal.beta`, `marginal.var_y`.
+  On ordinary streams the last digits move, since nothing is subtracted: by at
+  most `8e-15` of `1 + |value|` over the release comparison's windowed specs,
+  with no null gained or lost. Moves: `ewridge.*`, `lasso.*`, `ar.*`,
+  `vector_ar.*`, `marginal.*`, `ew_cov.*`, `ew_class.*`.
+
+- **A window left with only light rows after heavy ones is read** (PLAN 1205).
+  Where the rows inside weighed less than the rounding of a row that had left,
+  the difference of the two sums was 0 or nothing but rounding, so the window
+  read as empty: predictions null and `weight_sum` 0, though rows were inside.
+  After a row of weight `1e20` among rows of weight 1, a window of rows of
+  weight 1 is now fitted, as it always was after one of `1e6`. An empty
+  window still withholds.
+
+- **A bank saved with a hard window goes on under the new sums** (PLAN 1205).
+  Each entry of its window is made the sums of its own rows once, at the load,
+  by the subtraction the file was read by, so the first read is the one 2.4.0
+  would have made, and the fit, its weights and its rows go on. Nothing
+  restarts. What a far value had already cost the file stays while a row of
+  the file is inside, one window at most, and a variance lost to one is null
+  until then. On the frozen states of 1.0.0 to 2.4.0 no null, count or category
+  moves, and the outputs go on within `8e-12` of `1 + |value|`, at most `2e-12`
+  of their own standard errors: the last digits, which the subtraction had
+  rounded. One kind goes further: a windowed `ew_class` saved by 1.0.0 to
+  2.0.0, whose file does not hold its window's first weight, reads its
+  `precision_prior` against the first weight learned after the load once its
+  own rows have left, and its probabilities move by up to `2.2e-3`, 0.006 of a
+  standard error.
 
 - **`tobit` keeps its fit where the target or a feature lies many of its
   spreads from 0, and where the target follows its features closely**

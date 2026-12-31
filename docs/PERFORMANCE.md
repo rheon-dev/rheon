@@ -370,7 +370,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `ewridge.targets` | targets T | 1 → 8 | O(n) | O(n) | each target keeps its cross-moments with the features (k a target) and its own solve | 1.67 · 1.37 · 3.01 · 1.55 |
 | `ewridge.ridge_grid` | ridge values G, a solve every row | 1 → 8 | O(n) | O(n) | one solve and one coefficient vector per value, from one set of sums | 7.97 · 6.72 · 1.72 · 2.24 |
 | `ewridge.feature_sets` | feature sets S, a solve every row | 1 → 8 | O(n) | O(n) | one solve and one coefficient vector per set, from one set of sums | 7.70 · 6.77 · 1.73 · 2.32 |
-| `ewridge.window` | window W clock units | 500 → 4,000 | O(1) | O(n) | a row adds a snapshot and subtracts the one leaving; the window keeps a snapshot a row | 0.71 · 0.83 · 8.23 · 7.95 |
+| `ewridge.window` | window W clock units | 500 → 4,000 | O(1) | O(n) | a row adds an entry and pools the window's older half with its newer one; the window keeps an entry a row | 0.71 · 0.83 · 8.23 · 7.95 |
 | `ewridge.gram_block` | Gram block B rows | 8 → 64 | O(1) | O(n) | the block's rows are merged once a block, the same work a row; the block holds B rows | 0.51 · 0.18 · 2.53 · 1.60 |
 | `ewridge.history` (CI) | rows already seen | 1,000 → 8,000 | O(1) | O(1) | running sums: nothing grows with the stream | 0.99 · 0.85 · 1.00 · 1.00 |
 | `rls.k` | features k | 4 → 32 | O(n^2) | O(n^2) | the inverse's rank-one update, k² | 9.33 · 1.00 · 26.27 · 6.39 |
@@ -413,7 +413,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `holt.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | level and trend only | 0.99 · 1.00 · 1.00 · 1.00 |
 | `ew_cov.k` (CI) | columns k | 4 → 32 | O(n^2) | O(n^2) | the co-moments' rank-one update, k² | 14.98 · 1.00 · 27.25 · 6.03 |
 | `ew_cov.lags` | lags L | 1 → 8 | O(n) | O(n) | a lagged co-moment block a lag | 2.51 · 1.00 · 3.33 · 1.49 |
-| `ew_cov.window` (CI) | window W clock units | 500 → 4,000 | O(1) | O(n) | a snapshot added and one subtracted a row; a snapshot a row held | 1.00 · 1.00 · 8.23 · 7.86 |
+| `ew_cov.window` (CI) | window W clock units | 500 → 4,000 | O(1) | O(n) | an entry added and two sums pooled a row; an entry a row held | 1.00 · 1.00 · 8.23 · 7.86 |
 | `ew_cov.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | moments only | 1.00 · 1.00 · 1.00 · 1.00 |
 | `pca.k` | columns k | 4 → 32 | O(n) | O(n) | a few rotation sweeps over the 3 kept directions and the row, each of k; the directions held | 3.48 · 1.00 · 5.89 · 2.72 |
 | `pca.components` | components r, of 16 columns | 1 → 8 | O(n^2) | O(n) | the sweeps rotate each pair of the r + 1 kept directions and the row; r + 1 directions held | 13.21 · 1.00 · 2.32 · 2.42 |

@@ -30,13 +30,10 @@ def _wls(x: np.ndarray, y: np.ndarray, w: np.ndarray) -> np.ndarray:
 
 class TestAFarTargetLeavesTheWindow:
     """A target value far off that has left a hard window leaves the fit of
-    the rows still inside it: ``numpy.linalg.lstsq`` and ``numpy.cov`` on
-    those rows. The window is the running sums less a snapshot, and the far
-    value ``d`` leaves ``eps * d**2`` in the target's variance, all of it at
-    ``1e9`` spreads, but ``eps * d`` in the covariances the slopes are read
-    from. With the variance gone the covariances were read as 0 too: without
-    a half-life every slope of ``ewridge`` and ``lasso`` was 0 from there on,
-    and so were ``marginal``'s ``cov`` and ``beta``."""
+    the rows still inside it, and every spread read beside it:
+    ``numpy.linalg.lstsq`` and ``numpy.cov`` on those rows. The window's sums
+    are pooled from the rows inside and nothing is subtracted, so the far
+    value ``d`` leaves no ``eps * d**2`` in the target's variance."""
 
     WINDOW = 60.0
     AT = 150
@@ -80,7 +77,7 @@ class TestAFarTargetLeavesTheWindow:
             age = t[i] - t[:i]
             keep = age < self.WINDOW
             b = _wls(x[:i][keep], y[:i][keep], _weights(age[keep], half_life))
-            assert pred[i] == pytest.approx(b[0] + x[i] @ b[1:], abs=1e-7 + 1e-15 * far), i
+            assert pred[i] == pytest.approx(b[0] + x[i] @ b[1:], abs=1e-9), i
 
     @pytest.mark.parametrize("half_life", [math.inf, 30.0])
     def test_a_marginal_pair_keeps_its_covariance(self, half_life):
@@ -96,8 +93,9 @@ class TestAFarTargetLeavesTheWindow:
         w = _weights(age[keep], half_life)
         x, y = df["x0"].to_numpy()[keep], df["y"].to_numpy()[keep]
         cov = np.cov(np.vstack([x, y]), aweights=w, ddof=0)
-        assert pair["cov"] == pytest.approx(cov[0, 1], abs=1e-6)
-        assert pair["beta"] == pytest.approx(cov[0, 1] / cov[0, 0], abs=1e-6)
+        assert pair["cov"] == pytest.approx(cov[0, 1], abs=1e-12)
+        assert pair["var_y"] == pytest.approx(cov[1, 1], abs=1e-12)
+        assert pair["beta"] == pytest.approx(cov[0, 1] / cov[0, 0], abs=1e-12)
 
     @pytest.mark.parametrize("kind", ["ewridge", "lasso"])
     def test_chunks_and_groups_read_the_same_fit(self, kind):
@@ -128,17 +126,15 @@ class TestAFarTargetLeavesTheWindow:
         got = both.select("g").with_columns(grouped["m"]).filter(pl.col("g") == "a")["m"]
         assert by_row(got).equals(whole, null_equal=True)
 
-    LOST = ("sigma", "zscore", "se_coef", "pred_std", "lo_", "hi_", "conformal_p")
-
-    def _read_from_the_variance(self, out: pl.DataFrame) -> list[str]:
-        return [c for c in out.columns if c.startswith(self.LOST)]
+    SPREADS = ("sigma", "zscore", "se_coef", "pred_std", "lo_", "hi_", "conformal_p")
 
     @pytest.mark.parametrize("kind", ["ewridge", "evidence", "lasso", "conformal"])
     @pytest.mark.parametrize("embargo", [0, 5])
-    def test_what_reads_the_lost_variance_is_null(self, kind, embargo):
-        """After a far target nothing is known of the target's variance, nor
-        of its errors' spread, whose sum lost its digits to the same row:
-        null, where they read 0 beside a prediction that is right."""
+    def test_every_field_is_that_of_the_stream_without_the_value(self, kind, embargo):
+        """Once the far row has left the fit's window, and the errors of the
+        fits it bent the spread's, a window later: the fit, its spreads, and
+        what is read from them. All but the conformal radius, which steps on
+        every row of the stream and so remembers the errors."""
         kw: dict[str, Any] = {
             "half_life": math.inf,
             "window_size": self.WINDOW,
@@ -158,30 +154,20 @@ class TestAFarTargetLeavesTheWindow:
         else:
             spec = self._spec("lasso" if kind == "lasso" else "ewridge", **kw)
         gone = self.AT + int(2 * self.WINDOW) + 2 * embargo + 5
-        far = rp.ModelBank([spec]).fit_predict(self._frame(1e11))["m"].struct.unnest()
-        plain = rp.ModelBank([spec]).fit_predict(self._frame(0.0))["m"].struct.unnest()
-        fields = self._read_from_the_variance(far)
-        assert len(fields) >= 2, fields
-        pred = next(c for c in far.columns if c.startswith("pred_y"))
-        assert far[pred][gone:].null_count() == 0
-        assert far["withheld_reason"][gone:].null_count() == len(far) - gone
-        # Evidence reads its penalty from the noise as well: with none, its
-        # fit is the unpenalized one.
-        same = plain
-        if kind == "evidence":
-            whole = self._spec("ewridge", **kw)
-            same = rp.ModelBank([whole]).fit_predict(self._frame(0.0))["m"].struct.unnest()
-        gap = (far[pred] - same[next(c for c in same.columns if c.startswith("pred_y"))])[gone:]
-        assert float(np.abs(gap.to_numpy()).max()) < 1e-3
-        for name in fields:
-            got, want = far[name][gone:], plain[name][gone:]
+        far = rp.ModelBank([spec]).fit_predict(self._frame(1e11))["m"].struct.unnest()[gone:]
+        plain = rp.ModelBank([spec]).fit_predict(self._frame(0.0))["m"].struct.unnest()[gone:]
+        assert sum(c.startswith(self.SPREADS) for c in far.columns) >= 2
+        for name in far.columns:
+            got, want = far[name], plain[name]
+            assert got.null_count() == want.null_count(), name
+            if name.startswith(("lo_", "hi_", "coverage", "conformal_p")):
+                continue
             if got.dtype.is_nested():
-                # ``se_coef`` stands on the call's last row.
-                assert all(v is None for v in got[-1]), name
-                assert all(v > 0 for v in want[-1]), name
-            else:
-                assert got.null_count() == len(got), name
-                assert want.null_count() == 0, name
+                # A list stands on the call's last row.
+                assert got[-1].to_list() == pytest.approx(want[-1].to_list(), abs=1e-9), name
+            elif got.dtype.is_float():
+                worst = (got - want).abs().max()
+                assert worst is None or worst < 1e-9, (name, worst)
 
     def test_a_target_held_past_a_far_value_reads_a_spread_of_0(self):
         """The other side: held at one value over the window, its variance is
@@ -199,23 +185,24 @@ class TestAFarTargetLeavesTheWindow:
         marginal.fit_predict(df)
         assert marginal.marginal("m")["var_y"].to_list() == [0.0, 0.0]
 
-    def test_the_moments_read_after_a_far_target_say_the_variance_is_lost(self):
-        """``gram()`` gives ``nan`` for it, and ``rheon.gram.solve`` still
-        fits the window's rows; ``marginal`` gives null."""
+    def test_the_moments_read_after_a_far_target_are_the_windows(self):
+        """``gram()``, a fit solved from it, and ``marginal``'s table are
+        those of the window's rows."""
         df = self._frame(1e9)
         kw = {"half_life": math.inf, "window_size": self.WINDOW, "min_weight": 5}
         bank = rp.ModelBank([self._spec("ewridge", **kw)])
         bank.fit_predict(df)
         gram = bank.gram("m")[0]
-        assert np.isnan(gram["target_vars"]).all()
-        x, y = df["x0", "x1"].to_numpy(), df["y"].to_numpy()
         n = int(self.WINDOW)
-        want = _wls(x[-n:], y[-n:], np.ones(n))
-        assert rheon.gram.solve(gram, target="y", ridge=0.0) == pytest.approx(want, abs=1e-6)
+        x, y = df["x0", "x1"].to_numpy()[-n:], df["y"].to_numpy()[-n:]
+        assert gram["target_vars"] == pytest.approx([np.var(y)], rel=1e-12)
+        assert rheon.gram.solve(gram, target="y", ridge=0.0) == pytest.approx(
+            _wls(x, y, np.ones(n)), abs=1e-10
+        )
         spec = rp.spec.marginal("m", features=["x0", "x1"], targets=["y"], **kw)
         marginal = rp.ModelBank([spec])
         marginal.fit_predict(df)
         pairs = marginal.marginal("m")
-        assert pairs["var_y"].null_count() == 2
-        assert pairs["corr"].null_count() == 2
-        assert pairs["cov"].null_count() == 0
+        assert pairs["var_y"].to_list() == pytest.approx([np.var(y)] * 2, rel=1e-12)
+        want = [np.corrcoef(x[:, j], y)[0, 1] for j in range(2)]
+        assert pairs["corr"].to_list() == pytest.approx(want, abs=1e-12)

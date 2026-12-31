@@ -602,18 +602,16 @@ The audit flags `x2` as a duplicate of `x0` (correlation `1.0`), and the ridge m
 
 **Many distinct features can be nearly dependent together, and are withheld the same way.** The powers of one variable up to the tenth are the usual case. On NIST's Filip dataset, `ewridge(ridge=0)` withholds 52 of the 82 rows, where `rls` recovers seven digits of the coefficients. Use `rls`, or features that overlap less, such as orthogonal polynomials.
 
-**What the sums do not hold, they cannot show.** In the first five cases below, a row that is served carries no sign that it is off. Distances are in units of the features' spread. "Off" is the median distance from the best prediction, in residual standard deviations, for a target that needs the pair's difference.
+**What the sums do not hold, they cannot show.** In the first three cases below, a row that is served carries no sign that it is off. Distances are in units of the features' spread. "Off" is the median distance from the best prediction, in residual standard deviations, for a target that needs the pair's difference.
 
 | case | what `ewridge(ridge=0)` does |
 |---|---|
 | a pair closer than about `1e-9` | fits it as one, whatever the target does with the difference |
 | a pair `1e-7` to `1e-6` apart, without decay | can solve it as given and count no failure, with the difference fitted only in part: at `3e-7`, 0.1 to 0.2 off over all of 100,000 rows; at `1e-7`, 0.8 to 1.0 off on the quarter to two thirds of rows not withheld |
-| the same pair under a `window_size` | resolves less the shorter the window and the longer the stream: at `1e-6` under 40 rows, 0.1 off before row 5,000 and 0.5 to 0.7 after row 20,000 |
-| a pair under a `window_size`, beside any feature whose mean is far from zero in units of its spread | withholds fewer of the rows it should: at `1e-7` under 400 rows, over rows 1,200 to 5,200, 9% to 23% beside a mean of 1,000 standard deviations, 65% to 80% without that feature |
 | a target that has missed a row, under `target_gaps="pairwise"` | never withholds it for a close pair: at `1e-7`, with 0.1% of the target missing, 1.35 off and no row withheld |
 | a line in a feature whose mean is about `1e9` times its standard deviation | can withhold some rows, since the stored values are themselves rounded by `5e-8` of the spread |
 
-A window's sums are a difference of two that hold the rounding of every row so far; a `half_life` in its place keeps no such rounding. Subtracting a constant from a feature far from zero removes its part.
+A `window_size` or a `half_life` lets go of the rounding with the rows, however long the stream: under a window of 400 rows a pair `3e-7` apart was 0.05 to 0.06 off, which is the error of fitting 400 rows, and at `1e-7` 21% to 45% of the rows were withheld. At `1e-7`, a further feature whose mean was 10 or more of its standard deviations from zero had every row withheld; subtracting a constant from that feature removes its part.
 
 **What to do.** Drop one column from any duplicate pair. For collinear groups, keep the most interpretable feature, combine them into a meaningful summary (such as an average or spread), or increase `ridge`. If you care strictly about predictions and never inspect coefficients, collinearity causes no harm.
 

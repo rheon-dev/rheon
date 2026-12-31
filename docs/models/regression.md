@@ -5,9 +5,9 @@ Fourteen models regress one or more numeric targets on feature columns, spanning
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
-| [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) | solve | $O(k^2)$ state, $O(k^2)$ update + scheduled $O(k^3)$ solve | decays running sums | snapshot subtraction | default regression or ridge/feature-set grids |
+| [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) | solve | $O(k^2)$ state, $O(k^2)$ update + scheduled $O(k^3)$ solve | decays running sums | sums pooled by block | default regression or ridge/feature-set grids |
 | [`rls`](#rls--recursive-least-squares) | solve | $O(k^2)$ factor, $O(k^2)$ per row | decays sums `A` and `b` | refused | exact every-row solve or ill-conditioned features |
-| [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) | solve | $O(k^2)$ Gram + path, scheduled CD | decays sums and selection error | snapshot subtraction | sparse online L1/elastic-net path selection |
+| [`lasso`](#lasso--lasso-path-its-penalty-chosen-as-it-runs) | solve | $O(k^2)$ Gram + path, scheduled CD | decays sums and selection error | sums pooled by block | sparse online L1/elastic-net path selection |
 | [`kalman`](#kalman--random-walk-β-dynamic-linear-model) | filter | $O(k^2)$ covariance, $O(k^2)$ per row | noise & scaler (`coef_half_life` drifts slopes) | refused | coefficients drift as random walks or need smoothing |
 | [`huber`](#huber--robust-regression) | reweight | $O(k^2)$ per target, scheduled solve | decays weighted sums & MAD scale | refused | heavy target outliers pull least squares off |
 | [`quantile`](#quantile--robust-regression) | reweight | $O(k^2)$ per target, scheduled solve | decays weighted sums & MAD scale | refused | conditional median or tail percentiles (`tau`) |

@@ -547,7 +547,8 @@ def capacity(make, df: pl.DataFrame, mib: float) -> int:
             bank.fit_predict(df.slice(i, 1))
         except ValueError as e:
             assert "window_budget" in str(e), e
-            return i
+            # A row of weight 0 takes none.
+            return int((df["w"][:i] > 0).sum())
     raise AssertionError(f"{mib} MiB held every row's snapshot")
 
 

@@ -1,11 +1,11 @@
 <!-- kind: how-to -->
 # Forget rows past a window
 
-Give rows older than a fixed span zero weight—instead of letting exponential decay carry a long tail—by setting `window_size` on a model that maintains snapshots of its running sums.
+Give rows older than a fixed span zero weight—instead of letting exponential decay carry a long tail—by setting `window_size` on a model that keeps running sums.
 
 Exponential decay never drops old data completely: three [half-lives](../GLOSSARY.md#time) back, a row still holds 12.5% of its original weight. Setting `window_size=w` on a [spec](../GLOSSARY.md#the-model-bank-and-what-it-reads) adds a [hard window](../GLOSSARY.md#fitting-a-model) so every row older than `w` [clock units](../GLOSSARY.md#time) carries weight zero.
 
-This guide covers the eight models that cut a hard window from snapshots of their running sums: `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`, `marginal`, and `spectral`. See [A hard window](../MODELS.md#a-hard-window) for all models accepting `window_size` and five nuances to keep in mind (including how `weight_sum` reflects only the window). See [A hard window](../explanation/time-and-decay.md#a-hard-window) for how snapshot subtraction works under the hood.
+This guide covers the eight models that keep a hard window as sums of its rows: `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov`, `ew_class`, `marginal`, and `spectral`. See [A hard window](../MODELS.md#a-hard-window) for all models accepting `window_size` and five nuances to keep in mind (including how `weight_sum` reflects only the window). See [A hard window](../explanation/time-and-decay.md#a-hard-window) for how the window is kept.
 
 ## Prerequisites
 
@@ -23,7 +23,7 @@ Make sure you have the library and a supported spec ready:
 
 Configure a hard window in four steps:
 
-1. **Set `window_size` in clock units,** such as `window_size=100.0` to retain the last 100 units of `t`. By default, the model keeps a snapshot ring of its [running sums](../GLOSSARY.md#fitting-a-model) on every row so expired rows subtract out cleanly.
+1. **Set `window_size` in clock units,** such as `window_size=100.0` to retain the last 100 units of `t`. By default, the model keeps a snapshot of its [running sums](../GLOSSARY.md#fitting-a-model) for every row in the window, so each row leaves on its own.
 2. **Choose `closed` for rows exactly `window_size` old,** matching Polars' `rolling_*_by(closed=)`:
 
    ```text
@@ -131,7 +131,7 @@ hard window: -0.7815; the last 100 units' rows alone: -0.7815
 the same within 1e-12: True
 ```
 
-Because hard-window cuts subtract expired snapshots from running sums, precision gradually declines as the discarded share of historical weight grows very large.
+The agreement does not depend on what has left the window. The rows inside are pooled and nothing is subtracted, so a long history, a heavy row or a value far off leaves no trace once it has aged out.
 
 | what you see | what it means | what to do |
 |---|---|---|
@@ -147,6 +147,6 @@ When gradual forgetting is enough and snapshot ring memory is unnecessary, omit 
 Extend this workflow with related guides and references:
 
 - [A hard window in MODELS.md](../MODELS.md#a-hard-window) — complete list of models supporting `window_size` and snapshot behavior.
-- [A hard window explanation](../explanation/time-and-decay.md#a-hard-window) — how snapshot subtraction keeps hard windows exact and fast.
+- [A hard window explanation](../explanation/time-and-decay.md#a-hard-window) — how hard windows stay exact and fast.
 - [Bound a run's memory](bound-memory.md) — cap bank-wide state, snapshot rings, and Polars read-ahead memory together.
 - [Make features that look back over the stream](make-window-features.md) — compute rolling window features with `rp.stream.with_windows`.

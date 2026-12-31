@@ -1914,10 +1914,9 @@ def ewridge(
         than ``window_size`` drop out completely while weights inside the
         window remain exponential. Default ``None`` (infinite tail). Refused
         beside ``ridge_scale = "sum"``, ``session_shrink``, or
-        ``gram_block_rows``. A value some ``1e8`` spreads off leaves its
-        rounding in the sums after its row has left, for good at an infinite
-        ``half_life``: in a feature, predictions are withheld; in a target,
-        the slopes stay right and ``sigma`` is null.
+        ``gram_block_rows``. The window's rows are pooled and nothing is
+        subtracted, so a row that has left leaves no rounding behind, however
+        far off its values were.
     ``closed``
         Boundary rule for rows exactly ``window_size`` old: ``"right"``
         (default) excludes them; ``"both"`` includes them (refused without
@@ -2243,11 +2242,12 @@ def ewridge(
     ``C' = (1 - f) C_fast + f C_slow + f (1 - f) (m_fast - m_slow)(m_fast - m_slow)'``
     while preserving this session's weight; set
     ``max_rows_between_solves = 1`` if the very first post-boundary row must
-    immediately reflect the blend. Under ``window_size``, snapshots of the
-    running totals allow exact subtraction of aged-out rows so the effective
-    window lies in ``[window_size - snapshot_every, window_size]`` clock
-    units (with ``weight_sum``, ``sigma``, ``zscore``, drift, conformal bands,
-    and selection all evaluated over the window). Chunks that would exceed a
+    immediately reflect the blend. Under ``window_size``, the rows
+    inside are kept as sums, a snapshot a row or a block of rows, and pooled,
+    so aged-out rows leave nothing behind and the effective window lies in
+    ``[window_size - snapshot_every, window_size]`` clock units (with
+    ``weight_sum``, ``sigma``, ``zscore``, drift, conformal bands, and
+    selection all evaluated over the window). Chunks that would exceed a
     ``{"refuse": mib}`` budget are rejected upfront before mutating state
     (except when ``drift_action = "reset"`` triggers an unforeseen reset
     mid-chunk, which leaves the bank unusable until reloaded from a saved state).
@@ -3194,15 +3194,15 @@ def ew_cov(
     ring nor advance clocks. Before ``l`` learned rows have accumulated,
     ``lag_corr`` reads ``0.0`` once ``min_weight`` is met.
 
-    **Hard windows and threading.** Hard-window subtraction uses a ring of
-    snapshots (``k^2 + k + 3`` doubles per snapshot) giving an exact window in
+    **Hard windows and threading.** A hard window keeps a snapshot a
+    row or a block of rows (up to ``k^2 + k + 3`` doubles each) and pools those
+    inside, giving an exact window in
     ``[window_size - snapshot_every, window_size]`` clock units measured on
     the decayed clock; a gap longer than ``window_size`` empties the window
-    and emits nulls until ``min_weight`` refills. Note that subtraction
-    precision degrades if ``window_size`` is close to ``half_life`` (it is
-    negligible at ``3 * half_life``). Per-row updates parallelize across bank
-    threads above 725 features under ``gram_threads``; lagged updates always
-    run single-threaded.
+    and emits nulls until ``min_weight`` refills. Nothing is
+    subtracted, so what has left the window costs no precision. Per-row
+    updates parallelize across bank threads above 725 features under
+    ``gram_threads``; lagged updates always run single-threaded.
     """
     model: dict[str, Any] = {
         "type": "ew_cov",

@@ -2770,8 +2770,9 @@ class ModelBank:
         ``target_weights``, ``target_means``, ``target_vars``, ``target_n_kish``
             Per-target ``(n_targets,)`` accumulated weight, EW mean, centered
             variance, and Kish size (``nan`` before first weighted row; empty
-            for ``ew_cov``). ``target_vars`` is also ``nan`` where a value far
-            off that has left the ``window_size`` took every digit of it.
+            for ``ew_cov``). ``target_vars`` is also ``nan`` where a state
+            saved by version 2.4 or earlier had lost it to a value far off that
+            has left the ``window_size``, until the rows saved leave too.
         ``lags``, ``lag_comoments``
             Lag list and ``(L, k, k)`` lagged cross-moments for
             ``ew_cov(lags=...)`` where ``lag_comoments[l][a][b]`` is

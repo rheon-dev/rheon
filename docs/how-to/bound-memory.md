@@ -257,7 +257,7 @@ Seven runtime and spec settings bound Polars read-ahead, bank state, per-group b
 | `max_state_bytes` | `None` (`256 KiB` per bounded part) | caps one group's combined state within a spec, diagnostic, or `rp.ops` window operator; at most `max_total_bytes` |
 | `max_held_rows` | `None` | caps rows held per group under `embargo` or `label_clock` and reserves their share of `max_state_bytes` |
 | `refit_budget` | `320` MiB (`float("inf")` unbounded) | bounds total memory reserved across initial refit buffers on robust specs |
-| `window_budget` | `256` MiB per instance | bounds stored snapshot copies on subtraction-based hard windows (`{"thin": ...}` or `{"refuse": ...}`) |
+| `window_budget` | `256` MiB per instance | bounds the snapshots a hard window keeps (`{"thin": ...}` or `{"refuse": ...}`) |
 | `group_close` | `None` | closes completed ascending (`"monotone"`) or session (`"session"`) group keys to bound active groups |
 | `POLARS_ROW_GROUP_PREFETCH_SIZE`, `POLARS_MAX_THREADS` | Polars thread-scaled defaults | bounds Parquet blocks decoded ahead of the bank without changing model results |
 

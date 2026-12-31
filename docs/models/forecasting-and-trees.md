@@ -6,9 +6,9 @@ Fourteen models forecast time series from their own past or a few common factors
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
 | [`holt`](#holt--holts-linear-trend) | step | $O(1)$ per target (+ seasonal phases) | decays level (`trend_half_life` decays trend) | refused | fast feature-free level, trend, or Holt-Winters baseline |
-| [`ar`](#ar--an-autoregression-on-the-targets-own-past) | solve | $O(d^2)$ per target, $O(d^3)$ solve | decays per-target running sums | snapshot subtraction | per-target AR(p) on internal lags plus optional features |
+| [`ar`](#ar--an-autoregression-on-the-targets-own-past) | solve | $O(d^2)$ per target, $O(d^3)$ solve | decays per-target running sums | sums pooled by block | per-target AR(p) on internal lags plus optional features |
 | [`sarima`](#sarima--seasonal-arima-estimated-online) | step | $O(n^2 + L k)$ per target, $O(n^3)$ step | decays conditional likelihood & RPEM (refused beside fixed `params`) | refused | seasonal differencing and moving-average terms (SARIMAX) |
-| [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | $O((d + k)^2)$ shared, scheduled solve | decays joint running sums | snapshot subtraction | coupled series needing VAR(p), Granger tests, or IRFs |
+| [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) | solve | $O((d + k)^2)$ shared, scheduled solve | decays joint running sums | sums pooled by block | coupled series needing VAR(p), Granger tests, or IRFs |
 | [`krls`](#krls--online-kernel-regression) | solve | $O(m^2)$ factor, $O(m^2)$ or $O(m^3)$ | decays ALD sums (refused under windows) | exact row or clock window | smooth nonlinear curves or interactions in a few features |
 | [`knn_regressor`](#knn_regressor--nearest-neighbors-over-a-window) | solve | $O(W(k + T))$ rows, $O(W k)$ scan | decays each neighbor's weight | exact row or clock window (required) | a local nonlinear estimate that follows the stream as fast as its window turns over |
 | [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) | step | leaf observers capped by `max_state_bytes` | refused (weights are importances) | refused | piecewise threshold splits and feature interactions |

@@ -5,14 +5,14 @@ Nine models track running moments, covariance matrices, streaming principal comp
 
 | model | learns by | state / per-row cost | decay (`half_life`) | hard window (`window_size`) | start here when |
 |---|---|---|---|---|---|
-| [`ew_cov`](#ew_cov--exponentially-weighted-moments) | accumulate | $O(k^2)$ state and per-row update | decays means and co-moments | snapshot subtraction | running covariance, correlation, `mahal`, or exact PCA |
+| [`ew_cov`](#ew_cov--exponentially-weighted-moments) | accumulate | $O(k^2)$ state and per-row update | decays means and co-moments | sums pooled by block | running covariance, correlation, `mahal`, or exact PCA |
 | [`pca`](#pca--streaming-principal-components) | step | $O(q k)$ state, $O(q^2 k)$ or $O(q k)$ | decays implicit covariance | refused | top principal components across wide columns |
 | [`ewm_moments`](#ewm_moments--moments-to-any-order-lagged-or-not) | accumulate | $O(1)$ per named term (+ window blocks) | decays centered moments | exact row or clock window | skewness, kurtosis, cumulants, or lagged cross-moments |
-| [`marginal`](#marginal--every-pairs-moments-kept-in-the-state) | accumulate | $O(p T)$ pairs in state, $O(p T)$ step | decays pairwise moments & bins | snapshot subtraction | screening hundreds or thousands of features against targets |
+| [`marginal`](#marginal--every-pairs-moments-kept-in-the-state) | accumulate | $O(p T)$ pairs in state, $O(p T)$ step | decays pairwise moments & bins | sums pooled by block | screening hundreds or thousands of features against targets |
 | [`deco`](#deco--one-correlation-for-the-whole-matrix) | accumulate | $O(m + K^2)$ state, $O(m)$ per row | decays standardizer & `rho` means | refused | one average equicorrelation across many series |
 | [`rcov`](#rcov--a-blocks-realized-covariance-robust-to-noise) | accumulate | $O(H k^2)$ lag sums per open block; $O(k^2)$ for a covariance at each row | refused (resets per closed block; `spot_bandwidth` decays the per-row covariance) | refused | noise-robust covariance from ticks or returns, per block or at each row |
 | [`audit`](#audit--what-a-streams-columns-hold) | accumulate | $O(c D)$ counters (+ optional HLL++) | refused (whole-stream counts) | HLL++ sketch only (`distinct_window_size`) | profiling data quality and feeding `bank.check()` |
-| [`spectral`](#spectral--how-strong-is-each-cycle) | accumulate | $O(P)$ complex sums per target | decays Fourier & Lomb-Scargle sums | snapshot subtraction | tracking power at known cycle periods |
+| [`spectral`](#spectral--how-strong-is-each-cycle) | accumulate | $O(P)$ complex sums per target | decays Fourier & Lomb-Scargle sums | sums by block, subtracted | tracking power at known cycle periods |
 | [`dependence`](#dependence--nonlinear-dependence-mutual-information-and-rank-correlations) | accumulate | $O(k T B_x B_y)$ MI or $O(W(k + T))$ ranks | decays MI tables (refused for ranks) | exact row or clock window | mutual information, Spearman, Kendall, or Chatterjee's xi |
 
 ### `ew_cov` — exponentially weighted moments
