@@ -161,14 +161,19 @@ fn the_decay_is_folded_in_once_it_passes_two_to_the_minus_64() {
     assert_eq!(q.weight(), 10.0 * s);
 }
 
-/// Folding the decay in multiplies what is at 0 and every bucket by it.
+/// Folding the decay in multiplies what is at 0, every bucket and the weight
+/// past each band by it.
 #[test]
 fn a_fold_multiplies_every_part_by_the_decay() {
     let mut q = three();
     q.scale = 0.5;
+    (q.under, q.over) = (Past { at: -1.0, w: 1.0 }, Past { at: 3.0, w: 3.0 });
     q.rescale();
     assert_eq!(q.scale, 1.0);
     assert_eq!((stored(&q.neg), stored(&q.pos), q.zero), (1.0, 1.5, 2.5));
+    // What is known of the values past the band is where it was, at its weight.
+    assert_eq!(q.under, Past { at: -1.0, w: 0.5 });
+    assert_eq!(q.over, Past { at: 3.0, w: 1.5 });
 }
 
 /// The sketch of the floor tests: 4 at -1, 6 at 1, 10 at 0, and `tiny` at 4,

@@ -561,4 +561,37 @@ fn damaged_sums_have_no_shape() {
         damage(&mut bad);
         assert!(!bad.has_shape(), "{i}");
     }
+    // Two sums no row could have come to, each finite and together not.
+    const MOST: f64 = f64::MAX;
+    let sums: [fn(&mut Blocks); 5] = [
+        |b| b.z = MOST,
+        |b| b.zz = MOST,
+        |b| b.alone = MOST,
+        |b| b.across = MOST,
+        |b| b.within = MOST,
+    ];
+    for i in 0..5 {
+        for j in 0..i {
+            let mut bad = Blocks::default();
+            sums[i](&mut bad);
+            assert!(bad.has_shape(), "{i} alone");
+            sums[j](&mut bad);
+            assert!(!bad.has_shape(), "{i} and {j}");
+        }
+    }
+    let sums: [fn(&mut Bet); 4] = [
+        |b| b.wealth = MOST,
+        |b| b.rows = MOST,
+        |b| b.held = MOST,
+        |b| b.alike = MOST,
+    ];
+    for i in 0..4 {
+        for j in 0..i {
+            let mut bad = Bet::NEW;
+            sums[i](&mut bad);
+            assert!(bad.has_shape(), "{i} alone");
+            sums[j](&mut bad);
+            assert!(!bad.has_shape(), "{i} and {j}");
+        }
+    }
 }

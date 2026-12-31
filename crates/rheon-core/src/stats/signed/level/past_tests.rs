@@ -2,7 +2,7 @@
 //! ([`LevelSketch::places`]), against the values themselves.
 
 use super::super::IQR_BAND_OCTAVES;
-use super::{LevelSketch, Past};
+use super::{LevelSketch, Past, edge};
 
 fn lcg(s: &mut u64) -> f64 {
     *s = s
@@ -204,5 +204,60 @@ fn a_damaged_past_is_no_sketch() {
             }
             .has_shape()
         );
+    }
+}
+
+/// The values past a band are those of the buckets it lets go of, and not
+/// those of its last one, which are where they were put. The median is in the
+/// bucket 0, with 7 of weight in the bucket 194 and 3 in the bucket 200; a value
+/// in the bucket -190 leaves room for 194 over the median, so the 3 are past.
+#[test]
+fn what_the_last_bucket_kept_holds_of_its_own_is_not_past_the_band() {
+    let middle = |k: i32| 0.5 * (edge(k) + edge(k + 1));
+    for sign in [1.0, -1.0] {
+        let mut s = LevelSketch::new(1.0, 1.0);
+        for (k, w) in [(0, 100.0), (194, 7.0), (200, 3.0), (-190, 1.0)] {
+            assert_eq!((s.under, s.over), (Past::default(), Past::default()));
+            s.add(sign * middle(k), w);
+        }
+        let (own, past) = if sign > 0.0 {
+            (&s.pos, s.over)
+        } else {
+            (&s.neg, s.under)
+        };
+        assert_eq!((own.lo, own.end()), (-190, 194), "the premise: a full band");
+        let want = Past {
+            at: sign * edge(194),
+            w: 3.0,
+        };
+        assert_eq!(past, want, "{sign}");
+    }
+}
+
+/// The share of `m` rows under a quantile at `tau` is uncertain by
+/// `sqrt(tau (1 - tau)/m)`. With more than that of the weight past a band, on
+/// either side, a rank there is not placed; with as much, it is.
+#[test]
+fn a_rank_is_not_placed_past_its_standard_error() {
+    let mut s = LevelSketch::new(1.0, 1.0);
+    for v in [-2.0, 2.0] {
+        s.add(v, 8.0);
+    }
+    // Of the 16 held: a quarter exactly at the median of 4 rows, and 0.03 at
+    // the quantiles 0.1 and 0.9 of 100.
+    for (tau, m, as_much, more) in [
+        (0.5, 4.0, 4.0, 4.0_f64.next_up()),
+        (0.9, 100.0, 0.4799, 0.4801),
+        (0.1, 100.0, 0.4799, 0.4801),
+    ] {
+        for (w, placed) in [(as_much, true), (more, false)] {
+            let (none, at) = (Past::default(), |at| Past { at, w });
+            (s.under, s.over) = (none, at(2.0));
+            assert_eq!(s.places(2.0, tau, 1.0 / m), placed, "{w} over, {tau}");
+            assert!(s.places(1.9, tau, 1.0 / m), "short of it");
+            (s.under, s.over) = (at(-2.0), none);
+            assert_eq!(s.places(-2.0, tau, 1.0 / m), placed, "{w} under, {tau}");
+            assert!(s.places(-1.9, tau, 1.0 / m), "short of it");
+        }
     }
 }

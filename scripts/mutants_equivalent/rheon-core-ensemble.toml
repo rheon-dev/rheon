@@ -139,3 +139,10 @@ mutation = "replace > with >="
 line_has = "let needs = if refit > 0 && (replaced || m.member_refit_waits()) {"
 why = """they differ only at `refit = 0`, where the mutant takes `own.max(0)`, \
 which is `own`, the other arm's answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_hold_places"
+mutation = "replace EnsembleMember::member_hold_places with ()"
+line_has = "let _ = (at, learned);"
+why = """the body does nothing with either value, as `()` does"""
