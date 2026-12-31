@@ -1539,6 +1539,35 @@ def _sketch_representative(k: int) -> float:
     return lo * (2.0 / (1.0 + r))
 
 
+class LevelStart:
+    """The start of ``sgd``'s level under the losses whose gradient is a sign
+    (PLAN 985), from its definition: the learned rows as ``[value, weight]``,
+    the value being the row's target less the slopes' part of its prediction,
+    kept as an offset from the intercept as it stands. The intercept's step is
+    their weighted median, each row at the middle of its own share of the
+    weight and straight lines between (numpy's ``interp``). Past 24 rows the
+    lightest gives its weight to the nearer of the two beside it."""
+
+    def __init__(self) -> None:
+        self.rows: list[list[float]] = []
+
+    def step(self, offset: float, weight: float) -> float:
+        self.rows.append([offset, weight])
+        self.rows.sort(key=lambda r: r[0])
+        e, w = np.array(self.rows).T
+        step = float(np.interp(0.5 * w.sum(), np.cumsum(w) - 0.5 * w, e))
+        if len(self.rows) > 24:
+            i = int(np.argmin(w))
+            away = np.abs(e - e[i])
+            away[i] = np.inf
+            beside = [j for j in (i - 1, i + 1) if 0 <= j < len(e)]
+            self.rows[min(beside, key=lambda j: away[j])][1] += w[i]
+            del self.rows[i]
+        for r in self.rows:
+            r[0] -= step
+        return step
+
+
 class EwMedian:
     """The exponentially weighted median of non-negative values on
     DDSketch's buckets (``stats.rs``'s ``EwQuantile`` at 0.5), written from

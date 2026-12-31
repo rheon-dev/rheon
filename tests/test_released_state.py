@@ -538,6 +538,15 @@ DECLARED: dict[tuple[str, str], str] = {
     "their refit buffers in O(1) via one running decay factor (1.8e-16 here)",
     ("full_expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
     "their refit buffers in O(1) via one running decay factor (3.3e-13 here)",
+    # PLAN 985 (the next release's Fixed): under the sign-valued losses the
+    # intercept starts at the median of its first rows, which a release's
+    # file holds none of. It goes on from its own fit, as its release did,
+    # where this build's own bank started elsewhere (1.6e-1 here).
+    **{
+        (name, "2.3.0"): "the next release, Fixed: `sgd` under a sign-valued loss starts "
+        "at the median of its first rows"
+        for name in ("sgd_quantile", "sgd_epsilon_insensitive")
+    },
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's

@@ -1539,7 +1539,16 @@ pub use window::{
 ///   state moved. A state of 76 or earlier has none, its spec being one
 ///   without the option, and goes on to the bit. The forms are the bank case
 ///   `bank_outliers`; 76's fixtures are kept (`tests/state_fixtures/v76/`).
-pub const SCHEMA_VERSION: u32 = 77;
+/// - 78 (2026-12-31, PLAN 985): `sgd` under a sign-valued loss (`quantile`,
+///   `epsilon_insensitive`) keeps the rows a target's young level is the
+///   median of (`start`: pairs of an offset and a weight, at most 24 a
+///   target), written only while a target holds one. A state of 77 or
+///   earlier has none: a target part way through its mean goes on taking the
+///   mean, to the bit, since the rows it was of are gone, and one before its
+///   first row takes the median. The forms are `sgd_start`, `sgd_start_tube`
+///   and `sgd_start_merged`, and `sgd_start_awaited` before a first row;
+///   77's fixtures are kept (`tests/state_fixtures/v77/`).
+pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

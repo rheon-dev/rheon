@@ -33,6 +33,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from reference import LevelStart
 from rheon import polars as rp
 
 TIER = "essential"
@@ -4000,7 +4001,8 @@ class TestSgdIsScikitLearnsSgd:
     mean's step, ``(w / W) * (y - p)`` with ``W`` the weight learned so far,
     in place of its gradient's while that gain is the larger, ``lr * W < 1``,
     or the target's spread is not yet known, ``(n - 1) * 0.3**2 < 2``, ``n`` Kish's count
-    of the rows (the latter alone for the sign-valued loss), and the
+    of the rows (the latter alone for the sign-valued loss, whose step is the
+    weighted median of the rows learned, PLAN 985), and the
     gradient's for good from the first row neither holds (review 584,
     M6-3, M6-5); on the first row that step alone. The rate's cap (M6-1)
     never binds on these rows, whose gain ``lr * w * |z|^2`` stays below 1.
@@ -4059,6 +4061,7 @@ class TestSgdIsScikitLearnsSgd:
         lw = lw2 = 0.0
         own_num = own_den = 0.0
         settled = False
+        start = LevelStart()
         for i in range(len(y)):
             row = x[i : i + 1]
             if i:
@@ -4077,8 +4080,10 @@ class TestSgdIsScikitLearnsSgd:
                 continue
             lw, lw2 = lw + wi, lw2 + wi * wi
             a = wi / lw
-            step = a * (y[i] - pred[i])
             young = (lw * lw / lw2 - 1.0) * 0.3**2 < 2.0
+            step = a * (y[i] - pred[i])
+            if level == "sign" and young:
+                step = start.step(y[i] - pred[i], wi)
             if before is None:
                 est.coef_ = np.zeros_like(est.coef_)
                 est.intercept_ = np.array([step])

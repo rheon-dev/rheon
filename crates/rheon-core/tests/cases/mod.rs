@@ -7185,6 +7185,7 @@ pub fn all() -> Vec<Case> {
     .chain(hat::cases())
     .chain(sgt::cases())
     .chain(fm::cases())
+    .chain(sgd_start::cases())
     .chain(tobit::cases())
     .chain(ordinal::cases())
     .chain(amrules::cases())
@@ -7793,6 +7794,7 @@ mod quantile_level;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sarima;
+mod sgd_start;
 mod sgt;
 mod shrink_diag;
 mod singular;

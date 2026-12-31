@@ -1462,6 +1462,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 321),
     (75, 394),
     (76, 518),
+    (77, 528),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -2827,6 +2828,8 @@ mod refit_slide;
 mod rls_long_step;
 #[path = "state_fixtures_parts/sarima_level.rs"]
 mod sarima_level;
+#[path = "state_fixtures_parts/sgd_start.rs"]
+mod sgd_start;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
 #[path = "state_fixtures_parts/singular.rs"]

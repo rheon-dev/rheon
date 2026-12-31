@@ -266,6 +266,22 @@ fn the_level_and_the_spread_survive_a_save() {
     assert_eq!(m.coefficients(), back.coefficients());
 }
 
+/// The value half of the weight of `rows`, in order, lies on either side of:
+/// each row's weight centred on its value, on straight lines between.
+fn half_weight(rows: &[(f64, f64)]) -> f64 {
+    let centre = |i: usize| rows[..i].iter().map(|r| r.1).sum::<f64>() + rows[i].1 / 2.0;
+    let half = rows.iter().map(|r| r.1).sum::<f64>() / 2.0;
+    let i = (0..rows.len())
+        .filter(|&i| centre(i) <= half)
+        .max()
+        .unwrap_or(0);
+    let Some(next) = rows.get(i + 1) else {
+        return rows[i].0;
+    };
+    let t = ((half - centre(i)) / (centre(i + 1) - centre(i))).max(0.0);
+    (1.0 - t) * rows[i].0 + t * next.0
+}
+
 /// The level's rule, by hand, on rows whose features are 0, so no slope
 /// moves and the intercept's recursion is the whole fit: `a = w / Σw` with
 /// the row in, the step `−a·d` under the squared and Huber losses while
@@ -273,7 +289,9 @@ fn the_level_and_the_spread_survive_a_save() {
 /// the weights' own size (PLAN 788, decayed as the target's weight is), is
 /// below the mean's, `lr·Σw/u < 1`, or
 /// the target's spread is not yet known, `(n − 1)·0.3² < 2` with `n`
-/// Kish's count; `a·(y − p)` under the sign-valued losses while it is not;
+/// Kish's count; the step to the rows' weighted median under the sign-valued
+/// losses while it is not (PLAN 985), to the last digits here and in full in
+/// `level_start_tests.rs`;
 /// the first row's step alone, and the gradient's step after, for good once
 /// the level has settled; the weights uneven, a zero weight and a null
 /// target among them, which the level does not count.
@@ -300,6 +318,7 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
         // mean over the target's weight, aged by each row's clock as that
         // weight is).
         let (mut unit, mut w_t) = (1.0f64, 0.0f64);
+        let mut taken: Vec<(f64, f64)> = Vec::new();
         for i in 0..300 {
             let w = if i % 13 == 5 {
                 0.0
@@ -333,9 +352,24 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
                 SgdLoss::Squared | SgdLoss::Huber { .. } => {
                     (-a * d, young || lr * (w_sum / unit) < 1.0)
                 }
-                _ => (a * (y - p), young),
+                _ => {
+                    taken.push((y, w));
+                    taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    (half_weight(&taken) - p, young)
+                }
             };
             settled |= !first && !warm;
+            let median = matches!(loss, SgdLoss::Quantile { .. }) && (first || warm) && !settled;
+            if median {
+                // The pairs past the cap are merged, so the last rows' medians
+                // are near the longhand one and not it.
+                let got = m.coefficients()[0][0];
+                let near = if taken.len() <= 24 { 1e-12 } else { 0.5 };
+                assert!((got - (b0 + level)).abs() <= near, "{what}, row {i}: {got}");
+                b0 = got;
+                by_mean += 1;
+                continue;
+            }
             if first || (warm && !settled) {
                 b0 += level;
                 by_mean += 1;

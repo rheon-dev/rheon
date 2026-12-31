@@ -422,6 +422,20 @@ def sgd(
     first learned row of a target, the intercept absorbs the full residual and
     slopes do not move.
 
+    Under ``"quantile"`` and ``"epsilon_insensitive"`` the intercept steps to
+    the weighted median of those first rows instead of their mean, each row
+    read as its target less the slopes' part of its prediction. Every later
+    step of these losses is at most the learning rate, so a wild target in a
+    mean would stay in the fit: one 1e6 off among 23 rows leaves a mean about
+    43,000 off. The median holds while less than half of the weight is wild,
+    11 of the 23 rows at equal weights. It is the start at every ``quantile``,
+    since the 0.99 quantile of 23 rows is their largest, which one wild row
+    is. The state keeps the rows while the level is young, at most 24 pairs of
+    numbers a target. Past 24 the lightest row's weight goes to the nearer of
+    its neighbors. They are dropped once the learning rate takes over. A
+    group whose weights never bring ``n_kish`` to about 23, because it is short
+    or because its weights keep growing, keeps them.
+
     **Residual scale and dead-zone tube.** ``s`` updates after each row that
     has a target, positive weight, and prediction, and ages on every row;
     until ``s > 0``, Huber behaves like squared loss. ``s_y`` tracks the EW

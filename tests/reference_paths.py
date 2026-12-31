@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from reference import EwMedian, _enet_descent, _enet_exact, resize_due
+from reference import EwMedian, LevelStart, _enet_descent, _enet_exact, resize_due
 
 
 def _within(horizon: float, closed: str):
@@ -1658,8 +1658,9 @@ def sgd_ref(
     in, the intercept's step is ``-a * d`` under the squared and Huber losses
     (``d`` their gradient) while ``lr * W < 1`` for the shared rate or the
     target's spread is not known, ``(n - 1) * WARMUP_PRECISION**2 < 2`` with
-    ``n = W^2 / W2`` Kish's count, and ``a * (y - p)`` under the sign-valued
-    losses while it is not, in place of its gradient's (AdaGrad's sum
+    ``n = W^2 / W2`` Kish's count, and under the sign-valued losses while it
+    is not, the weighted median of the learned rows (:class:`LevelStart`),
+    in place of its gradient's (AdaGrad's sum
     still learns it), and the gradient's for good once neither holds; on the
     target's first learned row that step alone, nothing else; and under a
     shared rate (not AdaGrad) and a loss with a curvature ``c``, its largest
@@ -1680,6 +1681,7 @@ def sgd_ref(
     spread_units = target_spread and loss in ("squared", "huber")
     leveled = target_spread and fit_intercept and loss not in ("poisson", "logistic")
     lev_w, lev_w2 = np.zeros(m), np.zeros(m)
+    starts = [LevelStart() for _ in range(m)]
     capped = (
         target_spread and schedule != "adagrad" and loss not in ("quantile", "epsilon_insensitive")
     )
@@ -1782,7 +1784,8 @@ def sgd_ref(
                     step0 = -a * dl
                     warm = young or (lr_row is not None and lr_row * (lev_w[j] / own) < 1.0)
                 else:
-                    step0, warm = a * (yj - p[j]), young
+                    warm = young
+                    step0 = starts[j].step(yj - p[j], w[i]) if young else 0.0
                 if first:
                     b[j][0] += step0
                     continue
