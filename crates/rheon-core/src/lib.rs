@@ -1541,11 +1541,11 @@ pub use window::{
 ///   `bank_outliers`; 76's fixtures are kept (`tests/state_fixtures/v76/`).
 /// - 78 (2026-12-31, PLAN 985): `sgd` under a sign-valued loss (`quantile`,
 ///   `epsilon_insensitive`) keeps the rows a target's young level is the
-///   median of (`start`: pairs of an offset and a weight, at most 24 a
+///   centre of (`start`: pairs of an offset and a weight, at most 24 a
 ///   target), written only while a target holds one. A state of 77 or
 ///   earlier has none: a target part way through its mean goes on taking the
 ///   mean, to the bit, since the rows it was of are gone, and one before its
-///   first row takes the median. The forms are `sgd_start`, `sgd_start_tube`
+///   first row takes the centre. The forms are `sgd_start`, `sgd_start_tube`
 ///   and `sgd_start_merged`, and `sgd_start_awaited` before a first row;
 ///   77's fixtures are kept (`tests/state_fixtures/v77/`).
 pub const SCHEMA_VERSION: u32 = 78;

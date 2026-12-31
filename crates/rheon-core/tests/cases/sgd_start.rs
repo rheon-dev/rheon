@@ -13,7 +13,7 @@ fn cfg(loss: SgdLoss) -> SgdCfg {
     }
 }
 
-/// Saved part way through the median, the second target six rows behind the
+/// Saved part way through the start, the second target six rows behind the
 /// first and so settling after it, among them a wild value now and then; the
 /// tube's the same; past the most rows a target holds, the lightest merged
 /// into their neighbours, at weights so uneven that no level settles; and

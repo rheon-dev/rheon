@@ -423,18 +423,31 @@ def sgd(
     slopes do not move.
 
     Under ``"quantile"`` and ``"epsilon_insensitive"`` the intercept steps to
-    the weighted median of those first rows instead of their mean, each row
+    a mean of those first rows that leaves out the far ones, each row ``e``
     read as its target less the slopes' part of its prediction. Every later
     step of these losses is at most the learning rate, so a wild target in a
-    mean would stay in the fit: one 1e6 off among 23 rows leaves a mean about
-    43,000 off. The median holds while less than half of the weight is wild,
-    11 of the 23 rows at equal weights. It is the start at every ``quantile``,
-    since the 0.99 quantile of 23 rows is their largest, which one wild row
-    is. The state keeps the rows while the level is young, at most 24 pairs of
-    numbers a target. Past 24 the lightest row's weight goes to the nearer of
-    its neighbors. They are dropped once the learning rate takes over. A
-    group whose weights never bring ``n_kish`` to about 23, because it is short
-    or because its weights keep growing, keeps them.
+    plain mean would stay in the fit: one 1e6 off among 23 rows leaves the
+    mean about 43,000 off. With ``m`` the rows' weighted median and ``s`` their
+    median absolute deviation from it over 0.6745, the intercept is::
+
+        sum(w * h * e) / sum(w * h)    h = Hampel's weight of |e - m| / s
+
+    ``h`` is 1 up to 2, falls to 0 at 8 and is 0 past it (``2 / u`` up to 4,
+    then ``(8 - u) / (2 * u)``). Where ``s`` is 0 the intercept is ``m``. The
+    weighted median is the mean of the rows' quantile function over the
+    middle ``sum(w**2) / sum(w)**2`` of the weight, the usual median at equal
+    weights. Rows far out are left out while their share of the weight is
+    under ``(1 - sum(w**2) / sum(w)**2) / 2``: 11 of 23 rows at equal weights.
+
+    It is the start at every ``quantile``, since the 0.99 quantile of 23 rows
+    is their largest, which one wild row is. On a skewed target it lies
+    nearer the bulk of the rows than their mean does. A quantile in the long
+    tail then starts farther off than from the mean, and the other quantiles
+    nearer. The state keeps the rows while the level is young, at most 24
+    pairs of numbers a target. Past 24 the lightest row's weight goes to the
+    nearer of its neighbors. They are dropped once the learning rate takes
+    over. A group whose weights never bring ``n_kish`` to about 23, because it
+    is short or because its weights keep growing, keeps them.
 
     **Residual scale and dead-zone tube.** ``s`` updates after each row that
     has a target, positive weight, and prediction, and ages on every row;

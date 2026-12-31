@@ -959,16 +959,16 @@ Under the default `standardize=True`, steps operate on standardized features `z�
 \beta_i \leftarrow \beta_i - \frac{\text{lr}_i g_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 - \text{lr}_0 g_0 + \sum_i \frac{m_i\, \text{lr}_i g_i}{s_i}
 ```
 
-For identity-link losses with an intercept, early rows step the intercept via a running mean instead of a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count (the rate's gain on the intercept is `lr·w/w̄`, so `a > rate` reads `lr·W_y/w̄ < 1`):
+For identity-link losses with an intercept, early rows step the intercept to a mean of the rows so far instead of taking a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count (the rate's gain on the intercept is `lr·w/w̄`, so `a > rate` reads `lr·W_y/w̄ < 1`):
 
 ```math
 \begin{aligned}
 \texttt{squared},\; \texttt{huber}: &\quad \beta_0 \leftarrow \beta_0 - a \cdot d && \text{(while } a > \text{rate or } n \le 22\text{; under \texttt{adagrad}, only } n \le 22\text{)} \\
-\texttt{quantile},\; \texttt{epsilon\_insensitive}: &\quad \beta_0 \leftarrow \beta_0 + a(y - p) && \text{(while } n \le 22\text{)}
+\texttt{quantile},\; \texttt{epsilon\_insensitive}: &\quad \beta_0 \leftarrow \beta_0 + H(e_1, \dots, e_t) && \text{(while } n \le 22\text{)}
 \end{aligned}
 ```
 
-See *The target's level* in the docstring's Notes for details and benchmarks.
+`H` is the mean of the rows learned so far under Hampel's weights, each row read as `e_i`, its target less the slopes' part of its prediction, as an offset from the intercept. See *Target level initialization* in the docstring's Notes for the formula.
 
 #### Example
 
@@ -1021,7 +1021,7 @@ Related models and tuning guides:
 
 **Automatic per-row step-size cap prevents single-row overshoot.** A gradient step multiplies the row's residual by `1 − q`, where `q = lr·(w·c·|z|² + l2)` and `c` is the loss curvature. Crossing `q = 1` overshoots the target, and crossing `2` moves farther from it than before. Whenever `q > 1`, `sgd` caps that row's rate to `1 / (w·c·|z|² + l2)` (normalized least mean squares) while leaving all other rows the same to the bit. Constant rates past the uncapped stability threshold (`0.261` across five standardized features) now converge cleanly instead of diverging. The cap guards single-row spikes identically. When a feature sat constant for `3,000` rows before jumping to `z = 35.5` at half-life `1,000`, uncapped SGD spiked its slope to `11.8` (true slope `1`), while the cap held it within `1.21`. Legacy saved states predating this cap continue using their original check, emitting `unstable_rate` while gains exceed the stability bound. See *The step's cap* in the docstring's Notes.
 
-**Quantile and epsilon-insensitive fits start at the median of the first rows.** Their steps are at most the learning rate, so the intercept needs a start near the target's level, and a wild target must not set it. Until about 23 rows of equal weight are learned, the intercept is the weighted median of those rows. With one target `1e6` off among them, the intercept used to start about `43,000` off and stay there. Up to 11 wild rows of the 23 now leave it in place. A group keeps those rows, at most 24 pairs of numbers a target, until the learning rate takes over the intercept. A group that ends sooner keeps them for good.
+**Quantile and epsilon-insensitive fits leave far targets out of their start.** Their steps are at most the learning rate, so the intercept needs a start near the target's level, and a wild target must not set it. Until about 23 rows of equal weight are learned, the intercept is a mean of those rows under Hampel's weights: rows within 2 robust standard deviations of their median count in full, and rows past 8 not at all. With one target `1e6` off among them, their plain mean left the intercept about `43,000` off for good. Up to 11 wild rows of the 23 now leave it in place. On a skewed target this start lies nearer the bulk of the rows than the mean does, so a quantile in the long tail starts farther off and the other quantiles nearer. On counts of doctor visits, the 0.9 quantile's excess loss was 29% higher at row 1,000 than from the mean, and the 0.1 quantile's 43% lower. A group keeps those rows, at most 24 pairs of numbers a target, until the learning rate takes over the intercept. A group that ends sooner keeps them for good.
 
 **Default standardization keeps one learning rate usable across heterogeneous feature scales.** Without it, features 100× wider push the default learning rate past its stability ceiling and throttle every step to normalized LMS speed. Once every feature's variance reaches relative standard error `0.3` (row `24` at earliest, later for heavy-tailed features), coefficients stay in raw caller units so ongoing scaler movement does not shift predictions. At `half_life=10` (true slope `2`), storing coefficients in moving standardized coordinates drifted the slope to `3.03` (R² `0.978`), whereas storing them in caller units held it at `2.02`.
 

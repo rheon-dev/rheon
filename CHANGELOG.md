@@ -41,40 +41,56 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **`sgd` under `loss="quantile"` and `loss="epsilon_insensitive"` starts at the
-  median of its first rows** (PLAN 985). The intercept took their running mean, over about
-  23 rows of equal weight, and every step after that is at most the learning
-  rate. So one wild target among them stayed in the fit for good. The intercept
-  is now the weighted median of the same rows, at every `quantile`, and up to
-  11 wild rows of the 23 leave it in place.
-  - *Measured* with three features, the fifth target `1e6` off, the root mean
-    square error over rows 3,000 to 4,000, 4 streams: about 43,440 before, and
-    now 0.16 to 0.24 at `half_life=30` and 0.08 to 0.17 without a half-life
-    under `quantile=0.5`. With no wild target it is 0.16 to 0.23 and 0.08 to
-    0.16. Under `"epsilon_insensitive"` at `half_life=30` it is 0.23 to 0.29,
-    as with no wild target.
+- **`sgd` under `loss="quantile"` and `loss="epsilon_insensitive"` leaves far
+  targets out of its start** (PLAN 985). The intercept took the running mean of
+  the first rows, about 23 of equal weight, and every step after that is at
+  most the learning rate. So one wild target among them stayed in the fit for
+  good. The intercept is now one step of Hampel's M-estimate from the weighted
+  median of the same rows, at every `quantile`: rows within 2 robust standard
+  deviations of the median (the median absolute deviation over 0.6745) count
+  in full, and rows past 8 not at all. The cuts 2, 4 and 8 are Hampel's
+  published ones, those `huber_norm="hampel"` uses. Up to 11 wild rows of the
+  23 leave the start in place.
+  - *With a wild target*, on synthetic streams of three features and normal
+    noise, the fifth target `1e6` off, the root mean square error over rows
+    3,000 to 4,000 on 4 streams: about 43,440 before, and now 0.16 to 0.23 at
+    `half_life=30` and 0.08 to 0.17 without a half-life under `quantile=0.5`.
+    With no wild target it is 0.16 to 0.24 and 0.08 to 0.16. Under
+    `"epsilon_insensitive"` at `half_life=30` it is 0.23 to 0.29, as with no
+    wild target.
   - *Not cured*: `"epsilon_insensitive"` without a half-life. Its tube is drawn
     in the target's own spread, which one value `1e6` off holds wide for good,
     so the fit stops learning where it stands. The error goes from about 43,400
-    to 2.2 to 2.5, where it is 0.15 to 0.22 with no wild target, and a wild
+    to 2.3 to 2.4, where it is 0.15 to 0.21 with no wild target, and a wild
     target after the first rows does the same. A half-life lets the spread
     forget it.
-  - *On streams with no wild target* the fit starts elsewhere and converges to
-    the same place. Over 4,000 paired streams of three features, at five
-    settings of loss, rate and noise, the mean error is 1% to 3% larger at row
-    100, and from row 500 on the two starts err alike (within 0.4%). Single
-    streams move both ways, and the largest of 50 can rise by more: the oracle
-    ledger's worst excess loss at 1,000 rows of the 0.9 quantile goes from
-    0.039 to 0.063, and its 95th percentile from 0.028 to 0.023.
+  - *With no wild target and symmetric noise* the start costs little. On 20,000
+    paired streams of three features, normal noise and
+    `schedule="inv_scaling"`, the excess loss against the mean start's at row
+    1,000 is 1.5% and 1.2% higher (standard error 0.2%) at quantiles 0.1 and
+    0.9, at most 1.0% higher at rows 100, 500 and 2,000, and the same at the
+    median from row 500. The plain median as the start costs 20% there.
+    Student t noise and autocorrelated noise cost no more, within 2%.
+  - *On a skewed target* the start lies nearer the bulk of the rows than the
+    mean does. A quantile in the long tail starts farther off, and the others
+    nearer. With lognormal noise that outweighs the features, at the default
+    rate, the 0.9 quantile's excess loss is 19%, 12%, 8% and 2% higher at rows
+    100, 500, 1,000 and 2,000, and the median's 23% and 6% lower at the first
+    two. On counts of doctor visits (statsmodels' `randhie`, shuffled) the 0.9
+    quantile's is 46%, 36%, 29% and 22% higher, and the 0.1 quantile's 45%,
+    54%, 43% and 16% lower. On abalone ages the 0.9 quantile's is 10% to 1.5%
+    higher, on the diabetes data 3% to 4% higher, and on one-minute returns
+    and ranges of a traded price at most 3.3% higher.
   - *State*: at most 24 pairs of numbers a target, held until the level
     settles: under 460 bytes a target in a saved file, where such a group is 1.7
     KB at one feature and 4.4 KB at 20. A group that never learns about 23 rows
     of equal weight keeps them.
-  - *Time*: a row among those first rows takes 60 to 75 ns longer, and a row
-    after them the same.
+  - *Time*: a row among those first rows takes 150 to 175 ns longer (365 to
+    515 ns at one feature, one thread of an M-series Mac), about 4 µs a target
+    in all, and a row after them the same.
   - *A saved group part way through its first rows* holds their mean and not the
     rows, so it goes on under the mean, to the bit. One that has learned no row
-    takes the median, and one past its first rows goes on to the bit.
+    takes the new start, and one past its first rows goes on to the bit.
     Moves: `sgd.*`, under these two losses alone.
 
 ## [2.4.0] — 2026-12-30

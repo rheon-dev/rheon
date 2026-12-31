@@ -1,7 +1,7 @@
-//! The start of a sign-valued loss's level at the median of its rows (PLAN
+//! The start of a sign-valued loss's level at the centre of its rows (PLAN
 //! 985; `sgd/start.rs`): a wild target among them costs nothing that lasts,
 //! up to the median's breakdown; the three places a stream can be when it is
-//! saved -- before its first row, part way through the median, and part way
+//! saved -- before its first row, part way through the start, and part way
 //! through the mean an older build took -- each go on as they must; and what
 //! the held rows may not notice: a row of weight 0, one whose step is
 //! refused, a feature's level, a unit of weight, a save and a load.
@@ -73,6 +73,44 @@ fn late_error(cfg: SgdCfg, rows: &[Row], from: usize) -> f64 {
     sum / (rows.len() - from) as f64
 }
 
+/// The centre of `rows`, `(value, weight)` in any order, by other arithmetic
+/// than `start.rs`'s: a median is the slope of the values' Lorenz curve,
+/// `L(u)`, the sum over the lightest `u` of the weight, between the two ends of
+/// its window; then the mean under Hampel's weights.
+pub(super) fn longhand(rows: &[(f64, f64)]) -> f64 {
+    let total: f64 = rows.iter().map(|r| r.1).sum();
+    let width = rows.iter().map(|r| r.1 * r.1).sum::<f64>() / total;
+    let median = |v: &[(f64, f64)]| {
+        let lorenz = |u: f64| {
+            // Each row adds what of its weight lies in the lightest `u`, the
+            // rows of a smaller value, or of its own and an earlier place, first.
+            let part = |i: usize| {
+                let under = |j: usize| v[j].0 < v[i].0 || (v[j].0 == v[i].0 && j < i);
+                let before: f64 = (0..v.len()).filter(|&j| under(j)).map(|j| v[j].1).sum();
+                (u - before).clamp(0.0, v[i].1) * v[i].0
+            };
+            (0..v.len()).map(part).sum::<f64>()
+        };
+        (lorenz(0.5 * (total + width)) - lorenz(0.5 * (total - width))) / width
+    };
+    let m = median(rows);
+    let away: Vec<_> = rows.iter().map(|r| ((r.0 - m).abs(), r.1)).collect();
+    let s = median(&away) / 0.674_489_750_196_081_7;
+    if s <= 1e-12 {
+        return m;
+    }
+    // Hampel's weight at 2, 4 and 8 scales, as his influence over the distance.
+    let influence = |u: f64| u.min(2.0).min(0.5 * (8.0 - u)).max(0.0);
+    let k: Vec<f64> = rows
+        .iter()
+        .map(|r| {
+            let u = (r.0 - m).abs() / s;
+            r.1 * if u == 0.0 { 1.0 } else { influence(u) / u }
+        })
+        .collect();
+    rows.iter().zip(&k).map(|(r, k)| k * r.0).sum::<f64>() / k.iter().sum::<f64>()
+}
+
 fn save(m: &Sgd) -> Vec<u8> {
     rmp_serde::to_vec_named(m).unwrap()
 }
@@ -105,7 +143,7 @@ fn a_wild_target_at_any_start_row_leaves_no_lasting_error() {
 
 /// The same through the options that take their step on the other path.
 #[test]
-fn the_variants_start_at_the_median_too() {
+fn the_variants_start_at_the_centre_too() {
     let clean = rows(2000, 9);
     for schedule in [
         LearningRate::Optimal,
@@ -142,11 +180,11 @@ fn eleven_wild_rows_of_twenty_three_are_outvoted_and_twelve_are_not() {
     }
 }
 
-/// With slopes that stay 0 the intercept is the targets' median after each
+/// With slopes that stay 0 the intercept is the targets' centre after each
 /// start row, and the start is dropped on the row that settles the level:
 /// the 24th at weights all equal, which takes the rate's step.
 #[test]
-fn the_intercept_is_the_median_until_the_level_settles() {
+fn the_intercept_is_the_centre_until_the_level_settles() {
     let mut s = 11;
     for (loss, w) in [
         (MEDIAN, 1.0),
@@ -160,14 +198,16 @@ fn the_intercept_is_the_median_until_the_level_settles() {
             let before = m.coefficients()[0][0];
             m.step(&[0.0, 0.0], &[Some(y)], 1.0, w);
             let b0 = m.coefficients()[0][0];
-            ys.push(y);
+            ys.push((y, w));
             if n < 24 {
-                ys.sort_by(f64::total_cmp);
-                let mid = 0.5 * (ys[(n - 1) / 2] + ys[n / 2]);
-                assert!((b0 - mid).abs() < 1e-12, "{loss:?} row {n}: {b0} {mid}");
+                let want = longhand(&ys);
+                assert!((b0 - want).abs() < 1e-12, "{loss:?} row {n}: {b0} {want}");
                 assert!(!m.start[0].is_empty() && !m.level[0].done);
             } else {
-                assert!((b0 - before).abs() <= 0.05, "row {n} takes the rate's step");
+                assert!(
+                    (b0 - before).abs() <= 0.05 + 1e-12,
+                    "row {n} takes the rate's step"
+                );
                 assert!(m.start[0].is_empty() && m.level[0].done);
             }
         }
@@ -213,7 +253,7 @@ fn a_state_saved_at_any_start_row_goes_on_to_the_bit() {
 /// A state part way through its mean holds a weight and no rows, as a build
 /// before schema 78 saved it. It takes the mean's step to the level's end,
 /// holds no row and saves none; a state before its first row takes the
-/// median; and one part way through the median goes on under it. The three
+/// centre; and one part way through the start goes on under it. The three
 /// differ from the third row on.
 #[test]
 fn a_level_part_way_through_its_mean_goes_on_under_it() {
@@ -222,7 +262,7 @@ fn a_level_part_way_through_its_mean_goes_on_under_it() {
     for (x, y) in &r[..6] {
         fresh.step(x, &[Some(*y)], 1.0, 1.0);
     }
-    assert!(fresh.has_start(), "part way through the median");
+    assert!(fresh.has_start(), "part way through the start");
     let mut old = fresh.clone();
     old.start[0] = Start::default();
     let mut old = load(&save(&old));
@@ -248,7 +288,7 @@ fn a_level_part_way_through_its_mean_goes_on_under_it() {
         assert_eq!(old.level[0].done, fresh.level[0].done);
         assert_eq!(old.level[0].done, i + 7 >= 24);
     }
-    // Before its first row a state holds neither, and takes the median.
+    // Before its first row a state holds neither, and takes the centre.
     let none = Sgd::new(cfg(MEDIAN)).unwrap();
     let b = save(&none);
     assert!(!b.windows(5).any(|b| b == b"start"));
@@ -256,7 +296,7 @@ fn a_level_part_way_through_its_mean_goes_on_under_it() {
     for y in [0.0, 1e6, 1.0] {
         m.step(&[0.0, 0.0], &[Some(y)], 1.0, 1.0);
     }
-    assert_eq!(m.beta[0][0], 1.0);
+    assert_eq!(m.beta[0][0], 0.5, "the mean of the two that are near");
 }
 
 /// Two states saved after ten rows by the build before schema 78, part way
@@ -392,7 +432,7 @@ fn a_state_of_the_rules_before_the_cap_keeps_the_mean() {
     }
     assert_eq!(m.beta[0][0], 3.0);
     m.step(&[0.0, 0.0], &[Some(11.0)], 1.0, 1.0);
-    assert_eq!(m.beta[0][0], 5.0, "the mean, where the median is 4.5");
+    assert_eq!(m.beta[0][0], 5.0, "the mean, where the centre is 4.5");
 }
 
 /// A row of weight 0 and a row with no target are not among the rows, and
@@ -462,6 +502,109 @@ fn a_refused_row_is_not_held() {
         }
     }
 }
+
+/// The same once the scaler has switched the fit to the caller's units, where
+/// the step is taken in the row's coordinates and mapped (`step_mapped`): for
+/// a target whose first rows come after the switch.
+#[test]
+fn a_refused_row_is_not_held_where_the_step_is_mapped() {
+    for (l1, schedule) in [
+        (0.0, LearningRate::Constant),
+        (0.0, LearningRate::AdaGrad),
+        (1e-3, LearningRate::AdaGrad),
+    ] {
+        let mut m = Sgd::new(SgdCfg {
+            clip_gradient: f64::INFINITY,
+            l2: 10.0,
+            l1,
+            schedule,
+            ..cfg(MEDIAN)
+        })
+        .unwrap();
+        for (i, (x, y)) in rows(43, 1).iter().enumerate() {
+            m.step(x, &[(i >= 40).then_some(*y)], 1.0, 1.0);
+        }
+        assert!(
+            m.warmup.switched() && m.has_start(),
+            "a mapped young target"
+        );
+        let (held, level) = (m.start.clone(), m.level[0]);
+        m.step(&[0.5, 0.5], &[Some(1.0)], 1.0, 1.0);
+        assert_ne!(m.start, held, "a taken row is held");
+        assert_ne!(m.level[0], level);
+        match schedule {
+            LearningRate::AdaGrad => m.g2[0][1] = f64::INFINITY,
+            _ => m.beta[0][1] = 1e308,
+        }
+        let (beta, held, level) = (m.beta.clone(), m.start.clone(), m.level[0]);
+        m.step(&[0.0, 0.5], &[Some(1.0)], 1.0, 1.0);
+        let what = format!("{schedule:?}, l1 {l1}");
+        assert_eq!(m.beta, beta, "{what}: refused");
+        assert_eq!(m.start, held, "{what}: the refused row is held");
+        assert_eq!(m.level[0], level, "{what}");
+    }
+}
+
+/// The limit the docs state: without a half-life the tube is drawn in a
+/// spread one wild target holds wide for good, so the fit stops where the
+/// start left it, though the start is right. A half-life is the cure, and a
+/// change that cures it otherwise turns this test red.
+#[test]
+fn without_a_half_life_a_wild_target_still_holds_the_tube_wide() {
+    let clean = rows(3000, 7);
+    let mut wild = clean.clone();
+    wild[4].1 += 1e6;
+    let error = |decay, r: &[Row]| {
+        let c = SgdCfg { decay, ..cfg(TUBE) };
+        late_error(c, r, 2000)
+    };
+    let forgets = Decay::Halflife(30.0);
+    assert!(error(forgets, &wild) < error(forgets, &clean) + 0.05);
+    let (e, quiet) = (
+        error(Decay::Lam(1.0), &wild),
+        error(Decay::Lam(1.0), &clean),
+    );
+    assert!(quiet < 0.2 && e > 3.0 * quiet, "{e}, {quiet} clean");
+    // The start itself is not what is off: the mean would be 43,000 out.
+    assert!(e < 3.0, "{e}");
+}
+
+/// At weights that keep growing no level settles, and past the cap the
+/// lightest rows are merged: the level stays near the centre of all the rows,
+/// unmerged, in units of the target's spread (here 1): 0.002 at the median and
+/// 0.023 at the worst over 40 rows of 100 streams at weights growing by a
+/// tenth a row, and less at faster growth.
+#[test]
+fn merged_rows_keep_the_level_near_the_centre_of_all() {
+    for growth in [1.1f64, 1.3] {
+        let mut off = Vec::new();
+        for seed in 0..100 {
+            let mut s = 1000 + seed;
+            let mut m = Sgd::new(cfg(MEDIAN)).unwrap();
+            let mut all = Vec::new();
+            for i in 0..64 {
+                // Six uniforms' sum, of spread 1.
+                let y = (0..6).map(|_| lcg(&mut s)).sum::<f64>() / 2f64.sqrt();
+                let w = growth.powi(i);
+                m.step(&[0.0, 0.0], &[Some(y)], 1.0, w);
+                all.push((y, w));
+                if i >= HELD_ROWS_ALL && m.has_start() {
+                    off.push((m.beta[0][0] - longhand(&all)).abs());
+                }
+            }
+        }
+        off.sort_by(f64::total_cmp);
+        let (mid, worst) = (off[off.len() / 2], off[off.len() - 1]);
+        println!("growth {growth}: {} rows, {mid}, {worst}", off.len());
+        assert!(
+            mid < 0.005 && worst < 0.05,
+            "growth {growth}: {mid} {worst}"
+        );
+    }
+}
+
+/// The rows a target holds before any is merged.
+const HELD_ROWS_ALL: i32 = 24;
 
 /// The held offsets follow the intercept through every change of its
 /// coordinates: a target whose first rows come after the scaler has switched

@@ -1659,7 +1659,7 @@ def sgd_ref(
     (``d`` their gradient) while ``lr * W < 1`` for the shared rate or the
     target's spread is not known, ``(n - 1) * WARMUP_PRECISION**2 < 2`` with
     ``n = W^2 / W2`` Kish's count, and under the sign-valued losses while it
-    is not, the weighted median of the learned rows (:class:`LevelStart`),
+    is not, the centre of the learned rows (:class:`LevelStart`),
     in place of its gradient's (AdaGrad's sum
     still learns it), and the gradient's for good once neither holds; on the
     target's first learned row that step alone, nothing else; and under a

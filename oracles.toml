@@ -682,32 +682,32 @@ n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000"]
 ideal = 0.0
-worst = 0.0634447
+worst = 0.038734
 p95 = 0.0278227
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000"]
 ideal = 0.0
 worst = 0.00163477
-p95 = 0.00123493
+p95 = 0.00113919
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000"]
 ideal = 0.0
 worst = 0.000508657
-p95 = 0.000354044
+p95 = 0.00034068
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_1000"]
 ideal = 0.0
 worst = 0.0129842
-p95 = 0.0116883
+p95 = 0.0103876
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_10000"]
 ideal = 0.0
 worst = 0.00436383
-p95 = 0.00364973
+p95 = 0.00349422
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_100000"]
@@ -3559,7 +3559,7 @@ floor = 3.5e-13
 
 [case."convergence.sgd_epsilon_insensitive.break_level_at_8"]
 ideal = 0.0
-worst = 0.0736193
+worst = 0.0699528
 p95 = 0.0657814
 n = 50
 
@@ -3577,7 +3577,7 @@ n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_variance_at_12"]
 ideal = 0.0
-worst = 0.136867
+worst = 0.130153
 p95 = 0.121074
 n = 50
 
@@ -3608,18 +3608,18 @@ n = 50
 [case."convergence.sgd_epsilon_insensitive.large_level_at_8000"]
 ideal = 0.0
 worst = 0.0174462
-p95 = 0.0153918
+p95 = 0.0149982
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.level_zero_at_8000"]
 ideal = 0.0
 worst = 0.0174462
-p95 = 0.0153918
+p95 = 0.0149982
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.start_200_at_3200"]
 ideal = 0.0
-worst = 0.0815686
+worst = 0.0791356
 p95 = 0.0693964
 n = 50
 
@@ -3992,7 +3992,7 @@ n = 50
 [case."convergence.sgd_quantile.break_level_at_12"]
 ideal = 0.0
 worst = 0.0423292
-p95 = 0.0371884
+p95 = 0.0362264
 n = 50
 
 [case."convergence.sgd_quantile.break_regime_at_12"]
@@ -4003,7 +4003,7 @@ n = 50
 
 [case."convergence.sgd_quantile.break_slope_at_12"]
 ideal = 0.0
-worst = 0.0415579
+worst = 0.038584
 p95 = 0.0321442
 n = 50
 
@@ -4016,7 +4016,7 @@ n = 50
 [case."convergence.sgd_quantile.consistency_at_2000"]
 ideal = 0.0
 worst = 0.228453
-p95 = 0.112632
+p95 = 0.105827
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_32000"]
@@ -4028,7 +4028,7 @@ n = 50
 [case."convergence.sgd_quantile.consistency_at_500"]
 ideal = 0.0
 worst = 0.496833
-p95 = 0.284557
+p95 = 0.258758
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_8000"]
@@ -4039,13 +4039,13 @@ n = 50
 
 [case."convergence.sgd_quantile.large_level_at_8000"]
 ideal = 0.0
-worst = 0.0378734
+worst = 0.0351637
 p95 = 0.026569
 n = 50
 
 [case."convergence.sgd_quantile.level_zero_at_8000"]
 ideal = 0.0
-worst = 0.0378734
+worst = 0.0351637
 p95 = 0.026569
 n = 50
 
@@ -4117,8 +4117,8 @@ n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_2000"]
 ideal = 0.0
-worst = 0.13981
-p95 = 0.0954305
+worst = 0.13471
+p95 = 0.092902
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_32000"]
@@ -4129,13 +4129,13 @@ n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_500"]
 ideal = 0.0
-worst = 0.167678
-p95 = 0.142328
+worst = 0.142297
+p95 = 0.128769
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_8000"]
 ideal = 0.0
-worst = 0.0805809
+worst = 0.0774109
 p95 = 0.0616824
 n = 50
 
@@ -16230,171 +16230,3 @@ changelog = "a level that is right is let go as rarely as in 2.3.0"
 key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se.p95"
 version = "2.4.0"
 reason = "0.0403942 -> 0.0499361 (+24%) since 2.3.0, from the raise of 2026-12-31: PLAN 1230: the 95th percentile of fifty is their third largest, and seed 18, a false alarm of the level's bet that is as rare as in 2.3.0 (see the raise of the case's worst), now stands above it, so it is the next seed's value; over 4,000 such streams the 95th percentile is 0.048 and was 0.049 in 2.3.0 (measured on darwin-arm64)"
-
-[[raised]]
-key = "convergence.sgd_epsilon_insensitive.break_level_at_8.worst"
-from = 0.0699528
-to = 0.0736193
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_epsilon_insensitive.break_variance_at_12.worst"
-from = 0.130153
-to = 0.136867
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_quantile.break_slope_at_12.worst"
-from = 0.038584
-to = 0.0415579
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_quantile.consistency_at_2000.p95"
-from = 0.105827
-to = 0.112632
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_quantile.consistency_at_500.p95"
-from = 0.258758
-to = 0.284557
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_quantile.large_level_at_8000.worst"
-from = 0.0351637
-to = 0.0378734
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_quantile.level_zero_at_8000.worst"
-from = 0.0351637
-to = 0.0378734
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_rates.quantile_power_0_5_at_500.worst"
-from = 0.142297
-to = 0.167678
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_rates.quantile_power_0_5_at_500.p95"
-from = 0.128769
-to = 0.142328
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000.worst"
-from = 0.038734
-to = 0.0634447
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.p95"
-from = 0.00113919
-to = 0.00123493
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "learning_rate.schedules.sgd_quantile_inv_scaling_at_1000.p95"
-from = 0.0103876
-to = 0.0116883
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_epsilon_insensitive.large_level_at_8000.p95"
-from = 0.0149982
-to = 0.0153918
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_epsilon_insensitive.level_zero_at_8000.p95"
-from = 0.0149982
-to = 0.0153918
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_epsilon_insensitive.start_200_at_3200.worst"
-from = 0.0791356
-to = 0.0815686
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_quantile.break_level_at_12.p95"
-from = 0.0362264
-to = 0.0371884
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_rates.quantile_power_0_5_at_2000.worst"
-from = 0.13471
-to = 0.13981
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_rates.quantile_power_0_5_at_2000.p95"
-from = 0.092902
-to = 0.0954305
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "convergence.sgd_rates.quantile_power_0_5_at_8000.worst"
-from = 0.0774109
-to = 0.0805809
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the largest of fifty is one stream; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000.p95"
-from = 0.00034068
-to = 0.000354044
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"
-
-[[raised]]
-key = "learning_rate.schedules.sgd_quantile_inv_scaling_at_10000.p95"
-from = 0.00349422
-to = 0.00364973
-date = 2026-12-31
-reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
-changelog = "from row 500 on the two starts err alike"

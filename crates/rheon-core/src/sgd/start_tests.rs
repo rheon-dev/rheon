@@ -1,11 +1,21 @@
-//! A target's held start rows (`sgd/start.rs`): the median by hand, what a
-//! taken row does to the pairs, the merge past [`HELD_ROWS`] and the forms a
-//! load refuses.
+//! A target's held start rows (`sgd/start.rs`): the median and the centre
+//! against scipy's and statsmodels', what they do at ties, at far rows and at
+//! the ends of the doubles, what a taken row does to the pairs, the merge
+//! past [`HELD_ROWS`] and the forms a load refuses.
 
 use super::*;
 
 fn med(rows: &[(f64, f64)]) -> f64 {
-    median(rows)
+    middle(rows.iter().copied(), window(rows))
+}
+
+fn sorted(mut rows: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows
+}
+
+fn ones(values: &[f64]) -> Vec<(f64, f64)> {
+    values.iter().map(|&e| (e, 1.0)).collect()
 }
 
 /// The pairs of `rows` offered and taken one by one, from an empty start.
@@ -19,49 +29,190 @@ fn started(rows: &[(f64, f64)]) -> (Start, f64) {
     (s, b0)
 }
 
+/// The rows, their median, the scale of their MAD and their centre. The
+/// medians are `scipy.stats.trim_mean`'s of each row repeated `2 W w` times,
+/// `W² − Σw²` of them cut from each side, which is the window's mean exactly;
+/// the scale is that of the distances over `norm.ppf(0.75)`; and the centre is
+/// `numpy.average` under `statsmodels.robust.norms.Hampel()`'s weights at its
+/// defaults (scipy 1.18.1, statsmodels 0.15.0).
+type Case = (&'static [(f64, f64)], f64, f64, f64);
+#[rustfmt::skip]
+const THIRD_PARTY: [Case; 8] = [
+    (&[(-1.068, 1.0), (-0.984, 1.0), (-0.424, 1.0), (-0.414, 1.0), (-0.168, 1.0), (0.034, 1.0),
+       (0.661, 1.0), (1.381, 1.0), (1.481, 1.0)],
+     -0.16800000000000004, 1.2098034103005713, 0.05544444444444447),
+    (&[(-1.283, 1.0), (-0.833, 1.0), (-0.176, 1.0), (-0.016, 1.0), (0.36, 1.0), (0.873, 1.0),
+       (0.9, 1.0), (0.95, 1.0), (2.652, 1.0), (3.005, 1.0)],
+     0.6164999999999999, 1.0563540806852414, 0.6156105459182252),
+    (&[(-1.999, 2.0), (-0.515, 4.0), (-0.438, 4.0), (-0.402, 5.0), (0.057, 5.0), (0.355, 2.0),
+       (0.517, 1.0), (0.764, 1.0), (0.845, 4.0), (1.249, 4.0), (1.825, 2.0)],
+     0.05700000000000002, 0.7909682835727387, 0.1506139396652702),
+    (&[(-16.902, 25.0), (-2.023, 23.0), (-1.441, 1.0), (-1.355, 2.0), (-1.23, 14.0),
+       (-0.727, 25.0), (-0.129, 4.0), (-0.066, 9.0), (-0.041, 23.0), (0.126, 15.0), (0.255, 4.0),
+       (0.409, 9.0), (0.473, 3.0), (2.387, 23.0), (2.511, 4.0)],
+     -0.3399577828834004, 1.230034841780265, -0.14035343986520435),
+    (&[(0.0, 3.0), (1.0, 1.0), (2.5, 9.0), (40.0, 1.0)],
+     2.4347826086956523, 0.5584281512991326, 2.110335922999707),
+    // A far row of 2 of the 13: a median that puts each row at the middle of
+    // its own weight and draws lines between is 83,334 here.
+    (&[(0.0, 1.0), (1.0, 10.0), (1e6, 2.0)], 1.0, 0.09884014790037346, 1.0),
+    (&[(0.0, 1.0), (1.0, 3.0)], 0.9, 0.26686839933100837, 0.834947359079176),
+    (&[(-1.0, 2.0), (5.0, 1.0)], 0.2, 2.8465962595307555, 1.0),
+];
+
 #[test]
-fn the_median_is_hazens() {
-    assert_eq!(med(&[(7.0, 3.0)]), 7.0);
-    // Two rows: their weighted mean, whichever is the heavier.
-    assert_eq!(med(&[(0.0, 1.0), (4.0, 1.0)]), 2.0);
-    assert_eq!(med(&[(0.0, 1.0), (4.0, 3.0)]), 3.0);
-    assert_eq!(med(&[(0.0, 3.0), (4.0, 1.0)]), 1.0);
-    // Equal weights: the middle row, or halfway between the middle two.
-    assert_eq!(med(&[(-1e9, 0.5), (2.0, 0.5), (3.0, 0.5)]), 2.0);
-    assert_eq!(med(&[(-9.0, 2.0), (2.0, 2.0), (3.0, 2.0), (1e9, 2.0)]), 2.5);
-    // By hand: middles at 0.5, 2 and 5.5 of 8; half is 4, which is 2/3.5 of
-    // the way from 1 to 10.
-    let m = med(&[(0.0, 1.0), (1.0, 2.0), (10.0, 5.0)]);
-    assert!((m - (1.0 + 9.0 * 2.0 / 3.5)).abs() < 1e-15, "{m}");
-    // Rows of the same value are that value, exactly, whatever their weights.
-    assert_eq!(med(&[(0.1, 0.3), (0.1, 0.7), (0.1, 1e-9)]), 0.1);
+fn the_centre_is_scipys_medians_and_statsmodels_weights() {
+    for (rows, median, scale, want) in THIRD_PARTY {
+        let near = |a: f64, b: f64, what: &str| {
+            assert!(
+                (a - b).abs() < 1e-14 * b.abs().max(1.0),
+                "{what} {a} {b}, {rows:?}"
+            );
+        };
+        near(med(rows), median, "median");
+        near(
+            middle(by_distance(rows, median), window(rows)) / NORMAL_Q3,
+            scale,
+            "scale",
+        );
+        near(centre(rows), want, "centre");
+    }
 }
 
-/// Continuous in the weights: a row's weight taken to 0 leaves the median of
-/// the rest, and no weight on the way moves it by more than its share.
+/// At equal weights the median is the usual one, exactly where the weight
+/// adds without rounding and to the rounding where it does not, though the
+/// rows beside the middle ones are at the ends of the doubles.
 #[test]
-fn a_row_of_vanishing_weight_vanishes() {
-    let rest = [(0.0, 1.0), (1.0, 1.0), (2.0, 1.0)];
-    for w in [1e-3, 1e-6, 1e-12] {
-        for (at, e) in [(0, -5.0), (1, 0.5), (3, 5.0)] {
-            let mut rows = rest.to_vec();
-            rows.insert(at, (e, w));
-            assert!((med(&rows) - 1.0).abs() <= 2.0 * w, "{e} at weight {w}");
+fn at_equal_weights_the_median_is_the_usual_one() {
+    for w in [1.0, 0.1, 1e-100, 1e100, 0.7] {
+        for n in 1..=HELD_ROWS + 1 {
+            let mut rows: Vec<_> = (0..n).map(|i| (i as f64, w)).collect();
+            let want = 0.5 * (n - 1) as f64;
+            for (i, r) in rows.iter_mut().enumerate() {
+                if (i as f64 - want).abs() > 0.75 {
+                    r.0 = if (i as f64) < want { -1e300 } else { 1e300 };
+                }
+            }
+            let m = med(&rows);
+            assert!((m - want).abs() < 1e-13 * want.max(1.0), "{n} of {w}: {m}");
         }
     }
 }
 
-/// Every taken row leaves the intercept at the median of the targets so far,
+/// The distances come out as a sort of them would, whatever side of the rows
+/// the median is on, each with its own row's weight.
+#[test]
+fn the_distances_are_in_order() {
+    let rows = [(-3.0, 1.0), (-1.0, 2.0), (0.0, 3.0), (0.5, 4.0), (6.0, 5.0)];
+    for m in [-4.0, -3.0, -1.5, 0.0, 0.25, 2.0, 6.0, 7.0] {
+        let got: Vec<_> = by_distance(&rows, m).collect();
+        let want = sorted(rows.iter().map(|r| ((r.0 - m).abs(), r.1)).collect());
+        assert_eq!(got.len(), rows.len());
+        assert!(got.iter().zip(&want).all(|(g, w)| g.0 == w.0), "{m}");
+        for g in &got {
+            let row = rows.iter().find(|r| r.1 == g.1).unwrap();
+            assert_eq!(g.0, (row.0 - m).abs(), "{m}");
+        }
+    }
+}
+
+/// Half the weight or more at one value: the scale is 0 and the centre is the
+/// value, exactly; and it is the limit as rows that near tie come together.
+#[test]
+fn where_the_scale_is_nothing_the_centre_is_the_tied_value() {
+    assert_eq!(centre(&[(0.1, 0.3)]), 0.1);
+    let same = centre(&[(0.1, 0.3), (0.1, 0.7), (0.1, 1e-9)]);
+    assert!((same - 0.1).abs() <= 2.0 * f64::EPSILON * 0.1, "{same}");
+    assert_eq!(centre(&ones(&[2.0, 2.0, 2.0, 7.0, 9.0])), 2.0);
+    for d in [0.1, 1e-3, 1e-9, 1e-300] {
+        let c = centre(&ones(&[-d, 0.0, d, 5.0, 6.0]));
+        assert!(c.abs() <= d, "{d}: {c}");
+    }
+    // Two values of half the weight each have a scale: their mean.
+    assert_eq!(centre(&ones(&[0.0, 0.0, 5.0, 5.0])), 2.5);
+}
+
+/// Rows of one value and unequal weights count the same in either order, and
+/// so do rows a rounding apart, which a sort may put either way.
+#[test]
+fn tied_rows_count_in_no_order() {
+    let at = |a: f64, b: f64, gap: f64| centre(&[(0.0, 3.0), (1.0, a), (1.0 + gap, b), (2.0, 1.0)]);
+    for gap in [0.0, 1e-15, 1e-9] {
+        let (x, y) = (at(0.2, 1.8, gap), at(1.8, 0.2, gap));
+        assert!((x - y).abs() <= 4.0 * gap + 1e-15, "{gap}: {x} {y}");
+    }
+}
+
+/// Continuous in the weights: a row's weight taken to 0 leaves the centre of
+/// the rest.
+#[test]
+fn a_row_of_vanishing_weight_vanishes() {
+    let rest = ones(&[0.0, 1.0, 2.0]);
+    for w in [1e-3, 1e-6, 1e-12] {
+        for (at, e) in [(0, -5.0), (1, 0.5), (3, 5.0), (3, 1e9)] {
+            let mut rows = rest.clone();
+            rows.insert(at, (e, w));
+            assert!((med(&rows) - 1.0).abs() <= 4.0 * w, "{e} at weight {w}");
+            assert!((centre(&rows) - 1.0).abs() <= 8.0 * w, "{e} at weight {w}");
+        }
+    }
+}
+
+/// Far rows count for nothing up to the median's breakdown and past it take
+/// the centre, both sides: 11 and 12 of 23 at equal weights; and at others,
+/// a share of the weight on either side of `(1 − Σw² / W²) / 2`.
+#[test]
+fn far_rows_leave_the_mean_of_the_others_up_to_the_medians_breakdown() {
+    let near: Vec<f64> = (0..23).map(|i| (i % 5) as f64).collect();
+    for far in [1e3, -1e6, 1e300] {
+        for wild in 1..=12 {
+            let mut y = near.clone();
+            y[..wild].fill(far);
+            let c = centre(&sorted(ones(&y)));
+            let mean = y[wild..].iter().sum::<f64>() / (23 - wild) as f64;
+            if wild < 12 {
+                // The rows left are 0 to 4, a few of them past 2 scales.
+                assert!((c - mean).abs() < 0.2, "{wild} at {far}: {c} {mean}");
+            } else {
+                assert!((c - mean).abs() > 100.0, "{wild} at {far}: {c}");
+            }
+        }
+    }
+    // Weights 1, 1, 1 and a far `w`: `w / W = (1 − Σw² / W²) / 2` at `w² = 3`.
+    let c = |w: f64| centre(&[(0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (1e9, w)]);
+    assert!((c(1.73) - 1.0).abs() <= 1.0, "{}", c(1.73));
+    assert!(c(2.5) > 1e6, "{}", c(2.5));
+    // Between, the median is off a share of the way and the far row is still
+    // past 8 of the wider scale.
+    assert!((c(1.75) - 1.0).abs() <= 1.0, "{}", c(1.75));
+}
+
+/// Values at the ends of the doubles have a centre a state may hold, or none.
+#[test]
+fn the_centre_of_values_at_the_ends_of_the_doubles_is_a_number() {
+    let max = f64::MAX;
+    for y in [
+        vec![-max, max],
+        vec![-max, 0.0, max],
+        vec![-max, 1.0, 2.0, 3.0, max],
+        vec![-max, -max, max, max],
+    ] {
+        let c = centre(&ones(&y));
+        assert!(c.is_finite() && c.abs() <= 3.0, "{y:?}: {c}");
+    }
+}
+
+/// Every taken row leaves the intercept at the centre of the targets so far,
 /// the pairs in order and each its target's distance from the intercept.
 #[test]
-fn a_taken_row_leaves_the_intercept_at_the_median() {
+fn a_taken_row_leaves_the_intercept_at_the_centre() {
     let y = [3.0, 1e6, -2.0, 5.0, 5.0, -1e9, 4.0, 0.5, 2.0];
     let w = [1.0, 2.0, 0.5, 1.0, 4.0, 1.0, 0.25, 1.0, 1.0];
     for n in 1..=y.len() {
         let mut rows: Vec<(f64, f64)> = y[..n].iter().copied().zip(w).collect();
         let (s, b0) = started(&rows);
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-        assert!((b0 - med(&rows)).abs() < 1e-6, "row {n}: {b0}");
+        assert!((b0 - centre(&rows)).abs() < 1e-6, "row {n}: {b0}");
         assert!(s.is_valid());
         for (held, row) in s.rows.iter().zip(&rows) {
             assert!((held.0 + b0 - row.0).abs() < 1e-6, "row {n}");

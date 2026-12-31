@@ -241,10 +241,10 @@
 //! the normal law, `(n − 1) · 0.3² < 2` with `n = W² / Σw²` Kish's count of
 //! the rows, about 23 rows ([`crate::WARMUP_PRECISION`]). Under the
 //! sign-valued losses, whose gradient is not in the target's units, the
-//! intercept takes the weighted median of those rows in place of their
-//! mean, while the spread is not known: a wild target among them stayed in
-//! the mean for good, since every step after it is at most the rate's
-//! (PLAN 985; `sgd/start.rs`). On the target's first learned row either is its
+//! intercept takes a mean of those rows that leaves out the far ones,
+//! Hampel's M-estimate from their median, while the spread is not known: a
+//! wild target among them stayed in the plain mean for good, since every step
+//! after it is at most the rate's (PLAN 985; `sgd/start.rs`). On the target's first learned row either is its
 //! whole residual and nothing else moves. Once neither holds the level is
 //! settled for good, and the rate's step tracks it. AdaGrad's sum learns
 //! the intercept's gradient either way. The larger of the two gains is the
@@ -1155,8 +1155,8 @@ pub struct Sgd {
     /// ([`keeps_level`]; the module docs). None otherwise, and in a state
     /// written before schema 64.
     level: Vec<Level>,
-    /// Per target, the rows its level is the median of while it is young
-    /// ([`Start`]; [`starts_at_median`]): none once it settles, before its
+    /// Per target, the rows its level is the centre of while it is young
+    /// ([`Start`]; [`holds_start`]): none once it settles, before its
     /// first row, and in a state saved by a build that took their mean,
     /// which a target part way through goes on taking. Empty where no loss
     /// reads it, and written only while a target holds a row (schema 78).
@@ -1395,7 +1395,7 @@ impl TryFrom<SgdV3> for Sgd {
         };
         let level = v.level;
         // A state that holds none has one empty start a target, as `new`'s.
-        let start = if v.start.is_empty() && starts_at_median(&cfg) {
+        let start = if v.start.is_empty() && holds_start(&cfg) {
             vec![Start::default(); cfg.n_targets]
         } else {
             v.start
@@ -1628,7 +1628,7 @@ impl Sgd {
         }
         let (residual, own) = scales_kept(&cfg);
         let level = vec![Level::default(); if keeps_level(&cfg) { m } else { 0 }];
-        let start = vec![Start::default(); if starts_at_median(&cfg) { m } else { 0 }];
+        let start = vec![Start::default(); if holds_start(&cfg) { m } else { 0 }];
         let mad = if residual {
             crate::robust::mad_sketches(cfg.huber_scale, cfg.mad_anchor, m)
         } else {
@@ -1948,7 +1948,7 @@ impl Sgd {
         // that has a weight, is not settled, and takes this build's rules.
         let young = |l: &Level| l.w > 0.0 && !l.done && !self.legacy;
         if !(self.start.len()
-            == if starts_at_median(&self.cfg) {
+            == if holds_start(&self.cfg) {
                 self.level.len()
             } else {
                 0
@@ -2605,10 +2605,10 @@ fn keeps_level(cfg: &SgdCfg) -> bool {
         && !matches!(cfg.loss, SgdLoss::Poisson | SgdLoss::Logistic)
 }
 
-/// Whether `cfg`'s young levels are the median of their rows ([`Start`])
+/// Whether `cfg`'s young levels are the centre of their rows ([`Start`])
 /// and not their running mean: under the losses whose gradient is a sign,
 /// whose later steps cannot bring back what a wild target put in a mean.
-fn starts_at_median(cfg: &SgdCfg) -> bool {
+fn holds_start(cfg: &SgdCfg) -> bool {
     keeps_level(cfg)
         && matches!(
             cfg.loss,
@@ -4660,7 +4660,7 @@ impl OnlineModel for Sgd {
             // The intercept's step while the level is young: the running
             // mean's, `−a·d` with `a = w / W` (the module docs), and its gain
             // `a` on the row's residual, which the rate's cap leaves room for;
-            // under a sign-valued loss the median's ([`Start`]).
+            // under a sign-valued loss its rows' centre's ([`Start`]).
             let mut level_step = None;
             let mut level_next = None;
             let mut level_gain = 0.0;
@@ -4685,11 +4685,12 @@ impl OnlineModel for Sgd {
                 // them compares `w / W` with `lr` and keeps the mean's step
                 // over 22 rows of Kish's count ([`Sgd::legacy`]).
                 //
-                // A sign-valued loss keeps that count for its median. It is
+                // A sign-valued loss keeps that count for its centre. It is
                 // the rows a spread is known from under the normal law, no
-                // property of a median; but it serves one: under any law
-                // the true median lies between the 7th and the 17th of 23
-                // rows with probability 0.965, however far out the rest are.
+                // property of a centre; but it serves the median the centre
+                // is read from: under any law the true median lies between
+                // the 7th and the 17th of 23 rows with probability 0.965,
+                // however far out the rest are.
                 let warm = if self.legacy {
                     lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| own / lv.w > lr))
                 } else {

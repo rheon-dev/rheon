@@ -29,7 +29,7 @@ fn levels(name: &str) -> Vec<(f64, bool)> {
     levels.unwrap().iter().map(of).collect()
 }
 
-/// Part way through the median a state holds a pair a learned row, the two
+/// Part way through the start a state holds a pair a learned row, the two
 /// targets a different count of them; past the cap it holds the most a target
 /// may, the merged rows' weight in the pairs that stay; and before the first
 /// row it holds none and writes none, as a state from before the field.
@@ -57,7 +57,7 @@ fn the_young_levels_rows_are_written() {
     }
     assert!(pairs("sgd_start_awaited").is_none());
     assert_eq!(levels("sgd_start_awaited"), [(0.0, false); 2]);
-    // A state with no young median, whatever its loss, writes no field.
+    // A state with no young level's rows, whatever its loss, writes no field.
     for name in ["sgd", "sgd_spread", "sgd_eps", "sgd_variants"] {
         assert!(pairs(name).is_none(), "{name}");
     }

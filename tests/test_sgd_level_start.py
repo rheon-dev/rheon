@@ -1,13 +1,15 @@
 """The start of ``sgd``'s level under the losses whose gradient is a sign,
-``quantile`` and ``epsilon_insensitive`` (PLAN 985): the median of the first
-rows, as numpy computes it, through the bank: late labels, groups, weights,
-chunks, a save and a load."""
+``quantile`` and ``epsilon_insensitive`` (PLAN 985): the centre of the first
+rows, as scipy and statsmodels compute it, through the bank: weights, late
+labels, groups, chunks, a save and a load."""
 
 from __future__ import annotations
 
 import numpy as np
 import polars as pl
 import pytest
+from scipy import stats
+from statsmodels.robust.norms import Hampel
 
 import rheon.polars as rp
 
@@ -31,38 +33,66 @@ def _intercepts(frame: pl.DataFrame, spec) -> np.ndarray:
     return out["m"].struct.field("coef").list.get(0).to_numpy()
 
 
+def _median(e: np.ndarray, w: np.ndarray) -> float:
+    """scipy's trimmed mean of the rows repeated ``2 W w`` times, ``W**2 -
+    sum(w**2)`` cut from each side: what is left is the middle ``sum(w**2) / W``
+    of the weight, exactly, at whole-number weights. ``numpy.median`` at equal
+    ones."""
+    total = int(w.sum())
+    rows = np.repeat(e, 2 * total * w)
+    cut = total**2 - int((w * w).sum())
+    return float(stats.trim_mean(rows, (cut + 0.25) / len(rows)))
+
+
+def _centre(e: np.ndarray, w: np.ndarray) -> float:
+    """The mean of ``e`` under statsmodels' ``Hampel`` weights, about their
+    median at the scale of their median absolute deviation."""
+    m = _median(e, w)
+    s = _median(np.abs(e - m), w) / stats.norm.ppf(0.75)
+    return float(np.average(e, weights=w * Hampel().weights((e - m) / s))) if s > 0 else m
+
+
 @pytest.mark.parametrize("loss", SIGNED)
-def test_the_intercept_is_numpys_median_of_the_rows_so_far(loss):
+@pytest.mark.parametrize("weighted", [False, True])
+def test_the_intercept_is_scipys_and_statsmodels_centre_of_the_rows_so_far(loss, weighted):
     """With a feature that never varies no slope moves, so the intercept is the
-    whole fit: ``numpy.median`` of the targets learned, wild ones among them,
-    until the 24th row takes the rate's step."""
+    whole fit: the centre of the targets learned, wild ones and ties among
+    them, until the row that settles the level takes the rate's step."""
     rng = np.random.default_rng(985)
-    y = rng.standard_t(1.5, 40) * 10 + 100
+    n = 40
+    y = np.round(rng.standard_t(1.5, n) * 10 + 100)
     y[[2, 9]] = [1e6, -1e7]
-    frame = pl.DataFrame({"x": np.ones(40), "y": y})
-    b0 = _intercepts(frame, _spec(learning_rate=0.05, schedule="constant", **loss))
-    want = [np.median(y[: i + 1]) for i in range(23)]
-    np.testing.assert_allclose(b0[:23], want, rtol=0, atol=1e-8)
-    assert np.all(np.abs(np.diff(b0[22:])) <= 0.05 + 1e-9)
-
-
-@pytest.mark.parametrize("loss", SIGNED)
-def test_equal_weights_of_any_size_and_numpys_weighted_median(loss):
-    """Whole-number weights are repeated rows as far as the order goes: the
-    half of the weight falls inside the row numpy's inverted CDF names, or on
-    the straight line from it to a neighbour."""
-    rng = np.random.default_rng(7)
-    y, w = rng.normal(size=20), rng.integers(1, 4, 20).astype(float)
-    x = np.ones(20)
+    w = rng.integers(1, 5, n) if weighted else np.ones(n, dtype=int)
+    frame = pl.DataFrame({"x": np.ones(n), "y": y, "w": w.astype(float)})
     kw = dict(learning_rate=0.05, schedule="constant", weight="w", **loss)
-    b0 = _intercepts(pl.DataFrame({"x": x, "y": y, "w": w}), _spec(**kw))
-    far = _intercepts(pl.DataFrame({"x": x, "y": y, "w": w * 1024.0}), _spec(**kw))
+    b0 = _intercepts(frame, _spec(**kw))
+    far = _intercepts(frame.with_columns(pl.col("w") * 1024.0), _spec(**kw))
     np.testing.assert_array_equal(b0, far)
-    for i in range(2, 20):
-        s = np.sort(y[: i + 1])
-        at = np.quantile(y[: i + 1], 0.5, method="inverted_cdf", weights=w[: i + 1])
-        k = int(np.searchsorted(s, at))
-        assert s[max(k - 1, 0)] - 1e-12 <= b0[i] <= s[min(k + 1, i)] + 1e-12
+    if not weighted:
+        assert _median(y[:9], w[:9]) == np.median(y[:9])
+    kish = np.cumsum(w) ** 2 / np.cumsum(w * w)
+    young = (kish - 1.0) * 0.3**2 < 2.0
+    # At most 24 rows are held apart; more are merged.
+    young[24:] = False
+    assert 22 < young.sum() < 25
+    want = [_centre(y[: i + 1], w[: i + 1]) for i in np.flatnonzero(young)]
+    np.testing.assert_allclose(b0[young], want, rtol=0, atol=1e-8)
+    settled = np.flatnonzero((kish - 1.0) * 0.3**2 >= 2.0)[0]
+    assert np.all(np.abs(np.diff(b0[settled - 1 :])) <= 0.05 * w.max() + 1e-8)
+
+
+def test_on_rows_with_none_far_out_the_start_is_as_sure_as_their_mean():
+    """Over 4,000 groups of 23 normal rows the start's variance is within 6% of
+    their mean's (measured 3%), where the median's is 1.55 times it: a noisy
+    start is paid for at the 0.1 and 0.9 quantiles for thousands of rows."""
+    n, groups = 23, 4000
+    y = np.random.default_rng(23).normal(size=(n, groups))
+    g = np.tile(np.arange(groups), n)
+    frame = pl.DataFrame({"x": np.ones(n * groups), "y": y.ravel(), "g": g})
+    b0 = _intercepts(frame, _spec(group="g", **SIGNED[0]))[-groups:]
+    mean = y.mean(0).var()
+    assert mean < b0.var() < 1.06 * mean
+    assert np.median(y, 0).var() > 1.4 * mean
 
 
 @pytest.mark.parametrize("loss", SIGNED)
