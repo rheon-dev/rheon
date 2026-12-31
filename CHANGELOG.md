@@ -78,7 +78,13 @@ functions or window operators, outside the `Moves:` grammar.
 
   On ordinary streams the last digits move, since nothing is subtracted: by at
   most `8e-15` of `1 + |value|` over the release comparison's windowed specs,
-  with no null gained or lost. Moves: `ewridge.*`, `lasso.*`, `ar.*`,
+  with no null gained or lost. Where a feature's mean is far from 0 for its
+  spread, they are less accurate than before, since a block keeps its means as
+  one double. At a mean of `1e6` spreads and a window of 150, `ew_cov`'s
+  standard deviation is off by up to `9e-10` of its standard error, where it was
+  `7e-11`, and a prediction of `ewridge` by `4e-9`, where it was `2e-9`; at
+  `1e9` spreads by `1.2e-6` and `3e-6`, where they were `6e-8` and `2e-6`. It
+  does not grow with the rows. Moves: `ewridge.*`, `lasso.*`, `ar.*`,
   `vector_ar.*`, `marginal.*`, `ew_cov.*`, `ew_class.*`.
 
 - **A window left with only light rows after heavy ones is read** (PLAN 1205).
