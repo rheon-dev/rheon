@@ -381,6 +381,22 @@ impl Live<ClassMoments> for LiveOf<'_> {
         ClassMoments::held(*self.n_eff * self.lam, self.classes, self.diag, self.lam)
     }
 
+    fn sums_into(&self, out: &mut ClassMoments) {
+        // The covariances are where the room is.
+        out.n_eff = *self.n_eff * self.lam;
+        out.classes.truncate(self.classes.len());
+        for (i, c) in self.classes.iter().enumerate() {
+            match out.classes.get_mut(i) {
+                Some(out) => out.set_held(c, self.lam),
+                None => out.classes.push(Moments::held(c, self.lam)),
+            }
+        }
+        out.diag_classes.clear();
+        out.diag_classes
+            .extend(self.diag.iter().map(|c| DiagMoments::held(c, self.lam)));
+        out.of = None;
+    }
+
     fn clear(&mut self) {
         *self.n_eff = 0.0;
         self.classes.iter_mut().for_each(EwCov::clear_rows);

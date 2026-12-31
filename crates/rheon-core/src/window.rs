@@ -264,6 +264,7 @@ impl WindowClosed {
     /// Whether a row at `stamp` has left a `window` at `now`, by the stamps'
     /// exact difference ([`Stamp::cmp_span`]): older than `window`, or
     /// exactly that old under `Right`.
+    #[inline]
     pub fn has_left(self, now: Stamp, stamp: Stamp, window: f64) -> bool {
         matches!(
             (self, now.cmp_span(stamp, window)),
@@ -661,13 +662,11 @@ impl Products {
     /// how many there are.
     #[inline]
     pub(super) fn factors(self, then: Products) -> ([f64; 2], usize) {
-        let mut f = [1.0; 2];
-        for (i, fi) in f.iter_mut().enumerate().take(self.len()) {
-            if let (Some(a), Some(b)) = (self.get(i), then.get(i)) {
-                *fi = a.since(b);
-            }
-        }
-        (f, self.len())
+        let by = |i: usize| match (self.get(i), then.get(i)) {
+            (Some(now), Some(then)) => now.since(then),
+            _ => 1.0,
+        };
+        ([by(0), by(1)], self.len())
     }
 }
 

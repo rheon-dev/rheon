@@ -158,30 +158,57 @@ impl AccSnap {
     /// The live sums decayed by `lam`, as an entry of the window whose rows
     /// they are of.
     pub(crate) fn held(acc: &Acc, lam: f64) -> Self {
-        let c = &acc.cross;
-        Self {
-            grams: GramsSnap {
-                grams: (acc.grams.grams.iter())
-                    .map(|g| Moments::held(g, lam))
-                    .collect(),
-                of: acc.grams.of.clone(),
-            },
-            wj: acc.wj.iter().map(|w| w * lam).collect(),
-            cross: Cross {
-                w: c.w * lam,
-                m: c.m.clone(),
-                mj: c.mj.clone(),
-                my: c.my.clone(),
-                c: c.c.clone(),
-                m_lo: Vec::new(),
-                my_lo: Vec::new(),
-                mj_lo: Vec::new(),
-                nj: c.nj.clone(),
-                n: c.n,
-            },
-            tm: Some(acc.tm.held(lam)),
-            row: None,
+        let mut out = Self::none(0, 0);
+        out.set_held(acc, lam);
+        out
+    }
+
+    /// [`Self::held`] written over these, whose room is reused.
+    pub(crate) fn set_held(&mut self, acc: &Acc, lam: f64) {
+        let Self {
+            grams: GramsSnap { grams, of },
+            wj,
+            cross,
+            tm,
+            row,
+        } = self;
+        let from = &acc.grams.grams;
+        grams.truncate(from.len());
+        for (i, g) in from.iter().enumerate() {
+            match grams.get_mut(i) {
+                Some(out) => out.set_held(g, lam),
+                None => grams.push(Moments::held(g, lam)),
+            }
         }
+        of.clone_from(&acc.grams.of);
+        wj.clear();
+        wj.extend(acc.wj.iter().map(|w| w * lam));
+        let Cross {
+            w,
+            m,
+            mj,
+            my,
+            c,
+            m_lo,
+            my_lo,
+            mj_lo,
+            nj,
+            n,
+        } = cross;
+        let live = &acc.cross;
+        *w = live.w * lam;
+        m.clone_from(&live.m);
+        mj.clone_from(&live.mj);
+        my.clone_from(&live.my);
+        c.clone_from(&live.c);
+        m_lo.clear();
+        my_lo.clear();
+        mj_lo.clear();
+        nj.clone_from(&live.nj);
+        *n = live.n;
+        let tm = tm.get_or_insert_with(|| TargetMoments::none(0));
+        acc.tm.held_into(lam, tm);
+        *row = None;
     }
 
     /// Sums of no row, `t` targets reading one Gram over `k` slots.

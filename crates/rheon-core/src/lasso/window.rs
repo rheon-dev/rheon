@@ -309,6 +309,17 @@ impl Live<LassoMoments> for LiveOf<'_> {
         }
     }
 
+    fn sums_into(&self, out: &mut LassoMoments) {
+        out.acc.set_held(self.acc, self.lams[0]);
+        out.sel_w.clear();
+        out.sel_w
+            .extend(self.sel_w.iter().map(|w| w * self.lams[1]));
+        out.sel_err.resize(self.sel_err.len(), Vec::new());
+        for (out, own) in out.sel_err.iter_mut().zip(self.sel_err.iter()) {
+            out.clone_from(own);
+        }
+    }
+
     fn clear(&mut self) {
         self.acc.clear_rows();
         self.sel_w.fill(0.0);

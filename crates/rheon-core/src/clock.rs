@@ -391,6 +391,7 @@ impl Stamp {
     /// stream reaches one: every float clock it takes is within
     /// [`crate::INPUT_BOUND`] ([`crate::usable_clock`]), so two raw stamps'
     /// difference is at most `2e100` and the removed times' no more.
+    #[inline]
     pub fn cmp_span(self, older: Stamp, span: f64) -> Ordering {
         self.cmp_span_ns(older, span, None)
     }
@@ -402,6 +403,7 @@ impl Stamp {
     /// part finer than a double resolves there can tie with a difference a
     /// nanosecond longer. Every other pair, and a span without nanoseconds,
     /// is [`Self::cmp_span`]'s.
+    #[inline]
     pub fn cmp_span_ns(self, older: Stamp, span: f64, span_ns: Option<i128>) -> Ordering {
         let diff = match (self, older, span_ns) {
             (Stamp::Ns(a), Stamp::Ns(b), Some(w)) => return a.saturating_sub(b).cmp(&w),

@@ -259,6 +259,13 @@ pub(crate) fn entry_bytes(k: usize, prior: bool) -> usize {
     (3 + usize::from(prior) + k + k * k) * std::mem::size_of::<f64>()
 }
 
+/// `v` written over `out`, whose room is reused.
+#[inline]
+pub(crate) fn set(out: &mut Vec<f64>, v: &[f64]) {
+    out.clear();
+    out.extend_from_slice(v);
+}
+
 impl Moments {
     /// Sums of no row over `k` columns.
     pub(crate) fn none(k: usize) -> Self {
@@ -276,15 +283,37 @@ impl Moments {
     /// `cov`'s own sums decayed by `lam`, as an entry of a window whose sums
     /// they are.
     pub(crate) fn held(cov: &EwCov, lam: f64) -> Self {
-        Self {
-            w: cov.n_eff() * lam,
-            m: cov.means().to_vec(),
-            c: cov.comoments().clone(),
-            rows: Some(cov.rows_learned()),
-            q: cov.q_sum().map(|q| q * lam * lam),
+        let mut out = Self {
+            w: 0.0,
+            m: Vec::new(),
+            c: crate::LowerTriangle::default(),
+            rows: None,
+            q: None,
             ql: None,
-            prior: (cov.precision_prior > 0.0).then_some(cov.precision_scale),
-        }
+            prior: None,
+        };
+        out.set_held(cov, lam);
+        out
+    }
+
+    /// [`Self::held`] written over these, whose room is reused.
+    pub(crate) fn set_held(&mut self, cov: &EwCov, lam: f64) {
+        let Self {
+            w,
+            m,
+            c,
+            rows,
+            q,
+            ql,
+            prior,
+        } = self;
+        *w = cov.n_eff() * lam;
+        set(m, cov.means());
+        c.clone_from(cov.comoments());
+        *rows = Some(cov.rows_learned());
+        *q = cov.q_sum().map(|q| q * lam * lam);
+        *ql = None;
+        *prior = (cov.precision_prior > 0.0).then_some(cov.precision_scale);
     }
 
     /// Whether this is a row alone: its own mean, and no co-moment, which
@@ -606,6 +635,10 @@ impl Live<Moments> for LiveCov<'_> {
         Moments::held(self.cov, self.lam)
     }
 
+    fn sums_into(&self, out: &mut Moments) {
+        out.set_held(self.cov, self.lam);
+    }
+
     fn clear(&mut self) {
         self.cov.clear_rows();
     }
@@ -805,17 +838,22 @@ impl TargetMoments {
     }
 
     /// These decayed by `lam`, as an entry of a window whose sums they are.
-    pub(crate) fn held(&self, lam: f64) -> Self {
-        Self {
-            mean: self.mean.clone(),
-            var: self.var.clone(),
-            q: (0..self.q.len())
-                .map(|j| self.q_value(j) * lam * lam)
-                .collect(),
-            mean_lo: Vec::new(),
-            q_scale: Vec::new(),
-            q_lo: Vec::new(),
-        }
+    pub(crate) fn held_into(&self, lam: f64, out: &mut Self) {
+        let Self {
+            mean,
+            var,
+            q,
+            mean_lo,
+            q_scale,
+            q_lo,
+        } = out;
+        set(mean, &self.mean);
+        set(var, &self.var);
+        q.clear();
+        q.extend((0..self.q.len()).map(|j| self.q_value(j) * lam * lam));
+        mean_lo.clear();
+        q_scale.clear();
+        q_lo.clear();
     }
 
     /// Whether these are an entry of a window over `t` targets.

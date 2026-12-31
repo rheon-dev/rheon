@@ -6,7 +6,7 @@
 //! decayed count, `m = (W1 + W2) / (W1/m1 + W2/m2)` ([`crate::own_size`]).
 
 use super::*;
-use crate::ewcov::pool::no_weight;
+use crate::ewcov::pool::{no_weight, set};
 use crate::gaps::{AccRow, Older, pool_acc_words, sums_bytes};
 use crate::window::{Aggregate, Closed, Kept, Late, Live, Offer, Packer, floats};
 
@@ -289,6 +289,23 @@ pub(super) struct LiveOf<'a> {
     lam: f64,
 }
 
+impl LiveOf<'_> {
+    /// What the sums hold beside the accumulator's, written over `out`.
+    fn set_own(&self, out: &mut RidgeMoments) {
+        out.wsig.clear();
+        out.wsig.extend(self.wsig.iter().map(|w| w * self.lam));
+        set(&mut out.sig2, self.sig2);
+        match self.own_size.as_deref() {
+            Some(own) => set(&mut out.own_size, own),
+            None => {
+                out.own_size.clear();
+                let n = if self.sized { self.wsig.len() } else { 0 };
+                out.own_size.resize(n, 1.0);
+            }
+        }
+    }
+}
+
 impl Live<RidgeMoments> for LiveOf<'_> {
     fn row(&self) -> impl Offer<RidgeMoments> + '_ {
         let RidgeRow {
@@ -313,16 +330,19 @@ impl Live<RidgeMoments> for LiveOf<'_> {
     }
 
     fn sums(&self) -> RidgeMoments {
-        RidgeMoments {
+        let mut out = RidgeMoments {
             acc: AccSnap::held(self.acc, self.lam),
-            wsig: self.wsig.iter().map(|w| w * self.lam).collect(),
-            sig2: self.sig2.to_vec(),
-            own_size: match self.own_size.as_deref() {
-                Some(own) => own.clone(),
-                None if self.sized => vec![1.0; self.wsig.len()],
-                None => Vec::new(),
-            },
-        }
+            wsig: Vec::new(),
+            sig2: Vec::new(),
+            own_size: Vec::new(),
+        };
+        self.set_own(&mut out);
+        out
+    }
+
+    fn sums_into(&self, out: &mut RidgeMoments) {
+        out.acc.set_held(self.acc, self.lam);
+        self.set_own(out);
     }
 
     fn clear(&mut self) {
