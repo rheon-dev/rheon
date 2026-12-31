@@ -7,13 +7,13 @@ use std::sync::Arc;
 use rheon_core::{
     Bocpd, BocpdCfg, BocpdEmission, ChangeNorm, ClockState, Conformal, ConformalPRing,
     ConformalSlot, Constraint, CorrChange, CorrChangeCfg, CorrChangeKind, Covariance, Decay, Deco,
-    DecoCfg, DecoDynamics, Disorder, DriftDetector, EwAutoCorr, EwClass, EwClassCfg, EwCovCfg,
-    EwCovModel, EwCovStat, EwQuantile, EwRidge, EwRidgeCfg, Ftrl, FtrlCfg, FtrlLoss, HitTest, Hmm,
-    HmmCfg, Holt, HoltCfg, HuberScale, KMeans, KMeansCfg, Kalman, KalmanCfg, Lasso, LassoCfg,
-    LearningRate, Marginal, MarginalCfg, Micro, MicroCfg, OnlineModel, Pa, PaCfg, PaMode, Rcov,
-    RcovCfg, RcovKind, RcovSpotCfg, RcovSpotKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss,
-    SeedRule, SeqTest, SeqTestCfg, Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics,
-    SlotScores, State, WindowShadow,
+    DecoCfg, DecoDynamics, DriftDetector, EwAutoCorr, EwClass, EwClassCfg, EwCovCfg, EwCovModel,
+    EwCovStat, EwQuantile, EwRidge, EwRidgeCfg, Ftrl, FtrlCfg, FtrlLoss, HitTest, Hmm, HmmCfg,
+    Holt, HoltCfg, HuberScale, KMeans, KMeansCfg, Kalman, KalmanCfg, Lasso, LassoCfg, LearningRate,
+    Marginal, MarginalCfg, Micro, MicroCfg, OnlineModel, Pa, PaCfg, PaMode, Rcov, RcovCfg,
+    RcovKind, RcovSpotCfg, RcovSpotKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss, SeedRule,
+    SeqTest, SeqTestCfg, Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics, SlotScores, State,
+    WindowShadow,
 };
 use rheon_core::{ClockValue, CoefVariance, CutKey, ExactCaps, Stamp};
 use serde::{Deserialize, Serialize};
@@ -26,78 +26,9 @@ use crate::span::{Span, SpanList};
 use crate::spec::{FloatOrList, MetricKind, ModelKind, ShardSpec, Spec};
 use crate::summary::{DataSummary, Fed};
 
-/// A refused backwards clock, for the bank to turn into the error naming it.
-#[derive(Debug, Clone, Copy)]
-pub struct ClockRefusal {
-    /// The raw delta, negative.
-    pub raw: f64,
-    /// The absolute row it happened at, in the chunk.
-    pub row: usize,
-    /// Under `"reset_state"`, the late-row minimum that refused it; `None`
-    /// under `"error"`, which refuses every step back.
-    pub disorder: Option<Disorder>,
-    /// On a temporal clock, the step back in integer nanoseconds: `raw` is a
-    /// double of seconds, which above about 104 days resolves more than a
-    /// nanosecond, and the message names the step exactly (review
-    /// 2026-09-28).
-    pub back_ns: Option<i128>,
-    /// On an integer clock, the step back in the column's own units,
-    /// exactly (docs/PLAN.md task 200).
-    pub back_int: Option<i128>,
-}
-
-impl ClockRefusal {
-    fn new(
-        raw: f64,
-        row: usize,
-        disorder: Option<Disorder>,
-        clock: Option<rheon_core::ClockValue>,
-        prev: Option<rheon_core::ClockValue>,
-    ) -> Self {
-        use rheon_core::ClockValue::Ns;
-        let back_ns = match (clock, prev) {
-            (Some(Ns(c)), Some(Ns(p))) => Some(i128::from(p) - i128::from(c)),
-            _ => None,
-        };
-        let back_int = match (clock, prev) {
-            (Some(c), Some(p)) => c.int_step(p).map(|step| -step),
-            _ => None,
-        };
-        Self {
-            raw,
-            row,
-            disorder,
-            back_ns,
-            back_int,
-        }
-    }
-}
-
-/// The row's own clock as a [`Stamp`], with nothing removed: what an audit
-/// keys its window by. The group's row index without a clock column.
-fn raw_stamp(clock: Option<ClockValue>) -> Option<Stamp> {
-    Some(match clock? {
-        ClockValue::F64(v) => Stamp::Raw(v, 0.0),
-        ClockValue::Ns(ns) => Stamp::Ns(i128::from(ns)),
-        ClockValue::I64(v) => Stamp::Int(i128::from(v), 0.0),
-    })
-}
-
-/// A refused clock step on a number clock: two values whose difference is
-/// past the largest double, for the bank to turn into the error naming it
-/// (review 2026-10-06, PB7).
-#[derive(Debug, Clone, Copy)]
-pub struct StepRefusal {
-    /// The absolute row it happened at, in the chunk.
-    pub row: usize,
-    /// The clock value of the row before it in the stream, and its own.
-    pub prev: f64,
-    pub now: f64,
-    /// Whether the step itself is finite and it is the time the caps and
-    /// session steps remove that would pass the largest double (review
-    /// 2026-11-23, CLOCK-1).
-    pub removed: bool,
-}
+mod refusal;
+use refusal::raw_stamp;
+pub use refusal::{ClockRefusal, StepRefusal};
 
 mod any_model;
 pub use any_model::AnyModel;
