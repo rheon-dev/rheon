@@ -1,0 +1,11 @@
+[[equivalent]]
+file = "crates/rheon-core/src/outlier.rs"
+function = "kish"
+mutation = "replace > with >="
+line_has = "if q < f64::MIN_POSITIVE || w2 > f64::MAX {"
+why = """the two part only at `w2 == f64::MAX`, and no double's square rounds to \
+it: `f64::MAX` is `2^1024 (1 − 2^-53)`; the largest double under `2^512` is \
+`2^512 (1 − 2^-53)`, whose square `2^1024 (1 − 2^-52 + 2^-106)` rounds to \
+`2^1024 (1 − 2^-52)`, the double before `f64::MAX`, and `2^512` squares to \
+infinity. Rounding is monotone, so every other `w` lands on one side or the \
+other; at infinity and at NaN `>` and `>=` agree"""

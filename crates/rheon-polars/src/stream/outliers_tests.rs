@@ -117,6 +117,26 @@ fn a_state_whose_ranges_are_not_the_specs_is_damaged() {
     ] {
         refused(&|r| r[1] = with(&r[1], path, json!(-1.0)), number);
     }
+    // JSON has no number that is not finite and the state's msgpack does.
+    let not_finite = |ranges: &Ranges, path: &str, to: f64| -> Ranges {
+        let mark = -1234.5_f64;
+        let mut bytes = rmp_serde::to_vec(&with(ranges, path, json!(mark))).unwrap();
+        let at = bytes.windows(8).position(|w| w == mark.to_be_bytes());
+        let at = at.expect("the marked number");
+        bytes[at..at + 8].copy_from_slice(&to.to_be_bytes());
+        rmp_serde::from_slice(&bytes).unwrap()
+    };
+    for path in [
+        "/features/columns/1/center",
+        "/features/columns/2/majority",
+        "/targets/0/scale_sq",
+        "/targets/1/majority",
+        "/scores/3/weight",
+    ] {
+        for to in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            refused(&|r| r[1] = not_finite(&r[1], path, to), number);
+        }
+    }
     // A centre and a candidate may be below 0.
     let mut state = good.clone();
     let ranges = state.persisted.outliers.as_mut().unwrap();

@@ -561,7 +561,8 @@ def level_crossing(model: str, x: np.ndarray, y: np.ndarray, other: np.ndarray) 
     weight in a fit of ``other``, 0 where none does or where the two fits' bets
     differ: ``anchor 2^e / 32`` for a bucket of the octave ``e``."""
     a, b = (quantile_state(Y_SCALE[model](1.0), x, z)["level"][0] for z in (y, other))
-    if a["bet"] != pytest.approx(b["bet"], rel=1e-9, abs=1e-9):
+    bets = ([v for bet in z["bets"].values() for v in bet.values()] for z in (a, b))
+    if any(p != pytest.approx(q, rel=1e-9, abs=1e-9) for p, q in zip(*bets, strict=True)):
         return 0.0
     widths = [
         a["sketch"][side]["anchor"] * 2.0 ** (k // 32) / 32.0

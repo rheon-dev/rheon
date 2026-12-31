@@ -120,3 +120,12 @@ mutation = "replace && with ||"
 line_has = "if !(s > 0.0 && s.is_finite()) {"
 why = """`wls` asks for this solve only where a row of positive weight was counted, so \
 `s` is above 0 here, and finite since each weight is at most 1e100: both forms let it through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::origin_past_floor"
+mutation = "replace += with -="
+line_has = "let c = self.v[i] * a;\n            s += c;"
+columns = [15]
+why = """the sum starts at 0 and is negated to the bit, and it is read only in Kish's \
+size `s (s / s2)`, the same for `−s`"""

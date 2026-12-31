@@ -1163,14 +1163,15 @@ fn after_a_run(
         } else {
             1.0
         };
-        let (held, bet) = (fit.level[0].held(), fit.level[0].bet_held());
+        let (held, bets) = (fit.level[0].held(), fit.level[0].bets_held());
         let p = fit.step(&at, &[Some(*y)], 1.0, 1.0).pred[0];
         if i >= 2_500 {
             let (now, all) = (fit.level[0].held(), lam * held + phi);
             if (now / all - 1.0).abs() > 1e-9 {
-                // The bet's rows, this one with them, and then the row.
-                let own = lam * bet + 2.0 * phi;
-                assert!((now / own - 1.0).abs() < 1e-9, "row {i}: {now} {own}");
+                // One of the bets' rows, this one with them, and then the row.
+                let own = bets.map(|bet| lam * bet + 2.0 * phi);
+                let is = |own: f64| (now / own - 1.0).abs() < 1e-9;
+                assert!(own.into_iter().any(is), "row {i}: {now} {own:?}");
                 to.won.push(i - 2_500);
             }
         }

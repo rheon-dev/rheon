@@ -1335,19 +1335,19 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // schema 76 has no residuals of (`a_bet_in_progress_and_the_rows_never_read_are_frozen` holds the values).
         (
             "quantile_raw",
-            &["model", "Robust", "level", "0", "bet", "wealth"],
+            &["model", "Robust", "level", "0", "bets", "two", "wealth"],
         ),
         (
             "quantile_raw",
-            &["model", "Robust", "level", "0", "bet", "under"],
+            &["model", "Robust", "level", "0", "bets", "two", "under"],
         ),
         (
             "quantile_raw",
-            &["model", "Robust", "level", "0", "bet", "rows"],
+            &["model", "Robust", "level", "0", "bets", "two", "rows"],
         ),
         (
             "quantile_raw",
-            &["model", "Robust", "level", "0", "bet", "held"],
+            &["model", "Robust", "level", "0", "bets", "two", "held"],
         ),
         (
             "quantile_older",
@@ -2579,8 +2579,8 @@ fn a_bet_in_progress_and_the_rows_never_read_are_frozen() {
         (level.as_array().unwrap().iter())
             .map(|t| {
                 [
-                    read(t, &["bet", "wealth"]),
-                    read(t, &["bet", "held"]),
+                    read(t, &["bets", "two", "wealth"]),
+                    read(t, &["bets", "two", "held"]),
                     read(t, &["unread"]),
                     read(t, &["stood"]).abs(),
                     read(t, &["top"]),

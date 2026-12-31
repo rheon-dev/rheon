@@ -1487,6 +1487,16 @@ pub trait OnlineModel: Sized {
     /// powers takes it.
     fn hold_row_age(&mut self, _age: f64, _clock: f64) {}
 
+    /// The next step's row was predicted at the place `at` on the stream's
+    /// elapsed clock and is learned at the place `learned`, that of the row
+    /// that released it or its own ([`crate::ClockAdvance::elapsed_stamp`]):
+    /// the rows predicted before `learned` waited beside it, and what happened
+    /// meanwhile is in all of their targets. Handed at every learned row of a
+    /// stream that may hold rows back, and at none of one that cannot. Not
+    /// state: it applies to the next step and the step clears it. Hence the
+    /// default, for a model that does not judge how far its rows are apart.
+    fn hold_places(&mut self, _at: crate::Stamp, _learned: crate::Stamp) {}
+
     /// A copy of the model that a read at `stamp` without the step reads,
     /// where it differs from the model itself (PLAN 688; TIME-RULES rule
     /// 5): the window cut at `stamp`, and a due solve run, or a fit solved at

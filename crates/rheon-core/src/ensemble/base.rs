@@ -362,6 +362,11 @@ impl EnsembleMember for EnsembleBase {
     }
 
     #[inline]
+    fn member_hold_places(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+        each_base!(self, m => EnsembleMember::member_hold_places(&mut **m, at, learned));
+    }
+
+    #[inline]
     fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         each_base!(self, m => EnsembleMember::member_set_state_cap(&mut **m, cap))
     }

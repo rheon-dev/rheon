@@ -107,6 +107,7 @@ pub(super) fn build_instances<'a>(
                 o_sel_rows: out.sel_rows.as_mut_slice(),
                 pending_clock: diag.pending_clock.first_mut(),
                 group_hash: diag.group_hash,
+                places: diag.places,
             });
         }
         return Instances::Many(Vec::new());
@@ -295,6 +296,7 @@ pub(super) fn build_instances<'a>(
             // None without an embargo, which keeps no held rows' clock.
             pending_clock: pending_clock.next(),
             group_hash: diag.group_hash,
+            places: diag.places,
         }
     });
     // One instance, the commonest, is held where it is made: a list of one

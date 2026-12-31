@@ -286,6 +286,13 @@ pub trait EnsembleMember: Clone {
         let _ = (age, clock);
     }
 
+    /// Where the next step's row was predicted and where it is learned
+    /// ([`OnlineModel::hold_places`]). Nothing for a learner that does not
+    /// judge how far its rows are apart (the default).
+    fn member_hold_places(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+        let _ = (at, learned);
+    }
+
     /// Propagate a per-member packed state byte cap (`None` restores default).
     ///
     /// # Errors
@@ -418,6 +425,11 @@ impl<M: OnlineModel + Clone + Serialize> EnsembleMember for OnlineModelMember<M>
     }
 
     #[inline]
+    fn member_hold_places(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+        self.0.hold_places(at, learned);
+    }
+
+    #[inline]
     fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.0.set_state_cap(cap);
         Ok(())
@@ -492,6 +504,11 @@ macro_rules! impl_online_model_member {
                 #[inline]
                 fn member_hold_row_age(&mut self, age: f64, clock: f64) {
                     OnlineModel::hold_row_age(self, age, clock);
+                }
+
+                #[inline]
+                fn member_hold_places(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+                    OnlineModel::hold_places(self, at, learned);
                 }
 
                 #[inline]
@@ -1383,6 +1400,9 @@ pub(crate) struct MemberRow<'a> {
     /// The decay a row learned late has already taken, in `weight`, and its
     /// age in clock units ([`EnsembleMember::member_hold_row_age`]).
     pub late: Option<(f64, f64)>,
+    /// Where the row was predicted and is learned
+    /// ([`EnsembleMember::member_hold_places`]).
+    pub places: Option<(crate::Stamp, crate::Stamp)>,
 }
 
 /// Step `member` on `row` with multiplicity `k` (its resampling count):
@@ -1417,6 +1437,9 @@ pub(crate) fn step_member_k<M: EnsembleMember>(
     *pending_d_clock = 0.0;
     if let Some((age, clock)) = row.late {
         member.member_hold_row_age(age, clock);
+    }
+    if let Some((at, learned)) = row.places {
+        member.member_hold_places(at, learned);
     }
     member.member_step_repeated_into(row.x, row.y, first_d, row.weight, k as u64, scratch);
 }

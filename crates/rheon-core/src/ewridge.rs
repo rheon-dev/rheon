@@ -4884,7 +4884,7 @@ impl EwRidge {
             && self.beta.is_some()
             && limit.is_finite()
         {
-            self.withhold_unidentified(x, limit, out);
+            self.withhold_unidentified(x, limit, min_weight, out);
         }
         out.extra = if self.evidence.is_some() {
             let (m, nc) = (self.cfg.n_targets, self.cfg.n_combos());
@@ -6266,6 +6266,9 @@ mod judged_ladder_tests;
 
 #[cfg(test)]
 mod certified_tests;
+
+#[cfg(test)]
+mod certified_window_tests;
 
 #[cfg(test)]
 mod iteration_limit_tests;

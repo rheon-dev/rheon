@@ -58,6 +58,24 @@ name: Mutants
 #   properties take 4.9 s against 15.5 s.
 # - the selection itself.
 #
+# THE CHANGED LINES' PASS DOES NOT RUN A LISTED MUTANT, one that
+# scripts/mutants_equivalent/ or scripts/mutants_tolerated/ names. No test is
+# meant to catch it, so it runs the whole suite, or to the time limit where
+# it hangs, and the report then sets it apart: in run 52723717388, 19 took
+# 14.7 of the 100 hours its first 53 shards built and tested. The listing job
+# leaves them out by the report's own match (scripts/mutants_listed.py), so an
+# entry whose line has changed lapses there too and its mutant runs, and the
+# report counts them "listed, not run". They still run in every pass that
+# continues over the backlog (`continue=true`) and in the whole-crate pass.
+#
+# WHAT A SHARD DID NOT REACH RUNS AGAIN, ALONE. A survivor in rheon-core takes
+# 34 to 64 minutes, so a shard dealt more than four can reach its 300-minute
+# stop: four shards of run 52723717388 did, and 64 mutants had no outcome.
+# After the shards, `rest-list` names the mutants without one
+# (scripts/mutants_rest.py) and `rest` gives each a runner of its own, with
+# the shards' own steps. The report reads both rounds, and fails on any mutant
+# that still has no outcome.
+#
 # Every run skips the doctests, which CI and the gate still run: of the 67
 # seconds a test run of rheon-core took, they were 39 (task 155).
 #
@@ -69,7 +87,9 @@ name: Mutants
 # pass, at `-j 1`, allows five times the `baseline` job's slower crate: the
 # slowest runner's baseline took 1.9 times the fastest's (run 50863388036).
 # Only a mutant that runs the whole suite, a survivor, comes near it. One that
-# hangs holds its shard for that long, which is why it is not ten.
+# hangs holds its shard for that long, which is why it is not ten. Nor is it
+# past 240 minutes: at five times 63 minutes the limit was past the shard's
+# own 300-minute stop, so a hang would have had no outcome, not a timeout.
 #
 # THE CHANGED LINES' BASELINE IS ONE JOB. Each shard ran its own, 1.5 to 2.9
 # hours of it, 47% of all shard time. `baseline` runs, on the unmutated tree,
@@ -364,13 +384,17 @@ jobs:
       # as a change with nothing to mutate.
       - name: list the mutants and size the pass
         id: size
+        env:
+          # A pass that continues over the backlog runs the listed mutants too.
+          RUN_LISTED: ${{ inputs.continue && '--run-listed' || '' }}
         run: |
           read -ra scope <<< "$CHANGED_SCOPE"
           bash scripts/memory_scope.sh "$MUTANTS_LIST_MEMORY_MAX" -- \
-            timeout 10m cargo mutants --list "${scope[@]}" > listed.txt \
+            timeout 10m cargo mutants --list --json "${scope[@]}" > listed.json \
             || { echo "::error::the listing failed or passed $MUTANTS_LIST_MEMORY_MAX (137: killed for memory, 124: timed out); a function returning a wide tuple makes a combinatorial number of mutants"; exit 1; }
-          python3 scripts/mutants_ledger.py select --out pass --listing listed.txt --most 1440
-          python3 scripts/mutants_shards.py pass/expected.txt --per-shard 30 >> "$GITHUB_OUTPUT"
+          python3 scripts/mutants_ledger.py select --out pass --listing listed.json --most 1440
+          python3 scripts/mutants_listed.py listed.json --expected pass/expected.txt --out pass $RUN_LISTED
+          python3 scripts/mutants_shards.py pass/to_run.txt --per-shard 30 >> "$GITHUB_OUTPUT"
       # The shards read this diff, and the report and the ledger this plan and
       # listing, so nothing that moves meanwhile can make them drift apart.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -380,6 +404,9 @@ jobs:
             pass/plan.json
             pass/changed.diff
             pass/expected.txt
+            pass/not_run.json
+            pass/to_run.txt
+            pass/mutants.toml
           if-no-files-found: error
 
   # The unmutated tree's tests, once for every shard (the top of this file):
@@ -442,7 +469,9 @@ jobs:
             if [ "$took" -gt "$slowest" ]; then slowest=$took; fi
           done
           ls -l baseline
-          echo "timeout=$(( slowest * 5 > 60 ? slowest * 5 : 60 ))" >> "$GITHUB_OUTPUT"
+          limit=$(( slowest * 5 > 60 ? slowest * 5 : 60 ))
+          # Inside a shard's 300-minute stop, or a hang has no outcome.
+          echo "timeout=$(( limit < 14400 ? limit : 14400 ))" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.changed-list.outputs.mutants != '0'
         with:
@@ -487,7 +516,11 @@ jobs:
         # minutes having tested 51 to 99 of its 135, and 698 went untested
         # (run 37834489097).
         shard: ${{ fromJSON(needs.changed-list.outputs.matrix) }}
-    steps:
+    # What the second round's steps, the same ones, have otherwise.
+    env:
+      SHARDS: ${{ needs.changed-list.outputs.shards }}
+      ARTIFACT: mutants-changed
+    steps: &shard-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -539,7 +572,8 @@ jobs:
           # Slices, not round-robin: a shard's mutants are neighbours in few
           # files, so their modules' tests are few enough to start first. A
           # shard of one slow file is held by the count of thirty.
-          args=("${scope[@]}" --shard ${{ matrix.shard }}/${{ needs.changed-list.outputs.shards }} --sharding slice)
+          # The configuration leaves out the listed mutants, as the count did.
+          args=("${scope[@]}" --config pass/mutants.toml --shard "${{ matrix.shard }}/$SHARDS" --sharding slice)
           # The build copies on the runner's disk, not in /tmp (see the
           # top of this file).
           export TMPDIR="$RUNNER_TEMP/mutants-tmp"
@@ -584,15 +618,62 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: mutants-changed-${{ matrix.shard }}
+          name: ${{ env.ARTIFACT }}-${{ matrix.shard }}
           path: mutants-out/mutants.out
           if-no-files-found: ignore
+
+  # The mutants the shards left without an outcome (the top of this file). It
+  # runs after a shard that failed or was lost too.
+  rest-list:
+    name: mutants on the changed lines, what the shards did not reach
+    needs: [changed-list, baseline, changed]
+    if: ${{ !cancelled() && needs.changed-list.result == 'success' && needs.baseline.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      left: ${{ steps.rest.outputs.left }}
+      matrix: ${{ steps.rest.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutants-pass
+          path: pass
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-changed-*
+          path: shards
+      - id: rest
+        run: |
+          mkdir -p shards
+          python3 scripts/mutants_rest.py shards/* --to-run pass/to_run.txt >> "$GITHUB_OUTPUT"
+
+  # One mutant a shard: the listing in as many slices as it has mutants.
+  rest:
+    name: mutants on the changed lines, second round, mutant ${{ matrix.shard }}
+    needs: [changed-list, baseline, rest-list]
+    if: ${{ !cancelled() && needs.rest-list.result == 'success' && needs.rest-list.outputs.left != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        shard: ${{ fromJSON(needs.rest-list.outputs.matrix) }}
+    env:
+      SHARDS: ${{ needs.changed-list.outputs.mutants }}
+      ARTIFACT: mutants-changed-rest
+    steps: *shard-steps
 
   # Runs whatever became of the baseline and the shards, and fails where
   # either did not do its part: a pass that tested nothing is not a clean one.
   changed-report:
     name: mutants on the changed lines, the report
-    needs: [changed-list, baseline, changed]
+    needs: [changed-list, baseline, changed, rest]
     if: always() && needs.changed-list.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -602,7 +683,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: the baseline passed
         run: |
-          echo "the baseline: ${{ needs.baseline.result }}; the shards: ${{ needs.changed.result }}"
+          echo "the baseline: ${{ needs.baseline.result }}; the shards: ${{ needs.changed.result }}; the second round: ${{ needs.rest.result }}"
           test "${{ needs.baseline.result }}" = success
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -613,13 +694,13 @@ jobs:
           pattern: mutants-changed-*
           path: shards
       # A shard that sent nothing counts as untested, so a pass cut short
-      # cannot read as a smaller clean one: the report expects as many runs
-      # as the listing made shards, and an outcome for each mutant listed.
+      # cannot read as a smaller clean one: the report expects an outcome for
+      # each mutant listed, from either round.
       - name: report, failing on a survivor the equivalents list does not name, or a mutant left untested
         run: |
           mkdir -p shards
           python3 scripts/mutants_report.py shards/* --expect-runs ${{ needs.changed-list.outputs.shards }} \
-            --expected pass/expected.txt --verdict verdict.json --fail-on-missed --fail-on-incomplete
+            --expected pass/expected.txt --not-run pass/not_run.json --verdict verdict.json --fail-on-missed --fail-on-incomplete
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

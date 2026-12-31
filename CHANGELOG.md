@@ -78,56 +78,6 @@ functions or window operators, outside the `Moves:` grammar.
   `vector_ar.sigma_*`, `vector_ar.zscore_*`, `marginal.cov`,
   `marginal.beta`, `marginal.var_y`.
 
-- **`huber`, `quantile` and `expectile` at `ridge=0` serve features with an
-  exact dependence right, and withhold the rows a near one would get wrong that
-  the sums can show**, as `ewridge` does since 2.4.0. A copied feature, a line
-  in one or a sum of others leaves the system singular up to its rounding, and
-  what was then solved was not judged (what the sums cannot show is listed in
-  `docs/DATA-QUALITY.md`, "Duplicated and collinear features").
-  - On `huber` and `quantile` a copied pair beside a feature of scale 1e-7 was
-    served wrong, with coefficients in the hundreds: the root mean square
-    residual was 0.49 and 0.53 where the fit without the copy leaves 0.30. The
-    system is now solved with `eps * diag(A)` added, for the first `eps` of
-    1e-12, 1e-9, 1e-6 and 1e-3 that passes the condition test, and the
-    predictions are those of the fit without the copy to within a fraction of a
-    standard error (a root mean square difference of 0.001 on `huber` and 0.004
-    on the median, where the fit's standard error is 0.024).
-  - The same raise takes the place of a jitter on the whole diagonal for every
-    system refused as given, so the early rows of a stream whose features are
-    not dependent, only too few rows for them, move as well: on random walks of 30
-    features without an intercept, `huber` moved on 11 of 30 seeds, on early
-    rows alone, and the median on 9, by up to 1.60.
-  - On `expectile` a pair that became one column kept the fit of the last rows
-    on which it was two, whatever the target did after: 2.08 against 0.30 once
-    the slope had moved, with `solve_failures` at 0. It now follows. A pair
-    that was one column from the start, never served before and with no reason
-    given, is fitted as the one; so is a feature of a scale 1e-6 of another's
-    or less under `fit_intercept=False`, which left the model without a fit.
-    At a level near 0 or 1 and without decay such a pair is fitted less well
-    than the one column: the adaptive refit does not finish on dependent
-    features at `ridge=0`, and the first rows, learned by least squares, weigh
-    more than the later ones. At `expectile=0.02` the predictions end 0.058
-    from the batch fit, against 0.014 for the column alone (noise 0.30, 1,500
-    rows). An explicit `refit_rows` gives both the same fit.
-  - Where the target needs a difference between features that the sums do not
-    hold, the row is null with `withheld_reason` `ill_conditioned`; such rows
-    were served at up to four times the residual on `huber` and `quantile`,
-    and on `expectile` from about 30 features. The model goes on learning.
-    `huber`, `quantile` and a window or a refit of `expectile` withhold where
-    the loss passes a tenth of a standard error. The one-pass sums of
-    `expectile` hold no residual scale, so it withholds every near pair it
-    cannot solve as given, needed or not.
-  - `solve_failures` counts each refused system, on the one pass of
-    `expectile` too; its windows and refits count the fits withheld. A saved
-    state loads as it did, and its next solve is judged so. A `huber` or
-    `quantile` state saved by 1.3 or earlier still learns from the predictions
-    it emits, so it serves the raised fit and never withholds one as
-    `ill_conditioned`. Moves:
-    `huber.pred_*`, `huber.resid_*`, `huber.coef`, `huber.support_coef`,
-    `huber.withheld_reason`, `quantile.pred_*`, `quantile.resid_*`,
-    `quantile.coef`, `quantile.support_coef`, `quantile.withheld_reason`,
-    `expectile.pred_*`, `expectile.resid_*`, `expectile.coef`,
-    `expectile.withheld_reason`.
 - **`tobit` keeps its fit where the target or a feature lies many of its
   spreads from 0, and where the target follows its features closely**
   (PLAN 1170). Its sums were of products of the values as given, and `sigma` is
@@ -234,18 +184,6 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **`ewridge(ridge=0)` is up to 9% faster on features that are not strongly
-  correlated** (0.39 to 0.36 microseconds a row at 20 features, 3.66 to 3.35
-  at 100, on an Apple M-series Mac): a product of the factor's pivots settles
-  its condition test in place of a bound over the whole factor. No output
-  changes.
-- **The condition test costs `huber`, `quantile` and `expectile` up to 1% more
-  instructions on uncorrelated features at 20 features, and 2% at 3.** On
-  strongly correlated ones, where the pivots do not settle it, it costs 8% at
-  30 features and up to 22% at 100 on `huber(ridge=0)`, and 7% to 9% at 30 on
-  `expectile`, its default ridge included. A row of `expectile(ridge=0)` whose
-  system is singular takes 7.4 microseconds at 30 features where a row that
-  can be solved takes 3.9: it used to go unsolved.
 - **`tobit` reads two tests a learned row**, and forms a row about its
   references where it holds them. By the instructions retired on arm64, for a
   bank's fit on one thread at a half-life of 1,000 rows, a row takes 3.5% more
@@ -320,6 +258,57 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`huber`, `quantile` and `expectile` at `ridge=0` serve features with an
+  exact dependence right, and withhold the rows a near one would get wrong that
+  the sums can show**, as `ewridge` now does. A copied feature, a line
+  in one or a sum of others leaves the system singular up to its rounding, and
+  what was then solved was not judged (what the sums cannot show is listed in
+  `docs/DATA-QUALITY.md`, "Duplicated and collinear features").
+  - On `huber` and `quantile` a copied pair beside a feature of scale 1e-7 was
+    served wrong, with coefficients in the hundreds: the root mean square
+    residual was 0.49 and 0.53 where the fit without the copy leaves 0.30. The
+    system is now solved with `eps * diag(A)` added, for the first `eps` of
+    1e-12, 1e-9, 1e-6 and 1e-3 that passes the condition test, and the
+    predictions are those of the fit without the copy to within a fraction of a
+    standard error (a root mean square difference of 0.001 on `huber` and 0.004
+    on the median, where the fit's standard error is 0.024).
+  - The same raise takes the place of a jitter on the whole diagonal for every
+    system refused as given, so the early rows of a stream whose features are
+    not dependent, only too few rows for them, move as well: on random walks of 30
+    features without an intercept, `huber` moved on 11 of 30 seeds, on early
+    rows alone, and the median on 9, by up to 1.60.
+  - On `expectile` a pair that became one column kept the fit of the last rows
+    on which it was two, whatever the target did after: 2.08 against 0.30 once
+    the slope had moved, with `solve_failures` at 0. It now follows. A pair
+    that was one column from the start, never served before and with no reason
+    given, is fitted as the one; so is a feature of a scale 1e-6 of another's
+    or less under `fit_intercept=False`, which left the model without a fit.
+    At a level near 0 or 1 and without decay such a pair is fitted less well
+    than the one column: the adaptive refit does not finish on dependent
+    features at `ridge=0`, and the first rows, learned by least squares, weigh
+    more than the later ones. At `expectile=0.02` the predictions end 0.058
+    from the batch fit, against 0.014 for the column alone (noise 0.30, 1,500
+    rows). An explicit `refit_rows` gives both the same fit.
+  - Where the target needs a difference between features that the sums do not
+    hold, the row is null with `withheld_reason` `ill_conditioned`; such rows
+    were served at up to four times the residual on `huber` and `quantile`,
+    and on `expectile` from about 30 features. The model goes on learning.
+    `huber`, `quantile` and a window or a refit of `expectile` withhold where
+    the loss passes a tenth of a standard error. The one-pass sums of
+    `expectile` hold no residual scale, so it withholds every near pair it
+    cannot solve as given, needed or not.
+  - `solve_failures` counts each refused system, on the one pass of
+    `expectile` too; its windows and refits count the fits withheld. A saved
+    state loads as it did, and its next solve is judged so. A `huber` or
+    `quantile` state saved by 1.3 or earlier still learns from the predictions
+    it emits, so it serves the raised fit and never withholds one as
+    `ill_conditioned`. Moves:
+    `huber.pred_*`, `huber.resid_*`, `huber.coef`, `huber.support_coef`,
+    `huber.withheld_reason`, `quantile.pred_*`, `quantile.resid_*`,
+    `quantile.coef`, `quantile.support_coef`, `quantile.withheld_reason`,
+    `expectile.pred_*`, `expectile.resid_*`, `expectile.coef`,
+    `expectile.withheld_reason`.
+
 - **`ewridge` at `ridge=0` serves features with an exact dependence on every
   row, and withholds the rows a near one would get wrong that the sums can
   show** (what they cannot is listed in `docs/DATA-QUALITY.md`, "Duplicated and
@@ -376,6 +365,42 @@ functions or window operators, outside the `Moves:` grammar.
   `ewridge.pred_*`, `ewridge.resid_*`, `ewridge.coef`, `ewridge.support_coef`,
   `ewridge.se_coef`, `ewridge.error_inflation_*`, `ewridge.withheld_reason`,
   `ewridge.sigma_*`, `ewridge.zscore_*`, `online_bagging_regressor.*`.
+- **`ewridge` with a `window_size`: a `min_weight` no longer moves `sigma`.** A
+  `min_weight` withholds predictions and nothing else, so `sigma` takes in what
+  the model predicts below it as well. Under a window the noise gate also
+  judges each row by its own leverage, and that test compared the window's
+  weight with `min_weight` where it should have used the lower floor `sigma` is
+  read at. Every row below a `min_weight` given in the spec was then left out of
+  `sigma`: while the stream began, and after a gap that took rows out of the
+  window. With a window of 30 and a `min_weight` of 25 over rows a unit apart,
+  `sigma` was null on the first 26 rows where it is null on 6 at a `min_weight`
+  of 0. After a gap of 25 it was null again on the last 14 rows of the stream's
+  75. It now equals `sigma` at a `min_weight` of 0 on every row. In a windowed
+  bank of 600 rows with three such gaps it moves by up to 0.19 where the noise
+  is 0.3. Under `error_inflation_form="in_sample"`, `sigma` was also read at a
+  weight of no less than a row per coefficient, or `min_weight` where that is
+  lower, so even a low `min_weight` moved it on rows of small weight. This was
+  wrong since 2.2.0. The default `min_weight` was not affected, nor
+  `max_error_inflation=inf` under the default form. It moves banks with and
+  without `outlier_threshold`; with it, a far row below `min_weight` is now
+  judged.
+  - What reads `sigma` moves with it: `zscore`, the choice of `emit_selected`
+    and the weights of `emit_averaged`, the drift detector, and the conformal
+    fields `lo`, `hi`, `coverage` and `conformal_p`. Under
+    `drift_action="reset"` a detection on another row restarts the fit there,
+    and every field follows, `pred`, `resid`, `weight_sum` and
+    `withheld_reason` among them.
+  - Apart from such a restart, and from a row `outlier_threshold` now judges,
+    each fit's own predictions, coefficients, `weight_sum` and `withheld_reason`
+    are the same to the bit.
+  - The sums of `sigma` in a saved bank move with it. A bank saved before loads
+    as it was: its `sigma` goes on from the residuals it holds, and takes in the
+    rows below `min_weight` from the next one on.
+    Moves: `ewridge.sigma_*`, `ewridge.zscore_*`, `ewridge.lo_*`,
+    `ewridge.hi_*`, `ewridge.coverage_*`, `ewridge.width_*`,
+    `ewridge.winkler_*`, `ewridge.conformal_p_*`, `ewridge.pred_*`,
+    `ewridge.resid_*`, `ewridge.selected_*`, `ewridge.drift_*`,
+    `ewridge.weight_sum*`, `ewridge.withheld_reason*`, `ewridge.coef*`.
 - **`fm`: a far feature value on a light row no longer throws the fit away.**
   Two rules read such a row at a weight that its step did not have.
   - A target starts again once its latents are so long that their products
@@ -526,7 +551,73 @@ functions or window operators, outside the `Moves:` grammar.
   `standardize=False` by 3e-11 of a prediction.
   Moves: `kalman.*`, `seqtest.*`.
 
+- **`quantile` no longer loses accuracy to targets that arrive late.** 2.3.0 lets go
+  of the residuals its level is read from when the targets stop falling under the
+  prediction at the level's own rate. It counted every row as evidence of its own.
+  Rows that wait for their targets together, under an `embargo`, a `label_clock` or a
+  target over the next rows, share whatever happens in between, and fall on one side
+  together even where the level is right. So a level that was right was let go again
+  and again.
+  - On a week of rows learned 35 minutes late, with noise shared by ten rows at a time,
+    the check loss at `quantile=0.905` was 11.1% over the true quantile's, where 2.2.0's
+    was 5.0%. It is 5.6%. On a second such stream at 0.9 it was 9.7% and is 3.8%, 2.2.0's
+    3.9%.
+  - The evidence of a row is now divided by the design effect of the rows that waited
+    together, as a survey's is by that of its clusters. It is 1 where each target is
+    known before the next row is predicted.
+  - Away from the median a level left behind by a jump is found sooner. The rows are
+    counted by their side of the quantile at the mirrored level too. With each target
+    known at once, a drop of 20 noise deviations at `quantile=0.9` is followed in about
+    75 rows with no half-life, for 450, and in 55 at a half-life of 100, for 230.
+  - The price is that a run of rows with one error in common counts as one row, also
+    where it is the level that moves. Under an `embargo` of 20 rows, with noise shared by
+    ten rows at a time and a level that drifts by a noise deviation in each half-life of
+    500 rows, the loss lies between the two releases': at the median 49% over the true
+    quantile's in 2.2.0, 6% in 2.3.0 and 26% now, and at a tail, toward the side most
+    targets are on, 26%, 12% and 22%. A quarter of that drift is followed later than by
+    either (at 0.1, 5.2%, 5.0% and 6.7%). After a jump of three deviations under such
+    noise the first 200 rows cost about 190% over it, for 2.3.0's 87%.
+  - With no such noise and no wait, a fast drift toward the side most targets are on costs
+    up to 1.8 points more than in 2.3.0 (at 0.9, 0.7 of a deviation in each half-life of 100
+    rows: 35.5% for 33.9%).
+  - Rows alike for longer than they wait still move a level that is right, as in 2.3.0.
+    The bound on how often, once in twenty times as many rows as the fit holds, is for
+    independent rows. With noise shared by 40 rows under an `embargo` of 40, whose runs
+    fall across two waits, it was 0.1 to 0.4 times in as many rows as the fit holds, and
+    with noise that keeps 0.95 of its last value under an `embargo` of 5, 4 to 7 times.
+  - On independent rows a level that is right is let go as rarely as in 2.3.0. Of 4,000
+    streams of 20,000 rows with no half-life, 0.40% end more than half a standard error
+    from the sample's own quantile at `quantile=0.9` (0.45% in 2.3.0), the farthest by 4.39
+    (4.35).
+  - `online_bagging_regressor` over `quantile` moves with it, and so does a spec that
+    reads a `quantile`'s predictions (`prior_from`, `seqtest`). A saved state loads,
+    keeps the residuals it held and serves the same first prediction. The count of rows
+    on either side starts over. Moves: `quantile.*`, `online_bagging_regressor.*`,
+    `ewridge.*`, `seqtest.*`.
+
 ### Performance
+
+- **`quantile` costs up to 11% more instructions a row away from the median, and up to 5%
+  more at it.** It is the price of telling when late targets are evidence and of finding a
+  level left behind (see *Fixed*): away from the median a second quantile is read from the
+  residuals kept at every row. The buckets of a read are now passed eight at a time, which
+  takes back a part. Instructions a row in 2.3.0 and now, at 4 features, with no refit, on
+  arm64: at `quantile=0.9` with a half-life of 1,000 rows 8,039 and 8,947, and with an
+  `embargo` of 12 rows 13,801 and 15,076; with no half-life 11,311 and 12,328, and 16,865
+  and 18,553; at the median 8,767 and 8,776, 14,318 and 14,872, 11,489 and 11,713, and
+  16,980 and 17,740. A saved state of one target is 352 bytes larger, 2%.
+- **`ewridge(ridge=0)` is up to 9% faster on features that are not strongly
+  correlated** (0.39 to 0.36 microseconds a row at 20 features, 3.66 to 3.35
+  at 100, on an Apple M-series Mac): a product of the factor's pivots settles
+  its condition test in place of a bound over the whole factor. No output
+  changes.
+- **The condition test costs `huber`, `quantile` and `expectile` up to 1% more
+  instructions on uncorrelated features at 20 features, and 2% at 3.** On
+  strongly correlated ones, where the pivots do not settle it, it costs 8% at
+  30 features and up to 22% at 100 on `huber(ridge=0)`, and 7% to 9% at 30 on
+  `expectile`, its default ridge included. A row of `expectile(ridge=0)` whose
+  system is singular takes 7.4 microseconds at 30 features where a row that
+  can be solved takes 3.9: it used to go unsolved.
 
 - **`kalman` with unequal `coef_half_life`s costs more at about 20 features, and
   less at 3, on the steps that reach the prior's variance.** It is the price of the

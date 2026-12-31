@@ -135,8 +135,9 @@ fn both_tails_are_the_densitys_integral_however_far() {
 }
 
 /// The two ways of reading a tail meet where one gives way to the other: just
-/// below and just above a fall of [`FOLLOWED`] over a panel, each is the other
-/// to the panels' `2·10⁻⁷`.
+/// below a fall of [`FOLLOWED`] over a panel the grid's panels read it, just
+/// above it the outright integral does, and each is the other to the panels'
+/// `2·10⁻⁷`. The shapes take the widest panel, 1, and narrower ones.
 #[test]
 fn a_tail_does_not_jump_where_the_panels_give_way() {
     for theta in [
@@ -151,7 +152,7 @@ fn a_tail_does_not_jump_where_the_panels_give_way() {
         let d = libm::asinh(0.5 * FOLLOWED / (g.zeta * libm::sinh(h))) - h;
         assert!(d > 0.0, "{theta:?}");
         for lower in [true, false] {
-            for d in [d * (1.0 - 1e-9), d * (1.0 + 1e-9)] {
+            for (d, outright) in [(d * (1.0 - 1e-9), false), (d * (1.0 + 1e-9), true)] {
                 let tau = if lower { g.tau0 - d } else { g.tau0 + d };
                 let panels = if lower {
                     g.integral(g.lo(tau), tau, |_| 1.0)
@@ -159,8 +160,11 @@ fn a_tail_does_not_jump_where_the_panels_give_way() {
                     g.integral(tau, g.hi(tau), |_| 1.0)
                 };
                 let (far, ..) = g.far(tau, lower, false).expect("a far tail");
+                FAR_PANELS_TAKEN.with(|c| c.set(0));
                 let (got, side) = g.tail(tau);
                 assert_eq!(side, lower);
+                let taken = FAR_PANELS_TAKEN.with(std::cell::Cell::get);
+                assert_eq!(taken > 0, outright, "{theta:?} at {d}: {taken} panels");
                 assert!(
                     (got / panels - 1.0).abs() < 3e-7,
                     "{theta:?} {got:e} {panels:e}"

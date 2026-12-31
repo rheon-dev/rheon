@@ -566,6 +566,55 @@ fn held_index(at: usize) -> u32 {
     u32::try_from(at).expect("fewer than 2^32 rows held in one group")
 }
 
+/// Where a run's rows are on the elapsed clock, by their position, for a
+/// stream that may hold rows; and the place a drain goes to, where no row is.
+#[derive(Clone, Copy)]
+pub(super) struct Places<'a> {
+    rows: &'a [Option<Stamp>],
+    drained: Option<Stamp>,
+}
+
+impl<'a> Places<'a> {
+    /// Of a stream that holds none, or a run that learns none.
+    pub(super) const NONE: Self = Self {
+        rows: &[],
+        drained: None,
+    };
+
+    /// Of a run's rows, empty where the stream holds none.
+    pub(super) fn of(rows: &'a [Option<Stamp>]) -> Self {
+        Self {
+            rows,
+            drained: None,
+        }
+    }
+
+    /// Of a drain, whose rows are all learned at the place it goes to.
+    pub(super) fn drained_to(place: Option<Stamp>) -> Self {
+        Self {
+            rows: &[],
+            drained: place,
+        }
+    }
+
+    pub(super) fn is_none(&self) -> bool {
+        self.rows.is_empty() && self.drained.is_none()
+    }
+
+    /// Where the row of `plan` was predicted and where it is learned: at the
+    /// row that released it, or at its own place
+    /// ([`rheon_core::OnlineModel::hold_places`]).
+    pub(super) fn of_row(&self, plan: &RowPlan, released: &[PendingRow]) -> Option<(Stamp, Stamp)> {
+        let learned = self.drained.or_else(|| *self.rows.get(plan.drift_ri)?)?;
+        let at = if plan.direct() {
+            learned
+        } else {
+            released[plan.pending].arrived?
+        };
+        Some((at, learned))
+    }
+}
+
 /// The held row that arrived first: the earliest clock, the first in
 /// buffer order among rows that arrived at one clock.
 fn oldest(pending: &HeldRows) -> usize {

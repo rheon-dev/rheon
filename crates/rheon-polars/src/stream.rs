@@ -7,13 +7,13 @@ use std::sync::Arc;
 use rheon_core::{
     Bocpd, BocpdCfg, BocpdEmission, ChangeNorm, ClockState, Conformal, ConformalPRing,
     ConformalSlot, Constraint, CorrChange, CorrChangeCfg, CorrChangeKind, Covariance, Decay, Deco,
-    DecoCfg, DecoDynamics, Disorder, DriftDetector, EwAutoCorr, EwClass, EwClassCfg, EwCovCfg,
-    EwCovModel, EwCovStat, EwQuantile, EwRidge, EwRidgeCfg, Ftrl, FtrlCfg, FtrlLoss, HitTest, Hmm,
-    HmmCfg, Holt, HoltCfg, HuberScale, KMeans, KMeansCfg, Kalman, KalmanCfg, Lasso, LassoCfg,
-    LearningRate, Marginal, MarginalCfg, Micro, MicroCfg, OnlineModel, Pa, PaCfg, PaMode, Rcov,
-    RcovCfg, RcovKind, RcovSpotCfg, RcovSpotKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss,
-    SeedRule, SeqTest, SeqTestCfg, Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics,
-    SlotScores, State, WindowShadow,
+    DecoCfg, DecoDynamics, DriftDetector, EwAutoCorr, EwClass, EwClassCfg, EwCovCfg, EwCovModel,
+    EwCovStat, EwQuantile, EwRidge, EwRidgeCfg, Ftrl, FtrlCfg, FtrlLoss, HitTest, Hmm, HmmCfg,
+    Holt, HoltCfg, HuberScale, KMeans, KMeansCfg, Kalman, KalmanCfg, Lasso, LassoCfg, LearningRate,
+    Marginal, MarginalCfg, Micro, MicroCfg, OnlineModel, Pa, PaCfg, PaMode, Rcov, RcovCfg,
+    RcovKind, RcovSpotCfg, RcovSpotKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss, SeedRule,
+    SeqTest, SeqTestCfg, Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics, SlotScores, State,
+    WindowShadow,
 };
 use rheon_core::{ClockValue, CoefVariance, CutKey, ExactCaps, Stamp};
 use serde::{Deserialize, Serialize};
@@ -26,78 +26,9 @@ use crate::span::{Span, SpanList};
 use crate::spec::{FloatOrList, MetricKind, ModelKind, ShardSpec, Spec};
 use crate::summary::{DataSummary, Fed};
 
-/// A refused backwards clock, for the bank to turn into the error naming it.
-#[derive(Debug, Clone, Copy)]
-pub struct ClockRefusal {
-    /// The raw delta, negative.
-    pub raw: f64,
-    /// The absolute row it happened at, in the chunk.
-    pub row: usize,
-    /// Under `"reset_state"`, the late-row minimum that refused it; `None`
-    /// under `"error"`, which refuses every step back.
-    pub disorder: Option<Disorder>,
-    /// On a temporal clock, the step back in integer nanoseconds: `raw` is a
-    /// double of seconds, which above about 104 days resolves more than a
-    /// nanosecond, and the message names the step exactly (review
-    /// 2026-09-28).
-    pub back_ns: Option<i128>,
-    /// On an integer clock, the step back in the column's own units,
-    /// exactly (docs/PLAN.md task 200).
-    pub back_int: Option<i128>,
-}
-
-impl ClockRefusal {
-    fn new(
-        raw: f64,
-        row: usize,
-        disorder: Option<Disorder>,
-        clock: Option<rheon_core::ClockValue>,
-        prev: Option<rheon_core::ClockValue>,
-    ) -> Self {
-        use rheon_core::ClockValue::Ns;
-        let back_ns = match (clock, prev) {
-            (Some(Ns(c)), Some(Ns(p))) => Some(i128::from(p) - i128::from(c)),
-            _ => None,
-        };
-        let back_int = match (clock, prev) {
-            (Some(c), Some(p)) => c.int_step(p).map(|step| -step),
-            _ => None,
-        };
-        Self {
-            raw,
-            row,
-            disorder,
-            back_ns,
-            back_int,
-        }
-    }
-}
-
-/// The row's own clock as a [`Stamp`], with nothing removed: what an audit
-/// keys its window by. The group's row index without a clock column.
-fn raw_stamp(clock: Option<ClockValue>) -> Option<Stamp> {
-    Some(match clock? {
-        ClockValue::F64(v) => Stamp::Raw(v, 0.0),
-        ClockValue::Ns(ns) => Stamp::Ns(i128::from(ns)),
-        ClockValue::I64(v) => Stamp::Int(i128::from(v), 0.0),
-    })
-}
-
-/// A refused clock step on a number clock: two values whose difference is
-/// past the largest double, for the bank to turn into the error naming it
-/// (review 2026-10-06, PB7).
-#[derive(Debug, Clone, Copy)]
-pub struct StepRefusal {
-    /// The absolute row it happened at, in the chunk.
-    pub row: usize,
-    /// The clock value of the row before it in the stream, and its own.
-    pub prev: f64,
-    pub now: f64,
-    /// Whether the step itself is finite and it is the time the caps and
-    /// session steps remove that would pass the largest double (review
-    /// 2026-11-23, CLOCK-1).
-    pub removed: bool,
-}
+mod refusal;
+use refusal::raw_stamp;
+pub use refusal::{ClockRefusal, StepRefusal};
 
 mod any_model;
 pub use any_model::AnyModel;
@@ -2429,6 +2360,7 @@ impl Stream {
             selection_decay: self.shared.selection_decay,
             outliers: outliers::judges(&mut self.persisted.outliers, shared.outliers.as_ref()),
             group_hash: self.group_hash,
+            places: label_delay::Places::of(&elapsed),
             held_rows: 0,
             inherited,
         };
@@ -2909,6 +2841,8 @@ impl Stream {
             selection_decay: self.shared.selection_decay,
             outliers: outliers::Judges::default(),
             group_hash: self.group_hash,
+            // Scoring learns no row.
+            places: label_delay::Places::NONE,
             held_rows: self.persisted.pending.len(),
             inherited,
         };
@@ -3017,6 +2951,9 @@ struct Diagnostics<'a> {
     /// [`Persisted::outliers`], none where the run learns nothing.
     outliers: outliers::Judges<'a>,
     group_hash: u64,
+    /// Where the run's rows are on the elapsed clock, for a stream that may
+    /// hold rows.
+    places: label_delay::Places<'a>,
     /// The rows the stream holds unlearned (`embargo`, `label_clock`) as a
     /// `predict` call scores: the draws of a model that draws per decision
     /// sit past them ([`Instance::held_rows`]). 0 when learning, where each
@@ -3373,6 +3310,8 @@ struct Instance<'a> {
     /// without an embargo, where no row is ever held.
     pending_clock: Option<&'a mut f64>,
     group_hash: u64,
+    /// [`Diagnostics::places`].
+    places: label_delay::Places<'a>,
 }
 
 /// The steps a weight an instance reads may have been carried through,
@@ -3512,6 +3451,8 @@ fn run_instance<const JUDGED: bool>(
     // A read that decides a window's edge or a decaying prior's weight at the
     // row's stamp: its weights before the row are not the ones it reads.
     let prior_decays = inst.spec.model.has_dynamic_prior() && inst.decay.decays();
+    // Whether the model is told where each row was predicted and is learned.
+    let reads_places = !inst.places.is_none() && inst.model.get().reads_places();
     let reads_at_stamp = inst.spec.model.reads_at_stamp() || prior_decays;
     // A model that cuts its window or settles a decaying prior at each read is
     // brought to each row's read before it (`cuts`).
@@ -4129,6 +4070,8 @@ fn run_instance<const JUDGED: bool>(
             // weights before it say, so it is read below its floor on
             // every row: which rows have left by the stamp is the
             // model's read to decide, not a second reading of it here.
+            // A model that `cuts` has been brought to the stamp already:
+            // every row that comes here is one that `begin_row` read.
             // The state's Kish sizes before the row, read here alone:
             // the step reports them for its gate below.
             let short = (reads_at_stamp && !cuts)
@@ -4158,7 +4101,13 @@ fn run_instance<const JUDGED: bool>(
         // row was given.
         let w_given = w;
         let mut reduced = false;
-        let (w, w_own) = if JUDGED && learn && !plan.outside && w > 0.0 {
+        let (w, w_own) = if JUDGED && learn && w > 0.0 {
+            // A row `outside` the window is judged too, though the fit never
+            // takes it, and a row released from its hold at its own stamp
+            // (`ToJudge`). An empty window predicts nothing, whatever prior
+            // the model has.
+            let emptied = (cuts && inst.model.get().window_emptied())
+                || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win));
             let factors = judge_row(
                 inst.spec,
                 &mut inst.model,
@@ -4171,15 +4120,16 @@ fn run_instance<const JUDGED: bool>(
                     w: w_own,
                     d_clock,
                     age: late.then_some(plan.label),
-                    stamp: plan.stamp,
+                    stamp,
                     raw_clock,
                     prior: pre_row,
-                    emptied: row_cut.emptied
-                        || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win)),
+                    emptied,
                     floor: (min_top > 0.0).then(|| outliers::Floor {
                         top: min_top,
                         read: read_floor(inst.spec, min_weight, inst.bound_warmup),
                         kish: kish_min_weight,
+                        // As in the score's read above: a model that `cuts`
+                        // holds the window of this row already.
                         at_stamp: reads_at_stamp && !cuts,
                     }),
                 },
@@ -4265,6 +4215,9 @@ fn run_instance<const JUDGED: bool>(
                 if late {
                     let age = inst.decay.factor(plan.label);
                     inst.model.get_mut().hold_row_age(age, plan.label);
+                }
+                if reads_places && let Some((at, learned)) = inst.places.of_row(plan, released) {
+                    inst.model.get_mut().hold_places(at, learned);
                 }
                 inst.model
                     .get_mut()

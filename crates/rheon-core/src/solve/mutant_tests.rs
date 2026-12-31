@@ -489,3 +489,21 @@ fn the_working_column_says_its_order() {
         assert_eq!(work.order(), Some(n));
     }
 }
+
+/// A rung adds its share of each entry, and of the mean of the entries it can
+/// use where an entry is not one: 0, below 0, infinite or no number. That mean
+/// is a double where the entries' sum is past the largest, and 1 where no
+/// entry is usable.
+#[test]
+fn a_rung_raises_an_unusable_entry_by_the_mean_of_the_others() {
+    let by = |diag: &[f64], eps: f64| raises(diag.len(), |i| diag[i], eps).collect::<Vec<_>>();
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    // Of 4, 2 and 9 the mean is 5.
+    assert_eq!(
+        by(&[4.0, 0.0, 2.0, nan, 9.0, -8.0, inf], 0.5),
+        [2.0, 2.5, 1.0, 2.5, 4.5, 2.5, 2.5]
+    );
+    assert_eq!(by(&[3.0, 0.0], 0.5), [1.5, 1.5]);
+    assert_eq!(by(&[f64::MAX, 0.0, f64::MAX], 0.25), [f64::MAX / 4.0; 3]);
+    assert_eq!(by(&[0.0, nan, -1.0], 0.25), [0.25; 3]);
+}

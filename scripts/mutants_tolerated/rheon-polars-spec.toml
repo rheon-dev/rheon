@@ -1,0 +1,25 @@
+[[tolerated]]
+file = "crates/rheon-polars/src/spec/outliers.rs"
+function = "Spec::outlier_decay"
+mutation = "replace && with ||"
+line_has = "if let Some(w) = self.memory_window().filter(|w| w.is_finite() && *w > 0.0) {"
+kind = "input-bound"
+why = """the two part only at a `window_size` of 0 or one that is not finite and \
+above 0, which no accepted spec has: `Spec::check` refuses it for every kind that \
+takes `outlier_threshold`, as it does a `window_rows` of 0, and a bank's own specs, a \
+run's and a loaded state's all pass that check before a range is made \
+(`a_window_of_no_finite_length_is_refused_at_every_door`). Only a call of the public \
+`outlier_decay` on a spec that was refused can tell. Task 1212 drops the filter"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/spec/outliers.rs"
+function = "Spec::outlier_decay"
+mutation = "replace > with >="
+line_has = "if let Some(w) = self.memory_window().filter(|w| w.is_finite() && *w > 0.0) {"
+kind = "input-bound"
+why = """the two part only at a `window_size` of 0 or one that is not finite and \
+above 0, which no accepted spec has: `Spec::check` refuses it for every kind that \
+takes `outlier_threshold`, as it does a `window_rows` of 0, and a bank's own specs, a \
+run's and a loaded state's all pass that check before a range is made \
+(`a_window_of_no_finite_length_is_refused_at_every_door`). Only a call of the public \
+`outlier_decay` on a spec that was refused can tell. Task 1212 drops the filter"""

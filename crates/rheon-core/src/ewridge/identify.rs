@@ -114,6 +114,12 @@ impl EwRidge {
     /// withheld as ill-conditioned. `false` where the model reads none: a
     /// bounded fit, whose system keeps no unconstrained inverse.
     pub fn row_identification_into(&self, x: &[f64], out: &mut Vec<f64>, limit: f64) -> bool {
+        self.row_identification_at(x, out, limit, self.cfg.min_weight)
+    }
+
+    /// [`Self::row_identification_into`] of a read at the weight `floor`
+    /// ([`OnlineModel::predict_with_floor`]): infinite below it.
+    fn row_identification_at(&self, x: &[f64], out: &mut Vec<f64>, limit: f64, floor: f64) -> bool {
         if self.cfg.constraint.is_some() {
             out.clear();
             return false;
@@ -134,12 +140,12 @@ impl EwRidge {
         crate::scratch::lend(&INFLUENCE_BUFS, |b| {
             // The weight the floor reads, the window's where there is one,
             // into a kept list (`window_weights` formed one a row).
-            if self.cfg.min_weight > 0.0 {
+            if floor > 0.0 {
                 let windowed = self.win.as_ref().and_then(|win| {
                     let (f, old) = win.snaps.cut(win.clock, self.cfg.decay, 0)?;
                     self.acc.window_weights_onto(&old.acc, f, &mut b.wj)
                 });
-                if windowed.unwrap_or(self.acc.cross.w) < self.cfg.min_weight {
+                if windowed.unwrap_or(self.acc.cross.w) < floor {
                     return;
                 }
             }
@@ -150,12 +156,12 @@ impl EwRidge {
 
     /// Withhold, as `not_identified`, each slot of `out`'s prediction that
     /// the identification rule does not serve: read after the prediction,
-    /// before the row is learned. Out of line, as [`Self::fold_row_gate`]
+    /// at its `floor`, before the row is learned. Out of line, as [`Self::fold_row_gate`]
     /// is, and reached only behind the test of `identify_limit`.
     #[inline(never)]
-    pub(super) fn withhold_unidentified(&self, x: &[f64], limit: f64, out: &mut Step) {
+    pub(super) fn withhold_unidentified(&self, x: &[f64], limit: f64, floor: f64, out: &mut Step) {
         crate::scratch::lend(&IDENTIFY_BUF, |Ratios(ratio)| {
-            if !self.row_identification_into(x, ratio, limit) {
+            if !self.row_identification_at(x, ratio, limit, floor) {
                 return;
             }
             let mut any = false;
