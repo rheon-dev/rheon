@@ -2,6 +2,7 @@
 //! their edges.
 
 use super::*;
+use crate::robust::quantile_bet::Bet;
 
 fn lcg(s: &mut u64) -> f64 {
     *s = s
@@ -661,13 +662,13 @@ fn rows_all_on_one_side_let_the_rows_before_go() {
             want *= (2.0 * i - 1.0) / i;
             s.score((side, 1.0), None, 0.0, 0.5, 500.0);
             if k < 17 {
-                assert!((s.bet.wealth / want - 1.0).abs() < 1e-9, "{k}: {want}");
-                assert_eq!((s.bet.rows, s.bet.held), (i, i));
+                assert!((s.bets.wealth() / want - 1.0).abs() < 1e-9, "{k}: {want}");
+                assert_eq!((s.bets.two.rows, s.bets.two.held), (i, i));
                 assert!((s.sketch.weight() - 500.0).abs() < 1e-9);
             }
         }
         assert!(want > 1e4 && want < 2e4, "{want}");
-        assert_eq!(s.bet, Bet::NEW);
+        assert_eq!(s.bets, Bets::NEW);
         let held = s.sketch.weight();
         assert!((held - 17.0).abs() < 1e-9, "{held}");
         assert_eq!(s.per_row, five_hundred(0).per_row);
@@ -679,11 +680,12 @@ fn rows_all_on_one_side_let_the_rows_before_go() {
 /// deviation over the level of 3,000 at the median win it at the 19th, the
 /// store holds them and nothing else that counts, and the next two do not set
 /// the level alone. At 0.9 rows a deviation under lie between the prediction
-/// and the 0.1 quantile, a cell of chance 0.8: a product of
-/// `(i − 0.2)/(0.8 i)` over the rows `i`, past `3000/0.05` at the 54th.
+/// and the 0.1 quantile, a cell of chance 0.8: the mean of the products of
+/// `(i − 0.2)/(0.8 i)` and of `(i − 0.1)/(0.9 i)` over the rows `i` is past
+/// `3000/0.05` at the 57th.
 #[test]
 fn a_bet_won_keeps_the_rows_it_was_won_with() {
-    for (tau, side, wins, near) in [(0.5, 1.0, 19, 0.5), (0.9, -1.0, 54, 0.3)] {
+    for (tau, side, wins, near) in [(0.5, 1.0, 19, 0.5), (0.9, -1.0, 57, 0.3)] {
         let (mut s, mut u) = (LevelStore::new(0), 7);
         (0..3_000).for_each(|_| s.add(normal(&mut u), 1.0));
         let q = whole(&s, tau);
@@ -691,7 +693,7 @@ fn a_bet_won_keeps_the_rows_it_was_won_with() {
         for i in 1..=200 {
             let (level, r) = (whole(&s, tau), q + side);
             s.score((r - level, 1.0), None, level, tau, 3_000.0);
-            let last = won > 0 || s.bet == Bet::NEW;
+            let last = won > 0 || s.bets == Bets::NEW;
             s.add(r, 1.0);
             if last {
                 won = i;
@@ -723,7 +725,7 @@ fn a_bet_won_against_rows_not_held_keeps_the_store() {
             assert_eq!(s.unread, unread);
             s.score((1.0, 1.0), None, 0.0, 0.5, 500.0);
         }
-        assert_eq!((s.unread, s.bet), (0.0, Bet::NEW));
+        assert_eq!((s.unread, s.bets), (0.0, Bets::NEW));
         let (held, want) = (s.sketch.weight(), if kept { 500.0 } else { 17.0 });
         assert!((held - want).abs() < 1e-9, "{unread}: {held}");
     }
@@ -736,7 +738,7 @@ fn a_bet_won_never_takes_its_own_rows() {
     for (w, want) in [(40.0, 500.0), (500.0 / 17.0 * 0.99, 495.0)] {
         let mut s = five_hundred(0);
         (0..17).for_each(|_| s.score((1.0, w), None, 0.0, 0.5, 500.0));
-        assert_eq!(s.bet, Bet::NEW);
+        assert_eq!(s.bets, Bets::NEW);
         assert!((s.held() - want).abs() < 1e-6, "{w}: {}", s.held());
     }
     let mut s = five_hundred(0);
@@ -744,7 +746,11 @@ fn a_bet_won_never_takes_its_own_rows() {
         s.age(0.5);
         s.score((1.0, 1.0), None, 0.0, 0.5, 500.0);
         let want = 2.0 - 0.5_f64.powi(i - 1);
-        assert!((s.bet.held - want).abs() < 1e-12, "{i}: {}", s.bet.held);
+        assert!(
+            (s.bets.two.held - want).abs() < 1e-12,
+            "{i}: {}",
+            s.bets.two.held
+        );
     }
 }
 
@@ -788,8 +794,12 @@ fn rows_at_the_prediction_are_on_neither_side() {
         moved.score((r, 1.0), None, 0.0, 0.5, 500.0);
         // A row under starts the bet over where it loses it nothing.
         for s in [s, moved] {
-            assert!((s.bet.under - under).abs() < 1e-12, "{r}: {:?}", s.bet);
-            assert_ne!(s.bet, Bet::NEW, "{r}");
+            assert!(
+                (s.bets.two.under - under).abs() < 1e-12,
+                "{r}: {:?}",
+                s.bets.two
+            );
+            assert_ne!(s.bets, Bets::NEW, "{r}");
         }
     }
 }
@@ -801,8 +811,8 @@ fn the_stake_is_the_weight_taken() {
     let of = |s: &LevelStore, w: f64| {
         let mut s = s.clone();
         s.score((1.0, w), None, 0.0, 0.5, 500.0);
-        assert_eq!(s.bet.held, w);
-        s.bet.rows
+        assert_eq!(s.bets.two.held, w);
+        s.bets.two.rows
     };
     let mut s = five_hundred(0);
     assert_eq!(s.top, 1.0);
@@ -816,7 +826,7 @@ fn the_stake_is_the_weight_taken() {
     s.add(0.0, 40.0);
     s.add(0.0, 2.0);
     assert_eq!(s.top, 40.0);
-    s.bet = Bet::NEW;
+    s.bets = Bets::NEW;
     assert_eq!(of(&s, 1.0), 0.025);
     s.age(0.5);
     assert_eq!((s.top, of(&s, 1.0), of(&s, 20.0)), (20.0, 0.05, 1.0));
@@ -855,7 +865,7 @@ fn the_heaviest_weight_is_the_rows_held() {
     let mut s = five_hundred(0);
     s.lacks(501.0);
     (0..17).for_each(|_| s.score((1.0, 1.0), None, 0.0, 0.5, 500.0));
-    assert_eq!((s.bet, s.top), (Bet::NEW, 1.0));
+    assert_eq!((s.bets, s.top), (Bets::NEW, 1.0));
     let mut data = rows(&[(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (3.0, 3.0)]);
     data[5 + 2] = 3.0;
     let r = Rows::new(&data, &[], 1);
@@ -926,17 +936,17 @@ fn a_level_of_few_rows_is_under_by_its_own_chance() {
                 let mut s = LevelStore::new(0);
                 e.iter().for_each(|r| s.add(r.0, 1.0));
                 s.score((0.0, 1.0), None, whole(&s, tau), tau, f64::INFINITY);
-                // A tie leaves `u p₀` behind it on two cells. On three it
+                // A tie leaves `u p₀` behind it by its side. By its cell it
                 // leaves the share of the outer cell beside the prediction of
                 // that cell and the middle, `q/(1 − q)`.
-                began = match s.bet.over {
-                    None => s.bet.under,
-                    Some(over) => {
-                        let beside = if tau > 0.5 { over } else { s.bet.under };
-                        let q = beside / (1.0 + beside);
-                        if tau > 0.5 { 1.0 - q } else { q }
-                    }
-                };
+                began = s.bets.two.under;
+                let three = s.bets.three;
+                if three.rows > 0.0 {
+                    let over = three.over.unwrap_or(0.0);
+                    let beside = if tau > 0.5 { over } else { three.under };
+                    let q = beside / (1.0 + beside);
+                    assert!((q - began.min(1.0 - began)).abs() < 1e-12);
+                }
             }
         }
         let share = f64::from(under) / f64::from(n);
@@ -954,7 +964,7 @@ fn a_level_of_few_rows_is_under_by_its_own_chance() {
 fn a_damaged_bet_is_no_store() {
     let good = five_hundred(1);
     assert!(good.has_shape(1) && !good.has_shape(0) && !good.has_shape(2));
-    let damaged: [fn(&mut Bet); 9] = [
+    let damaged: [fn(&mut Bet); 10] = [
         |b| b.wealth = 0.99,
         |b| b.wealth = f64::NAN,
         |b| b.wealth = f64::INFINITY,
@@ -964,11 +974,14 @@ fn a_damaged_bet_is_no_store() {
         |b| b.held = -1.0,
         |b| b.held = f64::NAN,
         |b| b.held = f64::INFINITY,
+        // Each is on its own cells.
+        |b| b.over = b.over.map_or(Some(0.0), |_| None),
     ];
     for (i, damage) in damaged.into_iter().enumerate() {
-        let mut bad = good.clone();
-        damage(&mut bad.bet);
-        assert!(!bad.has_shape(1), "{i}");
+        let (mut two, mut three) = (good.clone(), good.clone());
+        damage(&mut two.bets.two);
+        damage(&mut three.bets.three);
+        assert!(!two.has_shape(1) && !three.has_shape(1), "{i}");
     }
     for (top, shape) in [
         (0.0, true),

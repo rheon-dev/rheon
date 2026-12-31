@@ -208,3 +208,52 @@ def level_break(jump: float, taus: tuple[float, ...], seeds: range) -> list[Stre
             )
         )
     return out
+
+
+def level_path(
+    level: np.ndarray,
+    taus: tuple[float, ...],
+    seeds: range,
+    *,
+    runs: bool,
+    judged: dict[str, tuple[int, int]],
+) -> list[Stream]:
+    """A stream a seed: the line of :func:`level_break` with ``level`` added row
+    by row, and normal noise of deviation 1, independent, or with ``runs`` four
+    fifths of its variance shared by ten rows after one another."""
+    out = []
+    rows = len(level)
+    for seed in seeds:
+        rng = np.random.default_rng([1230, 7, seed])
+        x = rng.standard_normal((rows, 2))
+        noise = rng.standard_normal(rows)
+        if runs:
+            shared = np.repeat(rng.standard_normal(rows // 10), 10)
+            noise = np.sqrt(0.8) * shared + np.sqrt(0.2) * noise
+        line = 1.0 + 2.0 * x[:, 0] - x[:, 1] + level
+        out.append(
+            Stream(
+                rows=pl.DataFrame(
+                    {"grp": np.full(rows, seed), "y": line + noise, "f0": x[:, 0], "f1": x[:, 1]}
+                ),
+                features=["f0", "f1"],
+                truth={tau: line + norm.ppf(tau) for tau in taus},
+                judged=_after(np.arange(rows), judged),
+            )
+        )
+    return out
+
+
+def level_drift(per_row: float, tau: float, seeds: range, *, runs: bool = False) -> list[Stream]:
+    """5,000 rows, each ``per_row`` over the last: judged past the first quarter."""
+    level = per_row * np.arange(5000)
+    return level_path(level, (tau,), seeds, runs=runs, judged={"all": (1250, 5000)})
+
+
+def level_returns(jump: float, tau: float, seeds: range) -> list[Stream]:
+    """8,000 rows whose errors come in runs: ``jump`` at the 4,000th, and back at
+    the 6,000th. ``back`` is the 200 rows from there, ``later`` the rest."""
+    at = np.arange(8000)
+    level = jump * ((at >= 4000) & (at < 6000))
+    judged = {"back": (6000, 6200), "later": (6200, 8000)}
+    return level_path(level, (tau,), seeds, runs=True, judged=judged)

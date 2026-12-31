@@ -117,7 +117,7 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
-use super::quantile_bet::{Bet, Blocks, Row};
+use super::quantile_bet::{Bets, Blocks, Row};
 use super::quantile_centre::Centre;
 use crate::Stamp;
 use crate::huber_refit::{Rows, fitted, kish_of_weights, side_anchors, weighted_mean_between};
@@ -527,8 +527,9 @@ pub(super) struct LevelStore {
     per_row: f64,
     /// `x̄`, over every row learned.
     centre: Centre,
-    /// The bet that the served level is not the target's.
-    bet: Bet,
+    /// The bets that the served level is not the target's.
+    #[serde(default)]
+    bets: Bets,
     /// The weight of the rows the fit has learned and the store never held.
     unread: f64,
     /// `ω₀ − origin`: where the fit of those rows was on the sketch.
@@ -552,7 +553,7 @@ impl LevelStore {
             moved: 0.0,
             per_row: 1.0,
             centre: Centre::new(k),
-            bet: Bet::NEW,
+            bets: Bets::NEW,
             unread: 0.0,
             stood: 0.0,
             top: 0.0,
@@ -567,11 +568,11 @@ impl LevelStore {
         self.stood = self.moved;
     }
 
-    /// The bet of a state saved when it was on two cells and no row's place was
-    /// kept starts over, with nothing known of how the rows hang together. The
-    /// rows held go on as they are.
+    /// The bet of a state saved when there was one, on two cells, and no row's
+    /// place was kept starts over, with nothing known of how the rows hang
+    /// together. The rows held go on as they are.
     pub(super) fn bet_again(&mut self) {
-        self.bet = Bet::NEW;
+        self.bets = Bets::NEW;
         self.blocks = Blocks::default();
         self.sketch.past_unknown();
     }
@@ -630,7 +631,7 @@ impl LevelStore {
         if self.unread == 0.0 {
             self.stood = 0.0;
         }
-        self.bet.held *= lam;
+        self.bets.age(lam);
         self.top *= lam;
         self.blocks.age(lam);
     }
@@ -702,17 +703,18 @@ impl LevelStore {
             p0,
             w,
         };
-        self.bet.row(row, alike);
-        if self.bet.wealth * FALSE_ALARM > n {
+        self.bets.row(row, alike);
+        if self.bets.wealth() * FALSE_ALARM > n {
+            let won = self.bets.held();
             // The level refuted is the rows' whose share of it is the greater.
-            if held >= self.unread && self.bet.held < held {
-                let to = (self.bet.held / held).max(FORGOTTEN);
+            if held >= self.unread && won < held {
+                let to = (won / held).max(FORGOTTEN);
                 self.sketch.age(to);
                 self.top *= to;
             }
             self.unread = 0.0;
             self.stood = 0.0;
-            self.bet = Bet::NEW;
+            self.bets = Bets::NEW;
         }
     }
 
@@ -766,34 +768,16 @@ impl LevelStore {
     }
 
     #[cfg(test)]
-    pub(super) fn bet_held(&self) -> f64 {
-        self.bet.held
+    pub(super) fn bets_held(&self) -> [f64; 2] {
+        [self.bets.two.held, self.bets.three.held]
     }
 
     /// The bits of all that a row moves but its sketch, which a move of the fit
     /// may shift, and the centre.
     #[cfg(test)]
-    pub(super) fn but_where_it_is_read(&self) -> ([u64; 9], [u64; 5]) {
-        let Bet {
-            wealth,
-            under,
-            rows,
-            held,
-            over,
-            alike,
-        } = self.bet;
-        let own = [
-            self.per_row,
-            self.top,
-            self.unread,
-            wealth,
-            under,
-            rows,
-            held,
-            over.unwrap_or(-1.0),
-            alike,
-        ];
-        (own.map(f64::to_bits), self.blocks.bits())
+    pub(super) fn but_where_it_is_read(&self) -> ([u64; 3], [u64; 12], [u64; 10]) {
+        let own = [self.per_row, self.top, self.unread].map(f64::to_bits);
+        (own, self.bets.bits(), self.blocks.bits())
     }
 
     /// Whether a restored store is one this build writes, of a fit of `k`
@@ -809,7 +793,7 @@ impl LevelStore {
             && self.top.is_finite()
             && self.per_row > 0.0
             && self.per_row <= 1.0 + 1e-9
-            && self.bet.has_shape()
+            && self.bets.has_shape()
             && self.blocks.has_shape()
     }
 

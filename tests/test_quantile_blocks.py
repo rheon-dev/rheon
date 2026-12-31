@@ -217,8 +217,28 @@ def test_a_stream_that_holds_no_row_takes_no_power():
     learned = rows["w"] > 0
     assert pred[0].filter(learned).equals(pred[1].filter(learned))
     for a, b in zip(_levels(none).values(), _levels(direct).values(), strict=True):
-        assert a["blocks"] == {
-            "until": None, "z": 0.0, "zz": 0.0, "alone": 0.0, "across": 0.0, "within": 0.0,
-        }  # fmt: skip
+        assert not any(a["blocks"].values())
         assert b["blocks"]["across"] == 0.0 and b["blocks"]["within"] > 0.0
-        assert a["bet"]["alike"] == b["bet"]["alike"] == 1.0
+        assert all(bet["alike"] == 1.0 for v in (a, b) for bet in v["bets"].values())
+
+
+@pytest.mark.parametrize("power", [-330, 330])
+def test_the_weights_unit_is_nothing_to_the_bets(power):
+    """Weights near 1e-99 or 1e99, a power of two times others: a row's stake is
+    its weight over the heaviest held, so every sum the bets and the blocks keep
+    is the same to the bit, but the weight of the rows since a bet began. One row
+    of a weight 1e-90 of the rest leaves them numbers."""
+    rows, unit = _stream(10), 2.0**power
+    if power > 0:
+        light = pl.int_range(pl.len()) == 200
+        rows = rows.with_columns(w=pl.when(light).then(1e-90).otherwise("w"))
+    banks = [_bank(embargo=4.0, min_weight=None) for _ in range(2)]
+    banks[0].fit_predict(rows)
+    banks[1].fit_predict(rows.with_columns(pl.col("w") * unit))
+    one, other = (_levels(b) for b in banks)
+    for g in (0, 1):
+        assert one[g]["blocks"] == other[g]["blocks"] and one[g]["blocks"]["all_staked"] > 50.0
+        for bet in ("two", "three"):
+            a, b = one[g]["bets"][bet], other[g]["bets"][bet]
+            assert b.pop("held") == a.pop("held") * unit
+            assert a == b

@@ -309,6 +309,115 @@ def test_a_change_of_level_among_errors_in_runs_over_twelve_seeds(
     _holds_late_break(stream, jump, tau, half_life, SEEDS, rows)
 
 
+#: Of 2.2.0 and of 2.3.0, (mean, standard deviation) over seeds 1 to 24 in
+#: percent, by the change of the level a row, the quantile's level, the half-life,
+#: the embargo in rows and whether the errors come in runs of ten.
+DRIFTS = {
+    (-0.00693, 0.9, 100.0, 0, False): ((18.78, 0.70), (34.26, 1.56)),
+    (0.00693, 0.1, 100.0, 0, False): ((18.64, 0.56), (33.91, 1.69)),
+    (0.00693, 0.9, 100.0, 0, False): ((122.97, 8.22), (23.84, 1.53)),
+    (-0.00693, 0.5, 100.0, 0, False): ((31.45, 1.44), (16.84, 0.78)),
+    (-0.00173, 0.9, 200.0, 0, False): ((8.14, 0.45), (10.73, 0.80)),
+    (0.00173, 0.1, 200.0, 0, False): ((8.19, 0.52), (10.65, 0.85)),
+    (0.00173, 0.9, 200.0, 0, False): ((25.96, 2.12), (9.08, 0.62)),
+    (-0.00173, 0.5, 200.0, 0, False): ((11.10, 0.45), (6.51, 0.58)),
+    (-0.00069, 0.9, 500.0, 0, False): ((7.43, 0.46), (7.15, 0.73)),
+    (0.00069, 0.1, 500.0, 0, False): ((7.43, 0.55), (7.03, 0.83)),
+    (0.00069, 0.9, 500.0, 0, False): ((19.10, 1.73), (7.50, 0.70)),
+    (-0.00069, 0.5, 500.0, 0, False): ((9.58, 0.49), (4.43, 0.50)),
+    (0.002, 0.1, 500.0, 20, False): ((25.93, 1.24), (20.11, 1.57)),
+    (0.002, 0.5, 500.0, 20, False): ((48.74, 1.96), (11.71, 0.86)),
+    (0.002, 0.9, 500.0, 20, False): ((210.63, 9.78), (19.64, 1.98)),
+    (-0.002, 0.1, 500.0, 20, False): ((214.14, 9.77), (18.72, 1.42)),
+    (-0.002, 0.5, 500.0, 20, False): ((49.68, 1.91), (11.56, 0.85)),
+    (-0.002, 0.9, 500.0, 20, False): ((25.99, 0.98), (20.21, 1.06)),
+    (0.002, 0.1, 500.0, 20, True): ((26.10, 2.39), (12.27, 2.44)),
+    (0.002, 0.5, 500.0, 20, True): ((47.61, 3.20), (6.65, 0.95)),
+    (0.002, 0.9, 500.0, 20, True): ((207.06, 13.82), (10.91, 2.21)),
+    (-0.002, 0.1, 500.0, 20, True): ((218.29, 17.69), (11.22, 2.33)),
+    (-0.002, 0.5, 500.0, 20, True): ((49.79, 3.21), (6.54, 1.26)),
+    (-0.002, 0.9, 500.0, 20, True): ((26.14, 1.84), (12.03, 2.28)),
+}
+DRIFT_SEEDS = 24
+
+
+def _drift_limit(cell: tuple[float, float, float, int, bool]) -> float:
+    """What a level that drifts may cost over the truth.
+
+    A level behind its target is served by the bets it loses, so 2.3.0, which
+    bet on every row as one, is the bar on independent rows; and what the two
+    things it had not cost here is more rows a win. Off the median two bets
+    share the chance of a false alarm, which asks ``ln 2`` more of ``ln(n / 0.05)``,
+    ``n`` some 2.9 half-lives by Kish's size: 7 to 8% more rows. Under an embargo
+    the design effect is read of ``n / 20`` blocks. It is 1 on average there, with
+    a standard deviation of ``sqrt(2 / blocks)``, and is never taken under 1,
+    which is worth 0.4 of that: 7%, and 3% for the mean it is read about.
+
+    Runs that end within the embargo are to this bet a tenth as many rows, and
+    were ten to 2.3.0's, which paid for it wherever the level was right. There
+    the bar is the greater of the two releases."""
+    _, tau, half_life, embargo, runs = cell
+    (before, before_sd), (last, last_sd) = DRIFTS[cell]
+    if runs:
+        return max(_limit((before, before_sd), DRIFT_SEEDS), _limit((last, last_sd), DRIFT_SEEDS))
+    more, kish = 1.0, 2.9 * half_life
+    if tau != 0.5:
+        more += np.log(2.0) / np.log(kish / 0.05)
+    if embargo:
+        more *= 1.0 + 0.4 * np.sqrt(2.0 * embargo / kish) + embargo / (0.5 * kish)
+    return _limit((more * last, last_sd), DRIFT_SEEDS)
+
+
+def _over(each: list[streams.Stream], tau: float, **options) -> dict[str, float]:
+    rows = pl.concat([s.rows for s in each])
+    pred = _fit(rows, each[0].features, tau, quantile_refit_rows=0, **options)
+    pred = pred.reshape(len(each), -1)
+    return {
+        rows: 100.0
+        * float(np.mean([streams.excess(s, p, tau, rows) for s, p in zip(each, pred, strict=True)]))
+        for rows in each[0].judged
+    }
+
+
+@pytest.mark.parametrize("cell", list(DRIFTS), ids=str)
+def test_a_level_that_drifts_is_followed(cell):
+    """Half a deviation or one a memory, toward either side of the quantile. A
+    bet on three cells alone cost 43, 15 and 11% on the first cell of each
+    half-life, 2.3.0 34, 11 and 7: it pays for a first row in each of two rare
+    cells where the side of the prediction has one. A design effect about the
+    level's own chance was 2.6 to 5.7 on independent rows a lagging median had on one
+    side, and cost 28% under the embargo where 2.3.0 cost 12."""
+    per_row, tau, half_life, embargo, runs = cell
+    each = streams.level_drift(per_row, tau, range(1, DRIFT_SEEDS + 1), runs=runs)
+    options = {"embargo": embargo} if embargo else {}
+    over, limit = _over(each, tau, half_life=half_life, **options)["all"], _drift_limit(cell)
+    assert over <= limit, f"{over:.2f}% over the truth's, limit {limit:.2f}%"
+
+
+@pytest.mark.parametrize(("per_row", "tau"), [(0.0005, 0.1), (-0.0005, 0.9)])
+def test_a_slow_drift_among_errors_in_runs_costs_less_than_no_bet(per_row, tau):
+    """A known limit: toward the tail's long side, an eighth of a deviation a
+    memory, among runs of ten under an embargo of 20, both releases are nearer,
+    5.2 and 4.3%. The drift is too slow for a bet that takes a run as one row.
+    The bar is the store with no bet, 7.9% by emulation."""
+    each = streams.level_drift(per_row, tau, range(1, DRIFT_SEEDS + 1), runs=True)
+    over = _over(each, tau, half_life=500.0, embargo=20)["all"]
+    assert over < 7.9, over
+
+
+@pytest.mark.parametrize(("jump", "tau"), [(3.0, 0.1), (-3.0, 0.9)])
+def test_a_jump_back_is_no_worse_than_a_level_that_stays(jump, tau):
+    """A known limit: with no half-life and errors in runs, a level that jumps
+    and comes back finds 2.2.0 where it was, which had not followed it (5% over
+    the truth on the 200 rows after, 2.3.0 72%). Whatever follows the first jump
+    has the second to follow too: the bar is a prediction that is the whole jump
+    off on those rows."""
+    each = streams.level_returns(jump, tau, range(1, DRIFT_SEEDS + 1))
+    over = _over(each, tau, half_life=INF, embargo=10)
+    stays = np.mean([streams.excess(s, s.truth[tau] + jump, tau, "back") for s in each])
+    assert over["back"] < 100.0 * stays, (over, stays)
+
+
 #: Of 2.3.0, by the level, the share of the targets at one value and the
 #: half-life: the excess loss in percent, and the least and the middle weight a
 #: group's level held, asked every 100 rows from row 3,000 on.
@@ -320,7 +429,16 @@ REPEATED = {
     (0.75, 0.5, 1000.0): (0.119, 1275, 1435),
     (0.75, 0.5, INF): (0.053, 3100, 7550),
     (0.9, 0.6, 1000.0): (0.257, 1275, 1435),
+    (0.9, 0.6, INF): (0.102, 3100, 7550),
+    (0.9, 0.85, 1000.0): (0.282, 1275, 1435),
+    (0.9, 0.85, INF): (0.316, 3100, 7550),
 }
+
+#: The cells above where a group lets rows go now and then at a level that is
+#: right, 50 to 160 rows held at the least: known, and no more than the loss of a
+#: level read from half the rows, which is in proportion to one over their number,
+#: so twice 2.3.0's.
+LETS_GO = {(0.9, 0.6, INF), (0.9, 0.85, 1000.0), (0.9, 0.85, INF)}
 
 
 @pytest.mark.extended(reason="a statistical test: 8 groups of 12,000 rows, a read every 100")
@@ -357,6 +475,9 @@ def test_a_target_that_repeats_one_value_keeps_its_rows(tau, share, half_life):
     ]
     excess = 100.0 * (loss[0] / loss[1] - 1.0)
     was, least, middle = REPEATED[tau, share, half_life]
+    if (tau, share, half_life) in LETS_GO:
+        assert excess <= 2.0 * was, (excess, was)
+        return
     assert excess <= was + 0.01, (excess, was)
     assert min(held[30:]) >= 0.75 * least and np.median(held[30:]) >= 0.95 * middle, held
 
