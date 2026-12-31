@@ -357,3 +357,13 @@ mutation = "replace < with <="
 line_has = "if held >= self.unread && self.bet.held < held {"
 why = """at `self.bet.held == held`, `held` above 0, the body ages the sketch \
 by `to = held / held`, exactly 1, and multiplies `top` by it: nothing moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::nudge_movement"
+mutation = "replace > with >="
+line_has = "return f64::INFINITY;\n                };\n                if judged.raise > 0.0 {"
+columns = [33]
+why = """`FactorWork::factor_judged` gives a raise of 0 only with 0 systems refused, \
+and `mark_raised(0, 0.0)` writes the 0 attempts and the jitter of 0 that a factor \
+made as given already holds"""

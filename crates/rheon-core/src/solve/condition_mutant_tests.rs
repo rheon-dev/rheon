@@ -80,3 +80,28 @@ fn the_norm_estimate_stops_when_the_signs_repeat() {
     assert_eq!(est, 4.0);
     assert_eq!(products, 4);
 }
+
+/// The pivots' shortcut reads a factor against the diagonal it was made
+/// from, so it is for a system factorized as given. A jittered factor's
+/// pivots hold the jitter, far above a column of small scale: against that
+/// column's own entry they would say the system is inside the limit, where
+/// the system with its jitter is past it.
+#[test]
+fn a_jittered_factor_is_not_judged_by_its_pivots() {
+    // Enough columns that the norm's estimate, which such a pair misleads by
+    // up to `3k / 4`, is past the limit too.
+    let k = 60;
+    let mut a = vec![0.0; k * k];
+    for i in 0..k {
+        a[i * k + i] = if i < 2 { 1.0 } else { 1e-15 };
+    }
+    (a[1], a[k]) = (1.0, 1.0);
+    let f = SpdFactor::of(&a, k).unwrap();
+    assert!(f.jitter > 0.0);
+    // `H` of the pair is `[1, c; c, 1]`, `c = 1 / (1 + δ)`: the largest
+    // column of its inverse is `1 / (1 − c)`.
+    let norm = (1.0 + f.jitter) / f.jitter;
+    assert!(norm / (0.75 * k as f64) > digit_limit(k), "{norm:e}");
+    assert!(pivots_hold((0..k).map(|i| (f.l[(i, i)], a[i * k + i])), k));
+    assert!(f.carries_no_digit_over(&a, None));
+}

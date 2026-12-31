@@ -417,3 +417,279 @@ fn a_window_left_with_too_few_rows_names_no_condition() {
     assert!(read.pred[0].is_nan());
     assert_eq!(read.withheld, Reason::None);
 }
+
+/// A raised system `A x = b` judged by the module docs' definition, through
+/// an LU: `rise ν / (0.01 p rss)`, above 1 where the fit is withheld. `z` are
+/// the columns solved for, centred beside an intercept as `y` is, `c` the
+/// rows' weights and `p` the coefficients fitted.
+fn loss_by_definition(z: &[Vec<f64>], y: &[f64], c: &[f64], p: f64) -> f64 {
+    let k = z[0].len();
+    let rows = || z.iter().zip(y).zip(c);
+    let sum = |of: &dyn Fn(&[f64], f64) -> f64| {
+        oracle::sum(rows().map(|((z, y), c)| c * of(z, *y))) // `Σ c f(z, y)`
+    };
+    let mut a: Vec<f64> = (0..k * k)
+        .map(|e| sum(&|z, _| z[e / k] * z[e % k]))
+        .collect();
+    let b: Vec<f64> = (0..k).map(|i| sum(&|z, y| z[i] * y)).collect();
+    // The first raise, which a pair `8e-8` apart is brought inside by.
+    let r: Vec<f64> = (0..k).map(|i| 1e-12 * a[i * k + i]).collect();
+    (0..k).for_each(|i| a[i * k + i] += r[i]);
+    let x = oracle::solve(&a, &b);
+    let left: Vec<f64> = r.iter().zip(&x).map(|(r, x)| r * x).collect();
+    let d = oracle::solve(&a, &left);
+    let rise = oracle::sum((0..k).map(|i| r[i] * d[i] * (x[i] + d[i])));
+    let explained = oracle::sum((0..k).map(|i| (b[i] + left[i]) * x[i]));
+    let rss = (sum(&|_, y| y * y) - explained).max(0.0);
+    let kish = c.iter().sum::<f64>().powi(2) / c.iter().map(|c| c * c).sum::<f64>();
+    rise * (kish - p) / (0.01 * p * rss)
+}
+
+/// A refit's pass withholds a raised fit where its loss passes a tenth of a
+/// standard error of the rows as their sides weigh them, and no sooner,
+/// through the origin and beside an intercept, whatever the target's level.
+#[test]
+fn a_raised_pass_is_withheld_at_the_loss_of_its_own_weights() {
+    let (tau, n) = (0.8, 60);
+    for (icpt, level) in [(false, 0.0), (true, 0.0), (true, 2f64.powi(30))] {
+        let (mut served, mut withheld) = (0, 0);
+        for e in 0..240 {
+            // The target's part between the pair, from far under the noise.
+            let load = 1e-3 * 10f64.powf(f64::from(e) / 80.0);
+            let mut s = 23;
+            let mut fit = Fit {
+                icpt,
+                ..Fit::default()
+            };
+            let mut z = Vec::new();
+            for _ in 0..n {
+                let [a, b, c, noise, w] = std::array::from_fn(|_| lcg(&mut s));
+                let y = 0.4 + a + load * b + 0.5 * c + 0.2 * noise;
+                // To a multiple of `2⁻²⁰`, so that the level moves no bit.
+                fit.y.push((y * 1_048_576.0).round() / 1_048_576.0);
+                z.push(vec![a, a + 8e-8 * b, c]);
+                fit.z.extend(icpt.then_some(1.0));
+                fit.z.extend(z.last().unwrap());
+                fit.v.push(1.0 + 0.8 * w);
+            }
+            // The fit whose sides the pass weighs the rows by.
+            let slopes = [0.7, 0.1, -0.3];
+            let c: Vec<f64> = (0..n)
+                .map(|i| {
+                    let at = f64::from(u8::from(icpt)) * 0.25;
+                    let r =
+                        fit.y[i] - at - z[i].iter().zip(slopes).map(|(z, b)| z * b).sum::<f64>();
+                    fit.v[i] * if r > 0.0 { tau } else { 1.0 - tau }
+                })
+                .collect();
+            let mut y = fit.y.clone();
+            if icpt {
+                let mean = |of: &dyn Fn(usize) -> f64| {
+                    oracle::sum((0..n).map(|i| c[i] * of(i))) / c.iter().sum::<f64>()
+                };
+                let (ybar, m) = (mean(&|i| y[i]), [0, 1, 2].map(|q| mean(&|i| z[i][q])));
+                y.iter_mut().for_each(|y| *y -= ybar);
+                (z.iter_mut()).for_each(|z| z.iter_mut().zip(m).for_each(|(z, m)| *z -= m));
+            }
+            let p = 3 + usize::from(icpt);
+            let loss = loss_by_definition(&z, &y, &c, p as f64);
+            fit.y.iter_mut().for_each(|y| *y += level);
+            fit.set_penalty(p);
+            let mut before: Vec<f64> = icpt.then_some(level + 0.25).into_iter().collect();
+            before.extend(slopes);
+            let mut out = Vec::new();
+            fit.wls(None, p, tau, &mut out);
+            assert_eq!(fit.dependent, Some(true));
+            let done = fit.wls(Some(&before), p, tau, &mut out);
+            assert_eq!(done, !fit.ill);
+            // The raised system's own error, at a condition of about 1e12.
+            if (loss - 1.0).abs() > 0.01 {
+                assert_eq!(fit.ill, loss > 1.0, "{icpt}, {level:e}, {load:e}: {loss}");
+                *(if fit.ill { &mut withheld } else { &mut served }) += 1;
+            }
+        }
+        assert!(served > 40 && withheld > 40, "{icpt}: {served} {withheld}");
+    }
+}
+
+/// Features far from 0 beside an intercept fail the raw system alone: the
+/// rows about their means are not dependent, and a pass its sides starve is
+/// not raised there either.
+#[test]
+fn features_far_from_0_are_not_dependent() {
+    let (n, k, p) = (12, 3, 4);
+    let mut s = 29;
+    let mut fit = Fit {
+        icpt: true,
+        ..Fit::default()
+    };
+    for i in 0..n {
+        let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        fit.y.push(if i < 2 {
+            -1.0 - x[0].abs()
+        } else {
+            1.0 + x[0].abs()
+        });
+        fit.z.push(1.0);
+        fit.z.extend(x.iter().map(|x| 8_388_608.0 + x));
+        fit.v.push(1.0);
+    }
+    fit.set_penalty(p);
+    let mut out = Vec::new();
+    assert!(fit.wls(None, p, 1e-15, &mut out));
+    let (mut l, mut x) = (Vec::new(), Vec::new());
+    assert!(!chol_solve(&fit.g, &fit.c, p, &mut l, &mut x), "raw");
+    assert_eq!(fit.dependent, Some(false));
+    let _ = fit.wls(Some(&[0.0; 4]), p, 1e-15, &mut out);
+    assert_eq!(fit.dependent, Some(false));
+    assert!(!fit.ill);
+}
+
+/// A pass has no fit where its system has no solution in doubles, whether
+/// the rows are dependent or not: only one that the sides' weights starve
+/// goes on as solved.
+#[test]
+fn a_pass_past_the_range_of_a_double_has_no_fit() {
+    let mut out = vec![7.0; 2];
+    let mut fit = Fit {
+        z: vec![1.0, 1.0, 2.0, 2.0],
+        y: vec![1.0, 2.0],
+        v: vec![1.0; 2],
+        g: vec![f64::INFINITY; 3],
+        c: vec![1.0; 2],
+        dependent: Some(true),
+        ..Fit::default()
+    };
+    assert!(!fit.past_limit(Some(&[0.0; 2]), 2, 0.8, &mut out));
+    // A slope of 1e300 at a level of 1e10: the intercept overflows.
+    let mut fit = Fit {
+        icpt: true,
+        pen: vec![0.0; 2],
+        z: vec![1.0, 1e10 - 1.0, 1.0, 1e10, 1.0, 1e10 + 1.0],
+        y: vec![-1e300, 0.0, 1e300],
+        v: vec![1.0; 3],
+        dependent: Some(false),
+        ..Fit::default()
+    };
+    assert!(!fit.past_limit(None, 2, 0.5, &mut out));
+    assert_eq!(fit.dependent, Some(false));
+    assert_eq!(out, [7.0; 2]);
+}
+
+/// A one-pass system with no solution leaves the fit before, and counts as a
+/// failure where there was one to leave.
+#[test]
+fn a_solve_without_a_solution_is_counted_where_a_fit_stood() {
+    for intercept in [true, false] {
+        let mut c = cfg(2);
+        c.fit_intercept = intercept;
+        let (mut m, _) = fed(&c, &alone(&rows(50, |_| 1.0, |_| 1.0, 0.0, 14)));
+        let before = m.beta.clone();
+        m.gram[0].fill(f64::INFINITY);
+        m.solve_failures = 5;
+        m.solve(0);
+        assert_eq!((m.solve_failures, m.fitted[0]), (6, true));
+        m.fitted[0] = false;
+        m.solve(0);
+        assert_eq!((m.solve_failures, m.fitted[0]), (6, false));
+        assert_eq!(m.beta, before);
+    }
+}
+
+/// A raised solve replaces the fit up to a leverage of one half of the newest
+/// row, the row's own hat value in the weighted fit of the independent
+/// columns, by an LU. A row without the target has the largest weight it
+/// could have entered at.
+#[test]
+fn a_raised_solve_replaces_a_fit_up_to_a_leverage_of_one_half() {
+    let mut s = 31;
+    let drawn: Vec<Row> = (0..24)
+        .map(|_| {
+            let [a, c, e] = std::array::from_fn(|_| lcg(&mut s));
+            let (a, c) = (1.5 + a, c - 2.0);
+            (vec![a, a, c], 0.3 + a + 0.5 * c + 0.4 * e)
+        })
+        .collect();
+    let (last, first) = drawn.split_last().unwrap();
+    for (tau, intercept, carried) in [0.8, 0.3].into_iter().flat_map(|t| {
+        [(true, true), (true, false), (false, true), (false, false)].map(|(i, c)| (t, i, c))
+    }) {
+        let mut c = cfg(3);
+        c.fit_intercept = intercept;
+        c.expectile = tau;
+        c.decay = Decay::Halflife(f64::INFINITY);
+        if !carried {
+            (c.solve_every, c.max_rows_between_solves) = (Some(f64::INFINITY), Some(2));
+        }
+        let mut m = Expectile::new(c).unwrap();
+        let mut held: Vec<(Vec<f64>, f64)> = Vec::new();
+        let z = |x: &[f64]| -> Vec<f64> {
+            let one = intercept.then_some(1.0);
+            one.into_iter().chain([x[0], x[2]]).collect()
+        };
+        let side = |m: &Expectile, x: &[f64], y: f64| {
+            if m.fitted[0] {
+                side_weight(y - dot_aug(&m.beta[0], x, intercept), tau)
+            } else {
+                0.5
+            }
+        };
+        for (x, y) in first {
+            held.push((z(x), side(&m, x, *y)));
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+        }
+        assert!(m.fitted[0]);
+        let (x, y) = last;
+        let (mut replaced, mut stood) = (0, 0);
+        for e in 0..200 {
+            let w = 10f64.powf(-1.0 + f64::from(e) / 50.0);
+            let mut m = m.clone();
+            let a = if carried {
+                side(&m, x, *y)
+            } else {
+                tau.max(1.0 - tau)
+            };
+            let mut rows = held.clone();
+            if carried {
+                rows.push((z(x), w * a));
+            }
+            let q = z(x).len();
+            let g: Vec<f64> = (0..q * q)
+                .map(|e| oracle::sum(rows.iter().map(|(z, c)| c * z[e / q] * z[e % q])))
+                .collect();
+            let of = oracle::solve(&g, &z(x));
+            let hat = w * a * oracle::sum(z(x).iter().zip(&of).map(|(z, o)| z * o));
+            let before = m.beta.clone();
+            if !carried {
+                let sc = m.schedule.as_ref().unwrap();
+                assert!(sc.stale[0], "the sums hold a row the fit does not");
+            }
+            m.step(x, &[carried.then_some(*y)], 1.0, w);
+            if !carried {
+                assert!(!m.schedule.as_ref().unwrap().stale[0], "solved");
+            }
+            if (hat - 0.5).abs() > 1e-6 {
+                let what = format!("{tau} {intercept} {carried} {w}: {hat}");
+                assert_eq!(m.beta != before, hat < 0.5, "{what}");
+                *(if hat < 0.5 { &mut replaced } else { &mut stood }) += 1;
+            }
+        }
+        let what = format!("{tau} {intercept} {carried}");
+        assert!(replaced > 20 && stood > 20, "{what}: {replaced} {stood}");
+    }
+}
+
+/// At a leverage of exactly one half the other rows say as much of the newest
+/// as it does, and the fit is made: two rows of a feature that is 0
+/// throughout are fitted by their mean.
+#[test]
+fn a_leverage_of_exactly_one_half_makes_the_fit() {
+    let mut c = cfg(1);
+    c.decay = Decay::Halflife(f64::INFINITY);
+    let mut m = Expectile::new(c).unwrap();
+    m.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
+    assert!(!m.fitted[0]);
+    m.step(&[0.0], &[Some(3.0)], 1.0, 1.0);
+    assert!(m.fitted[0]);
+    assert_eq!(m.beta[0], [2.0, 0.0]);
+}
