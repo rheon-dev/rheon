@@ -668,6 +668,12 @@ pub enum Targets {
     /// instants apart from the rows (`kalman`'s weight scale) holds two
     /// different counts.
     Tied(usize),
+    /// [`Targets::Noisy`]'s, 20 higher from the row given on: a level that
+    /// changes for good.
+    Stepped(usize, usize),
+    /// `n` linear targets with the 17th power of a normal draw to each: a
+    /// noise of which two values in five are over 64 times its median size.
+    Spread(usize),
 }
 
 /// The process of a [`Targets::Garch`] stream.
@@ -903,6 +909,18 @@ impl Case {
                             let line = signal * (1.0 + j as f64) - j as f64;
                             let v = line + gauss(&mut s);
                             (!null).then_some(v)
+                        })
+                        .collect(),
+                    Targets::Stepped(t, _) | Targets::Spread(t) => (0..t)
+                        .map(|j| {
+                            let line = signal * (1.0 + j as f64) - j as f64;
+                            let z = gauss(&mut s);
+                            let v = match self.targets {
+                                Targets::Stepped(_, at) if i >= at => z + 20.0,
+                                Targets::Stepped(..) => z,
+                                _ => z * square(square(square(square(z)))),
+                            };
+                            (!null).then_some(line + v)
                         })
                         .collect(),
                     Targets::HeavyTailed(t) => (0..t)
