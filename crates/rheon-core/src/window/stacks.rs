@@ -77,6 +77,13 @@ pub trait Aggregate: Pack + Footprint + Clone {
     /// row reads.
     fn pool_in(&mut self, other: &Self, f: &[f64], older: bool);
 
+    /// [`Self::pool_in`] of the older `other`, written over `out`, whose
+    /// room is reused.
+    fn pool_into(&self, other: &Self, f: &[f64], out: &mut Self) {
+        out.clone_from(self);
+        out.pool_in(other, f, true);
+    }
+
     /// Sums of `self`'s shape that hold no row.
     fn emptied(&self) -> Self;
 
@@ -114,6 +121,11 @@ pub trait Live<S> {
     /// The live sums decayed to the row, which they do not hold yet.
     fn sums(&self) -> S;
 
+    /// [`Self::sums`] written over `out`, whose room is reused.
+    fn sums_into(&self, out: &mut S) {
+        *out = self.sums();
+    }
+
     /// The live sums back to holding no row.
     fn clear(&mut self);
 }
@@ -128,6 +140,45 @@ pub enum Late {
     Held,
     /// Older than every block of the window, so in none.
     Outside,
+}
+
+/// Sums lent to a ring, which writes them as words.
+struct Lent<'a, S>(&'a S);
+
+impl<S> Clone for Lent<'_, S> {
+    fn clone(&self) -> Self {
+        Self(self.0)
+    }
+}
+
+impl<S: Aggregate> Offer<S> for Lent<'_, S> {
+    fn bytes(&self) -> usize {
+        self.0.footprint()
+    }
+
+    fn write(&self, out: &mut super::Packer) {
+        self.0.pack(out);
+    }
+
+    fn into_snapshot(self) -> S {
+        self.0.clone()
+    }
+}
+
+/// The sums a block is closed through, kept so that the next allocates none:
+/// its own, and the pooling before the last.
+struct Closing<S> {
+    sums: Option<S>,
+    run: Option<S>,
+}
+
+impl<S> Default for Closing<S> {
+    fn default() -> Self {
+        Self {
+            sums: None,
+            run: None,
+        }
+    }
 }
 
 /// The newest block under a coarse cadence, whose sums are the model's live
@@ -172,6 +223,7 @@ pub struct Stacks<S: Aggregate> {
     /// Moved whenever the front's top or `run` is: what a reader's kept
     /// pooling of the two is good for. Not state.
     version: u64,
+    closing: super::Kept<Closing<S>>,
 }
 
 impl<S: Aggregate + PartialEq> PartialEq for Stacks<S> {
@@ -248,6 +300,7 @@ impl<S: Aggregate> Stacks<S> {
             limit: Limit::default(),
             next: None,
             version: 0,
+            closing: super::Kept::default(),
         })
     }
 
@@ -364,8 +417,8 @@ impl<S: Aggregate> Stacks<S> {
             (Some(e), Some((at, run))) => {
                 if kept.0.as_ref().is_none_or(|(v, _)| *v != self.version) {
                     let (f, n) = at.factors(e.decay);
-                    let mut s = run.clone();
-                    s.pool_in(&e.snap, &f[..n], true);
+                    let mut s = kept.0.take().map_or_else(|| run.emptied(), |(_, s)| s);
+                    run.pool_into(&e.snap, &f[..n], &mut s);
                     kept.0 = Some((self.version, s));
                 }
                 kept.0.as_ref().map(|(_, s)| (self.decay.factors(*at).0, s))
@@ -512,7 +565,9 @@ impl<S: Aggregate> Stacks<S> {
     /// being empty.
     fn turn_over(&mut self, live: &mut impl Live<S>) {
         self.front.build(&mut self.back, self.decay);
-        self.run = None;
+        if let Some((_, run)) = self.run.take() {
+            self.closing.get().run = Some(run);
+        }
         self.version += 1;
         if self.each_row() {
             live.clear();
@@ -588,16 +643,35 @@ impl<S: Aggregate> Stacks<S> {
             return;
         }
         if let Some(open) = self.open.take() {
-            let sums = live.sums();
-            let mut run = sums.clone();
-            if let Some((then, earlier)) = &self.run {
-                let (f, n) = self.decay.factors(*then);
-                run.pool_in(earlier, &f[..n], true);
+            let mut kept = self.closing.take();
+            let work = kept.get();
+            match work.sums.as_mut() {
+                Some(sums) => live.sums_into(sums),
+                None => work.sums = Some(live.sums()),
             }
-            self.run = Some((self.decay, run));
-            self.limit.held = self.limit.held.saturating_sub(open.bytes) + sums.footprint();
-            self.back
-                .push_offer(open.clock, open.stamp, self.decay, sums);
+            if let Some(sums) = &work.sums {
+                let run = match self.run.take() {
+                    Some((then, earlier)) => {
+                        let (f, n) = self.decay.factors(then);
+                        let mut run = work.run.take().unwrap_or_else(|| sums.emptied());
+                        sums.pool_into(&earlier, &f[..n], &mut run);
+                        work.run = Some(earlier);
+                        run
+                    }
+                    None => match work.run.take() {
+                        Some(mut run) => {
+                            run.clone_from(sums);
+                            run
+                        }
+                        None => sums.clone(),
+                    },
+                };
+                self.run = Some((self.decay, run));
+                self.limit.held = self.limit.held.saturating_sub(open.bytes) + sums.footprint();
+                self.back
+                    .push_offer(open.clock, open.stamp, self.decay, Lent(sums));
+            }
+            self.closing.put(kept);
         } else if !self.front.is_empty() && self.back.is_empty() {
             // The newest block is the front's bottom, as a converted state's
             // is: its later rows join it in every entry, each of which holds
@@ -954,6 +1028,7 @@ impl<S: Aggregate> Stacks<S> {
             limit: Limit::default(),
             next: None,
             version: 0,
+            closing: super::Kept::default(),
         }
     }
 
@@ -1295,6 +1370,7 @@ impl<'de, S: Aggregate + Deserialize<'de>> Deserialize<'de> for Stacks<S> {
             limit: Limit::default(),
             next: None,
             version: 0,
+            closing: super::Kept::default(),
         };
         out.limit.held = out.bytes();
         Ok(out)

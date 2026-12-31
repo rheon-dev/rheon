@@ -149,7 +149,7 @@ impl Aggregate for ClassMoments {
 
     fn emptied(&self) -> Self {
         let n = self.of.map(|of| of.classes as usize);
-        let full = self.classes.iter().map(|m| Moments::emptied(m));
+        let full = self.classes.iter().map(Moments::emptied);
         let diag = (self.diag_classes.iter()).map(|m| DiagMoments::none(m.m.len(), m.prior));
         let (mut classes, mut diag_classes): (Vec<_>, Vec<_>) = (full.collect(), diag.collect());
         if let Some(n) = n {

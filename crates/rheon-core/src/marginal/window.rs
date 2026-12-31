@@ -333,32 +333,46 @@ fn of_row(w: f64) -> (f64, u64) {
 
 impl Aggregate for MarginalMoments {
     fn pool_in(&mut self, other: &Self, f: &[f64], _older: bool) {
-        let f = f.first().copied().unwrap_or(1.0);
-        let t = self.wt.len();
         if self.is_row() {
             // A row other rows join becomes sums.
             let mut sums = self.emptied();
             sums.pool_in(self, &[1.0], true);
             *self = sums;
         }
-        let was = self.clone();
-        self.w_sum = was.w_sum + f * other.w_sum;
+        self.clone().pool_into(other, f, self);
+    }
+
+    fn pool_into(&self, other: &Self, f: &[f64], out: &mut Self) {
+        let f = f.first().copied().unwrap_or(1.0);
+        let t = self.wt.len();
+        for (o, own) in [
+            (&mut out.wt, &self.wt),
+            (&mut out.my, &self.my),
+            (&mut out.syy, &self.syy),
+            (&mut out.mx, &self.mx),
+            (&mut out.sxx, &self.sxx),
+            (&mut out.sxy, &self.sxy),
+        ] {
+            o.resize(own.len(), 0.0);
+        }
+        out.w_sum = self.w_sum + f * other.w_sum;
         pool(
             &mut Out {
-                wt: &mut self.wt,
-                my: &mut self.my,
-                syy: &mut self.syy,
-                mx: &mut self.mx,
-                sxx: &mut self.sxx,
-                sxy: &mut self.sxy,
+                wt: &mut out.wt,
+                my: &mut out.my,
+                syy: &mut out.syy,
+                mx: &mut out.mx,
+                sxx: &mut out.sxx,
+                sxy: &mut out.sxy,
             },
-            was.view(),
+            self.view(),
             other.view(),
             f,
         );
-        let mut mix = Vec::with_capacity(t);
+        out.qt.clone_from(&self.qt);
+        out.rows.clone_from(&self.rows);
+        out.qt_lo.clear();
         for i in 0..t {
-            mix.push(shares(was.wt[i], other.wt[i], f));
             if no_weight(f * other.wt[i]) {
                 continue;
             }
@@ -366,12 +380,14 @@ impl Aggregate for MarginalMoments {
                 Some(rows) => (other.qt[i], rows[i]),
                 None => of_row(other.wt[i]),
             };
-            self.qt[i] = f * f * q + was.qt[i];
-            if let Some(rows) = self.rows.as_mut() {
+            out.qt[i] = f * f * q + self.qt[i];
+            if let Some(rows) = out.rows.as_mut() {
                 rows[i] += n;
             }
         }
-        if let (Some(lag), Some(theirs)) = (self.lag.as_mut(), other.lag.as_ref()) {
+        out.lag.clone_from(&self.lag);
+        if let (Some(lag), Some(theirs)) = (out.lag.as_mut(), other.lag.as_ref()) {
+            let mix: Vec<_> = (0..t).map(|i| shares(self.wt[i], other.wt[i], f)).collect();
             lag.pool_in(theirs, &mix);
         }
     }
@@ -537,21 +553,33 @@ impl Live<MarginalMoments> for LiveOf<'_> {
     }
 
     fn sums(&self) -> MarginalMoments {
+        let mut out = MarginalMoments::none(0, 0, None);
+        self.sums_into(&mut out);
+        out
+    }
+
+    fn sums_into(&self, out: &mut MarginalMoments) {
         let [wt, qt, my, syy, mx, sxx, sxy, _, _] = &self.sums;
         let lam = self.lam;
-        MarginalMoments {
-            w_sum: *self.w_sum * lam,
-            wt: wt.iter().map(|w| w * lam).collect(),
-            qt: qt.iter().map(|q| q * lam * lam).collect(),
-            my: my.to_vec(),
-            syy: syy.to_vec(),
-            mx: mx.to_vec(),
-            sxx: sxx.to_vec(),
-            sxy: sxy.to_vec(),
-            rows: Some(self.rows.to_vec()),
-            lag: self.lag.as_ref().map(|l| l.moments()),
-            qt_lo: Vec::new(),
+        out.w_sum = *self.w_sum * lam;
+        let scaled = |out: &mut Vec<f64>, v: &[f64], by: &dyn Fn(f64) -> f64| {
+            out.clear();
+            out.extend(v.iter().map(|&v| by(v)));
+        };
+        scaled(&mut out.wt, wt, &|w| w * lam);
+        scaled(&mut out.qt, qt, &|q| q * lam * lam);
+        for (out, v) in [
+            (&mut out.my, my),
+            (&mut out.syy, syy),
+            (&mut out.mx, mx),
+            (&mut out.sxx, sxx),
+            (&mut out.sxy, sxy),
+        ] {
+            out.clone_from(*v);
         }
+        out.rows.get_or_insert_default().clone_from(self.rows);
+        out.lag = self.lag.as_ref().map(|l| l.moments());
+        out.qt_lo.clear();
     }
 
     fn clear(&mut self) {
@@ -786,6 +814,7 @@ impl Marginal {
     /// What a learned row does to the window before the model learns it: the
     /// row's place in it, and the weight the model's own sums take the row
     /// at, 0 where sums the window keeps have taken it.
+    #[inline(always)]
     pub(super) fn window_row(
         &mut self,
         x: &[f64],
@@ -797,6 +826,19 @@ impl Marginal {
         if self.win.is_none() {
             return w;
         }
+        self.windowed_row(x, y, d_clock, lam, w)
+    }
+
+    /// Out of line: a row without a window pays the test above alone.
+    #[inline(never)]
+    fn windowed_row(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        d_clock: f64,
+        lam: f64,
+        w: f64,
+    ) -> f64 {
         // A row's lagged products are about the origin its own values set.
         if w > 0.0
             && let Some(lag) = self.lag.as_mut()
