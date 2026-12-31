@@ -342,3 +342,140 @@ fn the_ridges_shortcut_changes_no_answer() {
         }
     }
 }
+
+/// The unknowns the scale is read for are the system's own and, where it is
+/// of the slopes about the means, the intercept: 3 through the origin, and 4
+/// of the sums, where the intercept is a column. `rise ν = 0.01 p V W` there
+/// too, `W` the sums' weight, by an LU.
+#[test]
+fn the_unknowns_a_loss_is_judged_over_are_the_fits_own() {
+    for sums in [false, true] {
+        let mut c = cfg(3, HUBER);
+        c.huber_scale = HuberScale::Rms;
+        (c.fit_intercept, c.ridge_scale) = (sums, sums);
+        let (mut m, _) = fed(&c, &rows(400, (8e-8, 0.6, 1.0), 9));
+        let k = 3 + usize::from(sums);
+        let cov = &m.cov[0];
+        let unit = if sums { cov.n_eff() } else { 1.0 };
+        let a: Vec<f64> = (0..k * k).map(|e| unit * cov.raw(e / k, e % k)).collect();
+        let b: Vec<f64> = (0..k)
+            .map(|i| unit * (m.cross[0][i] + cov.mean(i) * m.ybar[0]))
+            .collect();
+        let judged = FactorWork::default().factor_judged(&a, k, None, &mut Vec::new());
+        assert!(judged.raise > 0.0);
+        let f = judged.factor.unwrap();
+        let sol = f.solve(&b, k, 1);
+        let r: Vec<f64> = (0..k).map(|i| judged.raise * a[i * (k + 1)]).collect();
+        let mut full = a.clone();
+        (0..k).for_each(|i| full[i * (k + 1)] += r[i]);
+        let rb: Vec<f64> = r.iter().zip(&sol).map(|(r, b)| r * b).collect();
+        let d = oracle::solve(&full, &rb);
+        let rise = oracle::sum((0..k).map(|i| r[i] * d[i] * (sol[i] + d[i])));
+        let p = k as f64;
+        let nu = cov.n_kish().unwrap() - p;
+        let at = rise * nu / (0.01 * p * unit);
+        let mut ill = |s2: f64| {
+            m.sig2[0] = s2;
+            let mut sys = SolvedSystem::as_given(f.clone(), 0.0);
+            let of = (judged.refused, judged.raise);
+            m.judge_raised(0, &mut sys, of.0, of.1, (&a, &b, &sol), unit);
+            sys.ill
+        };
+        // The LU's own error at the raised system's condition, about 1e12.
+        assert!(ill(at * 0.99), "{k} unknowns: served under {at}");
+        assert!(!ill(at * 1.01), "{k} unknowns: withheld over {at}");
+    }
+}
+
+/// What is withheld is the same whatever unit the target is in.
+#[test]
+fn a_targets_unit_withholds_no_fit_and_serves_none() {
+    for loss in [HUBER, MEDIAN] {
+        for (load, ill) in [(0.6, true), (0.0, false)] {
+            let of = |unit: f64| {
+                let mut rows = rows(300, (8e-8, load, 1.0), 9);
+                rows.iter_mut().for_each(|(_, y)| *y *= unit);
+                fed(&cfg(3, loss), &rows).1
+            };
+            for e in [-60, 0, 60] {
+                for s in &of(2f64.powi(e))[100..] {
+                    let what = format!("{loss:?}, {load}, 2^{e}");
+                    assert_eq!(s.pred[0].is_nan(), ill, "{what}");
+                    assert_eq!(s.withheld == Reason::IllConditioned, ill, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// A raised system is no scaled Gram and a step, so no row moves its factor:
+/// the leverage a nudge reads is always that of the system raised as the Gram
+/// stands, whether a solve or a nudge made the one kept.
+#[test]
+fn a_raised_band_system_is_built_again_after_each_band_row() {
+    for every in [1, 40] {
+        let mut c = cfg(3, MEDIAN);
+        c.decay = Decay::Halflife(20.0);
+        (c.solve_every, c.max_rows_between_solves) = (f64::INFINITY, every);
+        let mut m = Robust::new(c).unwrap();
+        // Along the pair's difference, where the raise is all there is.
+        let probe = [1.0, 0.5, -0.5, 0.0];
+        let (mut kept, mut raised) = (0, 0);
+        for (i, (x, y)) in rows(400, (8e-8, 0.0, 1.0), 9).iter().enumerate() {
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+            if i < 100 {
+                continue;
+            }
+            kept += usize::from(m.systems.slot(1, 0).is_some());
+            let mut now = m.clone();
+            now.zbuf.copy_from_slice(&probe);
+            let got = now.nudge_movement(0);
+            let (a, keep, s) = m.band_system(0, 0);
+            assert_eq!((keep.len(), s.iter().all(|&s| s == 1.0)), (3, true));
+            let mut full: Vec<f64> = (0..9)
+                .map(|e| a[(e / 3).max(e % 3) * 3 + (e / 3).min(e % 3)])
+                .collect();
+            let sys = now.systems.slot(1, 0).as_ref().unwrap();
+            let eps = sys.factor.as_ref().unwrap().jitter();
+            raised += usize::from(eps > 0.0);
+            (0..3).for_each(|i| full[i * 4] *= 1.0 + eps);
+            let u: Vec<f64> = (0..3)
+                .map(|i| m.cov[0].deviation(i + 1, probe[i + 1]))
+                .collect();
+            let want = 1.0 + oracle::quad_form(&full, &u);
+            // Each side's error at a condition of about 1e12.
+            assert!((got / want - 1.0).abs() < 5e-3, "row {i}: {got} for {want}");
+        }
+        assert!(kept > 50 && raised > 250, "{every}: {kept} {raised}");
+    }
+}
+
+/// A system solved as given keeps no list of what it was raised by, which is
+/// a list a solve otherwise, and a raised one an entry for each column.
+#[test]
+fn only_a_raised_system_keeps_what_it_was_raised_by() {
+    for (intercept, sums) in [(true, false), (false, false), (true, true)] {
+        for gap in [0.0, 1.0] {
+            let mut c = cfg(3, HUBER);
+            (c.fit_intercept, c.ridge_scale) = (intercept, sums);
+            let (m, _) = fed(&c, &rows(100, (gap, 0.0, 1.0), 9));
+            let p = m.support.pending[0].as_ref().unwrap();
+            let want = if gap == 0.0 { p.to.len() } else { 0 };
+            assert_eq!(p.raised.len(), want, "{intercept} {sums} {gap}");
+        }
+    }
+}
+
+/// The solves' working space keeps one spare factor of each order.
+#[test]
+fn one_spare_factor_of_an_order_is_kept() {
+    let mut sc = SolveScratch::default();
+    for k in [2usize, 2, 3, 2, 3] {
+        let a: Vec<f64> = (0..k * k)
+            .map(|e| f64::from(u8::from(e % (k + 1) == 0)))
+            .collect();
+        sc.give(SpdFactor::of(&a, k).unwrap());
+    }
+    let orders: Vec<usize> = sc.work.spares.iter().map(SpdFactor::order).collect();
+    assert_eq!(orders, [2, 3]);
+}

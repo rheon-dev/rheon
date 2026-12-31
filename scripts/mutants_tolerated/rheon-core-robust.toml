@@ -217,3 +217,18 @@ exact arithmetic the two give one reach. `held` is summed in another order, so \
 at weights that are no whole numbers and a `w` met exactly the reach differs \
 on 13,804 of 200,000 random inputs (on none of 200,000 at whole weights); the \
 reach is read times 3, to bound which rows are sorted"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/raised.rs"
+function = "Robust::judge_raised"
+mutation = "replace + with -"
+line_has = "let sums = (c.explained + rss, rss);"
+kind = "below-error"
+why = """the sum is read only as `√square` in the rounding a step's residual is held to, \
+`ρ (√square + Σ s |β + d|)`, `ρ = √(2n + 5) u`. A fit is withheld only where also \
+`rise ν > 0.01 p rss`, and `rise` is at most that residual times `Σ s |β + d|`, so near the \
+bound `rss` is about `ν ρ / p` of what is explained and its sign moves the bound by next to \
+nothing: over 1,487 raised systems that pass the second test (2 to 5 features, 20 to 100,000 \
+rows, formed in 50 digits) no decision changed, and in the 419 within a factor of 10 of the \
+bound it moved by at most 7.0e-4 of itself (median 2.6e-5), where the residual, read through \
+a solve at a condition of about 1e12, was off by up to 7.5e-3 (median 1.7e-4)"""
