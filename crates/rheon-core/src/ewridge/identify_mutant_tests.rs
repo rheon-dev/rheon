@@ -294,7 +294,7 @@ fn a_prediction_is_withheld_from_the_limit_on() {
             pred: vec![1.0],
             ..Step::default()
         };
-        m.withhold_unidentified(&x, limit, &mut step);
+        m.withhold_unidentified(&x, limit, 0.0, &mut step);
         assert_eq!(step.pred[0].is_nan(), withheld, "{limit} {at}");
         assert_eq!(step.withheld == Reason::NotIdentified, withheld, "{limit}");
     }
@@ -302,8 +302,29 @@ fn a_prediction_is_withheld_from_the_limit_on() {
         pred: vec![f64::NAN],
         ..Step::default()
     };
-    m.withhold_unidentified(&x, at * 0.5, &mut step);
+    m.withhold_unidentified(&x, at * 0.5, 0.0, &mut step);
     assert_eq!(step.withheld, Reason::None, "already withheld");
+}
+
+/// Below the weight its read asks for, a row has no ratio and is withheld;
+/// from that weight on it is judged, whatever `min_weight` the model has.
+#[test]
+fn the_weight_a_row_is_judged_from_is_the_reads_own() {
+    let x = [-3.0, 4.0];
+    for min_weight in [0.0, 1e9] {
+        let mut c = cfg(None);
+        c.min_weight = min_weight;
+        let m = model(c, Some(std::f64::consts::SQRT_2));
+        let held = m.n_eff();
+        for (floor, withheld) in [(0.0, false), (held, false), (held.next_up(), true)] {
+            let mut step = Step {
+                pred: vec![1.0],
+                ..Step::default()
+            };
+            m.withhold_unidentified(&x, 1e3, floor, &mut step);
+            assert_eq!(step.pred[0].is_nan(), withheld, "{min_weight} {floor}");
+        }
+    }
 }
 
 /// A column the standardizer dropped as constant is a direction no ridge

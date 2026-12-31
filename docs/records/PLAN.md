@@ -582,6 +582,21 @@ tests, a commit naming its number, and one line in
       about 15 lines and an unsaved flag, true while the Gram is built row by
       row; not for a slid buffer's sums or a fit through the origin.
 
+- [ ] 1211. **Remove a line that does nothing in `EwRidge::run_solve`** (after
+      2.4): `sol.resize(k * m, f64::NAN)`, where no rung could be solved. Every
+      caller takes a solve without a factor as ill and does not read `sol`, and
+      `record_solved_into` writes its own NaN. Delete with it its two entries
+      in `scripts/mutants_equivalent/rheon-core-ewridge.toml`. No output moves.
+- [ ] 1212. **Drop the window guard that no accepted spec needs** (after 2.4):
+      the filter `is_finite() && > 0.0` on `memory_window()` in
+      `Spec::outlier_decay` (`spec/outliers.rs`), and the same guard in
+      `Spec::fit_memory` and in the match on `memory_window()` further down
+      `spec/diagnostics.rs`. `Spec::check` refuses such a window first. For the
+      kinds that take `outlier_threshold`, `bank/new_bank_tests.rs` holds this
+      at every door; before the two in `diagnostics.rs` go, hold it for the
+      other kinds with a window too. Delete with the first its two entries in
+      `scripts/mutants_tolerated/rheon-polars-spec.toml`. No output moves.
+
 ## 11a. Decisions in force
 
 Dates are the user's decision unless a line says otherwise. A decision that

@@ -259,6 +259,9 @@ fn the_factors_rows_are_the_covariances() {
     // The second slot twice the first.
     assert!(factor_rows(&[1.0, 2.0, 2.0, 4.0], 2, &[0, 1], &[], &mut c));
     assert_eq!(c, [1.0, 0.0, 2.0, 0.0]);
+    // A slot of no variance at all, before one that has some.
+    assert!(factor_rows(&[0.0, 0.0, 0.0, 9.0], 2, &[0, 1], &[], &mut c));
+    assert_eq!(c, [0.0, 0.0, 0.0, 3.0]);
     // Its variance given the first `x` of its own: a covariance down to a
     // rounding below 0, refused past 1e-9.
     for (x, ok, own) in [
@@ -272,4 +275,136 @@ fn the_factors_rows_are_the_covariances() {
             assert_eq!(c[3] > 0.0, own, "{x}");
         }
     }
+}
+
+/// Rows nearly along one another, a pair of features a hair apart: the first
+/// turn leaves the second a row of that hair's length, and the rounding of
+/// the first's length is far more than its own. The pair is turned until
+/// they are orthogonal to the rounding of both lengths, `r ε |b_i| |b_j|` for
+/// `r` rows, with 2 more for the sum's own.
+#[test]
+fn a_pair_a_hair_apart_is_turned_until_both_are_settled() {
+    for apart in [1e-3, 1e-5, 1e-7] {
+        for e in [0.0, 1.0, 6.0] {
+            for order in [false, true] {
+                let near = [0.8, 0.6 + apart, 0.3 - 0.7 * apart];
+                let (one, other) = ((&[0.8, 0.6, 0.3], e), (&near, 0.0));
+                let rows: [(&[f64], f64); 2] = if order {
+                    [(other.0, other.1), (one.0, one.1)]
+                } else {
+                    [(one.0, one.1), (other.0, other.1)]
+                };
+                let mut g = graded(&rows);
+                assert!(g.orthogonalize(MOST_SWEEPS));
+                let of = |i: usize, j: usize| {
+                    crate::oracle::dot(g.row(i).iter().copied().zip(g.row(j).iter().copied()))
+                };
+                let cos = of(0, 1) / (of(0, 0) * of(1, 1)).sqrt();
+                assert!(
+                    cos.abs() <= 4.0 * f64::EPSILON,
+                    "{apart:e} {e} {order}: {cos:e}"
+                );
+            }
+        }
+    }
+}
+
+/// The angle a pair is turned by is the one that makes it orthogonal, at once:
+/// after a single sweep its two rows are, to their rounding, however far apart
+/// their exponents are and whichever of them is longer.
+#[test]
+fn one_turn_makes_a_pair_orthogonal() {
+    for apart in [0.0, 1.0, 2.0, 5.0, 30.0] {
+        for (one, other) in [
+            ([0.8, 0.6, 0.0], [0.6, 0.5, 0.7]),
+            ([0.8, 0.6, 0.0], [-0.6, 0.5, 0.7]),
+            ([0.5, 0.0, 0.1], [0.6, 0.9, -0.7]),
+            ([0.9, 0.9, 0.9], [0.5, 0.2, -0.1]),
+        ] {
+            for rows in [
+                [(&one[..], apart), (&other[..], 0.0)],
+                [(&one[..], 0.0), (&other[..], apart)],
+            ] {
+                let mut g = graded(&rows);
+                let of = |g: &Graded, i: usize, j: usize| {
+                    crate::oracle::dot(g.row(i).iter().copied().zip(g.row(j).iter().copied()))
+                };
+                let cos = |g: &Graded| of(g, 0, 1) / (of(g, 0, 0) * of(g, 1, 1)).sqrt();
+                assert!(cos(&g).abs() > 0.01, "{rows:?}: a pair to turn");
+                assert!(!g.orthogonalize(1), "{rows:?}: turned");
+                assert!(cos(&g).abs() <= 1e-15, "{rows:?}: {:e}", cos(&g));
+            }
+        }
+    }
+}
+
+/// The squared lengths carried through a sweep are the turned rows' own, each
+/// to its rounding: what a turn makes of `|b_i|²` and `|b_j|²`, and, where one
+/// falls so far that the difference has lost its digits, the row summed again.
+/// One sweep over a pair is one turn, so nothing refreshes them after it.
+#[test]
+fn a_turn_carries_both_lengths() {
+    let hair = |by: f64| [0.8, 0.6 + by, 0.3 - 0.7 * by];
+    for (one, other) in [
+        ([0.8, 0.6, 0.0], [0.6, 0.5, 0.7]),
+        ([0.8, 0.6, 0.0], [-0.6, 0.5, 0.7]),
+        ([0.5, 0.0, 0.1], [0.6, 0.9, -0.7]),
+        ([0.9, 0.9, 0.9], [0.5, 0.2, -0.1]),
+        ([0.8, 0.6, 0.3], hair(1e-3)),
+        ([0.8, 0.6, 0.3], hair(1e-6)),
+        ([1.9, 1.9, 1.9], [1.9, 1.9, 1.9 - 1e-5]),
+        ([0.5, 0.01, 0.0], [0.5, 0.0, 0.01]),
+    ] {
+        for apart in [0.0, 1.0, 2.0, 5.0, 30.0] {
+            for rows in [
+                [(&one[..], apart), (&other[..], 0.0)],
+                [(&one[..], 0.0), (&other[..], apart)],
+            ] {
+                let mut g = graded(&rows);
+                assert!(!g.orthogonalize(1), "{rows:?}: turned");
+                for i in 0..2 {
+                    let row = g.row(i).iter().copied();
+                    let want = crate::oracle::dot(row.clone().zip(row));
+                    near(g.sq[i], want, 4e-15, &format!("{rows:?} [{i}]"));
+                }
+            }
+        }
+    }
+}
+
+/// Where a turn takes most of a row's length, its square is summed again: the
+/// difference holds no more digits than the length before it had. Pairs of long
+/// rows near one line, of which the turn leaves one under a twentieth of its
+/// square, the first in half the cases and the second in the others.
+#[test]
+fn a_length_that_falls_far_keeps_its_digits() {
+    let mut s = 1212u64;
+    let mut r = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut far = [0; 2];
+    for case in 0..400 {
+        let one: Vec<f64> = (0..12).map(|_| 0.9 + 0.09 * r()).collect();
+        let by = 0.4 + 0.5 * r();
+        let other: Vec<f64> = one.iter().map(|v| v - by * r()).collect();
+        let rows = if case % 2 == 0 {
+            [&one, &other]
+        } else {
+            [&other, &one]
+        };
+        let mut g = graded(&[(&rows[0][..], 0.0), (&rows[1][..], 0.0)]);
+        let before: Vec<f64> = (0..2)
+            .map(|i| crate::oracle::dot(g.row(i).iter().map(|&v| (v, v))))
+            .collect();
+        assert!(!g.orthogonalize(1), "{case}: turned");
+        for (i, &was) in before.iter().enumerate() {
+            let want = crate::oracle::dot(g.row(i).iter().map(|&v| (v, v)));
+            near(g.sq[i], want, 4e-15, &format!("{case} [{i}]"));
+            far[i] += usize::from(want < 0.05 * was && want > 0.5 / was);
+        }
+    }
+    assert!(far.iter().all(|&n| n > 20), "{far:?}");
 }

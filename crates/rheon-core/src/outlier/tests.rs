@@ -262,17 +262,17 @@ fn a_far_row_keeps_the_ratio_and_enters_at_the_limit() {
     }
 }
 
-/// The `S` (or `v`) at which `limit` reads exactly 1, searched over the
+/// The `S` (or `v`) at which `limit` reads exactly `at`, searched over the
 /// doubles about the quotient; the row count is moved until one exists.
-fn at_limit_one(limit: impl Fn(f64, f64) -> f64) -> (f64, f64) {
+fn at_limit(at: f64, limit: impl Fn(f64, f64) -> f64) -> (f64, f64) {
     for n in 5..60 {
         let n = f64::from(n);
-        let mut s = 1.0 / limit(n, 1.0);
+        let mut s = at / limit(n, 1.0);
         for _ in 0..4 {
             s = s.next_down();
         }
         for _ in 0..9 {
-            if limit(n, s) == 1.0 {
+            if limit(n, s) == at {
                 return (n, s);
             }
             s = s.next_up();
@@ -284,7 +284,7 @@ fn at_limit_one(limit: impl Fn(f64, f64) -> f64) -> (f64, f64) {
 #[test]
 fn a_row_at_the_limit_is_whole_and_one_step_past_it_is_not() {
     let past = 1.0_f64.next_up();
-    let (n, s) = at_limit_one(|n, s| scale_of(n, s).limit_squared(c(5.0)));
+    let (n, s) = at_limit(1.0, |n, s| scale_of(n, s).limit_squared(c(5.0)));
     let t = scale_of(n, s);
     assert_eq!({ t }.learn(c(5.0), 1.0, 0.0, 1.0, 1.0), 1.0);
     assert_eq!(
@@ -292,10 +292,23 @@ fn a_row_at_the_limit_is_whole_and_one_step_past_it_is_not() {
         1.0 / (past * past)
     );
 
-    let (n, v) = at_limit_one(|n, v| range_of(n, 0.0, v).limit_squared(c(5.0)));
+    let (n, v) = at_limit(1.0, |n, v| range_of(n, 0.0, v).limit_squared(c(5.0)));
     let r = range_of(n, 0.0, v);
     assert_eq!({ r }.learn(c(5.0), -1.0, 1.0, 1.0), 1.0);
     assert_eq!({ r }.learn(c(5.0), -past, 1.0, 1.0), 1.0 / (past * past));
+}
+
+/// A square past the largest double is read as that double, so it is at a
+/// squared limit of that size and not past it: the row is whole, though its
+/// distance is nearly 1e46 times the limit's root.
+#[test]
+fn a_square_past_the_doubles_is_not_past_a_limit_at_their_end() {
+    let (n, s) = at_limit(f64::MAX, |n, s| scale_of(n, s).limit_squared(c(5.0)));
+    assert_eq!({ scale_of(n, s) }.learn(c(5.0), 1e200, 0.0, 1.0, 1.0), 1.0);
+    let (n, v) = at_limit(f64::MAX, |n, v| range_of(n, 0.0, v).limit_squared(c(5.0)));
+    let mut r = range_of(n, 0.0, v);
+    assert_eq!(r.learn(c(5.0), 1e200, 1.0, 1.0), 1.0);
+    assert!((r.m / (1e200 / (n + 1.0)) - 1.0).abs() < 1e-14, "{:e}", r.m);
 }
 
 #[test]
@@ -581,6 +594,39 @@ fn a_missing_value_only_ages_the_sums() {
     }
 }
 
+/// The vote ages over such a row as the weight does, so the share its
+/// candidate holds, and with it whether the column is still, stays as it was:
+/// 4 of 8 is half and has a limit, 5 of 8 is over it and has none.
+#[test]
+fn a_missing_value_ages_the_vote_with_the_weight() {
+    for (net, is_still) in [(4.0, false), (5.0, true)] {
+        let (mut t, mut r) = (scale_of(8.0, 1.0), range_of(8.0, 0.0, 1.0));
+        (t.majority_net, r.g) = (net, net);
+        let (lt, lr) = (t.limit_squared(c(3.0)), r.limit_squared(c(3.0)));
+        assert_eq!((lt.is_infinite(), lr.is_infinite()), (is_still, is_still));
+        t.learn(c(3.0), f64::NAN, 0.0, 1.0, 0.5);
+        r.learn(c(3.0), f64::NAN, 1.0, 0.5);
+        assert_eq!((t.majority_net, r.g), (0.5 * net, 0.5 * net));
+        assert_eq!((t.weight, r.w), (4.0, 4.0));
+        assert_eq!((t.limit_squared(c(3.0)), r.limit_squared(c(3.0))), (lt, lr));
+    }
+}
+
+/// Kish's count `W²/Q` up to the ends of the normal doubles, and 0 past them:
+/// at `Q` the least of them and just under it, and at `W²` the largest square
+/// under their end, which `W = 2^512` less a step has, and past it.
+#[test]
+fn a_count_is_read_from_normal_doubles_alone() {
+    let least = f64::MIN_POSITIVE;
+    assert_eq!(kish(2.0_f64.powi(-510), least), 4.0);
+    assert_eq!(kish(2.0_f64.powi(-510), least.next_down()), 0.0);
+    let top = 2.0_f64.powi(512);
+    assert_eq!(kish(top.next_down(), 2.0_f64.powi(1020)).round(), 16.0);
+    for w in [top, 1e200, f64::MAX] {
+        assert_eq!(kish(w, 2.0_f64.powi(1020)), 0.0, "{w:e}");
+    }
+}
+
 /// Weights at both ends of their range: the rows' own unit moves no factor,
 /// and a light row after heavy ones is judged by them. A target's sums hold
 /// the squares of a weight squared, so its own ends are nearer.
@@ -747,6 +793,20 @@ fn a_forgotten_far_centre_becomes_the_row() {
     assert!((r.m - 1.0).abs() < 1e-15, "{:e}", r.m);
 }
 
+/// On both sides of the share the centre changes form at, `2^-52`: a centre of
+/// `2^60`, whose doubles are 256 apart, and a row at 1. Under it the centre is
+/// the weighted mean, `1 + (2^60 − 1)/(2^52 + 1)`; at it, `m + a·d`, which has
+/// that mean's 257 to a rounding of the old centre.
+#[test]
+fn a_far_centre_changes_form_under_a_rounding_of_the_rows_share() {
+    let (m, step) = (2.0_f64.powi(60), 2.0_f64.powi(52));
+    for (w, want) in [(step, 257.0), (step - 1.0, 256.0)] {
+        let mut r = range_of(1.0, m, 0.0);
+        assert_eq!(r.learn(c(5.0), 1.0, w, 1.0), 1.0);
+        assert!((r.m - want).abs() < 1e-12, "{w:e}: {:e}", r.m);
+    }
+}
+
 /// Squares at and past the largest double (about `1.34e154` squared).
 #[test]
 fn a_square_past_the_largest_double_leaves_every_sum_finite() {
@@ -862,6 +922,68 @@ fn far_values_are_capped_while_they_are_rare() {
     };
     assert_eq!(capped(32), 4_000 / 32);
     assert_eq!(capped(12), 0);
+}
+
+/// A saved state read back is told from a damaged one by its numbers: a sum
+/// below 0 and any number that is not finite are none a scale or a range can
+/// hold, and a centre or a candidate below 0 is one.
+#[test]
+fn a_loaded_state_is_valid_unless_a_number_is_none_it_can_hold() {
+    let (mut t, mut r) = (TargetScale::default(), FeatureRanges::new(2));
+    for i in 0..20 {
+        t.learn(c(3.0), quiet(i) - 5.0, 0.0, 1.5, 0.9);
+        r.learn(c(3.0), &[quiet(i), quiet(i) - 5.0], 1.5, 0.9);
+    }
+    let held = |t: &TargetScale| {
+        let bytes = rmp_serde::to_vec(t).unwrap();
+        rmp_serde::from_slice::<TargetScale>(&bytes)
+            .unwrap()
+            .is_valid()
+    };
+    let ranges = |r: &FeatureRanges| {
+        let bytes = rmp_serde::to_vec(r).unwrap();
+        rmp_serde::from_slice::<FeatureRanges>(&bytes)
+            .unwrap()
+            .is_valid()
+    };
+    assert!(t.majority < 0.0 && held(&t) && held(&TargetScale::default()));
+    assert!(r.columns[1].center < 0.0 && r.columns[1].majority < 0.0 && ranges(&r));
+    assert!(ranges(&FeatureRanges::new(0)));
+    let sums: [fn(&mut TargetScale) -> &mut f64; 5] = [
+        |t| &mut t.given,
+        |t| &mut t.weight,
+        |t| &mut t.weight_sq,
+        |t| &mut t.scale_sq,
+        |t| &mut t.majority_net,
+    ];
+    let shared: [fn(&mut FeatureRanges) -> &mut f64; 4] = [
+        |r| &mut r.weight,
+        |r| &mut r.weight_sq,
+        |r| &mut r.columns[1].variance,
+        |r| &mut r.columns[1].majority_net,
+    ];
+    let signed: [fn(&mut FeatureRanges) -> &mut f64; 2] =
+        [|r| &mut r.columns[1].center, |r| &mut r.columns[1].majority];
+    for bad in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for (i, at) in sums.iter().enumerate() {
+            let mut t = t;
+            *at(&mut t) = bad;
+            assert!(!held(&t), "a target's sum {i}: {bad}");
+        }
+        for (i, at) in shared.iter().enumerate() {
+            let mut r = r.clone();
+            *at(&mut r) = bad;
+            assert!(!ranges(&r), "a range's sum {i}: {bad}");
+        }
+        let mut t = t;
+        t.majority = bad;
+        assert_eq!(held(&t), bad == -1.0, "a target's candidate: {bad}");
+        for (i, at) in signed.iter().enumerate() {
+            let mut r = r.clone();
+            *at(&mut r) = bad;
+            assert_eq!(ranges(&r), bad == -1.0, "a range's {i}: {bad}");
+        }
+    }
 }
 
 #[test]

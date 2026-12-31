@@ -95,6 +95,9 @@ fn the_read_at_a_lower_floor_is_its_twin_at<M: OnlineModel>(
 /// each long gap; the reads are at 0 and at 4, between.
 const FLOOR: f64 = 12.0;
 
+/// A window that holds about twice [`FLOOR`], and less after a long gap.
+const WINDOW: f64 = 30.0;
+
 #[test]
 fn the_read_at_a_lower_floor_is_its_twin_for_every_model_with_a_residual() {
     let at = |floor: f64| {
@@ -254,6 +257,67 @@ fn the_read_at_a_lower_floor_is_its_twin_for_every_model_with_a_residual() {
         2,
         false,
     );
+}
+
+/// The same under a window, for each model that has one and a floor: the
+/// read is of the rows left in it, whose weight falls below the floor at
+/// each gap as well as while the stream begins. `ewridge` also judges the row
+/// itself there, by the noise gate's own limit: that rule reads a weight too,
+/// and it is the read's floor it is held to.
+#[test]
+fn the_read_at_a_lower_floor_is_its_twin_under_a_window() {
+    for form in [InflationForm::Bound, InflationForm::InSample] {
+        for limit in [None, Some(std::f64::consts::SQRT_2)] {
+            let at = |floor: f64| {
+                let mut c = ewridge_cfg();
+                (c.min_weight, c.window) = (floor, Some(WINDOW));
+                let mut m = EwRidge::new(c).unwrap();
+                m.set_inflation_form(form);
+                m.set_identify_limit(limit);
+                m.set_min_weight_output_only(true);
+                m
+            };
+            the_read_at_a_lower_floor_is_its_twin(|| at(FLOOR), at, 2, false);
+        }
+    }
+    let at = |floor: f64| {
+        let mut c = lasso_cfg();
+        (c.min_weight, c.window) = (floor, Some(WINDOW));
+        Lasso::new(c).unwrap()
+    };
+    the_read_at_a_lower_floor_is_its_twin(|| at(FLOOR), at, 1, false);
+    let at = |floor: f64| {
+        let mut c = ar_cfg();
+        (c.min_weight, c.window) = (floor, Some(WINDOW));
+        Ar::new(c).unwrap()
+    };
+    the_read_at_a_lower_floor_is_its_twin(|| at(FLOOR), at, 2, false);
+    let at = |floor: f64| {
+        let mut c = vector_ar_cfg();
+        (c.min_weight, c.window) = (floor, Some(WINDOW));
+        VectorAr::new(c).unwrap()
+    };
+    the_read_at_a_lower_floor_is_its_twin(|| at(FLOOR), at, 2, false);
+    let at = |floor: f64| {
+        let mut c = expectile_cfg();
+        c.decay = Decay::Halflife(f64::INFINITY);
+        (c.min_weight, c.refit_rows) = (floor, 0);
+        c.window_clock = Some(WINDOW);
+        Expectile::new(c).unwrap()
+    };
+    the_read_at_a_lower_floor_is_its_twin(|| at(FLOOR), at, 2, false);
+    let at = |floor: f64| {
+        let mut c = isotonic_cfg();
+        (c.min_weight, c.window_clock) = (floor, Some(WINDOW));
+        Isotonic::new(c).unwrap()
+    };
+    the_read_at_a_lower_floor_is_its_twin(|| at(FLOOR), at, 2, false);
+    let at = |floor: f64| {
+        let mut c = krls_window_clock_cfg();
+        (c.min_weight, c.window_clock) = (floor, Some(WINDOW));
+        Krls::new(c).unwrap()
+    };
+    the_read_at_a_lower_floor_is_its_twin(|| at(FLOOR), at, 2, false);
 }
 
 /// Task 281 (mutants): a model with no floor of its own keeps the default

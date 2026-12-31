@@ -407,6 +407,18 @@ why = """as above: with no window on the model, the copy passed back has none"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::predict_floor_into"
+mutation = "replace && with ||"
+line_has = "let copy = if self.cfg.prior_weight.is_some() && self.min_weight_output_only {"
+why = """the branch makes the copy while the configuration's `min_weight` is the \
+read's floor. The read of a copy takes its floor as an argument, and forming one \
+at most solves the fit, where `min_weight` is read once, for the floor of a \
+target with no prior of its own: under a prior and `min_weight_output_only` \
+alone. Where one of the two is missing the copy is the same either way, and the \
+configuration is put back"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
 function = "EwRidge::read_lam_at"
 mutation = "replace > with >="
 line_has = "if dt > 0.0 && dt.is_finite() {"
@@ -422,10 +434,10 @@ why = """as above: at `d_clock == 0` the decay factor is exactly 1"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/identify.rs"
-function = "EwRidge::row_identification_into"
+function = "EwRidge::row_identification_at"
 mutation = "replace > with >="
-line_has = "if self.cfg.min_weight > 0.0 {"
-why = """they differ at a `min_weight` of 0, where the block returns only for a \
+line_has = "if floor > 0.0 {"
+why = """they differ at a `floor` of 0, where the block returns only for a \
 weight below 0 (none is) and otherwise writes a list this call does not read"""
 
 [[equivalent]]
@@ -450,3 +462,52 @@ mutation = "replace + with *"
 line_has = "if crate::variance_is_usable(v, cov.raw(i + 1, i + 1)) {"
 why = """as in the standardized solve: both `+` index `cov.raw`, which \
 `variance_is_usable` is passed and does not read; `i` is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::run_solve"
+mutation = "replace > with >="
+line_has = "if judged.raise > 0.0 {"
+why = """the rung is 0 for a system solved as given and one of `RAISE` otherwise, \
+so the two part only at 0, where the mutant writes the certificates of a solve \
+that was not raised. Their one reader, `judge_raised`, runs only on a solve whose \
+rung is above 0, right after the `run_solve` that cleared the list and wrote its \
+own. Writing them changes nothing else (the factor and the solution are read, not \
+written) and does not panic: every raise is 0 times a diagonal entry, and `k` is \
+at least 1, as a config of no features and an empty feature set are refused and \
+the solves that drop columns return before this one where none is left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_centred_unstd_prior"
+mutation = "replace match guard !ill with true"
+line_has = "Some(f) if !ill => {"
+why = """with a factor the solve is ill only where its equality could not be met, \
+and the guard then saves a solve whose result nobody reads: `edf0` has one reader, \
+`record_solved_into`, which on an ill solve withholds the fit and takes the lists \
+back without it. The form the mutant computes needs only the factor and the means, \
+both of the system's order, so it does not panic"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::run_solve"
+mutation = "replace * with +"
+line_has = "sol.resize(k * m, f64::NAN);"
+why = """the length of a list of NaN that nobody reads: this arm returns no factor, \
+every caller takes a solve without one as ill, and an ill solve's list is not \
+read, `record_solved_into` writing the coefficients' NaN itself. The next solve \
+clears the list. No length here can panic: `k` and `m` are at least 1, an empty \
+set of columns returning before the solve and a Gram without a target being none \
+the state holds or loads. PLAN 1211 removes the line and this entry"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::run_solve"
+mutation = "replace * with /"
+line_has = "sol.resize(k * m, f64::NAN);"
+why = """the length of a list of NaN that nobody reads: this arm returns no factor, \
+every caller takes a solve without one as ill, and an ill solve's list is not \
+read, `record_solved_into` writing the coefficients' NaN itself. The next solve \
+clears the list. No length here can panic: `k` and `m` are at least 1, an empty \
+set of columns returning before the solve and a Gram without a target being none \
+the state holds or loads. PLAN 1211 removes the line and this entry"""

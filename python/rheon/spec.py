@@ -245,6 +245,11 @@ for guided examples.
     - A wild target on the row that opens a rule of ``amrules``, or on the row
       of ``isotonic`` with the lowest or highest feature: a level read from that
       row alone, whatever it weighs.
+    - A wild target on a row that meets an empty window, under
+      ``window_size``: an empty window predicts nothing, whatever prior the
+      model has, so there is no prediction to judge the target by. A row held
+      back by a delay meets the window as it was just before the row that
+      releases it.
     - Another spec's fit, through ``prior_from``: set the option on both.
 
     ``5`` is a guard against wild values: it touches 1 normal value in 1.7

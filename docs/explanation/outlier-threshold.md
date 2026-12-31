@@ -155,6 +155,10 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 
 **After a long gap, the first rows back are judged as a new stream's are.** A gap that leaves under about one row of memory forgets the target's range along with the fit. In a measured gap of 200 half-lives, the first two rows back were judged by the old limit, the third and fourth were not protected, and by the tenth the option worked as before. After a gap of 6 half-lives every row back was protected. On `fm` and `ftrl` at a half-life of 100 rows, a gap of 7 half-lives was enough to leave the second to about the seventh row back partly unprotected. On `fm`, a `gap_cap` of 3 half-lives kept every row protected.
 
+**A target that meets an empty window is learned in full.** Under `window_size`, a gap longer than the window leaves no row in it, and an empty window predicts nothing, whatever prior the model has. The target of the row learned then has no prediction to be judged by. A row held back by `embargo` or `label_clock` meets the window as it was just before the row that releases it.
+
+**`embargo` and `label_clock` of the same delay judge alike, until a silence leaves a held row older than the window.** Both then judge the held row and take it into the ranges, but only `embargo` puts it in the fit, until the next row is predicted. From there the weights of capped rows can differ slightly. On a test stream with silences of 29 and 40 under a window of 30, the two gave no row weights more than 0.012 apart, where a row of full weight has 1.
+
 **Models that read past values predict from the wild value.** `ar`, `vector_ar`, `sarima` and `dynamic_factor` read the target back as a lag or a state. The option protects the fit, but the rows after a wild target are predicted from it.
 
 **Where nothing makes a far value fade, it counts as the same row with its value at the limit.** The pull of a wild row is capped in every case. It shrinks as the value grows only where the residual is judged too, or where the loss is bounded. This affects `ordinal` with a probit link, `tobit` past a censoring limit, the covariances of `ew_class`, and any model under `outlier_features=False`.
@@ -203,6 +207,8 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 | `outlier_weight_feature` | the weight those rows lost to their features |
 | `outlier_rows_target` | rows learned at less than their weight because a target was far |
 | `outlier_weight_target` | the weight lost to targets, after the features' share is taken |
+
+Under `label_clock` the four also count a far row whose label came after the row had left the window, though the fit never takes that row. Such a row also counts at its lower weight in `r2`, `ic` and `hit_rate`, which have no window.
 
 In the example, `outlier_rows_target` is 20 and not 10, because a wild feature value also makes a far prediction. A count that keeps rising over a long stream means the data has a heavier tail, a skewed feature or a shifting level, and is worth a look before the threshold is lowered.
 

@@ -203,3 +203,70 @@ columns = [37]
 kind = "tie"
 why = """a slope of exactly 0 at a midpoint, where either half holds the root: at most
 1.1e-14 of 1 + |index| apart over 1.2e6 random rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "factor_rows"
+mutation = "replace + with *"
+line_has = "for (i, &pi) in finite.iter().chain(pinned).enumerate().skip(j + 1) {"
+kind = "rounding"
+why = """the mutant walks the slot itself too and writes its diagonal again, as \
+`pivot / sqrt(pivot)` where it was `sqrt(pivot)`: the same number, and no later \
+entry reads it. Over 35 million pivots from 1e-300 to 4e300 the two are equal at half \
+and one unit in the last place apart at the rest"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "Graded::orthogonalize"
+mutation = "replace > with =="
+line_has = "self.sq[i] = if to_i > 0.5 * alpha {"
+kind = "rounding"
+why = """the running value `to_i` is kept only where it is exactly half, so the row is all but always summed again: \
+the same squared length, to the rounding of its sum, and never the less exact of the two"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "Graded::orthogonalize"
+mutation = "replace > with >="
+line_has = "self.sq[i] = if to_i > 0.5 * alpha {"
+kind = "tie"
+why = """the two part only where `to_i` is exactly half of `alpha`: there the running value, which \
+has lost one bit by then, stands for the row summed again"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "Graded::orthogonalize"
+mutation = "replace * with +"
+line_has = "self.sq[i] = if to_i > 0.5 * alpha {"
+kind = "rounding"
+why = """`0.5 + alpha` is above `0.5 * alpha`, a squared length being no less than 0, so the running \
+value is kept in fewer cases and the row summed again in the rest: the same squared \
+length, to the rounding of its sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "Graded::orthogonalize"
+mutation = "replace > with =="
+line_has = "self.sq[j] = if to_j > 0.5 * beta {"
+kind = "rounding"
+why = """the running value `to_j` is kept only where it is exactly half, so the row is all but always summed again: \
+the same squared length, to the rounding of its sum, and never the less exact of the two"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "Graded::orthogonalize"
+mutation = "replace > with >="
+line_has = "self.sq[j] = if to_j > 0.5 * beta {"
+kind = "tie"
+why = """the two part only where `to_j` is exactly half of `beta`: there the running value, which \
+has lost one bit by then, stands for the row summed again"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount/graded.rs"
+function = "Graded::orthogonalize"
+mutation = "replace * with +"
+line_has = "self.sq[j] = if to_j > 0.5 * beta {"
+kind = "rounding"
+why = """`0.5 + beta` is above `0.5 * beta`, a squared length being no less than 0, so the running \
+value is kept in fewer cases and the row summed again in the rest: the same squared \
+length, to the rounding of its sum"""

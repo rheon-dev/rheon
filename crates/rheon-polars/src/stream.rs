@@ -4115,6 +4115,8 @@ fn run_instance<const JUDGED: bool>(
             // weights before it say, so it is read below its floor on
             // every row: which rows have left by the stamp is the
             // model's read to decide, not a second reading of it here.
+            // A model that `cuts` has been brought to the stamp already:
+            // every row that comes here is one that `begin_row` read.
             // The state's Kish sizes before the row, read here alone:
             // the step reports them for its gate below.
             let short = (reads_at_stamp && !cuts)
@@ -4144,7 +4146,13 @@ fn run_instance<const JUDGED: bool>(
         // row was given.
         let w_given = w;
         let mut reduced = false;
-        let (w, w_own) = if JUDGED && learn && !plan.outside && w > 0.0 {
+        let (w, w_own) = if JUDGED && learn && w > 0.0 {
+            // A row `outside` the window is judged too, though the fit never
+            // takes it, and a row released from its hold at its own stamp
+            // (`ToJudge`). An empty window predicts nothing, whatever prior
+            // the model has.
+            let emptied = (cuts && inst.model.get().window_emptied())
+                || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win));
             let factors = judge_row(
                 inst.spec,
                 &mut inst.model,
@@ -4157,15 +4165,16 @@ fn run_instance<const JUDGED: bool>(
                     w: w_own,
                     d_clock,
                     age: late.then_some(plan.label),
-                    stamp: plan.stamp,
+                    stamp,
                     raw_clock,
                     prior: pre_row,
-                    emptied: row_cut.emptied
-                        || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win)),
+                    emptied,
                     floor: (min_top > 0.0).then(|| outliers::Floor {
                         top: min_top,
                         read: read_floor(inst.spec, min_weight, inst.bound_warmup),
                         kish: kish_min_weight,
+                        // As in the score's read above: a model that `cuts`
+                        // holds the window of this row already.
                         at_stamp: reads_at_stamp && !cuts,
                     }),
                 },

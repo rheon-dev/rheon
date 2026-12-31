@@ -224,6 +224,44 @@ fn a_reset_is_a_fresh_bank_from_the_next_row() {
     }
 }
 
+/// The ranges `outlier_threshold` judges a row by start again with the fit:
+/// from the next row on, a fresh bank's, whether the features are judged, the
+/// target, or both, and where each penalty of a grid has its own score. The
+/// threshold is low, so that rows are capped on both sides of the reset.
+#[test]
+fn a_reset_starts_the_outlier_ranges_again() {
+    let df = frame();
+    for (model, half_life, more) in [
+        (r#"{"type": "huber"}"#, "200.0", ""),
+        (
+            r#"{"type": "ewridge"}"#,
+            "200.0",
+            r#", "outlier_features": false"#,
+        ),
+        (r#"{"type": "ewridge"}"#, "[100.0, 200.0]", ""),
+        (r#"{"type": "ewridge", "ridge": [0.1, 50.0]}"#, "200.0", ""),
+    ] {
+        let s = spec_with(
+            model,
+            half_life,
+            &format!(r#", "outlier_threshold": 1.5{more}"#),
+        );
+        let what = format!("{model} at {half_life}{more}");
+        let one = feed(&mut Bank::new(vec![s.clone()]).unwrap(), &df, &[]);
+        let t = first_fire(&one);
+        let tail = df.slice(t as i64 + 1, N - t - 1);
+        let fresh = feed(&mut Bank::new(vec![s]).unwrap(), &tail, &[]);
+        assert_tail_same(&one, t + 1, &fresh, &what);
+        // The ranges have a say in that tail.
+        let plain = feed(
+            &mut Bank::new(vec![spec(model, half_life)]).unwrap(),
+            &tail,
+            &[],
+        );
+        assert!(!fresh.equals_missing(&plain), "{what}: no row was capped");
+    }
+}
+
 /// The fields that hold what the model has learned, and the clocks: under an
 /// `embargo` the rows held when the detector fired were scored by the model
 /// before the reset, and their records feed the rebuilt instance's residual

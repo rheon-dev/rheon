@@ -112,6 +112,35 @@ fn rls_goes_on_as_a_fresh_bank_from_the_row_it_starts_again_on() {
     }
 }
 
+/// Under `outlier_threshold` the ranges a row is judged by start again with
+/// the fit: they drop the rows before, and take the row it starts on, so the
+/// rows after it are judged as a fresh bank fed that row first judges them.
+/// The threshold is low, so that rows are capped by both kinds of range.
+#[test]
+fn the_outlier_ranges_start_again_with_the_fit() {
+    let df = frame(80, 55.0, 1e-18);
+    for more in ["", r#", "outlier_features": false"#] {
+        let of = |option: &str| {
+            let more = format!(
+                r#", "clock": "t", "gap_cap": 1e6, "half_life": 1.0, "min_weight": 0.0{option}"#
+            );
+            spec(r#"{"type": "rls", "delta": 1.0}"#, &more)
+        };
+        let judged = of(&format!(r#", "outlier_threshold": 1.5{more}"#));
+        let tail = df.slice(1, 79);
+        let want = out(&mut Bank::new(vec![judged.clone()]).unwrap(), &tail);
+        let got = out(&mut Bank::new(vec![judged]).unwrap(), &df);
+        assert_eq!(
+            moved(&got.slice(2, 78), &want.slice(1, 78)),
+            [""; 0],
+            "{more}"
+        );
+        // The ranges have a say in those rows.
+        let plain = out(&mut Bank::new(vec![of("")]).unwrap(), &tail);
+        assert!(moved(&want, &plain).iter().any(|m| m == "pred_y"), "{more}");
+    }
+}
+
 /// The other side: a row the factor resolves goes on from the rows before,
 /// whose weight it reports.
 #[test]
