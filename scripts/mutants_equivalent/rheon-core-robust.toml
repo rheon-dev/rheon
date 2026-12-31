@@ -367,3 +367,11 @@ columns = [33]
 why = """`FactorWork::factor_judged` gives a raise of 0 only with 0 systems refused, \
 and `mark_raised(0, 0.0)` writes the 0 attempts and the jitter of 0 that a factor \
 made as given already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_bet.rs"
+function = "Bet::step"
+mutation = "replace > with >="
+line_has = "if self.alike > 1.0 {"
+why = """at `alike == 1` the power is `libm::pow(step, 1.0)`, which returns its first argument as \
+it is (`pow.rs` returns `x` where `y` is 1): the same bits, for the cost of the call"""

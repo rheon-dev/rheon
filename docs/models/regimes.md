@@ -287,7 +287,23 @@ Guides and related models:
 
 #### Notes
 
-**Reference parity.** At default `prune_below=1e-6` and `max_run=10,000`, the pruned run-length posterior and `p_change` match the unpruned `bayesian_changepoint_detection` package within the pruned-mass bound.
+**Reference parity.** At default `prune_below=1e-6` and `max_run=10,000`, the pruned run-length posterior and `p_change` match the unpruned `bayesian_changepoint_detection` package within the pruned-mass bound. That bound covers what one row drops. A run dropped just after a break is missing on every later row, as the next note describes.
+
+**Missed breaks with five or more features, or after one value far outside the data.** `bocpd` keeps one run for each row the current regime may have begun on, and drops a run once it holds less than `prune_below` of the probability. A new run predicts its first rows from the prior, which is wide, so it starts well behind the run in progress and catches up only as rows of the new regime arrive. Each feature puts it further behind. With five or six features a new run usually falls under the default `1e-6` within its first three rows, and with seven or more on its first row, so it is dropped before it can catch up. The break is then found only if its first rows are themselves far outside the old regime.
+
+This table counts the breaks found on 8 streams of normal data, each with a break at row `1,200`, under `covariance_type="diag"`. A break counts as found when `run_mode` dates it to within 20 rows, inside 400 rows:
+
+| features | every spread halves | one level moves by 2 standard deviations | every spread doubles |
+|---:|---:|---:|---:|
+| 4 | 8 | 8 | 8 |
+| 5 | 6 | 8 | 8 |
+| 6 | 1 | 8 | 8 |
+| 8 | 0 | 2 | 8 |
+| 10 or 20 | 0 | 0 | 8 |
+
+To find these breaks, set `prune_below` to `10 ** -(2 * d + 4)` for `d` features: `1e-14` at 5 features, `1e-20` at 8 and `1e-44` at 20. That setting found every break in the table on 4 streams of 4, at 5, 6, 8, 12, 20 and 30 features. A row then takes 4 to 12 microseconds where it took 0.5 to 0.9 (one thread, arm64), because the model holds a few dozen runs where it held two to four. The formula was measured on independent normal rows only, so treat it as a starting point for other data. To check it, run a sample of your own stream with `prune_below=0`, which drops no run for its probability, and lower `prune_below` until `run_mode` agrees with that run. Set `max_state_bytes` high enough on the sample that the memory cap drops no runs either.
+
+One value far outside the data has the same effect at any number of features. The run that takes the value in becomes very wide and leads from then on, while each new run starts centered on that run's mean, far from the data, and is dropped on its first row. After a value `1e9` standard deviations out, a shift of 3 standard deviations 1,500 rows later was missed on 4 streams of 4, with one feature and with three. `prior_level="fixed"` found it on all 4 within 4 rows at no cost in time, since a new run then starts from the first rows' mean. Use it where the level stays within about 25 standard deviations of its first rows. Otherwise set `prune_below=1e-24`, which takes about 50 microseconds a row.
 
 **Block-log optimization under `covariance_type="diag"`.** For two or more features, Student's t scale (`ln ψₙ`) and distance (`ln(1 + z²/νₙ)`) logarithms group into `8`-feature products, falling back per feature near overflow while caching `ln(π(κₙ+1)/κₙ)`. Output differs from elementwise sums only by floating-point rounding, within `8·2⁻⁵²·(1 + Σ|terms|)` of the log density. Single-feature and `"full"` specs are unaffected.
 

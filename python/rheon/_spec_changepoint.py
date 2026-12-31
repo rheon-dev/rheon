@@ -134,7 +134,9 @@ def bocpd(
         tempering depends on feature units, standardize features beforehand.
     ``prune_below``, ``max_run``
         Approximation bounds on active runs. ``prune_below`` (default ``1e-6``,
-        in ``[0, 1)``) drops runs carrying smaller posterior mass. ``max_run``
+        in ``[0, 1)``) drops runs carrying smaller posterior mass. With five or
+        more features that can drop a new regime's run before it catches up, and
+        miss its break: set ``10 ** -(2 * d + 4)`` there. ``max_run``
         (default ``10_000``, at least ``2``) caps run length by folding runs
         reaching ``max_run - 1`` into the heaviest tail run.
     ``warm_rows``
