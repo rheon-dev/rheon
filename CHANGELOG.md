@@ -32,7 +32,7 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
-## [2.4.0] — 2026-12-30
+## [2.4.0] — 2027-01-01
 
 ### Added
 
