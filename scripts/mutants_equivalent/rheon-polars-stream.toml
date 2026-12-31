@@ -150,3 +150,31 @@ weight and no Kish size is below 0, so a model whose window is cut for the row, 
 that has none, is read as it is without a floor. One that reads its window at the \
 row's stamp is then read at `read_floor`, which is 0 for each of them, as is the \
 floor it holds itself: the same read"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/any_model.rs"
+function = "AnyModel::reads_places"
+mutation = "replace AnyModel::reads_places -> bool with true"
+line_has = """pub fn reads_places(&self) -> bool {
+        match self {"""
+why = """the flag only spares a model that reads no places the call that hands them. \
+`AnyModel::hold_places` does nothing for any kind but the two this answers for and `huber`, \
+which keeps them in a field no step under its loss reads and no state, copy or comparison \
+of the model holds (`RowPlaces`)"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace && with ||"
+line_has = "let reads_places = !inst.places.is_none() && inst.model.get().reads_places();"
+why = """the flag is then set too where there are places and the model reads none, as under \
+`reads_places` with `true`, and where the model reads them and there are none: \
+`Places::of_row` is `None` for every row of those, so nothing is handed"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/label_delay.rs"
+function = "Places<'a>::is_none"
+mutation = "replace Places<'a>::is_none -> bool with false"
+line_has = "self.rows.is_empty() && self.drained.is_none()"
+why = """its one reader, `run_instance`, then asks `of_row` for each row learned, which is `None` \
+where there are no rows and no drain: a lookup a row, and nothing handed"""

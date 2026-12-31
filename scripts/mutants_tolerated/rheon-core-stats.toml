@@ -61,7 +61,7 @@ orders. `follow`, the one caller outside tests, never passes 0"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/stats/signed/level.rs"
-function = "LevelSketch::off"
+function = "About<'_>::off"
 mutation = "replace < with <="
 line_has = "let mean = if 2.0 * p * total < rest {"
 kind = "rounding"

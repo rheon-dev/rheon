@@ -228,3 +228,50 @@ function = "Side32::inward"
 mutation = "replace > with >="
 line_has = "let share = if w > 0.0 { self.part(i, far) } else { 1.0 };"
 why = """the two differ only at a weight of 0, which any share leaves of no weight to the walk"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::held_at"
+mutation = "replace < with <="
+line_has = "let at = if past.w > 0.0 && sign * past.at < sign * at {"
+why = """the two part only where `past.at` and `at` are one number, and either arm then gives it. \
+Its bits are the same too, as it is not a 0: `at` is the lower edge of a bucket no nearer \
+0 than the half's first, which was put there for a magnitude of 2^-1034 at least (a value \
+is no less than the least normal, 2^-1022, and a spread reaches 12 octaves under its end)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::held_at"
+mutation = "replace < with <="
+line_has = "let k = if least < f64::MIN_POSITIVE {"
+why = """they part at the least normal magnitude, whose bucket `index32` has as -32704, the first \
+there is. No half begins under it, so `from` takes it to the first bucket held, as it takes \
+`self.lo`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::held_at"
+mutation = "replace < with =="
+line_has = "let k = if least < f64::MIN_POSITIVE {"
+why = """at the least normal magnitude both give the first bucket held, as under `<=`. Under it the \
+mutant reads `index32(least)`, which for a 0 or a subnormal is -32736 to -32705: under \
+every half's first bucket, so `from` takes it to that one, as it takes `self.lo`. (The \
+difference `k - self.lo` is within 2^17, far from the end of an `i32`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::put"
+mutation = "replace < with <="
+line_has = "if k < side.lo || k > side.end() {"
+why = """it adds only `k == lo`, where `lets_go` finds nothing to let go. A half never spans more \
+than its band's 385 buckets, a restored one either (`has_shape`), so `kept(lo, end)` is \
+all of them, and `held_at` returns at once with no new weight and no bucket over `hi`. Of \
+an empty half `k > end` holds at `k == lo` already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::put"
+mutation = "replace > with >="
+line_has = "if k < side.lo || k > side.end() {"
+why = """it adds only `k == end`, where `lets_go` finds nothing to let go, as at `k == lo` under \
+`<=`. Of an empty half `k < lo` holds at `k == end` already"""

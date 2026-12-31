@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     Decay, Ftrl, FtrlCfg, FtrlLoss, OnlineBaggingClassifierCfg, OnlineBaggingRegressorCfg,
-    OnlineBoostingClassifierCfg, OnlineModel,
+    OnlineBoostingClassifierCfg, OnlineModel, Robust, RobustCfg, RobustLoss, Stamp,
 };
 
 const HALF_LIFE: f64 = 20.0;
@@ -172,4 +172,100 @@ fn a_member_passes_the_age_to_its_model() {
     let mut unheld = base(FtrlLoss::Logistic);
     member_step(&mut unheld, false);
     assert_ne!(bytes(&listed), bytes(&unheld));
+}
+
+fn quantile() -> Robust {
+    Robust::new(RobustCfg {
+        n_features: 2,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(500.0),
+        loss: RobustLoss::Quantile { tau: 0.8 },
+        ridge: 1e-3,
+        standardize: false,
+        min_weight: 0.0,
+        solve_every: 0.0,
+        max_rows_between_solves: 1,
+        solve_share: None,
+        quantile_eps: 0.2,
+        huber_scale: crate::HuberScale::Mad,
+        huber_scale_decay: None,
+        feature_sets: Vec::new(),
+        ridge_scale: false,
+        emit_scale: false,
+        refit_rows: 0,
+        mad_anchor: true,
+        min_weight_holds_learning: false,
+        refit_clock: None,
+        max_state_bytes: None,
+        norm: crate::HuberNorm::Huber,
+    })
+    .unwrap()
+}
+
+/// 200 rows in blocks of 20, those of a block predicted before the first of
+/// them is learned and off by one amount: `step` is given each with where it was
+/// predicted and is learned.
+fn blocks(mut step: impl FnMut(&[f64], f64, Stamp, Stamp)) {
+    for i in 0..200 {
+        let (x, _) = row(i);
+        let off = [0.0, 3.0, -3.0, 1.0, -1.0][(i / 20) % 5];
+        let own = ((i * 7) % 10) as f64 / 10.0;
+        let (at, learned) = (i as i128, (i / 20 + 1) as i128 * 20);
+        step(&x, x[0] + off + own, Stamp::Ns(at), Stamp::Ns(learned));
+    }
+}
+
+/// A member told where a row was predicted and is learned is the model told it:
+/// as a plain model, as one of the bases, and as each member of a bag, which
+/// learns the row at the weight of its Poisson draw. One not told is another.
+#[test]
+fn a_rows_places_reach_the_model_under_every_member() {
+    let mut out = Step::default();
+    let (mut own, mut untold) = (quantile(), quantile());
+    let mut wrapped = crate::OnlineModelMember(quantile());
+    let mut listed = EnsembleBase::Robust(Box::new(quantile()));
+    let cfg = OnlineBaggingRegressorCfg {
+        n_targets: 1,
+        n_models: 2,
+        decay: Decay::Halflife(500.0),
+        max_state_bytes: Some(4 << 20),
+        ..Default::default()
+    };
+    let draws = crate::DrawStream::new(cfg.seed, cfg.group_id, cfg.slot_id);
+    let mut bag = BaggingRegressorModel::over(cfg, listed.clone()).unwrap();
+    // The bag's members by hand, each with the clock since its last row.
+    let mut drawn = [(quantile(), 0.0), (quantile(), 0.0)];
+    let mut row_of = 0..;
+    blocks(|x, y, at, learned| {
+        let y = [Some(y)];
+        untold.step_into(x, &y, 1.0, 1.0, &mut out);
+        own.hold_places(at, learned);
+        own.step_into(x, &y, 1.0, 1.0, &mut out);
+        wrapped.member_hold_places(at, learned);
+        wrapped.member_step_into(x, &y, 1.0, 1.0, &mut out);
+        listed.member_hold_places(at, learned);
+        listed.member_step_into(x, &y, 1.0, 1.0, &mut out);
+        bag.hold_places(at, learned);
+        bag.step_into(x, &y, 1.0, 1.0, &mut out);
+        let i = row_of.next().expect("a row");
+        let mut draw = draws.reader(crate::LANE_ENSEMBLE_DRAW, i, 0);
+        for (m, since) in &mut drawn {
+            *since += 1.0;
+            let k = draw.next_poisson(1.0) as f64;
+            if k > 0.0 {
+                m.hold_places(at, learned);
+                m.step_into(x, &y, *since, k, &mut out);
+                *since = 0.0;
+            }
+        }
+    });
+    let (x, _) = row(200);
+    let pred = |m: &Robust| m.predict(&x, 1.0).pred[0];
+    assert_ne!(pred(&own), pred(&untold), "the premise: they are read");
+    assert_eq!(bytes(&wrapped.0), bytes(&own));
+    let base = |m: Robust| bytes(&EnsembleBase::Robust(Box::new(m)));
+    assert_eq!(bytes(&listed), base(own));
+    let members = bag.inner().members().iter().map(bytes);
+    assert!(members.eq(drawn.into_iter().map(|(m, _)| base(m))));
 }
