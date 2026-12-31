@@ -4146,12 +4146,12 @@ fn run_instance<const JUDGED: bool>(
         // row was given.
         let w_given = w;
         let mut reduced = false;
-        let (w, w_own) = if JUDGED && learn && !plan.outside && w > 0.0 {
-            // An empty window predicts nothing, whatever prior the model has,
-            // so there is nothing to judge the targets by. `row_cut` says it
-            // of a row read, and not of one released from its hold.
-            let emptied = row_cut.emptied
-                || (cuts && !plan.direct() && cuts::empty_at(inst.model.get(), plan.stamp))
+        let (w, w_own) = if JUDGED && learn && w > 0.0 {
+            // A row `outside` the window is judged too, though the fit never
+            // takes it, and a row released from its hold at its own stamp
+            // (`ToJudge`). An empty window predicts nothing, whatever prior
+            // the model has.
+            let emptied = (cuts && inst.model.get().window_emptied())
                 || empties.is_some_and(|win| window_emptied(empties_edge, d_clock, win));
             let factors = judge_row(
                 inst.spec,
@@ -4165,7 +4165,7 @@ fn run_instance<const JUDGED: bool>(
                     w: w_own,
                     d_clock,
                     age: late.then_some(plan.label),
-                    stamp: plan.stamp,
+                    stamp,
                     raw_clock,
                     prior: pre_row,
                     emptied,
@@ -4173,10 +4173,9 @@ fn run_instance<const JUDGED: bool>(
                         top: min_top,
                         read: read_floor(inst.spec, min_weight, inst.bound_warmup),
                         kish: kish_min_weight,
-                        // `cuts` brings the model to a row learned where it
-                        // sits, and not to one released from its hold, whose
-                        // window may have lost rows since the last read.
-                        at_stamp: reads_at_stamp && (!cuts || !plan.direct()),
+                        // As in the score's read above: a model that `cuts`
+                        // holds the window of this row already.
+                        at_stamp: reads_at_stamp && !cuts,
                     }),
                 },
             );

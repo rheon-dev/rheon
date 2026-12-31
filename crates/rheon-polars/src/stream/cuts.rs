@@ -37,23 +37,12 @@ pub(super) fn begin_row(
 ) -> RowCut {
     let key = bring(model, cache, plan, stamp, row_clock);
     // A row released from its hold is learned, not read: its score was
-    // kept where it was read. What judges it reads its window apart
-    // ([`empty_at`]).
+    // kept where it was read.
     let read = !plan.learn || plan.direct();
     RowCut {
         key,
         emptied: read && model.get().window_emptied(),
     }
-}
-
-/// Whether the window of a row released from its hold is empty at `stamp`,
-/// where the row is learned: what [`RowCut::emptied`] says of a row read,
-/// for a model that has not been brought to the row. A read that cuts where
-/// the last one did (no key) finds the window as that one left it.
-pub(super) fn empty_at(model: &AnyModel, stamp: Option<Stamp>) -> bool {
-    stamp
-        .and_then(|s| model.read_key_at(s))
-        .map_or_else(|| model.window_emptied(), |key| key.is_empty())
 }
 
 fn bring(

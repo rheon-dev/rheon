@@ -568,12 +568,11 @@ def test_a_withheld_prediction_still_judges_its_row(model):
 
 
 @pytest.mark.parametrize("model", ["ewridge", "lasso", "expectile"])
-def test_a_late_row_is_judged_in_a_window_that_lost_rows(model):
-    """A gap leaves three rows in the window, fewer than ``min_weight``, when a
-    wild row's label comes: the row is learned at the weight its distance from
-    their line leaves it, whether or not ``min_weight`` withholds what they
-    predict. Each row is learned just before the next one is predicted, so it
-    is judged in the window at the next row's time."""
+def test_a_late_row_is_judged_before_the_gap_that_releases_it(model):
+    """The row that releases a wild one comes after a gap that leaves its window
+    three rows, fewer than ``min_weight``: the wild row is learned at the weight
+    its distance from the line of its own window's rows leaves it, whether or
+    not ``min_weight`` withholds what they predict."""
     n, far, window, c = 75, 57, 30.0, 3.0
     i = np.arange(n)
     t = i + np.where(i <= far, 0.0, 25.0)
@@ -595,14 +594,14 @@ def test_a_late_row_is_judged_in_a_window_that_lost_rows(model):
     # the first from the one row before it, then the rule's own scale of them.
     scale, factor = Column(), 1.0
     for j in range(far + 1):
-        inside = np.flatnonzero((i < j) & (t > t[j + 1] - window))
+        inside = np.flatnonzero((i < j) & (t > t[j] - window))
         line = np.polyfit(a[inside], y[inside], min(len(inside) - 1, 1)) if len(inside) else None
         p = math.nan if line is None else np.polyval(line, a[j])
         # The decay of the window's Kish size.
         scale.age(math.exp(-2.0 / window))
         factor = scale.residual(c, y[j], p, 1.0)
         assert (factor < 1.0) == (j == far)
-    assert len(inside) == 3 and factor < 1e-3
+    assert len(inside) == 29 and factor < 1e-3
 
     runs = []
     for floor in (0.0, 10.0):

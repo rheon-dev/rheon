@@ -206,6 +206,21 @@ pub(super) struct Judge<'a> {
 }
 
 /// A row about to be learned, as its instance reads it.
+///
+/// A row released from its hold is judged as the state stands, at the row's
+/// own stamp: the row that releases it cuts the window after this one is
+/// learned, so neither its place nor how long the stream was silent before it
+/// changes what this row is worth, and an `embargo` and a `label_clock` of one
+/// delay judge alike. The window is then as the last read cut it, no earlier
+/// than the row's own stamp, with the rows learned since: each was held at
+/// that read and so is under `window_size` old at this row, an `embargo` being
+/// shorter than the window and a `label_clock` learning no older row.
+///
+/// A row already outside the window under a `label_clock` is judged and
+/// teaches the ranges too, though the fit never takes it: its target is known
+/// by now, and an `embargo` learns it. Left out, the ranges after a silence
+/// longer than the window parted from the `embargo`'s, and a far row was
+/// learned whole.
 pub(super) struct ToJudge<'a> {
     /// The row as the model takes it, its features first, and its targets.
     pub(super) xs: &'a [f64],
