@@ -98,11 +98,16 @@ functions or window operators, outside the `Moves:` grammar.
   until then. On the frozen states of 1.0.0 to 2.4.0 no null, count or category
   moves, and the outputs go on within `8e-12` of `1 + |value|`, at most `2e-12`
   of their own standard errors: the last digits, which the subtraction had
-  rounded. One kind goes further: a windowed `ew_class` saved by 1.0.0 to
-  2.0.0, whose file does not hold its window's first weight, reads its
-  `precision_prior` against the first weight learned after the load once its
-  own rows have left, and its probabilities move by up to `2.2e-3`, 0.006 of a
-  standard error.
+  rounded. One kind goes further: `ew_class` and `ew_cov` under a window with a
+  `precision_prior`, saved by 1.0.0 to 2.0.0. Those files do not hold the weight
+  of the window's first row, which the prior is read at, so 2.4.0 went on
+  reading it as 1. From the row where the last of the file's own rows leaves the
+  window the prior is now read as in a stream begun on this version, and every
+  output equals that stream's to the bit. The step there is up to `2.2e-3` of a
+  probability on the frozen states, 0.006 of a standard error. On streams of 600
+  rows with a prior of 0.05 and a window of 50 it was at most 0.012 of one where
+  the weights were all 5 or within a factor of 4, and 0.05 where they were
+  log-normal; at weights of 1 `ew_cov` does not move.
 
 - **`tobit` keeps its fit where the target or a feature lies many of its
   spreads from 0, and where the target follows its features closely**
