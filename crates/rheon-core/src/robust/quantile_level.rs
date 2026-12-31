@@ -772,6 +772,13 @@ impl LevelStore {
         [self.bets.two.held, self.bets.three.held]
     }
 
+    /// Whether the store can say where the residuals' `tau`-quantile is.
+    #[cfg(test)]
+    pub(super) fn knows(&self, tau: f64) -> bool {
+        let at = self.level(tau) + self.moved;
+        self.sketch.places(at, tau, self.per_row)
+    }
+
     /// The bits of all that a row moves but its sketch, which a move of the fit
     /// may shift, and the centre.
     #[cfg(test)]

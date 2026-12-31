@@ -1,0 +1,7 @@
+[[equivalent]]
+file = "crates/rheon-core/src/own_size.rs"
+function = "<impl Clone for RowPlaces>::clone"
+mutation = "replace <impl Clone for RowPlaces>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, and `Default::default()` in a function \
+returning `Self` is the same call"""

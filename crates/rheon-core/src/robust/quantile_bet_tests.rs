@@ -579,6 +579,15 @@ fn damaged_sums_have_no_shape() {
             assert!(!bad.has_shape(), "{i} and {j}");
         }
     }
+    // The stakes too; those that come to a number are taken, however large.
+    let staked = |open: f64, closed: f64| Blocks {
+        staked: open,
+        all_staked: closed,
+        ..Blocks::default()
+    };
+    assert!(staked(MOST, 0.0).has_shape() && staked(0.0, MOST).has_shape());
+    assert!(!staked(MOST, MOST).has_shape());
+    assert!(staked(1e200, 1e200).has_shape());
     let sums: [fn(&mut Bet); 4] = [
         |b| b.wealth = MOST,
         |b| b.rows = MOST,
