@@ -147,7 +147,7 @@ what = "expectile_k20's model and rows, the block from the first row whose adapt
 budget = 66086135
 [instructions.expectile_window]
 what = "expectile at 0.9, 5 features, a window of 500 rows refit exactly on every row, warm-started: AnyModel::step_into, into one kept Step"
-budget = 849639140
+budget = 829181473
 
 [instructions.seqtest]
 what = "seqtest on one column's sign: AnyModel::step_into, into one kept Step"
@@ -404,11 +404,11 @@ what = "ddsketch, one column at the default relative_accuracy, three levels: Any
 budget = 16966959
 [instructions.ar]
 what = "ar, an AR(5) with no features: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 6 x 6 Gram and its Cholesky a row; its budget is CI's first count"
-budget = 11981026
+budget = 10946526
 
 [instructions.vector_ar]
 what = "vector_ar, a VAR(2) of three series with a Granger test, solving every row: AnyModel::step_into, into one kept Step, the ring, a rank-one update of a 10 x 10 Gram, the fit's solve and one Cholesky factor read for the test a row; its budget is CI's first count"
-budget = 27593378
+budget = 26777378
 
 [instructions.krls]
 what = "krls, ALD mode on 5 features with 50 dictionary atoms and no decay: AnyModel::step_into, into one kept Step, kernel evaluations, dictionary triangular solve and Givens update of the whitened Gram Cholesky factor a row; its budget is CI's first count"

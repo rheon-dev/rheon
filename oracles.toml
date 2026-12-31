@@ -5269,8 +5269,8 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_quantreg_se"]
 ideal = 0.0
-worst = 0.228045
-p95 = 0.0908681
+worst = 0.129222
+p95 = 0.0783206
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_slopes"]
