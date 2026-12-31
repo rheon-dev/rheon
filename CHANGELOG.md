@@ -494,7 +494,8 @@ functions or window operators, outside the `Moves:` grammar.
   features, a break that halves every spread was missed on 8 streams of 8;
   2.0.0 and 2.1.0 found it on 4 of 4. Setting `prune_below` to
   `10 ** -(2 * d + 4)` for `d` features finds these breaks, at 4 to 12
-  microseconds a row where it took 0.5 to 0.9. The
+  microseconds a row where it took 0.5 to 0.9. That formula was measured on
+  normal data, so check it on a sample of your own. The
   [`bocpd` notes](docs/models/regimes.md#bocpd--how-long-has-this-regime-lasted) give the measurements, and the
   settings to use after a far value.
 
