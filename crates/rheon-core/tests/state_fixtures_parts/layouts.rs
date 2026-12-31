@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 483] = [
+    const FORMS: [(&str, &[&str]); 482] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -79,9 +79,6 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // `pca`'s fourth moments along its directions, the kurtosis its gap
         // test is scaled by (PLAN 584 M19-6).
         ("pca", &["model", "StreamPca", "fourth"]),
-        // PLAN 584 (M11-1, integration): a window's record of its first
-        // learned row after each snapshot, whose weight is its prior.
-        ("ew_class_window", &["model", "EwClass", "win", "firsts"]),
         // PLAN 569, at schema 72: `ftrl`'s scaler and warm-up under
         // `standardize`, past the warm-up's count and inside it.
         ("ftrl_standardized", &["model", "Ftrl", "scaler", "m"]),
@@ -2236,6 +2233,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("hmm", "Hmm", "states", false),
         ("ew_class_diag", "EwClass", "classes", true),
         ("ew_class_window", "EwClass", "classes", true),
+        ("ew_class_window_rows_diag", "EwClass", "classes", true),
         ("ew_class", "EwClass", "classes", false),
     ] {
         let f = frozen::ALL
@@ -2267,7 +2265,13 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                         .map(Vec::len)
                 };
                 assert_eq!(n("classes"), Some(0), "{name}: snapshot {i}");
-                assert_eq!(n("diag_classes"), Some(3), "{name}: snapshot {i}");
+                // A block that is a row alone holds its own class's.
+                let row = at(moments, &["of"]).is_some_and(|v| !v.is_nil());
+                assert_eq!(
+                    n("diag_classes"),
+                    Some(if row { 1 } else { 3 }),
+                    "{name}: snapshot {i}"
+                );
                 assert!(
                     held(at(moments, &["diag_classes"]).unwrap()) > 0,
                     "{name}: snapshot {i}"
@@ -2521,12 +2525,6 @@ fn a_flat_windows_low_parts_are_written_by_a_fixture() {
     for (name, live, snap) in [
         ("lasso_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
         ("ewridge_window_flat", "acc/tm/q_lo", "acc/tm/q_lo"),
-        ("ew_class_window_flat", "classes/*/q_lo", "classes/*/ql"),
-        (
-            "ew_class_window_flat_diag",
-            "diag_classes/*/q_lo",
-            "diag_classes/*/ql",
-        ),
     ] {
         let out = found(name);
         let nonzero = |p: &dyn Fn(&str) -> bool| {
@@ -2610,7 +2608,11 @@ fn the_windows_two_stacks_are_written_in_every_form() {
     if regenerating() {
         return;
     }
-    for (model, variant) in [("ew_cov", "EwCovModel"), ("marginal", "Marginal")] {
+    for (model, variant) in [
+        ("ew_cov", "EwCovModel"),
+        ("marginal", "Marginal"),
+        ("ew_class", "EwClass"),
+    ] {
         for (form, fronts, coarse, due) in [
             ("late", 2, true, false),
             ("rows", 3, false, false),

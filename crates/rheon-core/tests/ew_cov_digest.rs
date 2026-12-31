@@ -318,12 +318,12 @@ fn classifiers() -> Vec<String> {
 }
 
 fn classifier_digest(libm: bool) -> u64 {
-    classifier_digest_of(libm, true, false)
+    classifier_digest_of(classifiers(), libm, true, false)
 }
 
-fn classifier_digest_of(libm: bool, states: bool, zero_shrinkage: bool) -> u64 {
+fn classifier_digest_of(cfgs: Vec<String>, libm: bool, states: bool, zero_shrinkage: bool) -> u64 {
     let mut h = Fnv(0xcbf2_9ce4_8422_2325);
-    for (seed, json) in classifiers().into_iter().enumerate() {
+    for (seed, json) in cfgs.into_iter().enumerate() {
         // A diagonal class has no matrix to shrink, and refuses one.
         let json = if zero_shrinkage && !json.contains("\"diag\"") {
             with_zero_shrinkage(&json)
@@ -389,9 +389,24 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
         // 6feb9c5689499aac.
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
         // alone; was f150721a1b318882. Then by schema 78, as above; was
-        // 5f9cca26399371fc.
-        "0d96fd75f6213486",
+        // 5f9cca26399371fc. Then by PLAN 1205, as above: its windowed streams
+        // alone; was 0d96fd75f6213486.
+        "f68857d9135a1d4d",
         "ew_class without shrinkage moved"
+    );
+}
+
+/// The classifiers with no window: the hash the build before a window's sums
+/// were its rows' alone gave (0d8d8d0cc, PLAN 1205), which changed no stream
+/// without one.
+#[test]
+fn without_a_window_every_classifier_state_byte_is_as_before() {
+    let mut plain = classifiers();
+    plain.retain(|json| !json.contains("\"window\""));
+    assert_eq!(
+        format!("{:016x}", classifier_digest_of(plain, false, true, false)),
+        "b014fcbbab489825",
+        "ew_class without a window moved"
     );
 }
 
@@ -401,8 +416,8 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
 #[test]
 fn without_shrinkage_every_classifier_output_is_the_zero_shrinkage_models() {
     assert_eq!(
-        classifier_digest_of(true, false, false),
-        classifier_digest_of(true, false, true),
+        classifier_digest_of(classifiers(), true, false, false),
+        classifier_digest_of(classifiers(), true, false, true),
         "ew_class without shrinkage is not its model at a shrinkage of 0"
     );
 }

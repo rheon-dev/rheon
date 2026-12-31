@@ -30,6 +30,13 @@ fn the_naive_bayes_forms_are_written() {
             true,
         ),
         (
+            "ew_class_nb_bernoulli_window_rows",
+            "bernoulli",
+            Some("binarize"),
+            2,
+            true,
+        ),
+        (
             "ew_class_nb_complement_norm",
             "complement",
             Some("norm"),
@@ -74,17 +81,38 @@ fn the_naive_bayes_forms_are_written() {
             .and_then(rmpv::Value::as_array)
             .unwrap_or_else(|| panic!("{name}: no classes"));
         assert_eq!(classes.len(), 3, "{name}");
+        // Under a window a class's rows may all be in its older blocks: each
+        // the sums of every class, or a row of the one it names.
+        let ring = at(m, &["win", "snaps", "ring"]).and_then(rmpv::Value::as_array);
+        let blocks: Vec<&rmpv::Value> = (ring.into_iter().flatten())
+            .map(|e| &e.as_array().unwrap()[2])
+            .collect();
+        let older = |i: usize| {
+            blocks.iter().any(|b| {
+                let classes = at(b, &["diag_classes"]).unwrap().as_array().unwrap();
+                let row = at(b, &["of", "class"]).and_then(rmpv::Value::as_u64);
+                assert_eq!(classes.len(), if row.is_some() { 1 } else { 3 }, "{name}");
+                let of = row.map_or(Some(i), |c| (c == i as u64).then_some(0));
+                of.is_some_and(|i| held(at(&classes[i], &["m"]).unwrap()) >= 1)
+            })
+        };
         let mut learned = 0;
-        for c in classes {
+        for (i, c) in classes.iter().enumerate() {
             let means = at(c, &["m"]).and_then(rmpv::Value::as_array).unwrap();
             assert_eq!(means.len(), width, "{name}: slots");
-            learned += usize::from(held(at(c, &["m"]).unwrap()) >= 1);
+            learned += usize::from(older(i) || held(at(c, &["m"]).unwrap()) >= 1);
             // Counts read no variance: none is stepped.
             assert_eq!(held(at(c, &["v"]).unwrap()), 0, "{name}: a variance");
         }
         // The stream's labels leave a class unseen in some cases: two
-        // classes learned is a fit to score.
-        assert!(learned >= 2, "{name}: {learned} classes learned");
+        // classes learned is a fit to score. The coarse window holds rows of
+        // one alone at its save.
+        let least = if name == "ew_class_nb_bernoulli_window" {
+            1
+        } else {
+            2
+        };
+        assert!(learned >= least, "{name}: {learned} classes learned");
         let win = at(m, &["win"]);
         assert_eq!(win.is_some_and(|w| !w.is_nil()), windowed, "{name}: window");
     }

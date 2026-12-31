@@ -505,10 +505,9 @@ fn a_window_without_labels_counts_nothing() {
 }
 
 /// After rows of far larger weight leave the window, the labelled size is
-/// read from the pairs without decay, and from the count of rows under decay,
-/// where the subtraction of the squares keeps no digit.
+/// that of the rows it holds, with a decay and without.
 #[test]
-fn a_size_the_subtraction_cannot_read_is_the_rows_count() {
+fn a_size_past_far_larger_weights_is_the_rows_own() {
     for covariance in [Covariance::Full, Covariance::Diagonal] {
         for halflife in [f64::INFINITY, 1e12] {
             let mut m = windowed(covariance, halflife, 3.0);
@@ -521,46 +520,11 @@ fn a_size_the_subtraction_cannot_read_is_the_rows_count() {
             }
             let mut eff = Vec::new();
             m.target_n_eff_into(&mut eff);
-            close(eff[0], 9.0, 1e-6);
+            close(eff[0], 9.0, 1e-9);
             let mut kish = Vec::new();
             m.target_kish_into(&mut kish);
-            let want = if halflife.is_finite() {
-                3.0
-            } else {
-                81.0 / 35.0
-            };
-            close(kish[0], want, 1e-9);
+            close(kish[0], 81.0 / 35.0, 1e-9);
         }
-    }
-}
-
-/// The pairs give the window's sum of squares and a bound no smaller than it.
-#[test]
-fn the_window_pairs_give_the_squares_and_a_bound() {
-    for covariance in [Covariance::Full, Covariance::Diagonal] {
-        let mut m = windowed(covariance, f64::INFINITY, 5.0);
-        let mut weights = Vec::new();
-        for t in 0..20 {
-            let w = 1.0 + f64::from(t % 4);
-            m.step(&[0.1, f64::from(t)], &[Some(f64::from(t % 2))], 1.0, w);
-            weights.push(w);
-        }
-        let win = m.win.as_ref().unwrap();
-        let (f, old) = win.snaps.cut(win.clock, m.cfg.decay, 0).expect("a cut");
-        let (q, bound) = m.label_pair(old, f).expect("pairs");
-        let mut eff = Vec::new();
-        m.target_n_eff_into(&mut eff);
-        let mut left = eff[0];
-        let mut want = 0.0;
-        for w in weights.iter().rev() {
-            if left <= 0.0 {
-                break;
-            }
-            left -= w;
-            want += w * w;
-        }
-        close(q, want, 1e-12);
-        assert!(bound >= q, "{bound} {q}");
     }
 }
 
@@ -947,14 +911,12 @@ fn each_class_accumulator_holds_the_models_ridge() {
     }
 }
 
-/// A window whose labelled weight is under `1e-12` of the history's reads as
-/// empty; one above it is counted.
+/// A window's few light rows are counted at their own weight, however heavy
+/// the rows that have left it.
 #[test]
-fn a_window_under_the_empty_fraction_counts_nothing() {
+fn light_rows_past_heavy_ones_are_counted() {
     for covariance in [Covariance::Full, Covariance::Diagonal] {
-        // Three rows in the window against eight of weight 100: shares of
-        // about 4e-15 and 4e-11 of the whole.
-        for (small, want) in [(1e-12, 0.0), (1e-8, 3.0)] {
+        for small in [1e-90, 1e-12, 1e-8] {
             let mut m = windowed(covariance, 1e12, 3.0);
             for t in 0..8 {
                 m.step(&[0.1, 0.2], &[Some(f64::from(t % 2))], 1.0, 100.0);
@@ -964,15 +926,10 @@ fn a_window_under_the_empty_fraction_counts_nothing() {
             }
             let mut kish = Vec::new();
             m.target_kish_into(&mut kish);
-            assert_eq!(kish[0], want, "{covariance:?} {small}");
-            // The labelled weight reads empty by the same rule.
+            close(kish[0], 3.0, 1e-9);
             let mut eff = Vec::new();
             m.target_n_eff_into(&mut eff);
-            assert!(
-                (eff[0] - want * small).abs() <= 1e-4 * want * small,
-                "{covariance:?} {small}: {}",
-                eff[0]
-            );
+            close(eff[0] / small, 3.0, 1e-9);
         }
     }
 }
@@ -1019,8 +976,8 @@ fn constant_features_leave_the_pooled_diagonal_shrinkage_free_of_size() {
     }
 }
 
-/// Settling a model at a stamp drops the same first-row records a read's copy
-/// at that stamp drops, whether the window moves in part or empties.
+/// Settling a model at a stamp leaves the window a read's copy at that stamp
+/// has, whether it moves in part or empties.
 #[test]
 fn settling_leaves_the_model_a_read_would_take() {
     for covariance in [Covariance::Full, Covariance::Diagonal] {
@@ -1038,10 +995,13 @@ fn settling_leaves_the_model_a_read_would_take() {
             let copy = m.read_copy_at(Stamp::from(at)).expect("a cut");
             let mut settled = m.clone();
             settled.settle(Stamp::from(at));
-            let records = |m: &EwClass| m.win.as_ref().unwrap().firsts.clone();
-            assert_eq!(records(&settled), records(&copy), "{covariance:?} {at}");
-            assert_ne!(records(&settled), records(&m), "{covariance:?} {at}");
             assert_eq!(settled.n_eff(), copy.n_eff());
+            assert!(settled.n_eff() < m.n_eff(), "{covariance:?} {at}");
+            assert_eq!(settled.class_weights(), copy.class_weights());
+            let x = [1.5, 1.0];
+            let read = |m: &EwClass| m.predict_settled(&x, 1.0).pred;
+            let bits = |v: Vec<f64>| v.iter().map(|p| p.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(read(&settled)), bits(read(&copy)));
         }
     }
 }

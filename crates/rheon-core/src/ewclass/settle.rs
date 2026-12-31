@@ -1,6 +1,5 @@
 //! `ew_class`'s window cut at the row read (PLAN 688; `ewridge`'s `settle`
-//! module has the account): the snapshots that have left are dropped at the
-//! read, and each class's record of its first learned row with them.
+//! module has the account): the rows that have left are dropped at the read.
 //! Nothing is solved between reads, so there is no fit to bring due.
 
 use super::*;
@@ -11,49 +10,11 @@ impl EwClass {
         Some(win.snaps.next_at(win.clock, d_clock).stamp)
     }
 
-    /// The window's ring and records at a read at `now`.
-    fn settle_win(&self, win: &mut Windowed, now: crate::Stamp, copy: bool) {
-        let make = || ClassesOf {
-            n_eff: self.n_eff,
-            classes: &self.classes,
-            diag: &self.diag_classes,
-            lam: 1.0,
-        };
-        if copy {
-            win.snaps = win.snaps.cut_copy_at(now, win.clock, make);
-        } else if !win.snaps.settle(now, win.clock, make) {
-            return;
-        }
-        let Some(firsts) = win.firsts.as_mut() else {
-            return;
-        };
-        let rows = |c: usize| match self.classes.get(c) {
-            Some(cov) => cov.rows_learned(),
-            None => self.diag_classes.get(c).map_or(0, EwCovDiag::rows_learned),
-        };
-        let emptied = win.snaps.is_emptied();
-        let front = win.snaps.boundary().map(|(_, old)| old);
-        for (c, first) in firsts.iter_mut().enumerate() {
-            if emptied {
-                first.snapshot(rows(c));
-            }
-            let edge = front.and_then(|old| match old.classes.get(c) {
-                Some(m) => m.rows,
-                None => old.diag_classes.get(c).and_then(|m| m.rows),
-            });
-            if let Some(edge) = edge {
-                first.trim(edge);
-            }
-        }
-    }
-
     pub(super) fn settle_at(&mut self, now: crate::Stamp) -> bool {
-        let Some(mut win) = self.win.take() else {
+        let (Some(win), mut live) = self.beside(&[], None, (1.0, 0.0)) else {
             return false;
         };
-        let moved = win.snaps.moves_at(now);
-        self.settle_win(&mut win, now, false);
-        self.win = Some(win);
+        let moved = win.snaps.settle(now, &mut live);
         if moved {
             self.factors.invalidate_all();
         }
@@ -69,15 +30,30 @@ impl EwClass {
 
     /// The copy a read at `now` reads, where it differs from the model.
     pub(super) fn copy_read_at(&self, now: crate::Stamp) -> Option<Self> {
-        let win = self.win.as_ref()?;
-        if !win.snaps.moves_at(now) {
-            return None;
+        let win = self.win.as_ref().filter(|w| w.snaps.moves_at(now))?;
+        let (snaps, live) = win.snaps.cut_copy_at(now);
+        let mut copy = Self {
+            cfg: self.cfg.clone(),
+            classes: self.classes.clone(),
+            n_eff: self.n_eff,
+            solve_failures: self.solve_failures,
+            diag_classes: self.diag_classes.clone(),
+            win: Some(Windowed {
+                clock: win.clock,
+                snaps,
+                firsts: None,
+            }),
+            opts: self.opts.clone(),
+            shrink: self.shrink.clone(),
+            factors: Factors::default(),
+            work: ScoreWork::default(),
+            settle_held: false,
+            decay_cache: crate::shrink::ExpCache::default(),
+            min_weight_kish: self.min_weight_kish,
+        };
+        if !live {
+            copy.clear_rows();
         }
-        let mut copy = self.clone();
-        let mut cut = copy.win.take()?;
-        self.settle_win(&mut cut, now, true);
-        copy.win = Some(cut);
-        copy.factors.invalidate_all();
         Some(copy)
     }
 

@@ -106,6 +106,7 @@ fn a_truncated_variance_within_rounding_of_its_terms_is_zero() {
         rows: None,
         q: None,
         ql: None,
+        prior: None,
     };
     let mut work = TruncWork::default();
     truncated_diag_parts(&cov, &old, 1.0, &mut work).unwrap();

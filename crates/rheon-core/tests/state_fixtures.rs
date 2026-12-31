@@ -3860,8 +3860,14 @@ fn shrinkage_forms(model: &dyn Fn(&str) -> rmpv::Value) {
             .unwrap_or_else(|| panic!("{name}: no shrink states"));
         assert_eq!(states.len(), 3, "{name}");
         for st in states {
+            // A window's size is read from its rows' sums, and none is kept.
             let kish = at(st, &["kish"]).and_then(rmpv::Value::as_f64);
-            assert!(kish.is_some_and(|n| n > 1.0), "{name}: kish {kish:?}");
+            let kept = if window {
+                kish.is_none()
+            } else {
+                kish > Some(1.0)
+            };
+            assert!(kept, "{name}: kish {kish:?}");
             let f = at(st, &["fourth"]).unwrap_or_else(|| panic!("{name}: no fourth"));
             if fourth {
                 assert!(held(f) >= 2, "{name}: the fourth moments are empty");

@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 pub use diag::EwCovDiag;
 
-mod diag;
+pub(crate) mod diag;
 mod held;
 mod lower;
 mod merge_bound;

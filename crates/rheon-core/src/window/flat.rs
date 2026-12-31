@@ -70,10 +70,10 @@ use crate::Stamp;
 /// snapshot of its run's shape writes none.
 #[derive(Debug, Default)]
 pub struct Packer<'a> {
-    words: Vec<f64>,
+    pub(crate) words: Vec<f64>,
     /// The dimensions written, from the first that is not the expected
     /// shape's on: all of them where there is no expected shape.
-    dims: Vec<usize>,
+    pub(crate) dims: Vec<usize>,
     /// The expected shape's dimensions, and how many have been met.
     expect: &'a [usize],
     met: usize,
@@ -1913,35 +1913,22 @@ mod tests {
         }
     }
 
-    /// The diagonal view counts the bytes of the snapshot it would form --
-    /// three words, its two vectors, and the low part where kept -- and is
-    /// written as that snapshot is.
+    /// A diagonal snapshot counts the bytes it holds: three words, its two
+    /// vectors, and the low part where kept.
     #[test]
-    fn a_diagonal_view_is_counted_and_written_as_its_snapshot() {
-        use crate::window::{DiagMoments, DiagMomentsOf};
+    fn a_diagonal_snapshot_counts_its_bytes() {
+        use crate::window::DiagMoments;
         let mut plain = crate::EwCovDiag::with_precision_prior(2, 0.5).unwrap();
-        for i in 0..5 {
-            let v = f64::from(i);
-            plain.update(&[v, v * v], 1.0, 0.5 + v);
-        }
+        plain.update(&[1.0, 2.0], 1.0, 0.5);
         let mut kept = plain.clone();
         kept.keep_square_lo();
         kept.update(&[1.0, 2.0], 1.0, 1e-3);
         for cov in [plain, kept] {
             for lam in [1.0, 0.5] {
-                let view = DiagMomentsOf { cov: &cov, lam };
                 let low = lam == 1.0 && cov.q_lo().is_some();
-                let case = format!("lam {lam}, low part {}", cov.q_lo().is_some());
-                let snap = DiagMoments::of(&cov, lam);
                 // w, rows and q; two means and two second moments.
                 let bytes = 8 * (3 + 2 + 2 + usize::from(low));
-                assert_eq!(snap.footprint(), bytes, "{case}");
-                assert_eq!(view.bytes(), bytes, "{case}");
-                let (mut a, mut b) = (Packer::default(), Packer::default());
-                view.write(&mut a);
-                snap.pack(&mut b);
-                assert_eq!(bits(&a.words), bits(&b.words), "{case}");
-                assert_eq!(a.dims, b.dims, "{case}");
+                assert_eq!(DiagMoments::of(&cov, lam).footprint(), bytes, "{lam} {low}");
             }
         }
     }
@@ -2020,7 +2007,7 @@ pub(super) struct Stack<S> {
 /// earlier entry left, to be written over.
 #[derive(Debug)]
 struct Block {
-    words: Vec<f64>,
+    pub(crate) words: Vec<f64>,
     used: usize,
 }
 

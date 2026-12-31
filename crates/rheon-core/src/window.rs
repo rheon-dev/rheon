@@ -1207,10 +1207,12 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
     /// Whether the row [`Self::learn_decayed`] last placed was taken as a
     /// snapshot: what an owner keeping a record beside each snapshot
     /// ([`FirstRows`]) reads after it.
+    #[cfg(test)]
     pub(crate) fn took_last(&self) -> bool {
         self.since == 0 && self.limit.over.is_none()
     }
 
+    #[cfg(test)]
     /// The running product of the `which`-th decay as of the last learned
     /// row, `None` before the first or in a state saved before the products
     /// ([`Self::cut`]).
@@ -2074,7 +2076,7 @@ pub fn truncated(cov: &EwCov, old: &Moments, f: f64) -> Option<EwCov> {
     Some(out)
 }
 
-/// The buffers [`truncated_into`] and [`truncated_diag_into`] form a
+/// The buffers [`truncated_into`] and [`truncated_diag`] form a
 /// window's moments in, kept by their owner between rows: the means'
 /// difference, the window's means and co-moments, and which variances the
 /// subtraction cannot resolve. Scratch, not state: each is written in full
@@ -2383,6 +2385,7 @@ pub struct FirstRow {
 }
 
 impl FirstRows {
+    #[cfg(test)]
     /// A snapshot was taken while the accumulator had learned `rows` rows.
     pub(crate) fn snapshot(&mut self, rows: u64) {
         if self.0.back().is_none_or(|e| e.rows != rows) {
@@ -2394,6 +2397,7 @@ impl FirstRows {
         }
     }
 
+    #[cfg(test)]
     /// The accumulator learned its `rows`-th row, of weight `w`, the
     /// window's decay product at it `at`.
     pub(crate) fn learned(&mut self, rows: u64, w: f64, at: Product) {
@@ -2406,34 +2410,7 @@ impl FirstRows {
         }
     }
 
-    /// A late row taken into every snapshot whose count was `from` or more
-    /// (PLAN 670; [`Snapshots::absorb_late`]): those counts move up by one,
-    /// so each record still names its snapshot, and where the ring gave the
-    /// row a snapshot of its own, counted `from`, that snapshot's first row
-    /// is the late row, of weight `w` at the decay product `at`.
-    pub(crate) fn absorb_late(&mut self, from: Option<u64>, own: Option<(f64, Product)>) {
-        let Some(from) = from else {
-            return;
-        };
-        let mut at = self.0.len();
-        while at > 0 && self.0[at - 1].rows >= from {
-            at -= 1;
-            self.0[at].rows += 1;
-        }
-        if let Some((w, p)) = own
-            && (at == 0 || self.0[at - 1].rows != from)
-        {
-            self.0.insert(
-                at,
-                FirstRow {
-                    rows: from,
-                    w,
-                    at: p,
-                },
-            );
-        }
-    }
-
+    #[cfg(test)]
     /// The records before the window's boundary, a snapshot whose count was
     /// `rows`, forgotten.
     pub(crate) fn trim(&mut self, rows: u64) {
@@ -2481,6 +2458,9 @@ pub struct DiagMoments {
     /// Its low part, as [`Moments::ql`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ql: Option<f64>,
+    /// The precision prior's share of the weight, as [`Moments::prior`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior: Option<f64>,
 }
 
 impl DiagMoments {
@@ -2493,6 +2473,7 @@ impl DiagMoments {
             m: cov.means().to_vec(),
             v: cov.comoments().to_vec(),
             rows: Some(cov.rows_learned()),
+            prior: None,
         }
     }
 
@@ -2524,6 +2505,7 @@ impl DiagMoments {
             rows: old.rows,
             q: old.q,
             ql: old.ql,
+            prior: None,
         }
     }
 
@@ -2553,42 +2535,9 @@ crate::pack_fields!(DiagMoments {
     v,
     rows,
     q,
-    ql
+    ql,
+    prior
 });
-
-/// [`DiagMoments::of`] as a view ([`Offer`]), as [`MomentsOf`] is
-/// [`Moments::of`]'s.
-#[derive(Clone, Copy)]
-pub struct DiagMomentsOf<'a> {
-    pub cov: &'a EwCovDiag,
-    pub lam: f64,
-}
-
-impl Offer<DiagMoments> for DiagMomentsOf<'_> {
-    fn bytes(&self) -> usize {
-        3 * std::mem::size_of::<f64>()
-            + floats(self.cov.means())
-            + floats(self.cov.comoments())
-            + lo_bytes(self.lam == 1.0 && self.cov.q_lo().is_some())
-    }
-
-    fn write(&self, out: &mut Packer) {
-        let (cov, lam) = (self.cov, self.lam);
-        // `DiagMoments`' fields in their order: `w`, `m`, `v`, `rows`, `q`.
-        (cov.n_eff() * lam).pack(out);
-        out.dim(cov.means().len());
-        out.f64s(cov.means());
-        out.dim(cov.comoments().len());
-        out.f64s(cov.comoments());
-        Some(cov.rows_learned()).pack(out);
-        cov.q_sum().map(|q| q * lam * lam).pack(out);
-        (if lam == 1.0 { cov.q_lo() } else { None }).pack(out);
-    }
-
-    fn into_snapshot(self) -> DiagMoments {
-        DiagMoments::of(self.cov, self.lam)
-    }
-}
 
 impl Footprint for DiagMoments {
     fn footprint(&self) -> usize {
@@ -2596,6 +2545,7 @@ impl Footprint for DiagMoments {
             + floats(&self.m)
             + floats(&self.v)
             + lo_bytes(self.ql.is_some())
+            + lo_bytes(self.prior.is_some())
     }
 }
 
@@ -2613,36 +2563,6 @@ pub fn truncated_diag(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Option<EwCo
     out.drop_square_lo();
     out.scale_prior_to_window_of(cov, Some(f));
     Some(out)
-}
-
-/// [`truncated_diag`] into `out`, as [`truncated_into`] is [`truncated`]'s.
-pub fn truncated_diag_into(
-    cov: &EwCovDiag,
-    old: &DiagMoments,
-    f: f64,
-    out: &mut EwCovDiag,
-    work: &mut TruncWork,
-) -> bool {
-    match truncated_diag_parts(cov, old, f, work) {
-        Some((w, q)) => {
-            out.set_window_of(cov, &work.mean, &work.cen, w, q, Some(f));
-            true
-        }
-        None => false,
-    }
-}
-
-/// [`emptied_into`] for a diagonal accumulator.
-pub fn emptied_diag_into(
-    cov: &EwCovDiag,
-    q: Option<f64>,
-    out: &mut EwCovDiag,
-    work: &mut TruncWork,
-) {
-    let k = cov.k();
-    sized(&mut work.mean, k).fill(0.0);
-    sized(&mut work.cen, k).fill(0.0);
-    out.set_window_of(cov, &work.mean, &work.cen, 0.0, q, None);
 }
 
 /// [`truncated_diag`]'s arithmetic into `work.mean` and `work.cen` (the
@@ -5241,7 +5161,7 @@ mod tests {
     }
 
     /// A window written over a kept accumulator ([`truncated_into`],
-    /// [`emptied_into`], their diagonal twins) is the one made afresh
+    /// [`emptied_into`]) is the one made afresh
     /// ([`truncated`], or the clone emptied by `set_moments`), compared
     /// whole and by its bytes, row after row and snapshot after snapshot,
     /// the kept one never made again: with runs and without, with a prior
@@ -5252,7 +5172,6 @@ mod tests {
     fn a_window_written_in_place_is_the_one_made_afresh() {
         let k = 4;
         let bytes = |v: &EwCov| rmp_serde::to_vec_named(v).unwrap();
-        let dbytes = |v: &EwCovDiag| rmp_serde::to_vec_named(v).unwrap();
         for (prior, runs, block) in [
             (true, true, 0),
             (false, true, 0),
@@ -5266,8 +5185,7 @@ mod tests {
             };
             let mut cov = if runs { cov } else { cov.without_runs() };
             cov.set_block_rows(block);
-            let mut diag = EwCovDiag::with_precision_prior(k, 0.5).unwrap();
-            let mut snaps: Vec<(Moments, DiagMoments)> = Vec::new();
+            let mut snaps: Vec<Moments> = Vec::new();
             let mut st = 7u64;
             let mut next = || {
                 st = st
@@ -5277,7 +5195,6 @@ mod tests {
             };
             // Kept from row to row; the first is of another shape.
             let mut kept = EwCov::new(k + 1);
-            let mut kept_diag = EwCovDiag::with_precision_prior(k + 1, 0.5).unwrap();
             let mut work = TruncWork::default();
             let mut seen = (0, 0);
             for row in 0..150 {
@@ -5286,7 +5203,7 @@ mod tests {
                     r if r % 9 == 0 => 0.6,
                     _ => 0.95,
                 };
-                snaps.push((Moments::of(&cov, lam), DiagMoments::of(&diag, lam)));
+                snaps.push(Moments::of(&cov, lam));
                 if snaps.len() > 12 {
                     snaps.remove(0);
                 }
@@ -5297,12 +5214,11 @@ mod tests {
                     _ => next() + 0.1,
                 };
                 cov.update(&x, lam, w);
-                diag.update(&x, lam, w);
                 // A blocked accumulator is read flushed, as `ewridge`
                 // flushes before a solve reads its window; its block size
                 // is a field the view keeps.
                 cov.flush();
-                for (age, (full, part)) in snaps.iter().enumerate() {
+                for (age, full) in snaps.iter().enumerate() {
                     let f = 0.95f64.powi((snaps.len() - age) as i32);
                     let what = format!(
                         "prior {prior}, runs {runs}, block {block}, row {row}, snapshot {age}"
@@ -5319,16 +5235,6 @@ mod tests {
                     seen.0 += 1;
                     assert_eq!(kept, fresh, "{what}");
                     assert_eq!(bytes(&kept), bytes(&fresh), "{what}");
-                    let fresh = truncated_diag(&diag, part, f).unwrap_or_else(|| {
-                        let mut e = diag.clone();
-                        e.set_moments(&[0.0; 4], &[0.0; 4], 0.0, None);
-                        e
-                    });
-                    if !truncated_diag_into(&diag, part, f, &mut kept_diag, &mut work) {
-                        emptied_diag_into(&diag, None, &mut kept_diag, &mut work);
-                    }
-                    assert_eq!(kept_diag, fresh, "{what}");
-                    assert_eq!(dbytes(&kept_diag), dbytes(&fresh), "{what}");
                 }
             }
             assert!(seen.0 > 1500 && seen.1 > 20, "{seen:?}");
@@ -5695,39 +5601,6 @@ mod tests {
         firsts.trim(5);
         assert_eq!(firsts.len(), 1);
         assert_eq!(firsts.prior(3, now), None);
-    }
-
-    /// A late row moves up the count of every snapshot taken after its place,
-    /// so each record still names its snapshot; where the ring gave it a
-    /// snapshot of its own, that one's first row is the late row.
-    #[test]
-    fn a_late_row_moves_the_later_counts_up_and_keeps_its_own() {
-        let taken = |counts: &[u64]| {
-            let mut firsts = FirstRows::default();
-            for &n in counts {
-                firsts.snapshot(n);
-                firsts.learned(n + 1, n as f64 + 1.0, Product::ONE);
-            }
-            firsts
-        };
-        let held = |firsts: &FirstRows| -> Vec<(u64, f64)> {
-            firsts.0.iter().map(|e| (e.rows, e.w)).collect()
-        };
-        let own = Some((9.0, Product::ONE));
-        let start = taken(&[0, 2, 5]);
-        assert_eq!(held(&start), [(0, 1.0), (2, 3.0), (5, 6.0)]);
-        for (from, own, want) in [
-            (None, own, vec![(0, 1.0), (2, 3.0), (5, 6.0)]),
-            (Some(2), None, vec![(0, 1.0), (3, 3.0), (6, 6.0)]),
-            (Some(2), own, vec![(0, 1.0), (2, 9.0), (3, 3.0), (6, 6.0)]),
-            (Some(4), own, vec![(0, 1.0), (2, 3.0), (4, 9.0), (6, 6.0)]),
-            (Some(7), own, vec![(0, 1.0), (2, 3.0), (5, 6.0), (7, 9.0)]),
-            (Some(0), own, vec![(0, 9.0), (1, 1.0), (3, 3.0), (6, 6.0)]),
-        ] {
-            let mut firsts = start.clone();
-            firsts.absorb_late(from, own);
-            assert_eq!(held(&firsts), want, "from {from:?}, own {own:?}");
-        }
     }
 
     /// The moments of rows `(x, w)` by their definition: the weight, the

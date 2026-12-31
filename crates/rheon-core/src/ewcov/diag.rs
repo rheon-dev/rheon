@@ -31,6 +31,8 @@ use serde::{Deserialize, Serialize};
 use super::EwCov;
 use crate::Runs;
 
+pub(crate) mod pool;
+
 /// An [`EwCov`]'s means, weights, prior scales and runs with its co-moments'
 /// diagonal alone; see the [module docs](self).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -509,59 +511,10 @@ impl EwCovDiag {
         }
     }
 
-    /// `self` made `src.clone()` with [`Self::set_moments`] applied, field
-    /// for field, writing over what `self` holds: [`EwCov`]'s
-    /// `set_window_of`, for a diagonal accumulator. Where `self` is not of
-    /// `src`'s shape it is the clone.
     /// The precision prior's scale for these moments as a window cut from
     /// `src`, once `w_sum` is the window's ([`super::window_precision_scale`]).
     pub(crate) fn scale_prior_to_window_of(&mut self, src: &EwCovDiag, f: Option<f64>) {
         self.precision_scale = super::window_precision_scale(src.precision_scale, f, self.w_sum);
-    }
-
-    pub(crate) fn set_window_of(
-        &mut self,
-        src: &EwCovDiag,
-        mean: &[f64],
-        variances: &[f64],
-        w_sum: f64,
-        q_sum: Option<f64>,
-        f: Option<f64>,
-    ) {
-        if !self.has_shape(src.k) {
-            *self = src.clone();
-            self.set_moments(mean, variances, w_sum, q_sum);
-            self.q_lo = None;
-            self.scale_prior_to_window_of(src, f);
-            return;
-        }
-        // Every field named, as `EwCov::set_window_of` names them.
-        let EwCovDiag {
-            k: _,
-            w_sum: _,
-            q_sum: _,
-            q_lo: _,
-            prior_scale,
-            m: _,
-            v: _,
-            precision_prior,
-            precision_scale,
-            runs,
-            rows_learned,
-            m_lo: _,
-        } = src;
-        self.prior_scale = *prior_scale;
-        self.precision_prior = *precision_prior;
-        self.precision_scale = super::window_precision_scale(*precision_scale, f, w_sum);
-        self.rows_learned = *rows_learned;
-        self.runs.forget_as(runs);
-        self.m.copy_from_slice(mean);
-        self.m_lo.fill(0.0);
-        self.v.copy_from_slice(variances);
-        self.w_sum = w_sum;
-        self.q_sum = crate::sqsum::KishSum::of(q_sum);
-        // A window's view: no snapshot is taken of it.
-        self.q_lo = None;
     }
 }
 

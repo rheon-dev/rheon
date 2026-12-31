@@ -152,6 +152,26 @@ pub(super) fn cases() -> Vec<Case> {
             raw,
             restore_raw
         ),
+        // A block a row, over a window long enough to hold two classes at the
+        // save.
+        mapped!(
+            "ew_class_nb_bernoulli_window_rows",
+            nb_model(
+                EwClassCfg {
+                    window: Some(40.0),
+                    window_every: None,
+                    max_rows_between_snapshots: None,
+                    ..ew_class_cfg()
+                },
+                NaiveBayes {
+                    binarize: Some(0.1),
+                    ..nb(Likelihood::Bernoulli)
+                },
+                None
+            ),
+            raw,
+            restore_raw
+        ),
         mapped!(
             "ew_class_nb_complement_norm",
             nb_model(

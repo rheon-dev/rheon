@@ -110,6 +110,18 @@ fn marginal(every: Option<f64>, lags: Vec<usize>) -> Marginal {
     .unwrap()
 }
 
+/// `ew_class` over the same, whole classes or their variances alone.
+fn ew_class(every: Option<f64>, covariance: Covariance) -> EwClass {
+    EwClass::new(EwClassCfg {
+        covariance,
+        window: WINDOW.0,
+        window_every: every,
+        max_rows_between_snapshots: None,
+        ..ew_class_cfg()
+    })
+    .unwrap()
+}
+
 /// The rows before each save, a late one among the last: at a block a row and
 /// at a coarse cadence, with both stacks holding some; before any row has
 /// left; and with the older stack drained and the next row due to turn the
@@ -201,6 +213,51 @@ pub(super) fn cases() -> Vec<Case> {
             marginal(None, vec![1, 2]),
             K,
             Targets::JoiningFrom(2, 30),
+            ROWS
+        ),
+        stacks!(
+            "ew_class_window_late",
+            "EwClass",
+            EwClass,
+            ew_class(WINDOW.1, Covariance::Full),
+            K,
+            Targets::Class(3),
+            COARSE
+        ),
+        stacks!(
+            "ew_class_window_rows",
+            "EwClass",
+            EwClass,
+            ew_class(None, Covariance::Full),
+            K,
+            Targets::Class(3),
+            ROWS
+        ),
+        stacks!(
+            "ew_class_window_rows_filling",
+            "EwClass",
+            EwClass,
+            ew_class(None, Covariance::Full),
+            K,
+            Targets::Class(3),
+            FILLING
+        ),
+        stacks!(
+            "ew_class_window_rows_due",
+            "EwClass",
+            EwClass,
+            ew_class(None, Covariance::Full),
+            K,
+            Targets::Class(3),
+            DUE
+        ),
+        stacks!(
+            "ew_class_window_rows_diag",
+            "EwClass",
+            EwClass,
+            ew_class(None, Covariance::Diagonal),
+            K,
+            Targets::Class(3),
             ROWS
         ),
     ]

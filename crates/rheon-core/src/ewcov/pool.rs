@@ -213,7 +213,7 @@ pub(crate) fn pooled_mean(m1: f64, (m2, lo2): (f64, f64), d: f64, a: f64, b: f64
 /// `d = m2 - m1` for every column, and whether any is a rounding of the
 /// means and not 0 ([`pooled_variance`]).
 #[inline]
-fn differences(d: &mut [f64], m1: &[f64], m2: &[f64]) -> bool {
+pub(crate) fn differences(d: &mut [f64], m1: &[f64], m2: &[f64]) -> bool {
     let mut near = false;
     for ((d, &m1), &m2) in d.iter_mut().zip(m1).zip(m2) {
         *d = m2 - m1;
@@ -225,7 +225,7 @@ fn differences(d: &mut [f64], m1: &[f64], m2: &[f64]) -> bool {
 /// [`pooled_mean`] of every column of two sets whose means are one double
 /// each, the first part of the pair.
 #[inline]
-fn pooled_means(m: &mut [f64], m1: &[f64], m2: &[f64], d: &[f64], a: f64, b: f64) {
+pub(crate) fn pooled_means(m: &mut [f64], m1: &[f64], m2: &[f64], d: &[f64], a: f64, b: f64) {
     // `s + 0`, as the compensated step adds the low part there is not.
     if a >= b {
         for ((m, &m1), &d) in m.iter_mut().zip(m1).zip(d) {
@@ -246,7 +246,7 @@ pub(crate) fn no_weight(w: f64) -> bool {
 
 /// The sum of squared weights of two sets, the first's scaled by `f²`.
 #[inline]
-fn pooled_square(q1: Option<f64>, f: f64, q2: Option<f64>) -> Option<f64> {
+pub(crate) fn pooled_square(q1: Option<f64>, f: f64, q2: Option<f64>) -> Option<f64> {
     Some(f * f * q1? + q2?)
 }
 
@@ -404,56 +404,80 @@ impl Aggregate for Moments {
             return false;
         }
         let f = f.first().copied().unwrap_or(1.0);
-        let (w1, w2) = (newer[0], f * block[0]);
-        if no_weight(w2) {
-            out.copy_from_slice(newer);
-            return true;
-        }
-        if no_weight(w1) {
-            return false;
-        }
-        let tri = row_at(k);
-        let (m1, rest) = newer[1..].split_at(k);
-        let (c1, own) = rest.split_at(tri);
-        let (m2, rest) = block[1..].split_at(k);
-        let (c2, theirs) = rest.split_at(row_at(side2));
-        let (head, rest) = out.split_at_mut(1 + k);
-        let (c, tail) = rest.split_at_mut(tri);
-        let w = w1 + w2;
-        let (a, b) = (w1 / w, w2 / w);
-        head[0] = w;
-        let mut take = |d: &mut [f64]| {
-            let near = differences(d, m1, m2);
-            pooled_means(&mut head[1..], m1, m2, d, a, b);
-            if side2 == 0 {
-                rank_one_out(c, c1, d, a, b);
-            } else {
-                pool_rows(c, c1, c2, d, a, b);
-            }
-            if near {
-                for (i, &d) in d.iter().enumerate() {
-                    let ii = row_at(i) + i;
-                    let was = a * c1[ii] + b * c2.get(ii).copied().unwrap_or(0.0);
-                    c[ii] = pooled_variance(was, d, m1[i], m2[i], a, b);
-                }
-            }
-        };
-        if k <= 12 {
-            take(&mut [0.0; 12][..k]);
-        } else {
-            crate::scratch::with_borrow_mut(&DIFF, |d| {
-                d.resize(k, 0.0);
-                take(d);
-            });
-        }
-        // The rows, the squares and the prior's share, which the older
-        // block's first row has.
-        tail[0] = f64::from_bits(own[0].to_bits() + theirs[0].to_bits());
-        tail[1] = f * f * theirs[1] + own[1];
-        if prior == 1 {
-            tail[2] = b * theirs[2];
-        }
+        pool_moment_words(out, newer, block, (k, side2 == 0, prior == 1), f);
         true
+    }
+}
+
+/// [`Aggregate::pool_words`] of the words of two [`Moments`] over `k` columns
+/// that keep a row count, a sum of squares and, where `prior` says so, the
+/// prior's share: `newer` sums, and `block` sums or, where `row` says so, a
+/// row alone.
+pub(crate) fn pool_moment_words(
+    out: &mut [f64],
+    newer: &[f64],
+    block: &[f64],
+    (k, row, prior): (usize, bool, bool),
+    f: f64,
+) {
+    let (w1, w2) = (newer[0], f * block[0]);
+    if no_weight(w2) {
+        out.copy_from_slice(newer);
+        return;
+    }
+    let tri = row_at(k);
+    let (m1, rest) = newer[1..].split_at(k);
+    let (c1, own) = rest.split_at(tri);
+    let (m2, rest) = block[1..].split_at(k);
+    let (c2, theirs) = rest.split_at(if row { 0 } else { tri });
+    let (head, rest) = out.split_at_mut(1 + k);
+    let (c, tail) = rest.split_at_mut(tri);
+    // The rows, the squares and the prior's share, which the older block's
+    // first row has.
+    tail[0] = f64::from_bits(own[0].to_bits() + theirs[0].to_bits());
+    tail[1] = f * f * theirs[1] + own[1];
+    if no_weight(w1) {
+        head[0] = w2;
+        head[1..].copy_from_slice(m2);
+        if row {
+            c.fill(0.0);
+        } else {
+            c.copy_from_slice(c2);
+        }
+        if prior {
+            tail[2] = theirs[2];
+        }
+        return;
+    }
+    let w = w1 + w2;
+    let (a, b) = (w1 / w, w2 / w);
+    head[0] = w;
+    if prior {
+        tail[2] = b * theirs[2];
+    }
+    let mut take = |d: &mut [f64]| {
+        let near = differences(d, m1, m2);
+        pooled_means(&mut head[1..], m1, m2, d, a, b);
+        if row {
+            rank_one_out(c, c1, d, a, b);
+        } else {
+            pool_rows(c, c1, c2, d, a, b);
+        }
+        if near {
+            for (i, &d) in d.iter().enumerate() {
+                let ii = row_at(i) + i;
+                let was = a * c1[ii] + b * c2.get(ii).copied().unwrap_or(0.0);
+                c[ii] = pooled_variance(was, d, m1[i], m2[i], a, b);
+            }
+        }
+    };
+    if k <= 12 {
+        take(&mut [0.0; 12][..k]);
+    } else {
+        crate::scratch::with_borrow_mut(&DIFF, |d| {
+            d.resize(k, 0.0);
+            take(d);
+        });
     }
 }
 
@@ -470,13 +494,30 @@ pub(crate) struct RowOf<'a> {
     pub(crate) prior: bool,
 }
 
-impl Offer<Moments> for RowOf<'_> {
-    fn bytes(&self) -> usize {
-        entry_bytes(self.x.len(), self.prior)
+impl RowOf<'_> {
+    /// [`Offer::write`] of the row as [`crate::DiagMoments`].
+    pub(crate) fn write_diag(&self, out: &mut Packer) {
+        // Its fields in their order, the variances left out.
+        self.write_mean(out);
+        out.dim(0);
+        self.write_counts(out);
     }
 
-    fn write(&self, out: &mut Packer) {
-        // `Moments`' fields in their order, the co-moments left out.
+    /// [`Offer::into_snapshot`] of the row as [`crate::DiagMoments`].
+    pub(crate) fn diag(self) -> crate::DiagMoments {
+        let m = self.into_snapshot();
+        crate::DiagMoments {
+            w: m.w,
+            m: m.m,
+            v: Vec::new(),
+            rows: m.rows,
+            q: m.q,
+            ql: m.ql,
+            prior: m.prior,
+        }
+    }
+
+    fn write_mean(&self, out: &mut Packer) {
         self.w.pack(out);
         out.dim(self.x.len());
         if self.w > 0.0 {
@@ -485,11 +526,26 @@ impl Offer<Moments> for RowOf<'_> {
             // It teaches nothing, so its values are nowhere.
             self.x.iter().for_each(|_| out.f64(0.0));
         }
-        LowerTriangle::default().pack(out);
+    }
+
+    fn write_counts(&self, out: &mut Packer) {
         Some(u64::from(self.w > 0.0)).pack(out);
         Some(self.w * self.w).pack(out);
         None::<f64>.pack(out);
         self.prior.then_some(1.0).pack(out);
+    }
+}
+
+impl Offer<Moments> for RowOf<'_> {
+    fn bytes(&self) -> usize {
+        entry_bytes(self.x.len(), self.prior)
+    }
+
+    fn write(&self, out: &mut Packer) {
+        // `Moments`' fields in their order, the co-moments left out.
+        self.write_mean(out);
+        LowerTriangle::default().pack(out);
+        self.write_counts(out);
     }
 
     fn into_snapshot(self) -> Moments {
@@ -642,6 +698,9 @@ impl EwCov {
         if !self.has_shape(k) || self.c.packed().len() != row_at(k) {
             *self = live.clone();
         }
+        if no_weight(f * older.w) {
+            return self.set_live(live);
+        }
         let (w1, w2) = (f * older.w, live.w_sum);
         let w = w1 + w2;
         let (a, b) = (w1 / w, w2 / w);
@@ -687,6 +746,26 @@ impl EwCov {
         // The first row's share of the weight ([`Self::precision_scale`]):
         // the older rows' first is the window's.
         self.precision_scale = a * older.prior.unwrap_or(1.0);
+        self.threads = live.threads;
+        self.merged.forget();
+        self.runs = Runs::off();
+        self.pending.clear_rows();
+        self.pending.block_rows = live.pending.block_rows;
+    }
+
+    /// `self`, of `live`'s shape, as `live`'s moments, written over what
+    /// `self` holds: a window's where its older rows hold no weight.
+    fn set_live(&mut self, live: &EwCov) {
+        self.m.copy_from_slice(&live.m);
+        self.m_lo.copy_from_slice(&live.m_lo);
+        self.c.copy_from_packed(live.c.packed());
+        self.w_sum = live.w_sum;
+        self.q_sum = live.q_sum;
+        self.q_lo = None;
+        self.rows_learned = live.rows_learned;
+        self.prior_scale = live.prior_scale;
+        self.precision_prior = live.precision_prior;
+        self.precision_scale = live.precision_scale;
         self.threads = live.threads;
         self.merged.forget();
         self.runs = Runs::off();

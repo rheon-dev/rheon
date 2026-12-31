@@ -725,154 +725,7 @@ impl Serialize for EwClass {
     }
 }
 
-/// The window's clock and the snapshots it subtracts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Windowed {
-    clock: f64,
-    snaps: crate::Snapshots<ClassMoments>,
-    /// Each class's first learned row after each snapshot, whose weight is
-    /// the class's precision prior over a window cut there
-    /// ([`crate::window::FirstRows`]). `None` in a state saved before it,
-    /// which reads a window's prior as one unit row at its start, as it was
-    /// saved under (rule 5's forty-third exception).
-    #[serde(default)]
-    firsts: Option<Vec<crate::window::FirstRows>>,
-}
-
-/// Every class's moments, before a row and decayed to it: in `classes`
-/// under `full` and `tied`, in `diag_classes` under `diagonal`, as the
-/// model keeps them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct ClassMoments {
-    n_eff: f64,
-    classes: Vec<crate::Moments>,
-    /// Empty in a snapshot saved before schema 66, whose diagonal classes
-    /// were whole in `classes` (`EwClass::restore`).
-    #[serde(default)]
-    diag_classes: Vec<crate::DiagMoments>,
-}
-
-impl ClassMoments {
-    /// The snapshot of `classes` and `diag` decayed by `lam`, with the
-    /// model's weight `n_eff` decayed already.
-    fn of(n_eff: f64, classes: &[EwCov], diag: &[EwCovDiag], lam: f64) -> Self {
-        Self {
-            n_eff,
-            classes: classes.iter().map(|c| crate::Moments::of(c, lam)).collect(),
-            diag_classes: diag
-                .iter()
-                .map(|c| crate::DiagMoments::of(c, lam))
-                .collect(),
-        }
-    }
-}
-
-crate::pack_fields!(ClassMoments {
-    n_eff,
-    classes,
-    diag_classes
-});
-
-/// [`ClassMoments::of`] as a view: its words, written straight from the
-/// classes' accumulators ([`crate::Offer`]).
-#[derive(Clone, Copy)]
-struct ClassesOf<'a> {
-    n_eff: f64,
-    classes: &'a [EwCov],
-    diag: &'a [EwCovDiag],
-    lam: f64,
-}
-
-impl crate::Offer<ClassMoments> for ClassesOf<'_> {
-    fn bytes(&self) -> usize {
-        let lam = self.lam;
-        std::mem::size_of::<f64>()
-            + self
-                .classes
-                .iter()
-                .map(|cov| crate::window::MomentsOf { cov, lam }.bytes())
-                .sum::<usize>()
-            + self
-                .diag
-                .iter()
-                .map(|cov| crate::window::DiagMomentsOf { cov, lam }.bytes())
-                .sum::<usize>()
-    }
-
-    fn write(&self, out: &mut crate::Packer) {
-        let lam = self.lam;
-        out.f64(self.n_eff);
-        out.dim(self.classes.len());
-        for cov in self.classes {
-            crate::window::MomentsOf { cov, lam }.write(out);
-        }
-        out.dim(self.diag.len());
-        for cov in self.diag {
-            crate::window::DiagMomentsOf { cov, lam }.write(out);
-        }
-    }
-
-    fn into_snapshot(self) -> ClassMoments {
-        ClassMoments::of(self.n_eff, self.classes, self.diag, self.lam)
-    }
-}
-
-impl crate::Footprint for ClassMoments {
-    fn footprint(&self) -> usize {
-        std::mem::size_of::<f64>()
-            + self
-                .classes
-                .iter()
-                .map(crate::Footprint::footprint)
-                .sum::<usize>()
-            + self
-                .diag_classes
-                .iter()
-                .map(crate::Footprint::footprint)
-                .sum::<usize>()
-    }
-}
-
-/// The accumulators a row is scored on under a `window`: each class's with
-/// everything older subtracted. One of the two is empty, as in the model.
-/// Kept between rows in the step's buffers ([`ScoreWork`]) and written over
-/// ([`crate::window::truncated_into`]), with the buffers the subtraction is
-/// formed in: formed afresh, each class's copy and its four vectors were 22
-/// of a windowed row's 23 allocations at two classes and four features.
-/// Scratch, not state ([`crate::window::Kept`]).
-#[derive(Default)]
-struct View {
-    classes: Vec<EwCov>,
-    diag: Vec<EwCovDiag>,
-    work: crate::window::TruncWork,
-}
-
 impl EwClass {
-    /// The bytes of the snapshot the window's ring would take of the model
-    /// as it stands, undecayed, with the low parts a window without decay
-    /// keeps from its first row: what its shadow sizes the next one by.
-    fn next_bytes(&self) -> usize {
-        use crate::Offer;
-        let now = ClassesOf {
-            n_eff: self.n_eff,
-            classes: &self.classes,
-            diag: &self.diag_classes,
-            lam: 1.0,
-        }
-        .bytes();
-        let lack = if self.cfg.decay.decays() {
-            0
-        } else {
-            self.classes.iter().filter(|c| c.q_lo().is_none()).count()
-                + self
-                    .diag_classes
-                    .iter()
-                    .filter(|c| c.q_lo().is_none())
-                    .count()
-        };
-        now + lack * std::mem::size_of::<f64>()
-    }
-
     pub fn new(cfg: EwClassCfg) -> Result<Self, String> {
         Self::with_opts(cfg, EwClassOpts::default())
     }
@@ -880,8 +733,6 @@ impl EwClass {
     pub fn with_opts(cfg: EwClassCfg, opts: EwClassOpts) -> Result<Self, String> {
         let opts = (!opts.is_empty()).then_some(opts);
         cfg.validate_with_opts(opts.as_ref())?;
-        // Runs are a window's (docs/PLAN.md task 128).
-        let windowed = cfg.window.is_some();
         let diagonal = matches!(cfg.covariance, Covariance::Diagonal);
         // `EwCov` / `EwCovDiag` require a positive construction prior, while
         // `EwClass` computes the ridge as `cfg.precision_prior * precision_scale()`
@@ -895,8 +746,7 @@ impl EwClass {
         };
         let classes = (0..if diagonal { 0 } else { cfg.n_classes })
             .map(|_| {
-                EwCov::with_precision_prior(cfg.n_features, cov_prior)
-                    .map(|c| if windowed { c } else { c.without_runs() })
+                EwCov::with_precision_prior(cfg.n_features, cov_prior).map(EwCov::without_runs)
             })
             .collect::<Result<Vec<_>, _>>()?;
         // A discrete likelihood's classes keep its slots
@@ -906,17 +756,14 @@ impl EwClass {
             .and_then(|o| o.naive_bayes.as_ref())
             .map_or(cfg.n_features, |nb| nb.width(cfg.n_features));
         let diag_classes = (0..if diagonal { cfg.n_classes } else { 0 })
-            .map(|_| {
-                EwCovDiag::with_precision_prior(width, cov_prior)
-                    .map(|c| if windowed { c } else { c.without_runs() })
-            })
+            .map(|_| EwCovDiag::with_precision_prior(width, cov_prior).map(EwCovDiag::without_runs))
             .collect::<Result<Vec<_>, _>>()?;
         let cadence = crate::Cadence::of(cfg.window_every, cfg.max_rows_between_snapshots);
         let win = match cfg.window {
             Some(w) => Some(Windowed {
                 clock: 0.0,
-                snaps: crate::Snapshots::with_cadence(w, cadence)?,
-                firsts: Some(vec![crate::window::FirstRows::default(); cfg.n_classes]),
+                snaps: crate::Stacks::with_cadence(w, cadence)?,
+                firsts: None,
             }),
             None => None,
         };
@@ -988,33 +835,6 @@ impl EwClass {
         self.opts.as_ref()
     }
 
-    /// EW weight of every accepted row so far: the `n_eff` the next row
-    /// reports. Under a `window`, the weight *inside* it, as every windowed
-    /// model reports it: the class weights, means and covariances a row is
-    /// scored on are windowed, and the `min_weight` gate and the reported
-    /// count now are too (review 2026-09-12, S14). The snapshot carries the
-    /// weight before its row, so the window's is one subtraction away.
-    pub fn n_eff(&self) -> f64 {
-        let Some(win) = self.win.as_ref() else {
-            return self.n_eff;
-        };
-        match win.snaps.cut(win.clock, self.cfg.decay, 0) {
-            Some((f, old)) if old.n_eff > 0.0 => {
-                let wn = self.n_eff - f * old.n_eff;
-                // Zeroed below the same `EMPTY_FRACTION` the windowed
-                // covariance uses, so after a gap that empties the window the
-                // reported weight is 0 exactly rather than a rounding crumb
-                // (review 2026-09-18, S4).
-                if wn <= crate::window::EMPTY_FRACTION * self.n_eff || !wn.is_finite() {
-                    0.0
-                } else {
-                    wn
-                }
-            }
-            _ => self.n_eff,
-        }
-    }
-
     /// Whether the model meets `min_weight`: by Kish's size of the labelled
     /// rows where the default floor reads it ([`Self::label_kish`]), else by
     /// the weight [`Self::n_eff`].
@@ -1030,65 +850,18 @@ impl EwClass {
     /// Kish's size `(Σ_c W_c)² / Σ_c Q_c` of the labelled rows, every class's
     /// weight `W_c` and sum of squares `Q_c` together, inside the window
     /// under one as the label's weight is read
-    /// ([`OnlineModel::target_n_eff_into`]): 0 where they hold no weight.
-    /// Where the window's subtraction leaves no digit of the sum of squares
-    /// (`crate::truncated`) and the weight keeps its digits, the window's
-    /// count of labelled rows, every class's together
-    /// (`crate::sqsum::window_rows`; PLAN 778), 0 in a snapshot with no
-    /// count. A class with no sum of squares kept reads its weight as a
-    /// count of rows.
+    /// ([`OnlineModel::target_n_eff_into`]): 0 where they hold no weight. A
+    /// class with no sum of squares kept reads its weight as a count of rows.
     fn label_kish(&self) -> f64 {
-        let cut = self
-            .win
-            .as_ref()
-            .and_then(|win| win.snaps.cut(win.clock, self.cfg.decay, 0));
-        let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) else {
-            return self.whole_kish();
-        };
-        let (mut w, mut q, mut q_scale) = (0.0, 0.0, 0.0);
-        let mut add = |wc: f64, qc: Option<f64>| {
-            w += wc;
-            let qc = qc.unwrap_or(wc);
-            q += qc;
-            q_scale += qc;
-        };
-        for c in &self.classes {
-            add(c.n_eff(), c.q_sum());
-        }
-        for c in &self.diag_classes {
-            add(c.n_eff(), c.q_sum());
-        }
-        let total = w;
-        for m in &old.classes {
-            w -= f * m.w;
-            q -= f * f * m.q.unwrap_or(m.w);
-        }
-        for m in &old.diag_classes {
-            w -= f * m.w;
-            q -= f * f * m.q.unwrap_or(m.w);
-        }
-        if w <= crate::window::EMPTY_FRACTION * total || !w.is_finite() {
-            return 0.0;
-        }
-        // Without decay, the window's sum from each class's pairs (PLAN
-        // 778): every class's, or none.
-        let keeps = match self.label_pair(old, f) {
-            Some((qp, bound)) => {
-                q = qp;
-                crate::sqsum::pair_keeps_digit(qp, bound)
-            }
-            None => crate::sqsum::window_keeps_digit(q, q_scale),
-        };
-        if keeps {
-            w * (w / q)
+        if self.older().next().is_some() {
+            self.window_kish()
         } else {
-            // The window's count of labelled rows, read only where the
-            // squares' subtraction keeps no digit.
-            self.window_rows(old).unwrap_or(0.0)
+            self.whole_kish()
         }
     }
 
-    /// [`Self::label_kish`] of every row learned, with none out of a window:
+    /// [`Self::label_kish`] of the classes' own sums, which are of every row
+    /// unless a window keeps older ones:
     /// each class's squares in parts ([`EwCov::q_parts`] /
     /// [`EwCovDiag::q_parts`]), taken to the largest scale among them, so a
     /// decay that takes every square below the doubles moves no size. 0 where
@@ -1117,140 +890,6 @@ impl EwClass {
         w * (w / q)
     }
 
-    /// The labelled rows' sum of squared weights inside the window from
-    /// each class's pairs ([`crate::sqsum::window_pair`]) and the bound on
-    /// its error, every class's together: `None` unless every class keeps
-    /// one, a snapshot class's count included. A class that came after the
-    /// snapshot is inside the window whole.
-    fn label_pair(&self, old: &ClassMoments, f: f64) -> Option<(f64, f64)> {
-        let (mut q, mut bound) = (0.0, 0.0);
-        let mut add = |part: Option<(f64, f64)>| -> Option<()> {
-            let (qc, bc) = part?;
-            q += qc;
-            bound += bc;
-            Some(())
-        };
-        for (i, c) in self.classes.iter().enumerate() {
-            let (q_now, lo) = (c.q_sum()?, c.q_lo());
-            add(match old.classes.get(i) {
-                Some(m) => {
-                    let rows = m.rows.map(|r| c.rows_learned().saturating_sub(r));
-                    crate::sqsum::window_pair(q_now, lo, m.q?, m.ql, f, rows)
-                }
-                None => {
-                    crate::sqsum::window_pair(q_now, lo, 0.0, Some(0.0), f, Some(c.rows_learned()))
-                }
-            })?;
-        }
-        for (i, c) in self.diag_classes.iter().enumerate() {
-            let (q_now, lo) = (c.q_sum()?, c.q_lo());
-            add(match old.diag_classes.get(i) {
-                Some(m) => {
-                    let rows = m.rows.map(|r| c.rows_learned().saturating_sub(r));
-                    crate::sqsum::window_pair(q_now, lo, m.q?, m.ql, f, rows)
-                }
-                None => {
-                    crate::sqsum::window_pair(q_now, lo, 0.0, Some(0.0), f, Some(c.rows_learned()))
-                }
-            })?;
-        }
-        Some((q, bound))
-    }
-
-    /// The rows of weight above 0 learned since the snapshot `old`, every
-    /// class's together ([`Self::label_kish`]'s count): the live classes'
-    /// counts less the snapshot's, `None` where a snapshot class holds no
-    /// count.
-    fn window_rows(&self, old: &ClassMoments) -> Option<f64> {
-        let live: u64 = self.classes.iter().map(EwCov::rows_learned).sum::<u64>()
-            + self
-                .diag_classes
-                .iter()
-                .map(EwCovDiag::rows_learned)
-                .sum::<u64>();
-        let then = old
-            .classes
-            .iter()
-            .map(|m| m.rows)
-            .chain(old.diag_classes.iter().map(|m| m.rows))
-            .sum::<Option<u64>>();
-        crate::sqsum::window_rows(live, Some(then?))
-    }
-
-    /// EW weight of the rows labelled with each class, in label order.
-    /// Each class's accumulator with everything older than the `window`
-    /// subtracted off, or `None` when there is no window or nothing has aged
-    /// out of it yet (docs/PLAN.md §13). Computed once per scoring call: the
-    /// per-class subtraction is `O(k^2)` and the factorization that follows
-    /// is `O(k^3)`.
-    fn view(&self) -> Option<View> {
-        let mut view = View::default();
-        self.view_into(&mut view).then_some(view)
-    }
-
-    /// [`Self::view`] into `view`, written over in place once it has its
-    /// classes; `false` where `view` is `None`, and then `view` is not read.
-    fn view_into(&self, view: &mut View) -> bool {
-        let Some(win) = self.win.as_ref() else {
-            return false;
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return false;
-        };
-        if old.n_eff == 0.0 {
-            return false;
-        }
-        let View {
-            classes,
-            diag,
-            work,
-        } = view;
-        let n = self.classes.len().min(old.classes.len());
-        if classes.len() != n {
-            *classes = self.classes[..n].to_vec();
-        }
-        // Each class's prior, the weight of its first row inside the window
-        // decayed to now ([`crate::window::FirstRows`]).
-        let now = win.snaps.product(0);
-        let prior = |c: usize, rows: Option<u64>| {
-            let firsts = win.firsts.as_ref()?.get(c)?;
-            firsts.prior(rows?, now?)
-        };
-        for (c, ((cov, old_c), out)) in self
-            .classes
-            .iter()
-            .zip(&old.classes)
-            .zip(classes)
-            .enumerate()
-        {
-            // A class with nothing inside the window scores nothing rather
-            // than scoring on rows the window excludes.
-            if !crate::window::truncated_into(cov, old_c, f, out, work) {
-                crate::window::emptied_into(cov, None, out, work);
-            } else if let Some(sum) = prior(c, old_c.rows) {
-                out.set_window_prior(sum);
-            }
-        }
-        let n = self.diag_classes.len().min(old.diag_classes.len());
-        if diag.len() != n {
-            *diag = self.diag_classes[..n].to_vec();
-        }
-        for (c, ((cov, old_c), out)) in self
-            .diag_classes
-            .iter()
-            .zip(&old.diag_classes)
-            .zip(diag)
-            .enumerate()
-        {
-            if !crate::window::truncated_diag_into(cov, old_c, f, out, work) {
-                crate::window::emptied_diag_into(cov, None, out, work);
-            } else if let Some(sum) = prior(c, old_c.rows) {
-                out.set_window_prior(sum);
-            }
-        }
-        true
-    }
-
     /// Each class's weight, from the accumulators `view` gives, or the
     /// model's own without one.
     fn weights_of(&self, view: Option<&View>, out: &mut Vec<f64>) {
@@ -1263,14 +902,17 @@ impl EwClass {
         out.extend(diag.iter().map(EwCovDiag::n_eff));
     }
 
+    /// EW weight of the rows labelled with each class, in label order,
+    /// inside the window under one.
     pub fn class_weights(&self) -> Vec<f64> {
         let mut out = Vec::new();
         self.weights_of(self.view().as_ref(), &mut out);
         out
     }
 
-    /// The accumulator of class `c` under `full` and `tied`; `None` under
-    /// `diagonal`, whose classes keep no covariance ([`Self::class_diag`]).
+    /// The accumulator of class `c` under `full` and `tied`, of a window's
+    /// newest rows alone under one; `None` under `diagonal`, whose classes
+    /// keep no covariance ([`Self::class_diag`]).
     pub fn class_cov(&self, c: usize) -> Option<&EwCov> {
         self.classes.get(c)
     }
@@ -1581,7 +1223,7 @@ impl EwClass {
         if !valid || !self.floor_met() {
             return nan(out);
         }
-        // Under a `window`, every class is scored on its truncated moments.
+        // Under a `window`, every class is scored on the window's moments.
         let view = match self.win {
             Some(_) => {
                 let view = view.get();
@@ -1937,8 +1579,9 @@ impl OnlineModel for EwClass {
     }
 
     fn set_window_budget(&mut self, budget: Option<crate::WindowBudget>) {
-        if let Some(win) = self.win.as_mut() {
-            win.snaps.set_budget(budget);
+        if let (Some(win), mut live) = self.beside(&[], None, (1.0, 0.0)) {
+            win.snaps.set_budget(budget, &mut live);
+            self.factors.invalidate_all();
         }
     }
 
@@ -1953,47 +1596,22 @@ impl OnlineModel for EwClass {
     }
 
     /// The label's own weight: the rows it was a class on, the classes'
-    /// weights summed, inside the window under one, read as [`Self::n_eff`]
-    /// reads the shared weight. The shared weight counts every row with
+    /// weights summed, inside the window under one. The shared weight counts every row with
     /// its features, a row whose label is null among them, so `min_weight`
     /// checked against it opened on unlabelled rows and the first labelled
     /// row's class was predicted with certainty (review 2026-11-23,
     /// STRM-4). A label is the model's one target, so one entry.
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
-        let total = self.classes.iter().map(EwCov::n_eff).sum::<f64>()
-            + self.diag_classes.iter().map(EwCovDiag::n_eff).sum::<f64>();
-        let cut = self
-            .win
-            .as_ref()
-            .and_then(|win| win.snaps.cut(win.clock, self.cfg.decay, 0));
-        let labelled = match cut {
-            Some((f, old)) if old.n_eff > 0.0 => {
-                let gone = old.classes.iter().map(|m| m.w).sum::<f64>()
-                    + old.diag_classes.iter().map(|m| m.w).sum::<f64>();
-                let wn = total - f * gone;
-                // Zeroed below the same fraction `n_eff` zeroes at.
-                if wn <= crate::window::EMPTY_FRACTION * total || !wn.is_finite() {
-                    0.0
-                } else {
-                    wn
-                }
-            }
-            _ => total,
-        };
-        out.push(labelled);
+        out.push(self.labelled().0);
         true
     }
 
-    /// The ring's shadow, its snapshots formed as the step forms them
+    /// The window's shadow, its blocks counted as the step counts them
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(
-            win.clock,
-            &win.snaps,
-            self.next_bytes(),
-        ))
+        Some(win.snaps.shadow(win.clock, self.next_bytes()))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -2073,79 +1691,21 @@ impl OnlineModel for EwClass {
             }
             _ => x,
         };
-        // A window without decay subtracts its snapshots' Kish sums as pairs
-        // (PLAN 778): kept from the first row, or from the first after a
-        // state saved before them is loaded, for every class.
-        if self.win.is_some() && !self.cfg.decay.decays() {
-            self.classes.iter_mut().for_each(EwCov::keep_square_lo);
-            self.diag_classes
-                .iter_mut()
-                .for_each(EwCovDiag::keep_square_lo);
-        }
-        // The snapshot is every class's moments as they stand *before* this
-        // row, decayed to this row's clock, so subtracting it later retains
-        // this row and everything after; keyed by the row's stamp (task 175).
-        let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
-        if let Some(win) = self.win.as_mut().filter(|_| late) {
-            // A row older than the newest snapshot, learned when its label
-            // came (PLAN 670): its class takes it in every snapshot younger
-            // than it, with no step.
-            let mut from = None;
-            let own = win.snaps.absorb_late(&[lam], |snap, f| {
-                let Some(c) = label else { return };
-                let w = weight / f[0];
-                if let Some(m) = snap.classes.get_mut(c) {
-                    from.get_or_insert(m.rows);
-                    m.absorb(x, w);
-                } else if let Some(m) = snap.diag_classes.get_mut(c) {
-                    from.get_or_insert(m.rows);
-                    m.absorb(xt, w);
-                }
-                snap.n_eff += w;
-            });
+        // Under a window the row begins a block where one is due, and the
+        // blocks that have left it go, before the classes' own sums, which
+        // are of the newest blocks, take the row; keyed by the row's stamp
+        // (task 175).
+        let learned = if learn { weight } else { 0.0 };
+        let held = self.window_row(xt, label, d_clock, (lam, learned));
+        let windowed = self.win.is_some();
+        if windowed {
+            // A window's moments move on every row, because the shares of
+            // its older and newer rows do, so no cached factor survives a
+            // row. This is the cost the `window` doc states.
             self.factors.invalidate_all();
-            if let (Some(c), Some(firsts)) = (label, win.firsts.as_mut())
-                && let Some(first) = firsts.get_mut(c)
-            {
-                let at = win.snaps.product(0).unwrap_or(crate::window::Product::ONE);
-                first.absorb_late(from.flatten(), own.then_some((weight, at)));
-            }
-        } else if let Some(win) = self.win.as_mut() {
-            // Built inside the closure so the per-class snapshot is only
-            // formed on the rows `offer` keeps, not on every row (review
-            // 2026-09-18, P1).
-            win.snaps
-                .learn_decayed(&mut win.clock, d_clock, &[lam], || ClassesOf {
-                    n_eff: self.n_eff * lam,
-                    classes: &self.classes,
-                    diag: &self.diag_classes,
-                    lam,
-                });
-            // A window's truncated covariance moves every row, because the
-            // decay carried to the boundary does, so no cached factor
-            // survives a row. This is the cost the `window` doc states.
-            self.factors.invalidate_all();
-            if let Some(firsts) = win.firsts.as_mut() {
-                let rows = |c: usize| match self.classes.get(c) {
-                    Some(cov) => cov.rows_learned(),
-                    None => self.diag_classes.get(c).map_or(0, EwCovDiag::rows_learned),
-                };
-                let took = win.snaps.took_last();
-                let front = win.snaps.boundary().map(|(_, old)| old);
-                for (c, first) in firsts.iter_mut().enumerate() {
-                    if took {
-                        first.snapshot(rows(c));
-                    }
-                    let edge = front.and_then(|old| match old.classes.get(c) {
-                        Some(m) => m.rows,
-                        None => old.diag_classes.get(c).and_then(|m| m.rows),
-                    });
-                    if let Some(edge) = edge {
-                        first.trim(edge);
-                    }
-                }
-            }
         }
+        // A row the window took among its older ones is in none of these.
+        let label = label.filter(|_| held > 0.0);
         for (c, cov) in self.classes.iter_mut().enumerate() {
             if label == Some(c) {
                 // The class's fourth moments, in step with its update, by
@@ -2167,12 +1727,12 @@ impl OnlineModel for EwClass {
                         st.learn(cov.comoments().packed(), dev, a, b, cu);
                     }
                     cov.update(x, lam, weight);
-                    st.kish = cov.n_kish();
+                    // A window's is read from its moments ([`Self::shrunk_class`]).
+                    if !windowed {
+                        st.kish = cov.n_kish();
+                    }
                 } else {
                     cov.update(x, lam, weight);
-                }
-                if late {
-                    cov.forget_runs();
                 }
                 // The one matrix this row moved.
                 self.factors.invalidate(c);
@@ -2193,17 +1753,7 @@ impl OnlineModel for EwClass {
             }
         }
         self.work.nb_x = nb_x;
-        if let (Some(c), Some(win)) = (label, self.win.as_mut())
-            && let (Some(firsts), Some(at)) = (win.firsts.as_mut(), win.snaps.product(0))
-            && let Some(first) = firsts.get_mut(c)
-        {
-            let rows = match self.classes.get(c) {
-                Some(cov) => cov.rows_learned(),
-                None => self.diag_classes.get(c).map_or(0, EwCovDiag::rows_learned),
-            };
-            first.learned(rows, weight, at);
-        }
-        self.n_eff = lam * self.n_eff + if learn { weight } else { 0.0 };
+        self.n_eff = lam * self.n_eff + held;
         out.n_eff = n_before;
         out.extra = None;
     }
@@ -2284,16 +1834,14 @@ impl OnlineModel for EwClass {
                         m.classes.clear();
                     }
                     if let Some(win) = m.win.as_mut() {
-                        for snap in win.snaps.edit().iter_mut() {
+                        win.snaps.edit_prefixes(|snap| {
                             if snap.diag_classes.is_empty() {
-                                snap.diag_classes = snap
-                                    .classes
-                                    .iter()
-                                    .map(crate::DiagMoments::of_full)
-                                    .collect();
+                                let whole = snap.classes.iter();
+                                snap.diag_classes =
+                                    whole.map(crate::DiagMoments::of_full).collect();
                                 snap.classes.clear();
                             }
-                        }
+                        });
                     }
                 }
                 // One accumulator per class at the cfg's width, in the
@@ -2323,11 +1871,11 @@ impl OnlineModel for EwClass {
                         "its saved values have the wrong shape",
                     ));
                 }
-                // Every snapshot of the window too: `view()` zips the classes
-                // with the boundary's and `score` reads a weight per class,
-                // so each holds the classes at the width, and a weight a
-                // subtraction can read (review 2026-10-06, CE3).
-                let snap = |s: &ClassMoments| {
+                // Every sum its window holds too: `view()` zips the classes
+                // with them and `score` reads a weight per class, so each
+                // holds the classes at the width, and a weight a pooling can
+                // read (review 2026-10-06, CE3).
+                let prefix = |s: &ClassMoments| {
                     let (kept, other) = if diagonal {
                         (s.diag_classes.len(), s.classes.len())
                     } else {
@@ -2335,6 +1883,7 @@ impl OnlineModel for EwClass {
                     };
                     kept == nc
                         && other == 0
+                        && s.of.is_none()
                         && s.classes.iter().all(|c| c.has_shape(k))
                         && s.diag_classes.iter().all(|c| c.has_shape(kd))
                         && s.classes.iter().enumerate().all(|(i, c)| {
@@ -2346,32 +1895,38 @@ impl OnlineModel for EwClass {
                         && s.n_eff.is_finite()
                         && s.n_eff >= 0.0
                 };
+                let width = if diagonal { kd } else { k };
+                let of_prefixes = m.win.as_ref().is_some_and(|w| w.snaps.is_of_prefixes());
                 if let Some(win) = &m.win
-                    && !win.snaps.iter().all(|s| snap(&s))
+                    && !(win.snaps.prefixes().all(|s| prefix(&s))
+                        && win
+                            .snaps
+                            .iter()
+                            .all(|(s, row)| s.fits(nc, width, diagonal, row))
+                        && (of_prefixes || win.snaps.is_whole()))
                 {
                     return Err(crate::model::damaged(
                         "ew_class",
                         "the snapshots it keeps for its hard window have the wrong shape",
                     ));
                 }
-                // The runs follow the window, not the file (review 2026-09-26,
-                // C4; `EwCovModel::restore` says why).
-                match m.cfg.window {
-                    None => {
-                        m.classes.iter_mut().for_each(EwCov::set_runs_off);
-                        m.diag_classes.iter_mut().for_each(EwCovDiag::set_runs_off);
-                    }
-                    Some(_)
-                        if !m.classes.iter().all(EwCov::keeps_runs)
-                            || !m.diag_classes.iter().all(EwCovDiag::keeps_runs) =>
+                // A window saved before its sums were its own reads the runs
+                // of held values beside its snapshots, so one whose runs are
+                // off is refused (review 2026-09-26, C4). Nothing else reads
+                // them.
+                if of_prefixes {
+                    if !m.classes.iter().all(EwCov::keeps_runs)
+                        || !m.diag_classes.iter().all(EwCovDiag::keeps_runs)
                     {
                         return Err(crate::model::damaged(
                             "ew_class",
                             "it has a hard window, but it saved nothing its window reads",
                         ));
                     }
-                    Some(_) => {}
+                    m.convert_window();
                 }
+                m.classes.iter_mut().for_each(EwCov::set_runs_off);
+                m.diag_classes.iter_mut().for_each(EwCovDiag::set_runs_off);
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -2465,7 +2020,7 @@ mod tests {
         c.max_rows_between_snapshots = Some(1);
         let mut m = EwClass::new(c).unwrap();
         let mut s = 5u64;
-        for i in 0..60 {
+        for i in 0..70 {
             let label = ((lcg(&mut s) + 1.0) * 1.5).floor().min(2.0);
             let x = [lcg(&mut s), lcg(&mut s)];
             m.step(&x, &[Some(label)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
@@ -2497,14 +2052,7 @@ mod tests {
             let ModelState::EwClass(inner) = &mut state.model else {
                 unreachable!()
             };
-            inner
-                .win
-                .as_mut()
-                .unwrap()
-                .snaps
-                .edit()
-                .iter_mut()
-                .for_each(f);
+            inner.win.as_mut().unwrap().snaps.edit_each(f);
             match EwClass::restore(&state) {
                 Err(StateError::Invalid(e)) => {
                     assert!(
@@ -2594,7 +2142,7 @@ mod tests {
                     1.0,
                 );
             }
-            assert!(m.view().is_some(), "rows have aged out of the window");
+            assert!(m.n_eff() < 31.0, "rows have aged out of the window");
             let means = m.coefficients();
             assert_eq!(means[0][0], 5.0, "{covariance:?}: {means:?}");
             assert!(means[0][1].is_finite(), "{covariance:?}: {means:?}");
@@ -2619,7 +2167,7 @@ mod tests {
             c.window = Some(30.0);
             let mut m = EwClass::new(c).unwrap();
             let mut s = 9u64;
-            for i in 0..120 {
+            for i in 0..130 {
                 let x1 = if i < 60 {
                     1e6 + lcg(&mut s)
                 } else {
@@ -2774,7 +2322,7 @@ mod tests {
         let mut c = cfg(3, 2, Covariance::Diagonal);
         c.window = Some(20.0);
         c.max_rows_between_snapshots = Some(1);
-        let mut m = EwClass::new(c).unwrap();
+        let mut m = EwClass::new(c.clone()).unwrap();
         let mut s = 7u64;
         for i in 0..50 {
             let x = [lcg(&mut s), lcg(&mut s), 3.0 + lcg(&mut s)];
@@ -2798,7 +2346,7 @@ mod tests {
         assert!(
             snaps
                 .iter()
-                .all(|s| s.classes.is_empty() && s.diag_classes.len() == 2)
+                .all(|(s, _)| s.classes.is_empty() && !s.diag_classes.is_empty())
         );
         let whole: Vec<EwCov> = (0..2)
             .map(|i| {
@@ -2806,8 +2354,9 @@ mod tests {
             })
             .collect();
         let snap = crate::Moments::of(&whole[0], 0.5);
+        let before = window_tests::Before::of(&m, 40.0);
         let old = |schema: u32, edit: &dyn Fn(&mut EwClass)| {
-            let mut s = m.state();
+            let mut s = before.state();
             s.schema_version = schema;
             let ModelState::EwClass(inner) = &mut s.model else {
                 unreachable!()
@@ -2818,19 +2367,35 @@ mod tests {
         let as_64 = |e: &mut EwClass| {
             e.diag_classes.clear();
             e.classes = whole.clone();
-            for s in e.win.as_mut().unwrap().snaps.edit().iter_mut() {
+            for of in e.win.as_mut().unwrap().firsts.iter_mut().flatten() {
+                *of = Default::default();
+            }
+            e.win.as_mut().unwrap().snaps.edit_prefixes(|s| {
                 s.diag_classes.clear();
                 s.classes = vec![snap.clone(); 2];
-            }
+            });
         };
+        // The classes' own, which the window gives back over its rows: the
+        // snapshots are of the same means and half the weight or more.
         let back = old(64, &as_64).unwrap();
-        assert!(back.classes.is_empty());
-        let want: Vec<EwCovDiag> = whole.iter().map(EwCovDiag::of).collect();
-        assert_eq!(back.diag_classes, want);
-        let part = crate::DiagMoments::of_full(&snap);
-        for s in back.win.as_ref().unwrap().snaps.iter() {
-            assert!(s.classes.is_empty());
-            assert_eq!(s.diag_classes, vec![part.clone(); 2]);
+        assert!(back.classes.is_empty() && back.diag_classes.len() == 2);
+        let mut bare = c.clone();
+        (bare.window, bare.max_rows_between_snapshots) = (None, None);
+        let mut plain = EwClass::new(bare).unwrap().state();
+        plain.schema_version = 64;
+        let ModelState::EwClass(inner) = &mut plain.model else {
+            unreachable!()
+        };
+        inner.diag_classes.clear();
+        inner.classes = whole.clone();
+        let plain = EwClass::restore(&plain).unwrap();
+        let want: Vec<EwCovDiag> = whole
+            .iter()
+            .map(|c| EwCovDiag::of(c).without_runs())
+            .collect();
+        assert_eq!(plain.diag_classes, want);
+        for (s, row) in back.win.as_ref().unwrap().snaps.iter() {
+            assert!(!row && s.classes.is_empty() && s.diag_classes.len() == 2);
         }
         // A class still holding a block of rows is no whole matrix: it
         // does not load as a diagonal, and the state is refused.
@@ -2851,8 +2416,9 @@ mod tests {
                 e.classes[1] = pending.clone();
             }),
             (67, &|e| {
-                let mut snaps = e.win.as_mut().unwrap().snaps.edit();
-                snaps.iter_mut().nth(1).unwrap().diag_classes[0].v.pop();
+                e.win.as_mut().unwrap().snaps.edit_prefixes(|s| {
+                    s.diag_classes[0].v.pop();
+                });
             }),
         ];
         for (i, (schema, edit)) in refused.into_iter().enumerate() {
@@ -3843,20 +3409,15 @@ mod tests {
         );
     }
 
-    /// Runs are a window's (docs/PLAN.md task 128): every class keeps them
-    /// under a window alone.
+    /// Runs were the window's of a state saved before its sums were its own:
+    /// no class keeps them, with a window or without.
     #[test]
-    fn only_a_windowed_classifier_keeps_runs() {
+    fn no_classifier_keeps_runs() {
         for window in [None, Some(40.0)] {
             let mut c = cfg(2, 2, Covariance::Full);
             c.window = window;
             let m = EwClass::new(c).unwrap();
-            assert!(
-                m.classes
-                    .iter()
-                    .all(|cov| cov.keeps_runs() == window.is_some()),
-                "window {window:?}"
-            );
+            assert!(!m.classes.iter().any(EwCov::keeps_runs), "{window:?}");
         }
     }
 
@@ -3869,55 +3430,54 @@ mod tests {
             c.window = Some(40.0);
             let mut m = EwClass::new(c).unwrap();
             let mut s = 13u64;
-            for i in 0..40 {
+            for i in 0..50 {
                 let label = f64::from(lcg(&mut s) > 0.0);
                 let x: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
                 let d = if i == 0 { 0.0 } else { 2.0 };
                 crate::OnlineModel::step(&mut m, &x, &[Some(label)], d, 1.0);
             }
-            m.win.as_ref().unwrap().snaps.boundary().unwrap().1.clone()
+            let (sums, row) = m.win.as_ref().unwrap().snaps.iter().next().unwrap();
+            assert!(!row, "the oldest rows' sums");
+            sums
         };
         crate::window::assert_footprint_counts_every_vector(&snap(2), &snap(5), "ew_class");
     }
 
-    /// As `ewridge`'s: the runs follow the window on restore (review
-    /// 2026-09-26, C4).
+    /// Runs that a state without a window holds are turned off at the load,
+    /// and a window saved before its sums were its own, which is read by
+    /// them, is refused without them (review 2026-09-26, C4).
     #[test]
-    fn restore_sets_the_runs_from_the_window() {
-        let build = |window: Option<f64>| {
-            let mut c = cfg(2, 2, Covariance::Diagonal);
-            c.window = window;
-            let mut m = EwClass::new(c).unwrap();
-            let mut s = 3u64;
-            for i in 0..30 {
-                let label = f64::from(lcg(&mut s) > 0.0);
-                let x = [lcg(&mut s), lcg(&mut s)];
-                let d = if i == 0 { 0.0 } else { 1.0 };
-                crate::OnlineModel::step(&mut m, &x, &[Some(label)], d, 1.0);
+    fn restore_reads_the_runs_of_an_old_window_alone() {
+        for covariance in [Covariance::Full, Covariance::Diagonal] {
+            let mut c = cfg(2, 2, covariance);
+            let mut m = EwClass::new(c.clone()).unwrap();
+            (m.classes.iter_mut()).for_each(|c| *c = EwCov::new(2));
+            (m.diag_classes.iter_mut())
+                .for_each(|c| *c = EwCovDiag::with_precision_prior(2, 0.1).unwrap());
+            assert!(m.classes.iter().all(EwCov::keeps_runs));
+            assert!(m.diag_classes.iter().all(EwCovDiag::keeps_runs));
+            let back = EwClass::restore(&m.state()).unwrap();
+            assert!(!back.classes.iter().any(EwCov::keeps_runs));
+            assert!(!back.diag_classes.iter().any(EwCovDiag::keeps_runs));
+
+            c.window = Some(20.0);
+            let m = EwClass::new(c).unwrap();
+            let state = window_tests::Before::of(&m, 40.0).state();
+            assert!(EwClass::restore(&state).is_ok());
+            let mut off = state;
+            let ModelState::EwClass(inner) = &mut off.model else {
+                unreachable!()
+            };
+            inner.classes.iter_mut().for_each(EwCov::set_runs_off);
+            inner
+                .diag_classes
+                .iter_mut()
+                .for_each(EwCovDiag::set_runs_off);
+            match EwClass::restore(&off) {
+                Err(StateError::Invalid(e)) => assert!(e.contains("saved nothing"), "{e}"),
+                other => panic!("{other:?}"),
             }
-            serde_json::to_value(crate::OnlineModel::state(&m)).unwrap()
-        };
-        let restore = |v: serde_json::Value| {
-            <EwClass as crate::OnlineModel>::restore(&serde_json::from_value(v).unwrap())
-        };
-        let mut v = build(None);
-        crate::window::json_edit(&mut v, "runs", &mut |x| {
-            *x = serde_json::json!({"x": [], "start": []});
-        });
-        // The edit gives each diagonal class runs, which the load turns off.
-        let edited: crate::State = serde_json::from_value(v.clone()).unwrap();
-        let crate::ModelState::EwClass(e) = &edited.model else {
-            unreachable!()
-        };
-        assert!(e.diag_classes.len() == 2 && e.diag_classes.iter().all(EwCovDiag::keeps_runs));
-        let back = restore(v).unwrap();
-        assert!(back.classes.is_empty() && back.diag_classes.len() == 2);
-        assert!(back.diag_classes.iter().all(|c| !c.keeps_runs()));
-        let mut v = build(Some(20.0));
-        crate::window::json_edit(&mut v, "runs", &mut |x| {
-            x["off"] = serde_json::json!(true);
-        });
-        assert!(matches!(restore(v), Err(crate::StateError::Invalid(_))));
+        }
     }
 
     // The mutation survivors of the weekly pass (docs/PLAN.md task 158).
@@ -3941,9 +3501,9 @@ mod tests {
     }
 
     /// Under a `window`, every weight the model reads is the weight inside
-    /// it: the rows at or after the boundary snapshot's clock `u`, each
-    /// decayed to now -- `n_eff` over every row, each class's weight over
-    /// its own -- recomputed here from the rows at every step.
+    /// it: the rows at or after its oldest block's stamp `u`, each decayed
+    /// to now -- `n_eff` over every row, each class's weight over its own --
+    /// recomputed here from the rows at every step.
     #[test]
     fn under_a_window_every_weight_is_the_rows_inside_it() {
         let mut c = cfg(2, 2, Covariance::Diagonal);
@@ -3955,7 +3515,7 @@ mod tests {
         let mut s = 17u64;
         let mut rows: Vec<(f64, f64, usize)> = Vec::new();
         let mut clock = 0.0;
-        let mut subtracted = 0;
+        let mut pooled = 0;
         for i in 0..80 {
             let d = if i == 0 {
                 0.0
@@ -3970,10 +3530,9 @@ mod tests {
             let x = [lcg(&mut s) + label as f64, lcg(&mut s)];
             OnlineModel::step(&mut m, &x, &[Some(label as f64)], d, w);
             rows.push((clock, w, label));
-            let (u, old) = m.win.as_ref().unwrap().snaps.boundary().unwrap();
-            if old.n_eff > 0.0 {
-                subtracted += 1;
-            }
+            let u = m.win.as_ref().unwrap().snaps.boundary_stamp().unwrap();
+            let u = u.since(crate::Stamp::from(0.0));
+            pooled += usize::from(m.view().is_some());
             let inside = |class: Option<usize>| -> f64 {
                 rows.iter()
                     .filter(|r| r.0 >= u && class.is_none_or(|c| r.2 == c))
@@ -3995,31 +3554,14 @@ mod tests {
             }
         }
         assert!(
-            subtracted > 40,
-            "the window subtracted on {subtracted} rows"
+            pooled > 30,
+            "the window pooled its older rows on {pooled} rows"
         );
     }
 
     /// After a gap that empties the window, `n_eff` is 0 exactly at any
-    /// scale of the weights: the subtraction's remainder is a rounding of
-    /// the history's weight, so the floor that zeroes it is a fraction of
-    /// that weight too. The decay row by row rounds once a row and the
-    /// boundary's factor `λ^20` once, so they round apart, and leave
-    /// remainders above zero to floor; `2⁴⁰` rounds as the unit scale does,
-    /// its remainders `2⁴⁰` larger.
-    ///
-    /// A literal `λ` at unit steps (docs/PLAN.md task 273): the product row
-    /// by row is then the same bits on every platform, and only the one
-    /// `powf` for `λ^20` is the platform's. Under a half-life of two rows at
-    /// steps of 2 the per-row factor was `exp2(−1/2)`, whose own rounding
-    /// the product took to the 35th power, so its last bit set every
-    /// remainder's sign: Apple's left remainders above zero on 9 to 21 of
-    /// 26 rows at each scale, and the same 1 ulp lower on none. Here a
-    /// remainder above zero needs the product's 20 roundings to outweigh
-    /// `powf`'s: measured 21 to 37 of 41 rows at each scale with Apple's,
-    /// 7 to 14 with it 1 ulp higher, every row with it lower, and 0 or 1
-    /// with it 2 ulps higher. So it holds for a `powf` up to 1 ulp above
-    /// Apple's, which is within 0.51 ulps of the exact power.
+    /// scale of the weights: no row is left to sum, where a subtraction of
+    /// the rows that left would keep their rounding.
     #[test]
     fn a_gap_that_empties_the_window_leaves_zero_at_any_weight_scale() {
         for scale in [1e-6, 1.0, 1e6, 2f64.powi(40)] {
@@ -4035,32 +3577,17 @@ mod tests {
                 let d = if i == 0 { 0.0 } else { 1.0 };
                 OnlineModel::step(&mut m, &x, &[Some(label)], d, scale * (1.5 + lcg(&mut s)));
             }
-            let last = m.win.as_ref().unwrap().clock;
-            let (mut empty, mut crumbs) = (0, 0);
-            for _ in 0..60 {
+            let mut empty = 0;
+            for i in 1..=60 {
                 OnlineModel::step(&mut m, &[0.0, 0.0], &[None], 1.0, 0.0);
-                let win = m.win.as_ref().unwrap();
-                let (u, old) = win.snaps.boundary().unwrap();
-                if u <= last {
-                    continue;
+                if i < 20 {
+                    assert!(m.n_eff() > 0.0, "scale {scale}, row {i}");
+                } else if i > 20 {
+                    empty += 1;
+                    assert_eq!(m.n_eff(), 0.0, "scale {scale}, row {i}");
                 }
-                // The window holds no weighted row: what the subtraction
-                // leaves is rounding, and it reads as 0.
-                empty += 1;
-                let (f, _) = win.snaps.cut(win.clock, m.cfg.decay, 0).unwrap();
-                let raw = m.n_eff - f * old.n_eff;
-                assert!(raw.abs() < 1e-9 * m.n_eff, "scale {scale}: {raw}");
-                crumbs += usize::from(raw > 0.0);
-                assert_eq!(m.n_eff(), 0.0, "scale {scale}: n_eff is a crumb, not 0");
             }
-            assert!(
-                empty > 10,
-                "scale {scale}: the window emptied on {empty} rows"
-            );
-            assert!(
-                crumbs > 0,
-                "scale {scale}: the subtraction left no crumb above 0"
-            );
+            assert_eq!(empty, 40);
         }
     }
 
@@ -4187,7 +3714,7 @@ mod tests {
         assert_eq!(m.window_over_budget(), None);
         // Half a snapshot of room: the next snapshot is refused.
         let snaps = &m.win.as_ref().unwrap().snaps;
-        let snapshot = crate::Footprint::footprint(snaps.boundary().unwrap().1);
+        let snapshot = m.next_bytes();
         let room = snaps.bytes() as f64 + 0.5 * snapshot as f64;
         m.set_window_budget(Some(crate::WindowBudget::Refuse(room / (1024.0 * 1024.0))));
         let mut shadow = m.window_shadow().expect("a window has a shadow");
@@ -4209,20 +3736,20 @@ mod tests {
     /// **A diagonal class counts its `k` variances against the window's
     /// budget**, not the `k²` co-moments a whole class holds. A snapshot's
     /// footprint is the bytes it holds: the model's weight (8), and per
-    /// class the weight, the row count and the Kish sum (3·8) beside `k`
-    /// means and `k` variances (2·8·k). At 3 features and 2 classes that is
-    /// `8 + 2·(24 + 48) = 152` bytes, where two whole classes are `8 +
-    /// 2·(24 + 24 + 72) = 248` (`k²` co-moments). With a snapshot every row
+    /// class the weight, the row count, the Kish sum and the prior's share
+    /// (4·8) beside `k` means and `k` variances (2·8·k). At 3 features and 2
+    /// classes that is `8 + 2·(32 + 48) = 168` bytes, where two whole classes
+    /// are `8 + 2·(32 + 24 + 72) = 264` (`k²` co-moments). With a snapshot every row
     /// and a window no row leaves, the ring holds one snapshot a learned
     /// row; a refusing budget of 10½ snapshots holds 10 and turns away the
-    /// eleventh, on the eleventh row, reporting the `11·152 = 1,672` bytes
+    /// eleventh, on the eleventh row, reporting the `11·168 = 1,848` bytes
     /// it would have reached; and a thinning one of the same size thins on
     /// that row to every second snapshot and the newest, 6 of them.
     #[test]
     fn a_diagonal_snapshot_counts_its_variances_against_the_budget() {
-        let per = 8 + 2 * (3 * 8 + 2 * 8 * 3);
-        assert_eq!(per, 152);
-        for (shape, bytes) in [(Covariance::Diagonal, 152usize), (Covariance::Full, 248)] {
+        let per = 8 + 2 * (4 * 8 + 2 * 8 * 3);
+        assert_eq!(per, 168);
+        for (shape, bytes) in [(Covariance::Diagonal, 168usize), (Covariance::Full, 264)] {
             let mut c = cfg(3, 2, shape);
             c.window = Some(1e6);
             c.max_rows_between_snapshots = Some(1);
@@ -4565,31 +4092,6 @@ mod tests {
         }
     }
 
-    /// The records of each class's first row stay as many as the ring's
-    /// snapshots, at most: a long stream under a short window keeps them
-    /// bounded (`crate::window::FirstRows`).
-    #[test]
-    fn the_first_rows_kept_are_bounded_by_the_window() {
-        let mut c = cfg(2, 2, Covariance::Full);
-        c.decay = Decay::Halflife(20.0);
-        c.window = Some(8.0);
-        let mut m = EwClass::new(c).unwrap();
-        let mut s = 5u64;
-        for i in 0..2000 {
-            let label = i % 2;
-            m.step(&[lcg(&mut s), lcg(&mut s)], &[Some(label as f64)], 1.0, 1.0);
-            let win = m.win.as_ref().unwrap();
-            let held = win.snaps.len();
-            for first in win.firsts.as_ref().unwrap() {
-                assert!(
-                    first.len() <= held + 1,
-                    "row {i}: {} for {held}",
-                    first.len()
-                );
-            }
-        }
-    }
-
     /// A feature that holds one value inside a class has no variance there,
     /// and past about 1,075 half-lives the decaying ridge is 0 too: `diag`
     /// read `0/0` for that feature on every row after, and reported nothing
@@ -4623,6 +4125,9 @@ mod tests {
 mod shrink_tests;
 
 #[cfg(test)]
+mod window_tests;
+
+#[cfg(test)]
 mod mutant_tests;
 
 #[cfg(test)]
@@ -4642,3 +4147,6 @@ mod predictive;
 mod predictive_tests;
 
 mod settle;
+
+mod window;
+use window::{ClassMoments, View, Windowed};
