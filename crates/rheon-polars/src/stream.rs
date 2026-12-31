@@ -1423,13 +1423,12 @@ impl Stream {
         // before it existed (S1) leaves the fresh one, so for one window the
         // spread counts only the rows after the load.
         let mut rings = fresh.resid_win.clone();
-        for ((live, saved), slots) in rings
-            .iter_mut()
-            .zip(&p.resid_win)
-            .zip(fresh.resid_var.iter().map(Vec::len))
-        {
-            if let (Some(live), Some(saved)) = (live.as_mut(), saved) {
-                if !saved.fits(slots) {
+        let decays = spec.decays()?;
+        for (i, live) in rings.iter_mut().enumerate() {
+            let Some(live) = live.as_mut() else { continue };
+            let spread = (&mut p.resid_w[i][..], &mut p.resid_var[i][..]);
+            if let Some(Some(saved)) = p.resid_win.get(i) {
+                if !saved.fits(spread.0.len()) {
                     return Err(
                         "it is damaged, since the residuals it keeps for a spread under \
                                 a hard window do not match this spec. Load an undamaged copy of the \
@@ -1438,7 +1437,11 @@ impl Stream {
                     );
                 }
                 *live = saved.clone();
-                live.set_budget(budget);
+                live.convert(decays[i].1, (&mut *spread.0, &mut *spread.1));
+                live.set_budget(budget, spread);
+            } else {
+                spread.0.fill(0.0);
+                spread.1.fill(0.0);
             }
         }
         p.resid_win = rings;
@@ -3793,13 +3796,7 @@ fn run_instance<const JUDGED: bool>(
             cuts::RowCut::default()
         };
         // The spread's window cut where the model's is (S1, PLAN 688).
-        let resid_cut = cuts::resid_at(
-            cuts,
-            plan.stamp,
-            inst.resid_win.as_ref(),
-            inst.resid_w,
-            inst.resid_var,
-        );
+        let resid_cut = cuts::resid_at(cuts, plan.stamp, inst.resid_win.as_ref());
         let sc = &mut *inst.scratch;
         sc.ys.clear();
         // The features go to the model as the chunk holds them: one
@@ -3935,8 +3932,7 @@ fn run_instance<const JUDGED: bool>(
                 resid_cut
                     .as_ref()
                     .or(inst.resid_win.as_ref().map(SpreadRef::get)),
-                inst.decay,
-                (inst.resid_w, inst.resid_var),
+                inst.resid_w.len(),
                 inst.model.get(),
                 &mut sc.lost,
             );
@@ -4694,7 +4690,6 @@ fn run_instance<const JUDGED: bool>(
                     resid_cut
                         .as_ref()
                         .or(inst.resid_win.as_ref().map(SpreadRef::get)),
-                    inst.decay,
                     inst.residuals.then_some((
                         &inst.resid_w[..],
                         &inst.resid_var[..],
@@ -4793,12 +4788,11 @@ fn run_instance<const JUDGED: bool>(
                     .as_ref()
                     .or(inst.resid_win.as_ref().map(SpreadRef::get));
                 for (slot, &rv) in sc.r.iter().enumerate() {
-                    if inst.resid_w[slot] <= 0.0 {
+                    if ring.is_none() && inst.resid_w[slot] <= 0.0 {
                         continue;
                     }
                     let (sd, noise_sd) = pre_row_sigma_pair(
                         ring,
-                        inst.decay,
                         (inst.resid_w, inst.resid_var, &sc.eps, &sc.lost),
                         slot,
                     );
@@ -4863,6 +4857,7 @@ fn run_instance<const JUDGED: bool>(
                         ));
                     &sc.r_defl
                 };
+                let mut folds = true;
                 if let Some(ring) = inst.resid_win.as_mut() {
                     let own_stamp =
                         if row_keyed && plan.ri == usize::MAX && plan.pending != usize::MAX {
@@ -4870,18 +4865,16 @@ fn run_instance<const JUDGED: bool>(
                         } else {
                             plan.stamp
                         };
-                    // And counts the slots whose residual the row folds at
-                    // a positive weight (task 217).
-                    ring.get_mut().learn(
+                    folds = ring.get_mut().learn(
                         d_clock,
                         own_stamp,
                         lam,
-                        (inst.resid_w.as_slice(), inst.resid_var.as_slice()),
+                        (inst.resid_w.as_mut_slice(), inst.resid_var.as_mut_slice()),
                         (spread_r.as_slice(), w),
                     );
                 }
                 for (slot, &rv) in spread_r.iter().enumerate() {
-                    if rv.is_finite() {
+                    if rv.is_finite() && folds {
                         let w_new = lam * inst.resid_w[slot] + w;
                         if w_new > 0.0 {
                             inst.resid_var[slot] =

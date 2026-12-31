@@ -125,11 +125,9 @@ pub(super) fn resid_at(
     cuts: bool,
     stamp: Option<Stamp>,
     ring: Option<&SpreadRef<'_>>,
-    w: &[f64],
-    var: &[f64],
 ) -> Option<ResidWindow> {
     if !cuts {
         return None;
     }
-    ring?.get().read_at(stamp?, (w, var))
+    ring?.get().read_at(stamp?)
 }

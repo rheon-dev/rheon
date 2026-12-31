@@ -101,14 +101,13 @@ pub(super) fn shown_multi_offsets(
     record: &mut Vec<f64>,
     cs: &[ConformalSlot],
     ring: Option<&ResidWindow>,
-    decay: Decay,
     spread: Option<pre_row_sigma::Spread<'_>>,
 ) {
     let n_levels = cs.first().map_or(0, ConformalSlot::len);
     let mut q_lo = Vec::with_capacity(n_levels);
     let mut q_hi = Vec::with_capacity(n_levels);
     for (slot, c) in cs.iter().enumerate() {
-        let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, decay, s, slot));
+        let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, s, slot));
         c.raw_offsets(sig, &mut q_lo, &mut q_hi);
         for li in 0..n_levels {
             record.push(q_lo[li]);
@@ -125,11 +124,10 @@ pub(super) fn shown_conformal_p_sigma(
     record: &mut Vec<f64>,
     n_slots: usize,
     ring: Option<&ResidWindow>,
-    decay: Decay,
     spread: Option<pre_row_sigma::Spread<'_>>,
 ) {
     for slot in 0..n_slots {
-        let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, decay, s, slot));
+        let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, s, slot));
         record.push(sig);
     }
 }
@@ -149,7 +147,6 @@ pub(super) fn pack_score_pred(
     conformal_multi: Option<&[ConformalSlot]>,
     has_cp: bool,
     ring: Option<&ResidWindow>,
-    decay: Decay,
     spread: Option<pre_row_sigma::Spread<'_>>,
     pred: &[f64],
     row_infl: &[f64],
@@ -172,13 +169,13 @@ pub(super) fn pack_score_pred(
     let mut record = score_pred.take(len);
     record.extend_from_slice(pred);
     if let Some(cs) = conformal {
-        conformal_rows::shown_radii(&mut record, cs, ring, decay, spread);
+        conformal_rows::shown_radii(&mut record, cs, ring, spread);
     }
     if let Some(cs) = conformal_multi {
-        shown_multi_offsets(&mut record, cs, ring, decay, spread);
+        shown_multi_offsets(&mut record, cs, ring, spread);
     }
     if has_cp {
-        shown_conformal_p_sigma(&mut record, pred.len(), ring, decay, spread);
+        shown_conformal_p_sigma(&mut record, pred.len(), ring, spread);
     }
     if has_row_infl {
         record.extend_from_slice(row_infl);

@@ -21,29 +21,29 @@ use super::*;
 /// has no digit left ([`lost_into`]), empty where none is.
 pub(super) type Spread<'a> = (&'a [f64], &'a [f64], &'a [f64], &'a [bool]);
 
-/// The slots whose spread is lost: the ring's subtraction leaves only
-/// rounding, and the model's window says that the target moved there while a
-/// value far off, since gone, took every digit of its variance
+/// The slots whose spread is lost: the window holds rows of a file saved
+/// before it kept their own sums, whose difference left only rounding, and
+/// the model's window says that the target moved there while a value far off,
+/// since gone, took every digit of its variance
 /// ([`rheon_core::EwRidge::spreads_lost`]; docs/PLAN.md task 981). The far
-/// row's squared residual is what the ring lost its digits to as well, so
-/// the spread is unknown, not the 0 or the remainder it reads. Read before
-/// the row's step, as the spread is. `lost` is left empty where no slot is.
+/// row's squared residual is what the spread lost its digits to as well, so
+/// it is unknown, not the 0 or the remainder it reads. Read before the row's
+/// step, as the spread is. `lost` is left empty where no slot is.
 #[inline]
 pub(super) fn lost_into(
     ring: Option<&ResidWindow>,
-    decay: Decay,
-    (resid_w, resid_var): (&[f64], &[f64]),
+    slots: usize,
     model: &AnyModel,
     lost: &mut Vec<bool>,
 ) {
     lost.clear();
     let Some(ring) = ring else { return };
-    let gone = |s: usize| resid_w[s] > 0.0 && ring.unresolved(decay, s, resid_w[s], resid_var[s]);
-    if (0..resid_w.len()).any(gone)
+    let gone = |s: usize| ring.unresolved(s);
+    if (0..slots).any(gone)
         && let Some(targets) = model.spreads_lost()
     {
-        let per_target = resid_w.len() / targets.len();
-        lost.extend((0..resid_w.len()).map(|s| targets[s / per_target] && gone(s)));
+        let per_target = slots / targets.len();
+        lost.extend((0..slots).map(|s| targets[s / per_target] && gone(s)));
     }
 }
 
@@ -55,17 +55,16 @@ pub(super) fn lost_into(
 #[inline]
 pub(super) fn pre_row_sigma_pair(
     ring: Option<&ResidWindow>,
-    decay: Decay,
     (resid_w, resid_var, eps, lost): Spread<'_>,
     slot: usize,
 ) -> (f64, f64) {
-    let w = resid_w[slot];
-    if w <= 0.0 || lost.get(slot) == Some(&true) {
+    if lost.get(slot) == Some(&true) {
         return (f64::NAN, f64::NAN);
     }
+    let (w, var) = (resid_w[slot], resid_var[slot]);
     let var = match ring {
-        Some(ring) => ring.inside(decay, slot, w, resid_var[slot]),
-        None => Some(resid_var[slot]),
+        Some(ring) => ring.inside(slot, w, var),
+        None => (w > 0.0).then_some(var),
     };
     let sd = var.map_or(f64::NAN, |var| var.max(0.0).sqrt());
     match eps.get(slot) {
@@ -78,11 +77,6 @@ pub(super) fn pre_row_sigma_pair(
 /// Predictive `sigma` (`eps · sqrt(S)` under the bound warm-up, `sqrt(S)`
 /// otherwise), `NaN` when the slot has no weight or `eps` is non-finite.
 #[inline]
-pub(super) fn pre_row_sigma(
-    ring: Option<&ResidWindow>,
-    decay: Decay,
-    spread: Spread<'_>,
-    slot: usize,
-) -> f64 {
-    pre_row_sigma_pair(ring, decay, spread, slot).0
+pub(super) fn pre_row_sigma(ring: Option<&ResidWindow>, spread: Spread<'_>, slot: usize) -> f64 {
+    pre_row_sigma_pair(ring, spread, slot).0
 }

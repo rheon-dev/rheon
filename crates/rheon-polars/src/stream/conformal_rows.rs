@@ -14,11 +14,10 @@ pub(super) fn shown_radii(
     record: &mut Vec<f64>,
     cs: &[Conformal],
     ring: Option<&ResidWindow>,
-    decay: Decay,
     spread: Option<pre_row_sigma::Spread<'_>>,
 ) {
     record.extend(cs.iter().enumerate().map(|(slot, c)| {
-        let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, decay, s, slot));
+        let sig = spread.map_or(f64::NAN, |s| pre_row_sigma(ring, s, slot));
         c.radius(sig).unwrap_or(f64::NAN)
     }));
 }

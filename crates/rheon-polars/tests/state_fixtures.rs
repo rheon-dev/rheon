@@ -1894,6 +1894,39 @@ fn the_label_window_fixture_freezes_its_count() {
     );
 }
 
+/// Hard rule 5: the residual spread's window is written as the sums of its
+/// own rows, an older stack's (`front`) and the rows after it, in `bank`
+/// (a row a block), and with rows that came late in `bank_label_window`.
+#[test]
+fn the_spreads_window_is_written_as_its_rows_sums() {
+    if regenerating() {
+        return;
+    }
+    let ring = |name: &str| {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+        let mut all = Vec::new();
+        leaves(&v, "", &mut all);
+        all.retain(|(p, _)| p.contains(".resid_win."));
+        let front = all.iter().find(|(p, _)| p.ends_with(".snaps.front"));
+        let front = front.and_then(|(_, v)| v.as_u64()).expect("the stacks");
+        // An entry's rows: the older stack's are pooled, a later block's one.
+        let rows: Vec<u64> = all
+            .iter()
+            .filter(|(p, _)| p.contains(".ring.") && p.ends_with(".2.n.0"))
+            .map(|(_, v)| v.as_u64().unwrap())
+            .collect();
+        (front, rows)
+    };
+    let (front, rows) = ring("bank");
+    assert!(front > 0 && rows.len() as u64 > front, "{front} {rows:?}");
+    // A row whose target is absent has its place and counts none.
+    let later = &rows[front as usize..];
+    assert!(later.contains(&1) && *later.iter().max().unwrap() == 1);
+    let (_, rows) = ring("bank_label_window");
+    assert!(rows.len() > 1, "{rows:?}");
+}
+
 /// The specs of the twelfth bank file, `bank_conformal_auto` (schema 67,
 /// task 342b): a conformal interval under `conformal_rate = "auto"` on rows
 /// held for their label times, past its warm start at the save, so its
