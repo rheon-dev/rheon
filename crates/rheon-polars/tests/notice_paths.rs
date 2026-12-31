@@ -613,3 +613,71 @@ fn a_revert_half_life_that_forgets_everything_at_a_step_is_said_once() {
         assert!(notices.iter().all(|n| n.contains(&words)), "{notices:?}");
     }
 }
+
+/// Under the default `min_weight`, a count of rows, the warning projects
+/// Kish's size of the rows, in which the weights' scale cancels: rows of
+/// weight 3 a decay `λ` apart top out at `(1 + λ)/(1 − λ)`, as rows of
+/// weight 1 do.
+#[test]
+fn an_unmet_count_of_rows_is_projected_in_rows_whatever_they_weigh() {
+    let n = 60;
+    let x: Vec<f64> = (0..n).map(|i| ((i * i * 5) % 17) as f64).collect();
+    let y: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
+    let df = df!("x" => x, "y" => y, "w" => vec![3.0; n]).unwrap();
+    for model in ["pa", "sgd", "rls", "huber"] {
+        for option in ["", r#", "outlier_threshold": 3.0"#] {
+            // λ is 1/4, and 1.25/0.75 is under the 2 rows of the default.
+            let spec: Spec = serde_json::from_str(&format!(
+                r#"{{"name": "m", "model": {{"type": "{model}"}}, "targets": ["y"],
+                    "features": ["x"], "weight": "w", "half_life": 0.5{option}}}"#
+            ))
+            .unwrap();
+            let mut bank = Bank::new(vec![spec]).unwrap();
+            bank.fit_predict(&df).unwrap();
+            let said = bank.take_notices();
+            assert_eq!(said.len(), 1, "{model}{option}: {said:?}");
+            let projects = "the weight the gate reads tops out near 1.66,";
+            assert!(said[0].contains(projects), "{model}{option}: {said:?}");
+        }
+    }
+}
+
+/// A late label's row whose weight at its age is 0 has no rate to project a
+/// stream's weight by, so a floor unmet for a half-life by then is said with
+/// no figure, on that row.
+#[test]
+fn a_late_row_of_no_weight_projects_no_figure() {
+    // One row far heavier than the rest keeps the count of rows near 1, and
+    // the weight it leaves tops out, by every later row's own, far above it.
+    // The first row's label comes 1302 half-lives after it, on row 21.
+    let n = 40;
+    let mut t: Vec<f64> = (0..n).map(|i| 1300.0 + 0.1 * i as f64).collect();
+    t[0] = 0.0;
+    let mut k = t.clone();
+    k[0] = 1302.05;
+    let mut w = vec![1.0; n];
+    w[1] = 1e9;
+    let x: Vec<f64> = (0..n).map(|i| ((i * i * 5) % 17) as f64).collect();
+    let y: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
+    let df = df!("x" => x, "y" => y, "w" => w, "t" => t, "k" => k).unwrap();
+    for model in ["pa", "sgd", "rls", "huber"] {
+        let spec: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "{model}"}}, "targets": ["y"], "features": ["x"],
+                "weight": "w", "half_life": 1.0, "clock": "t", "gap_cap": 1e6,
+                "label_clock": "k"}}"#
+        ))
+        .unwrap();
+        let mut bank = Bank::new(vec![spec]).unwrap();
+        for i in 0..n {
+            bank.fit_predict(&df.slice(i as i64, 1)).unwrap();
+            let said = bank.take_notices();
+            assert_eq!(
+                said.len(),
+                usize::from(i == 21),
+                "{model}, row {i}: {said:?}"
+            );
+            let uneven = "too uneven (such as one row far heavier than the rest) to project";
+            assert!(said.iter().all(|s| s.contains(uneven)), "{model}: {said:?}");
+        }
+    }
+}

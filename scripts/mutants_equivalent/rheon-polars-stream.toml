@@ -139,3 +139,14 @@ they are the same read. A cold-start prior, which the plain read alone is handed
 serves only a target of weight 0, which is short of any floor above 0; a seasonal \
 `holt` has been handed the row's clock before either. Where no floor is above 0 the \
 flag is not made"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "floor: (min_top > 0.0).then(|| outliers::Floor {"
+why = """they part only where the highest floor is 0, so where every floor is. No \
+weight and no Kish size is below 0, so a model whose window is cut for the row, or \
+that has none, is read as it is without a floor. One that reads its window at the \
+row's stamp is then read at `read_floor`, which is 0 for each of them, as is the \
+floor it holds itself: the same read"""

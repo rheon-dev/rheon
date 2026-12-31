@@ -337,3 +337,74 @@ fn one_turn_makes_a_pair_orthogonal() {
         }
     }
 }
+
+/// The squared lengths carried through a sweep are the turned rows' own, each
+/// to its rounding: what a turn makes of `|b_i|²` and `|b_j|²`, and, where one
+/// falls so far that the difference has lost its digits, the row summed again.
+/// One sweep over a pair is one turn, so nothing refreshes them after it.
+#[test]
+fn a_turn_carries_both_lengths() {
+    let hair = |by: f64| [0.8, 0.6 + by, 0.3 - 0.7 * by];
+    for (one, other) in [
+        ([0.8, 0.6, 0.0], [0.6, 0.5, 0.7]),
+        ([0.8, 0.6, 0.0], [-0.6, 0.5, 0.7]),
+        ([0.5, 0.0, 0.1], [0.6, 0.9, -0.7]),
+        ([0.9, 0.9, 0.9], [0.5, 0.2, -0.1]),
+        ([0.8, 0.6, 0.3], hair(1e-3)),
+        ([0.8, 0.6, 0.3], hair(1e-6)),
+        ([1.9, 1.9, 1.9], [1.9, 1.9, 1.9 - 1e-5]),
+        ([0.5, 0.01, 0.0], [0.5, 0.0, 0.01]),
+    ] {
+        for apart in [0.0, 1.0, 2.0, 5.0, 30.0] {
+            for rows in [
+                [(&one[..], apart), (&other[..], 0.0)],
+                [(&one[..], 0.0), (&other[..], apart)],
+            ] {
+                let mut g = graded(&rows);
+                assert!(!g.orthogonalize(1), "{rows:?}: turned");
+                for i in 0..2 {
+                    let row = g.row(i).iter().copied();
+                    let want = crate::oracle::dot(row.clone().zip(row));
+                    near(g.sq[i], want, 4e-15, &format!("{rows:?} [{i}]"));
+                }
+            }
+        }
+    }
+}
+
+/// Where a turn takes most of a row's length, its square is summed again: the
+/// difference holds no more digits than the length before it had. Pairs of long
+/// rows near one line, of which the turn leaves one under a twentieth of its
+/// square, the first in half the cases and the second in the others.
+#[test]
+fn a_length_that_falls_far_keeps_its_digits() {
+    let mut s = 1212u64;
+    let mut r = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut far = [0; 2];
+    for case in 0..400 {
+        let one: Vec<f64> = (0..12).map(|_| 0.9 + 0.09 * r()).collect();
+        let by = 0.4 + 0.5 * r();
+        let other: Vec<f64> = one.iter().map(|v| v - by * r()).collect();
+        let rows = if case % 2 == 0 {
+            [&one, &other]
+        } else {
+            [&other, &one]
+        };
+        let mut g = graded(&[(&rows[0][..], 0.0), (&rows[1][..], 0.0)]);
+        let before: Vec<f64> = (0..2)
+            .map(|i| crate::oracle::dot(g.row(i).iter().map(|&v| (v, v))))
+            .collect();
+        assert!(!g.orthogonalize(1), "{case}: turned");
+        for (i, &was) in before.iter().enumerate() {
+            let want = crate::oracle::dot(g.row(i).iter().map(|&v| (v, v)));
+            near(g.sq[i], want, 4e-15, &format!("{case} [{i}]"));
+            far[i] += usize::from(want < 0.05 * was && want > 0.5 / was);
+        }
+    }
+    assert!(far.iter().all(|&n| n > 20), "{far:?}");
+}
