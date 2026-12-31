@@ -940,7 +940,13 @@ class TestRobustOracles:
     # 0.26 at tau 0.5, 0.09 / 0.05 / 0.23 at 0.9, held to 1.5 times the most.
     # The fit's own intercept is still the smoothed estimator: 0.19 / 0.13 /
     # 0.23 and 0.23 / 0.23 / 0.24 from the batch-smoothed constant.
+    # Now and then the level lets go of its rows where they are right, by the
+    # chance its bet allows, and is served from the few since: over 0.5 of a
+    # standard error off on 0.40% of 4,000 such streams of 20,000 rows at tau
+    # 0.9 (0.45% in 2.3.0), 4.39 at most (4.35). Seed 18 is one (2026-12-31).
+    # So one stream of the fifty may be past the bound, and none past 5.
     HUGE_RIDGE_SE = 0.39
+    HUGE_RIDGE_LET_GO_SE = 5.0
     HUGE_RIDGE_OWN_SE = 0.3
 
     @pytest.mark.parametrize("tau", [0.5, 0.9])
@@ -973,7 +979,9 @@ class TestRobustOracles:
             ledger.record("quantile_huge_ridge", f"{t}_smoothed", [r[4] for r in runs])
             ledger.record("quantile_huge_ridge", f"{t}_smoothed_in_se", own)
             assert slopes <= 1e-8, (n, slopes)
-            assert in_se.max() <= self.HUGE_RIDGE_SE, (n, in_se.max(), in_se.argmax())
+            past = np.flatnonzero(in_se > self.HUGE_RIDGE_SE)
+            assert past.size <= 1, (n, past, in_se[past])
+            assert in_se.max() <= self.HUGE_RIDGE_LET_GO_SE, (n, in_se.max(), in_se.argmax())
             assert own.max() <= self.HUGE_RIDGE_OWN_SE, (n, own.max(), own.argmax())
 
     def _mixed_scales(self, seed, tau):

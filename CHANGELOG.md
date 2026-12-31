@@ -416,6 +416,10 @@ functions or window operators, outside the `Moves:` grammar.
     independent rows. With noise shared by 40 rows under an `embargo` of 40, whose runs
     fall across two waits, it was 0.1 to 0.4 times in as many rows as the fit holds, and
     with noise that keeps 0.95 of its last value under an `embargo` of 5, 4 to 7 times.
+  - On independent rows a level that is right is let go as rarely as in 2.3.0. Of 4,000
+    streams of 20,000 rows with no half-life, 0.40% end more than half a standard error
+    from the sample's own quantile at `quantile=0.9` (0.45% in 2.3.0), the farthest by 4.39
+    (4.35).
   - `online_bagging_regressor` over `quantile` moves with it, and so does a spec that
     reads a `quantile`'s predictions (`prior_from`, `seqtest`). A saved state loads,
     keeps the residuals it held and serves the same first prediction. The count of rows

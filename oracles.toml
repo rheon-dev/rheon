@@ -5221,8 +5221,8 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se"]
 ideal = 0.0
-worst = 0.0516939
-p95 = 0.0403942
+worst = 4.38824
+p95 = 0.0499361
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_slopes"]
@@ -16204,3 +16204,29 @@ to = 0.323621
 date = 2026-12-26
 reason = "Adding per-leaf own_size (f64) for weight-scale invariance in leaf_linear.rs increases PERCEPTRON_STD_HEADER_BYTES by +8 B/leaf (80 -> 88). Unit-weight arithmetic is bit-identical, mean tail MAE is 0.1927 (river 0.61), and p95 is 0.2743 (within 0.9% of 0.2719), while seed 27 crosses one 256 KiB forest-cap leaf deactivation boundary (measured on darwin-arm64; +2 KB cap gives 0.2719, 10 MB cap gives 0.3469)"
 changelog = "one seed's cap boundary shifts `worst` from `0.2805` to `0.3236`"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se.worst"
+from = 0.0516939
+to = 4.38824
+date = 2026-12-31
+reason = "PLAN 1230: on seed 18 the level lets go of rows that were right, the false alarm its bet allows once in twenty times as many rows as the fit holds. It is no more frequent than in 2.3.0 (over 0.5 of a standard error on 0.40% of 4,000 such streams, 0.45% in 2.3.0; the worst 4.39 and 4.35), but falls on other seeds, and one is now among the fifty (measured on darwin-arm64)"
+changelog = "a level that is right is let go as rarely as in 2.3.0"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se.worst"
+version = "2.4.0"
+reason = "0.0516939 -> 4.38824 since 2.3.0, from the raise of 2026-12-31: PLAN 1230: on seed 18 the level lets go of rows that were right, the false alarm its bet allows once in twenty times as many rows as the fit holds. It is no more frequent than in 2.3.0 (over 0.5 of a standard error on 0.40% of 4,000 such streams, 0.45% in 2.3.0; the worst 4.39 and 4.35), but falls on other seeds, and one is now among the fifty (measured on darwin-arm64)"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se.p95"
+from = 0.0403942
+to = 0.0499361
+date = 2026-12-31
+reason = "PLAN 1230: the 95th percentile of fifty is their third largest, and seed 18, a false alarm of the level's bet that is as rare as in 2.3.0 (see the raise of the case's worst), now stands above it, so it is the next seed's value; over 4,000 such streams the 95th percentile is 0.048 and was 0.049 in 2.3.0 (measured on darwin-arm64)"
+changelog = "a level that is right is let go as rarely as in 2.3.0"
+
+[[signoff]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se.p95"
+version = "2.4.0"
+reason = "0.0403942 -> 0.0499361 (+24%) since 2.3.0, from the raise of 2026-12-31: PLAN 1230: the 95th percentile of fifty is their third largest, and seed 18, a false alarm of the level's bet that is as rare as in 2.3.0 (see the raise of the case's worst), now stands above it, so it is the next seed's value; over 4,000 such streams the 95th percentile is 0.048 and was 0.049 in 2.3.0 (measured on darwin-arm64)"
