@@ -888,21 +888,16 @@ mod generated {
     }
 
     /// **A windowed `marginal` pair is the moments of the rows inside the
-    /// window, or none** (docs/PLAN.md task 217). Its truncation had no
-    /// bound at all (`crate::truncated` has G5's and the level's): on
-    /// [`dominant_row_leaving`]'s stream, once the row of weight `1e100` has
-    /// left, the window's spreads are about `1e-106` (the feature) and
-    /// `4e-4` against a history of `9e97` (the target), and the pair read the
-    /// subtraction's rounding as moments. On the base, at level 0, `var_y`
-    /// was `6.1e82` where the rows give `4.0e-4`, and `beta` `-1.9e50` where
-    /// they give `8.8e50`, `corr` -1 where they give 1; at 1,000, `var_x`
-    /// was 6.8e-15 and `beta` -9.6e49; at 1e8 `var_x` 1.3e-9 and `beta`
-    /// 2.6e49. Each of `var_x`, `var_y` and `cov`, at every level and row,
-    /// is now the fit's of the rows inside the window, read from a pair fed
-    /// them alone, to 1e-6, or 0, and every level reads level 0's pair to
-    /// the bit once the row has left.
+    /// window** (docs/PLAN.md tasks 217 and 1205). On [`dominant_row_leaving`]'s
+    /// stream, once the row of weight `1e100` has left, the window's spreads
+    /// are about `1e-106` (the feature) and `4e-4` against a history of `9e97`
+    /// (the target). Read as the history less what had left, the pair was the
+    /// subtraction's rounding (at level 0, `var_y` `6.1e82` where the rows give
+    /// `4.0e-4`, and `corr` -1 where they give 1), and later, bounded by it,
+    /// was withheld. Each of `var_x`, `var_y` and `cov`, at every level and
+    /// row, is that of a pair fed the rows inside the window alone, to 1e-6.
     #[test]
-    fn a_windowed_marginal_pair_is_the_rows_inside_or_none() {
+    fn a_windowed_marginal_pair_is_the_rows_inside() {
         let cfg = |window: Option<f64>| MarginalCfg {
             n_targets: 1,
             min_weight: vec![0.0],
@@ -916,10 +911,8 @@ mod generated {
                 m.step(&r.x, &r.y, d, r.w);
             }
         };
-        let mut at0 = Vec::new();
         for level in [0.0, 1e3, -1e3, 1e8, -1e8] {
             let rows = dominant_row_leaving(level);
-            let mut got = Vec::new();
             for (upto, first) in [(8, 1), (9, 2), (10, 4), (11, 5)] {
                 let mut win = Marginal::new(cfg(Some(7.0))).unwrap();
                 feed(&mut win, &rows[..=upto]);
@@ -933,20 +926,12 @@ mod generated {
                         ("cov", p.cov, q.cov),
                     ] {
                         assert!(
-                            u == 0.0 || (u - v).abs() <= 1e-6 * v.abs(),
+                            (u - v).abs() <= 1e-6 * v.abs(),
                             "level {level}, row {upto}, x{j}: {what} {u:e} where the rows inside \
                              the window give {v:e}"
                         );
-                        if upto > 8 {
-                            got.push(u.to_bits());
-                        }
                     }
                 }
-            }
-            if level == 0.0 {
-                at0 = got;
-            } else {
-                assert_eq!(got, at0, "level {level} against level 0, rows 9 to 11");
             }
         }
     }
