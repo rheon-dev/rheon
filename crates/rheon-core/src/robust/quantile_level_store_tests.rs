@@ -319,10 +319,10 @@ fn a_row_of_no_weight_learns_nothing() {
 
     let mut s = LevelStore::new(0);
     (0..100).for_each(|i| s.add(f64::from(i) - 50.0, 1.0));
-    (0..6).for_each(|_| s.score((1.0, 1.0), 0.0, 0.5, 1e6));
+    (0..6).for_each(|_| s.score((1.0, 1.0), None, 0.0, 0.5, 1e6));
     assert!(s.bet.wealth > 2.0, "{}", s.bet.wealth);
     let before = s.clone();
-    s.score((1.0, 0.0), 0.0, 0.5, 1e-3);
+    s.score((1.0, 0.0), None, 0.0, 0.5, 1e-3);
     assert_eq!(s, before);
 }
 
@@ -335,11 +335,11 @@ fn the_rows_are_let_go_past_the_bound_and_not_at_it() {
     let mut s = LevelStore::new(0);
     (0..100).for_each(|i| s.add(f64::from(i) - 50.0, 1.0));
     for k in 1..=4 {
-        s.score((1.0, 1.0), 0.0, 0.5, if k < 4 { 1e6 } else { n });
+        s.score((1.0, 1.0), None, 0.0, 0.5, if k < 4 { 1e6 } else { n });
     }
     assert_eq!((s.bet.wealth, s.bet.rows), (4.375, 4.0));
     assert!((s.held() - 100.0).abs() < 1e-9);
-    s.score((1.0, 1.0), 0.0, 0.5, n);
+    s.score((1.0, 1.0), None, 0.0, 0.5, n);
     assert_eq!(s.bet, Bet::NEW);
     assert!((s.held() - 5.0).abs() < 1e-9, "{}", s.held());
 }

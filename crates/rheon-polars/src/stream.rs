@@ -2429,6 +2429,7 @@ impl Stream {
             selection_decay: self.shared.selection_decay,
             outliers: outliers::judges(&mut self.persisted.outliers, shared.outliers.as_ref()),
             group_hash: self.group_hash,
+            places: label_delay::Places::of(&elapsed),
             held_rows: 0,
             inherited,
         };
@@ -2909,6 +2910,8 @@ impl Stream {
             selection_decay: self.shared.selection_decay,
             outliers: outliers::Judges::default(),
             group_hash: self.group_hash,
+            // Scoring learns no row.
+            places: label_delay::Places::NONE,
             held_rows: self.persisted.pending.len(),
             inherited,
         };
@@ -3017,6 +3020,9 @@ struct Diagnostics<'a> {
     /// [`Persisted::outliers`], none where the run learns nothing.
     outliers: outliers::Judges<'a>,
     group_hash: u64,
+    /// Where the run's rows are on the elapsed clock, for a stream that may
+    /// hold rows.
+    places: label_delay::Places<'a>,
     /// The rows the stream holds unlearned (`embargo`, `label_clock`) as a
     /// `predict` call scores: the draws of a model that draws per decision
     /// sit past them ([`Instance::held_rows`]). 0 when learning, where each
@@ -3370,6 +3376,8 @@ struct Instance<'a> {
     /// without an embargo, where no row is ever held.
     pending_clock: Option<&'a mut f64>,
     group_hash: u64,
+    /// [`Diagnostics::places`].
+    places: label_delay::Places<'a>,
 }
 
 /// The steps a weight an instance reads may have been carried through,
@@ -3509,6 +3517,8 @@ fn run_instance<const JUDGED: bool>(
     // A read that decides a window's edge or a decaying prior's weight at the
     // row's stamp: its weights before the row are not the ones it reads.
     let prior_decays = inst.spec.model.has_dynamic_prior() && inst.decay.decays();
+    // Whether the model is told where each row was predicted and is learned.
+    let reads_places = !inst.places.is_none() && inst.model.get().reads_places();
     let reads_at_stamp = inst.spec.model.reads_at_stamp() || prior_decays;
     // A model that cuts its window or settles a decaying prior at each read is
     // brought to each row's read before it (`cuts`).
@@ -4251,6 +4261,9 @@ fn run_instance<const JUDGED: bool>(
                 if late {
                     let age = inst.decay.factor(plan.label);
                     inst.model.get_mut().hold_row_age(age, plan.label);
+                }
+                if reads_places && let Some((at, learned)) = inst.places.of_row(plan, released) {
+                    inst.model.get_mut().hold_places(at, learned);
                 }
                 inst.model
                     .get_mut()

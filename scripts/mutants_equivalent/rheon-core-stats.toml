@@ -143,7 +143,7 @@ they have, which changes neither them nor their room"""
 file = "crates/rheon-core/src/stats/signed/level.rs"
 function = "LevelSketch::put"
 mutation = "replace < with <="
-line_has = "let side = if v < 0.0 {"
+line_has = "let (side, past, sign) = if v < 0.0 {"
 why = """only 0 and -0 are added to the branches by it, and either half's \
 `in_anchor_units` hands a 0 back as it is, under the least a half buckets, \
 so both go to `zero` from either half"""
@@ -172,7 +172,7 @@ to it"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/stats/signed/level.rs"
-function = "LevelSketch::off"
+function = "LevelSketch::about"
 mutation = "replace < with <="
 line_has = "let at = if c < 0.0 {"
 why = """it adds only `c` of 0 or -0, and `place(0)` is `None` on either half: \
@@ -180,7 +180,7 @@ a 0 is under the least a half buckets"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/stats/signed/level.rs"
-function = "LevelSketch::off"
+function = "About<'_>::off"
 mutation = "replace > with >="
 line_has = "let (rest, p) = if d > 0.0 {"
 why = """the two part only at `d == 0`, and `kept(0)` is 0 (`kept` is 0 up to \
@@ -189,14 +189,14 @@ read has returned at `share <= 0.0` before this line"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/stats/signed/level.rs"
-function = "LevelSketch::off"
+function = "About<'_>::off"
 mutation = "replace > with >="
-line_has = "out: (d > 0.0) == (c < 0.0),"
+line_has = "out: (d > 0.0) == (self.c < 0.0),"
 why = """as at `let (rest, p)`: the line is not reached with `d == 0`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/stats/signed/level.rs"
-function = "LevelSketch::off"
+function = "About<'_>::off"
 mutation = "replace > with >="
 line_has = "if d > 0.0 { -off } else { off }"
 why = """as at `let (rest, p)`: the line is not reached with `d == 0`"""

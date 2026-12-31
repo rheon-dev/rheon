@@ -256,6 +256,7 @@ impl Instance<'_> {
             bound_warmup: _,
             selection_decay: _,
             group_hash: _,
+            places: _,
             // What the rows write.
             o_pred: _,
             o_resid: _,

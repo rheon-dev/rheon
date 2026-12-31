@@ -1,0 +1,224 @@
+"""Which rows ``quantile`` takes as saying one thing: those predicted before the
+first of them was known, whatever makes a row wait and whatever releases it.
+
+The rule is written out here from each row's own times, when it was predicted
+and when its target was known, and held to the place the saved state keeps for
+the block it has open: where on the stream's clock the block's first row was
+learned. The state keeps that one place for both times; the two part only where
+a row is predicted between a target being known and any row releasing it, and a
+row that is predicted releases what is known before it is.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+
+import numpy as np
+import polars as pl
+import pytest
+
+from rheon import polars as rp
+
+TIER = "essential"
+#: The rows a fit starts on, some of them scored against no level.
+WARM = 60
+
+
+def _stream(seed: int, n: int = 400) -> pl.DataFrame:
+    """Rows at times that tie, crowd and leave gaps, some of weight 0 (a run of
+    them in a gap among them) and some without a target, in two groups; a label
+    time after most rows, out of order, and at a few. The first rows are far
+    apart, so that each is learned alone while the fit starts."""
+    rng = np.random.default_rng(seed)
+    step = rng.choice([0.0, 0.5, 1.0, 2.0, 30.0], size=n, p=[0.2, 0.3, 0.3, 0.15, 0.05])
+    step[:WARM] = 30.0
+    t = np.cumsum(step)
+    weight = np.where(rng.random(n) < 0.15, 0.0, 1.0)
+    late = np.where(rng.random(n) < 0.1, 0.0, rng.integers(1, 12, n) / 2.0)
+    x = rng.normal(size=n)
+    y = 0.5 * x + rng.normal(size=n)
+    return pl.DataFrame(
+        {
+            "t": t,
+            "g": rng.integers(0, 2, n),
+            "x": x,
+            "y": pl.Series(y).set(pl.Series(rng.random(n) < 0.05), None),
+            "w": weight,
+            "label": t + late,
+        }
+    )
+
+
+def _bank(**wait) -> rp.ModelBank:
+    options = {"targets": ["y"], "features": ["x"], "quantile": 0.8, "half_life": 5000.0}
+    options |= {"clock": "t", "gap_cap": 1e9, "weight": "w", "group": "g"}
+    options |= {"quantile_refit_rows": 0, "min_weight": 3.0} | wait
+    return rp.ModelBank([rp.spec.quantile("m", **options)])
+
+
+def _levels(bank: rp.ModelBank) -> dict[int, dict]:
+    states = json.loads(bank.write_json(pretty=False))["states"][0]
+    return {
+        json.loads(g)[0] if g.startswith("[") else int(g): body["models"][0]["model"]["Robust"][
+            "level"
+        ][0]
+        for g, body in states
+    }
+
+
+def _open_since(level: dict) -> float | None:
+    until = level["blocks"]["until"]
+    if until is None:
+        return None
+    (at, removed) = until["Raw"]
+    return at - removed
+
+
+class _Blocks:
+    """The rule, from the times: ``known`` of a row's own."""
+
+    def __init__(self) -> None:
+        self.held: list[dict] = []
+        self.first: dict | None = None
+        self.place: float | None = None
+        self.joined = 0
+
+    def release(self, now: float) -> None:
+        due = [r for r in self.held if r["known"] <= now]
+        self.held = [r for r in self.held if r["known"] > now]
+        for r in sorted(due, key=lambda r: r["known"]):
+            self.learn(r, now)
+
+    def learn(self, r: dict, place: float) -> None:
+        first = self.first
+        # A row before the first at its very time, whose target is known at it,
+        # was predicted before that one was there to learn.
+        if first is not None and (r["at"] < first["known"] or r["row"] < first["row"]):
+            self.joined += 1
+        else:
+            self.first, self.place = r, place
+
+
+def _held_to_the_rule(
+    rows: pl.DataFrame,
+    bank: rp.ModelBank,
+    known: Callable[[dict], float | None],
+    drains: bool = False,
+    since: int = WARM,
+) -> int:
+    """Row by row, the open block's place in the state against the rule's."""
+    want = {0: _Blocks(), 1: _Blocks()}
+    for i, r in enumerate(rows.iter_rows(named=True)):
+        b = want[r["g"]]
+        learns = r["w"] > 0
+        if learns:
+            b.release(r["t"])
+        bank.fit_predict(rows.slice(i, 1))
+        if learns and r["y"] is not None and (when := known(r)) is not None:
+            b.held.append({"at": r["t"], "known": when, "row": i})
+        if drains and i % 37 == 36 and i + 1 < len(rows):
+            to = r["t"] + 0.5 * (rows["t"][i + 1] - r["t"])
+            bank.drain_to(to)
+            for each in want.values():
+                each.release(to)
+        for g, level in _levels(bank).items():
+            if i >= since:
+                assert _open_since(level) == want[g].place, (i, g)
+    return sum(b.joined for b in want.values())
+
+
+@pytest.mark.parametrize("drains", [False, True], ids=["", "drained"])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_a_block_is_the_rows_predicted_before_its_first_was_known(seed, drains):
+    """Under an ``embargo``, under label times that come out of order, some of
+    them at the row's own or before it, and with a drain between two rows."""
+    rows = _stream(seed)
+    assert _held_to_the_rule(rows, _bank(embargo=4.0), lambda r: r["t"] + 4.0, drains) > 60
+    assert _held_to_the_rule(rows, _bank(label_clock="label"), lambda r: r["label"], drains) > 40
+
+
+def test_a_formula_targets_rows_are_a_block_until_the_first_resolves():
+    """A mean over the next 3 time units, known at the first row past them,
+    which a row at the very end is not. The
+    fit starts among crowded rows, so the blocks are asked about once a gap has
+    closed those of its start. A row with none in that time has no target."""
+    rows = _stream(4).with_columns(pl.lit(0).alias("g"), pl.col("y").fill_null(0.0))
+    ahead = rp.ops.ewm_mean("y", half_life=1.0, window_size=3.0, reverse=True).alias("ahead")
+    bank = _bank(targets=[ahead], embargo=3.0)
+    t = rows.filter(pl.col("w") > 0)["t"].to_numpy()
+
+    def known(r: dict) -> float | None:
+        ahead = (t > r["t"]) & (t < r["t"] + 3.0)
+        past = t[t > r["t"] + 3.0]
+        return float(past[0]) if ahead.any() and len(past) else None
+
+    blocks = _held_to_the_rule(rows, bank, known, since=200)
+    assert blocks > 60
+
+
+def test_label_times_an_embargo_after_each_row_are_the_embargo():
+    rows = _stream(5).with_columns(label=pl.col("t") + 4.0)
+    one, other = _bank(embargo=4.0), _bank(label_clock="label")
+    pred = [b.fit_predict(rows)["m"].struct.field("pred_y") for b in (one, other)]
+    assert pred[0].equals(pred[1]) and _levels(one) == _levels(other)
+
+
+@pytest.mark.parametrize("wait", [{"embargo": 4.0}, {"label_clock": "label"}], ids=str)
+def test_the_blocks_do_not_see_the_chunks_nor_a_save(wait):
+    """One chunk, chunks of one row, and a bank saved and loaded with rows held
+    and a block open give the same predictions and the same state."""
+    rows = _stream(6)
+    whole = _bank(**wait)
+    pred = whole.fit_predict(rows)["m"].struct.field("pred_y")
+    parts, saved = _bank(**wait), _bank(**wait)
+    one, two = [], []
+    open_and_held = 0
+    for i in range(len(rows)):
+        one.append(parts.fit_predict(rows.slice(i, 1))["m"].struct.field("pred_y"))
+        two.append(saved.fit_predict(rows.slice(i, 1))["m"].struct.field("pred_y"))
+        if i % 20 == 19:
+            open_and_held += any(v["blocks"]["alone"] > 0 for v in _levels(saved).values())
+            saved = rp.ModelBank.load_bytes(saved.save_bytes())
+    assert pred.equals(pl.concat(one)) and pred.equals(pl.concat(two))
+    assert open_and_held > 10
+    assert _levels(whole) == _levels(parts) == _levels(saved)
+
+
+def test_a_row_of_weight_0_is_not_there():
+    """Left out, the rows of weight 0 leave the state as it is."""
+    rows = _stream(7)
+    assert (rows["w"] == 0).any()
+    with_them, without = _bank(embargo=4.0), _bank(embargo=4.0)
+    with_them.fit_predict(rows)
+    without.fit_predict(rows.filter(pl.col("w") > 0))
+    assert _levels(with_them) == _levels(without)
+
+
+def test_a_group_has_blocks_of_its_own():
+    rows = _stream(8)
+    both = _bank(embargo=4.0)
+    both.fit_predict(rows)
+    for g in (0, 1):
+        alone = _bank(embargo=4.0)
+        alone.fit_predict(rows.filter(pl.col("g") == g))
+        got, want = _levels(both)[g], _levels(alone)[g]
+        # The place is on each group's own clock, which starts at its first row.
+        assert got == want
+
+
+def test_a_stream_that_holds_no_row_takes_no_power():
+    """Known at its own time, a row is learned before the next is predicted: a
+    block of one, and the design effect is 1 to the bit. A spec that cannot hold
+    a row keeps no block at all."""
+    rows = _stream(9).with_columns(label=pl.col("t"))
+    none, direct = _bank(), _bank(label_clock="label")
+    pred = [b.fit_predict(rows)["m"].struct.field("pred_y") for b in (none, direct)]
+    learned = rows["w"] > 0
+    assert pred[0].filter(learned).equals(pred[1].filter(learned))
+    for a, b in zip(_levels(none).values(), _levels(direct).values(), strict=True):
+        assert a["blocks"] == {
+            "until": None, "z": 0.0, "zz": 0.0, "alone": 0.0, "across": 0.0, "within": 0.0,
+        }  # fmt: skip
+        assert b["blocks"]["across"] == 0.0 and b["blocks"]["within"] > 0.0
+        assert a["bet"]["alike"] == b["bet"]["alike"] == 1.0

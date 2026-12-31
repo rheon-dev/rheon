@@ -23,6 +23,26 @@ pub(crate) struct LevelSketch {
     /// The decay since the buckets were last rescaled: a stored weight times
     /// `scale` is the weight.
     scale: f64,
+    /// The weight held nearer 0 than its values are, on each side.
+    #[serde(default)]
+    under: Past,
+    #[serde(default)]
+    over: Past,
+}
+
+/// Weight of values further out than a half's band reached, which its last
+/// bucket holds: all that is known of them is that they are `at` or past it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+struct Past {
+    at: f64,
+    /// As a bucket's weight.
+    w: f64,
+}
+
+impl Past {
+    fn has_shape(&self) -> bool {
+        self.at.is_finite() && self.w >= 0.0 && self.w.is_finite()
+    }
 }
 
 thread_local! {
@@ -194,6 +214,58 @@ impl Way<'_> {
     }
 }
 
+/// A point among the values of a [`LevelSketch`] ([`LevelSketch::about`]).
+pub(crate) struct About<'a> {
+    /// The half the point is in, and the other.
+    own: &'a Side32,
+    other: &'a Side32,
+    /// The point's bucket, `None` where it is 0.
+    at: Option<usize>,
+    /// The weight at 0.
+    zero: f64,
+    c: f64,
+    total: f64,
+    /// The weight under the point and over it.
+    under: f64,
+    over: f64,
+}
+
+impl About<'_> {
+    /// [`LevelSketch::off`] at this point.
+    pub(crate) fn off(&self, tau: f64, per_row: f64, kept: impl Fn(f64) -> f64) -> f64 {
+        let (total, under, over) = (self.total, self.under, self.over);
+        let d = ((1.0 - tau) * under - tau * over) / total;
+        let share = kept(d);
+        if share <= 0.0 {
+            return 0.0;
+        }
+        let (rest, p) = if d > 0.0 {
+            (under, tau)
+        } else {
+            (over, 1.0 - tau)
+        };
+        let h = (0.5 * per_row).min(p).min(1.0 - p);
+        let ranks = ((p - h) * total, (p + h) * total);
+        let way = Way {
+            own: self.own,
+            other: self.other,
+            at: self.at,
+            zero: self.zero,
+            far: self.c.abs(),
+            out: (d > 0.0) == (self.c < 0.0),
+        };
+        // From the end the ranks are counted from where that passes less
+        // weight than the way from `c` does, as at a tail.
+        let mean = if 2.0 * p * total < rest {
+            way.mean(Window::<true>::new(0.0, ranks))
+        } else {
+            way.mean(Window::<false>::new(rest, ranks))
+        };
+        let off = share * mean;
+        if d > 0.0 { -off } else { off }
+    }
+}
+
 impl Side32 {
     /// Each bucket of weight: its edges' magnitudes and its weight.
     fn spans(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
@@ -327,6 +399,43 @@ impl Side32 {
         0.0
     }
 
+    /// The weight that [`Side32::add_scaled`] is to hold in a last bucket it is
+    /// past, as it puts `s` in the bucket `k`, goes to `past`.
+    #[cold]
+    fn lets_go(&self, k: i32, s: f64, past: &mut Past, sign: f64) {
+        if !self.buckets.is_empty() {
+            let (_, hi) = self.kept(self.lo.min(k), self.end().max(k), IQR_BAND_OCTAVES);
+            self.held_at(hi, if k > hi { s } else { 0.0 }, past, sign);
+        }
+    }
+
+    /// `past` where the buckets over `hi` are to be put in it, and the weight
+    /// `new` of a value past it.
+    fn held_at(&self, hi: i32, new: f64, past: &mut Past, sign: f64) {
+        if new <= 0.0 && self.end() <= hi {
+            return;
+        }
+        let from = |k: i32| (k - self.lo).clamp(0, self.buckets.len() as i32) as usize;
+        let at = sign * self.edges((hi - self.lo) as usize).0;
+        let at = if past.w > 0.0 && sign * past.at < sign * at {
+            past.at
+        } else {
+            at
+        };
+        // What was put there before may be moved again, and is there once.
+        let moved = sum(&self.buckets[from(hi + 1)..]);
+        let least = self.in_anchor_units((sign * at).max(0.0));
+        let k = if least < f64::MIN_POSITIVE {
+            self.lo
+        } else {
+            index32(least)
+        };
+        *past = Past {
+            at,
+            w: (past.w + moved).min(sum(&self.buckets[from(k)..])) + new,
+        };
+    }
+
     /// Room for the bucket `k`: where there is none, for half as many again as
     /// are held, and no more than a half can hold. The nearest value to the
     /// origin so far may lie octaves under the last, at any row.
@@ -375,6 +484,8 @@ impl LevelSketch {
             pos: side(pos_anchor),
             zero: 0.0,
             scale: 1.0,
+            under: Past::default(),
+            over: Past::default(),
         }
     }
 
@@ -418,6 +529,8 @@ impl LevelSketch {
         self.zero *= s;
         self.neg.buckets.iter_mut().for_each(|b| *b *= s);
         self.pos.buckets.iter_mut().for_each(|b| *b *= s);
+        self.under.w *= s;
+        self.over.w *= s;
         self.scale = 1.0;
         let total = (sum(&self.neg.buckets) + sum(&self.pos.buckets)) + self.zero;
         let floor = PRUNE * total;
@@ -445,16 +558,20 @@ impl LevelSketch {
 
     /// `v` at the stored weight `s`.
     fn put(&mut self, v: f64, s: f64) {
-        let side = if v < 0.0 {
-            &mut self.neg
+        let (side, past, sign) = if v < 0.0 {
+            (&mut self.neg, &mut self.under, -1.0)
         } else {
-            &mut self.pos
+            (&mut self.pos, &mut self.over, 1.0)
         };
         let mag = side.in_anchor_units(v.abs());
         if mag < f64::MIN_POSITIVE {
             self.zero += s;
         } else {
-            side.room_for(index32(mag));
+            let k = index32(mag);
+            if k < side.lo || k > side.end() {
+                side.lets_go(k, s, past, sign);
+            }
+            side.room_for(k);
             side.add_scaled(mag, s, IQR_BAND_OCTAVES);
         }
     }
@@ -480,6 +597,7 @@ impl LevelSketch {
                 };
             }
             (self.zero, self.scale) = (to.zero, to.scale);
+            (self.under, self.over) = (to.under, to.over);
             *spare = [to.neg.buckets, to.pos.buckets];
         });
     }
@@ -492,6 +610,14 @@ impl LevelSketch {
             side.buckets = kept;
         }
         to.scale = self.scale;
+        for (to, own) in [(&mut to.under, self.under), (&mut to.over, self.over)] {
+            if own.w > 0.0 {
+                *to = Past {
+                    at: own.at + by,
+                    ..own
+                };
+            }
+        }
         let neg = |to: &mut Self| {
             for (lo, hi, w) in self.neg.spans() {
                 to.spread(by - hi, by - lo, w);
@@ -512,10 +638,14 @@ impl LevelSketch {
             neg(&mut to);
         }
         let floor = PRUNE * ((sum(&to.neg.buckets) + sum(&to.pos.buckets)) + to.zero);
-        for side in [&mut to.neg, &mut to.pos] {
+        for (side, past, sign) in [
+            (&mut to.neg, &mut to.under, -1.0),
+            (&mut to.pos, &mut to.over, 1.0),
+        ] {
             side.prune_and_rebuild(floor);
             if !side.buckets.is_empty() {
                 let (lo, hi) = side.kept(side.lo, side.end(), IQR_BAND_OCTAVES);
+                side.held_at(hi, 0.0, past, sign);
                 side.fold_to(lo, hi);
                 side.prune_and_rebuild(0.0);
             }
@@ -552,9 +682,15 @@ impl LevelSketch {
     /// length a distance from `c`. So the mirrored values at `1 − τ` give the
     /// negated bits.
     pub(crate) fn off(&self, c: f64, tau: f64, per_row: f64, kept: impl Fn(f64) -> f64) -> f64 {
+        self.about(c).map_or(0.0, |at| at.off(tau, per_row, kept))
+    }
+
+    /// Where `c` is among the values: what every [`About::off`] of one point
+    /// shares, and most of what one costs. `None` while nothing is held.
+    pub(crate) fn about(&self, c: f64) -> Option<About<'_>> {
         let total = self.total();
         if !(total > 0.0 && total.is_finite() && c.is_finite()) {
-            return 0.0;
+            return None;
         }
         let place = |s: &Side32| s.place(c.abs());
         let at = if c < 0.0 {
@@ -564,7 +700,6 @@ impl LevelSketch {
         };
         // Nearer 0 than a half's least bucket could be, `c` is 0.
         let c = if at.is_some() { c } else { 0.0 };
-        let far = c.abs();
         let (own, other) = if c < 0.0 {
             (&self.neg, &self.pos)
         } else {
@@ -580,35 +715,42 @@ impl LevelSketch {
         } else {
             (inner, outer)
         };
-        let d = ((1.0 - tau) * under - tau * over) / total;
-        let share = kept(d);
-        if share <= 0.0 {
-            return 0.0;
-        }
-        let (rest, p) = if d > 0.0 {
-            (under, tau)
-        } else {
-            (over, 1.0 - tau)
-        };
-        let h = (0.5 * per_row).min(p).min(1.0 - p);
-        let ranks = ((p - h) * total, (p + h) * total);
-        let way = Way {
+        Some(About {
             own,
             other,
             at: at.map(|(i, _)| i),
             zero: self.zero,
-            far,
-            out: (d > 0.0) == (c < 0.0),
-        };
-        // From the end the ranks are counted from where that passes less
-        // weight than the way from `c` does, as at a tail.
-        let mean = if 2.0 * p * total < rest {
-            way.mean(Window::<true>::new(0.0, ranks))
-        } else {
-            way.mean(Window::<false>::new(rest, ranks))
-        };
-        let off = share * mean;
-        if d > 0.0 { -off } else { off }
+            c,
+            total,
+            under,
+            over,
+        })
+    }
+
+    /// Whether the sketch can say that its `tau`-quantile is at `v`, as read:
+    /// not where that is weight of values further out than the bands reached,
+    /// and more of it than the share of the values under a quantile of
+    /// `1/per_row` rows is uncertain by.
+    pub(crate) fn places(&self, v: f64, tau: f64, per_row: f64) -> bool {
+        let se = (tau * (1.0 - tau) * per_row).sqrt() * self.total();
+        !((self.over.w > se && v >= self.over.at) || (self.under.w > se && v <= self.under.at))
+    }
+
+    /// What a sketch saved before it was kept may hold of values past its
+    /// bands: the last bucket of a half that spans one.
+    pub(crate) fn past_unknown(&mut self) {
+        for (side, past, sign) in [
+            (&self.neg, &mut self.under, -1.0),
+            (&self.pos, &mut self.over, 1.0),
+        ] {
+            let n = side.buckets.len();
+            if n >= one_side_buckets(IQR_BAND_OCTAVES) {
+                *past = Past {
+                    at: sign * side.edges(n - 1).0,
+                    w: side.buckets[n - 1],
+                };
+            }
+        }
     }
 
     /// Whether a restored sketch is one this build writes.
@@ -620,6 +762,8 @@ impl LevelSketch {
         };
         side(&self.neg)
             && side(&self.pos)
+            && self.under.has_shape()
+            && self.over.has_shape()
             && self.zero.is_finite()
             && self.zero >= 0.0
             && self.scale > 0.0
@@ -635,6 +779,8 @@ impl LevelSketch {
 
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod past_tests;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]

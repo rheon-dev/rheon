@@ -246,9 +246,11 @@ use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFac
 mod bread_penalty;
 mod huber_step;
 mod norms;
+mod older_level;
 mod older_squares;
 mod own_curvature;
 mod quantile_band;
+mod quantile_bet;
 mod quantile_centre;
 mod quantile_level;
 mod raised;
@@ -1231,6 +1233,10 @@ pub struct Robust {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
+    /// Where the next step's row was predicted and is learned
+    /// ([`OnlineModel::hold_places`]).
+    #[serde(skip)]
+    places: crate::own_size::RowPlaces,
     /// Per target, how the row in hand is served ([`Serving`]): a step's
     /// working space. Not state.
     #[serde(skip)]
@@ -1322,6 +1328,7 @@ impl Serialize for Robust {
             scale_decay_cache: _,
             min_weight_kish: _,
             row_age: _,
+            places: _,
             serving: _,
             band: _,
             level_cache: _,
@@ -1493,6 +1500,7 @@ impl std::fmt::Debug for Robust {
             scale_decay_cache: _,
             min_weight_kish: _,
             row_age: _,
+            places: _,
             serving: _,
             band: _,
             level_cache: _,
@@ -1868,6 +1876,7 @@ impl Robust {
             scale_decay_cache: crate::shrink::ExpCache::default(),
             min_weight_kish: false,
             row_age: Default::default(),
+            places: Default::default(),
             serving: Servings::default(),
             band: OnceLock::new(),
             level_cache: crate::OnceCache::new(),
@@ -2418,6 +2427,7 @@ impl Robust {
         j: usize,
         (resid, w): (f64, f64),
         taken: f64,
+        places: Option<(crate::Stamp, crate::Stamp)>,
         served: Option<&Serving>,
     ) {
         // Not a row that no fit stood to score: `Withheld`.
@@ -2430,7 +2440,7 @@ impl Robust {
         if let (Some(q), RobustLoss::Quantile { tau }) = (self.level.get_mut(j), self.cfg.loss) {
             let v = w * taken;
             if v > 0.0 {
-                q.score((resid - level, v), level, tau, n);
+                q.score((resid - level, v), places, level, tau, n);
                 q.add(resid, v);
             }
         }
@@ -2492,47 +2502,6 @@ impl Robust {
                 })
             })
             .collect();
-    }
-
-    /// The stores of a state saved before them ([`LevelStore`]).
-    ///
-    /// One whose refit waits holds its rows, and is read as a new fit is; the
-    /// sizes `|e|` it holds of their one-pass residuals, which its scale is
-    /// read from, get the sign of the row's residual at the fit that stands
-    /// ([`RefitBuf::sign_sizes`]), so that the scale is about their centre. Of
-    /// the rest only the sizes of the residuals are left, some of them against
-    /// a fit that did not stand yet, and no level is read of those: its store
-    /// is empty, and what it was served at counts for the rows it learned
-    /// before, beside those it scores from here on.
-    fn level_of_an_older_state(&mut self) {
-        if !matches!(self.cfg.loss, RobustLoss::Quantile { .. })
-            || self.cfg.huber_scale != HuberScale::Mad
-        {
-            return;
-        }
-        self.level = vec![LevelStore::new(self.cfg.n_features); self.cfg.n_targets];
-        let off = usize::from(self.cfg.fit_intercept);
-        for j in 0..self.cfg.n_targets {
-            // The features' means over every row where it has them, and else
-            // its band's.
-            let (band, every) = (&self.cov[j], self.spread.get(j));
-            let of = |i: usize| every.map_or_else(|| band.mean(i + off), |d| d.mean(i));
-            self.level[j].centre_mut().start(self.wobs[j], of);
-            if let Some(b) = self.beta.as_ref().map(|b| &b[j])
-                && let Some(held) = self.refit.get_mut(j)
-            {
-                let at = |x: &[f64], y: f64| y - fitted(b, x, off == 1);
-                held.sign_sizes(at, self.cfg.n_features);
-            }
-            if self.level_reads_rows(j) {
-                continue;
-            }
-            if let Some(held) = self.refit.get(j).filter(|b| b.open()).cloned() {
-                self.level_from(j, &held.rows(self.cfg.n_features));
-            } else {
-                self.level[j].lacks(self.wobs[j]);
-            }
-        }
     }
 
     /// Target `j`'s store told of the solve that has just run: what it moved
@@ -4795,6 +4764,10 @@ impl OnlineModel for Robust {
         self.row_age.hold(age, clock);
     }
 
+    fn hold_places(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+        self.places.hold(at, learned);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -4814,10 +4787,12 @@ impl OnlineModel for Robust {
         // refused it in that arm but counted it).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             self.row_age.take();
+            self.places.take();
             *out = refused;
             return;
         }
         let late = self.row_age.take();
+        let places = self.places.take();
         let m = self.cfg.n_targets;
         let k = self.cfg.k_total();
         let decay = self.cfg.decay;
@@ -5304,7 +5279,7 @@ impl OnlineModel for Robust {
                 let resid = yj - pj;
                 if !reads_rows && j < self.level.len() {
                     let served = own_servings.as_ref().unwrap_or(&servings.0).get(j);
-                    self.level_learns(j, (resid, weight), taken, served);
+                    self.level_learns(j, (resid, weight), taken, places, served);
                 }
                 let ws_new = self.wsig[j] + weight;
                 let s2 = (self.wsig[j] * self.sig2[j] + weight * resid * resid) / ws_new;
@@ -5637,11 +5612,8 @@ impl OnlineModel for Robust {
                 }
                 // The store each target's level is read from
                 // ([`quantile_level`]): one a target under the MAD, none
-                // otherwise. A state saved before it starts one from what it
-                // holds ([`Self::level_of_an_older_state`]).
-                if s.schema_version < 76 && m.level.is_empty() {
-                    m.level_of_an_older_state();
-                }
+                // otherwise ([`older_level`] for a state saved before).
+                m.level_from_schema(s.schema_version);
                 let level_fits = if quantile && m.cfg.huber_scale == HuberScale::Mad {
                     let k = m.cfg.n_features;
                     m.level.len() == n && m.level.iter().all(|q| q.has_shape(k))

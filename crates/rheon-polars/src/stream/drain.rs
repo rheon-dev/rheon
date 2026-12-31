@@ -321,6 +321,7 @@ impl Stream {
                 shared.outliers.as_ref(),
             ),
             group_hash: self.group_hash,
+            places: label_delay::Places::drained_to(now_elapsed),
             held_rows: 0,
             inherited,
         };

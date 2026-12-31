@@ -54,23 +54,32 @@ fn learned(refit_rows: u32, n: usize) -> (Robust, Vec<([f64; 2], f64)>) {
 }
 
 /// A row whose residual is the level it was served at is no evidence against
-/// that level: the rows held stay, each of its weight. Rows all 5 over it are
-/// evidence, and rows before them are let go.
+/// that level: with one row in five past the quantile at the mirrored rank, as
+/// many as the rows held say, they stay, each of its weight. With none there
+/// the rows held are not those the new ones are drawn as, wherever the level
+/// is, and are let go. So are they with rows all 5 over it.
 #[test]
 fn rows_on_the_level_served_keep_the_rows_and_rows_over_it_let_them_go() {
     let (m, _) = learned(0, 300);
-    let at = |resid: f64| {
+    let at = |resid: f64, far: bool| {
         let mut m = m.clone();
         let before = m.level[0].held();
-        for _ in 0..200 {
-            m.level_learns(0, (resid, 1.0), 1.0, Some(&Serving::Level(5.0)));
+        for i in 0..200 {
+            let r = if far && i % 5 == 4 {
+                -10.0 - f64::from(i)
+            } else {
+                resid
+            };
+            m.level_learns(0, (r, 1.0), 1.0, None, Some(&Serving::Level(5.0)));
         }
         (m.level[0].held() - before, before)
     };
-    let (kept, _) = at(5.0);
+    let (kept, _) = at(5.0, true);
     assert!((kept - 200.0).abs() < 1e-9, "{kept}");
-    let (left, before) = at(10.0);
-    assert!(left < 200.0 - 0.5 * before, "{left} of {before}");
+    for resid in [5.0, 10.0] {
+        let (left, before) = at(resid, false);
+        assert!(left < 200.0 - 0.5 * before, "{resid}: {left} of {before}");
+    }
 }
 
 /// The residuals kept for the next read are those of the rows the refit holds,
