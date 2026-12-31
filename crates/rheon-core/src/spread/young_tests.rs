@@ -1,0 +1,570 @@
+use super::super::{TargetSpread, YoungSpreads};
+use super::*;
+
+const NONE: Option<f64> = None;
+
+fn lcg(state: &mut u64) -> f64 {
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    (*state >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// Near-normal draws: twelve uniforms, less six.
+fn normal(state: &mut u64) -> f64 {
+    (0..12).map(|_| lcg(state)).sum::<f64>() - 6.0
+}
+
+/// One target's spread as a tube learns it, and the plain recursion's
+/// beside it.
+struct Both {
+    tube: TargetSpread,
+    young: YoungSpreads,
+    plain: TargetSpread,
+}
+
+impl Both {
+    fn new() -> Self {
+        Self {
+            tube: TargetSpread::new(1),
+            young: YoungSpreads::default(),
+            plain: TargetSpread::new(1),
+        }
+    }
+
+    fn row(&mut self, y: Option<f64>, lam: f64, w: f64) {
+        self.tube.learn(0, y, lam, w, &mut self.young);
+        self.plain.update(0, y, lam, w);
+    }
+
+    fn sd(&self) -> f64 {
+        self.tube.band(0, 1.0)
+    }
+}
+
+/// The accumulator the module docs define, from the raw rows alone: the
+/// clamp written out in plain sums, `S = Σ ω (y − m)²` and `W`, with no
+/// compensated mean and no share `a` or `b`, from a memory of `free` on.
+fn capped(rows: impl IntoIterator<Item = (f64, f64)>, free: f64) -> (f64, f64) {
+    let (mut w, mut m, mut s) = (0.0, 0.0, 0.0);
+    for (y, wi) in rows {
+        let w1 = w + wi;
+        // `b·d² > v` with `b = wi / w1` and `v = s / w`.
+        let mut d: f64 = y - m;
+        if w >= free && s > 0.0 && wi * d * d * w > s * w1 {
+            d = (s * w1 / (w * wi)).sqrt().copysign(d);
+        }
+        s += wi * w / w1 * d * d;
+        m += wi / w1 * d;
+        w = w1;
+    }
+    (m, s / w)
+}
+
+/// A clean stream's spread is the plain recursion's to the bit, on every
+/// row: at equal and at uneven weights, with and without decay, with null
+/// targets and rows of weight 0.
+#[test]
+fn a_clean_stream_keeps_the_plain_spread_to_the_bit() {
+    for (lam, uneven) in [(1.0, false), (0.999, false), (0.97, false), (0.999, true)] {
+        for seed in 1..=20u64 {
+            let (mut b, mut s) = (Both::new(), seed);
+            for i in 0..2_000 {
+                let y = (i % 9 != 4).then(|| 50.0 + 3.0 * normal(&mut s));
+                let w = match (uneven, i % 13) {
+                    (_, 6) => 0.0,
+                    (true, _) => 0.5 + lcg(&mut s),
+                    _ => 1.0,
+                };
+                b.row(y, lam, w);
+                assert_eq!(b.tube, b.plain, "λ {lam}, seed {seed}, row {i}");
+            }
+            assert!(b.young.is_empty());
+        }
+    }
+}
+
+/// A wild row once the spread is known at most doubles the sum of squares,
+/// however far out it is, where the plain recursion takes it whole.
+#[test]
+fn a_wild_row_at_most_doubles_a_known_spread() {
+    for (at, far, lam) in [
+        (24, 1e6, 1.0),
+        (100, -1e6, 1.0),
+        (1_500, 1e6, 1.0),
+        (1_500, 1e200, 1.0),
+        (1_500, 1e6, 0.999),
+    ] {
+        let (mut b, mut s) = (Both::new(), 5);
+        for _ in 0..at {
+            b.row(Some(normal(&mut s)), lam, 1.0);
+        }
+        let before = b.tube.var(0);
+        b.row(Some(far), lam, 1.0);
+        let after = b.tube.var(0);
+        let w = b.tube.0[0].n_eff();
+        let want = 2.0 * (1.0 - 1.0 / w) * before;
+        assert!(
+            (after - want).abs() <= 1e-12 * want,
+            "{at}: {after}, {want}"
+        );
+        assert!(b.plain.var(0) > 1e8, "{at}");
+        // The mean moves by `√(v/W)`, not by the row's share of the distance.
+        assert!(b.tube.0[0].mean(0).abs() < 1.0, "{at}");
+    }
+}
+
+/// The spread after wild rows is the definition's, written out in sums.
+#[test]
+fn the_capped_spread_is_its_definition() {
+    let (mut b, mut s) = (Both::new(), 11);
+    let (mut rows, mut free) = (Vec::new(), f64::INFINITY);
+    for i in 0..400 {
+        let far = i > 30 && i % 57 == 0;
+        let y = normal(&mut s) + if far { 4e3 } else { 0.0 };
+        let w = 0.5 + lcg(&mut s);
+        rows.push((y, w));
+        b.row(Some(y), 1.0, w);
+        if b.young.is_empty() {
+            free = free.min(b.tube.0[0].n_eff());
+            let (m, v) = capped(rows.iter().copied(), free);
+            assert!((b.tube.var(0) - v).abs() <= 1e-10 * v, "row {i}");
+            assert!((b.tube.0[0].mean(0) - m).abs() <= 1e-10, "row {i}");
+        }
+    }
+    assert!((20.0..30.0).contains(&free), "{free}");
+    assert!(b.plain.var(0) > 100.0 * b.tube.var(0));
+}
+
+/// Wild rows among the young ones widen the spread until its count settles,
+/// and no longer: the rows are then read again from their median outward,
+/// the farther twelve each held to those nearer it. The answer is the
+/// definition's over the rows sorted by their distance.
+#[test]
+fn wild_rows_among_the_young_are_read_again_last() {
+    for wild in [
+        &[0usize][..],
+        &[1],
+        &[4],
+        &[15],
+        &[23],
+        &[2, 9],
+        &[3, 4, 5, 20],
+    ] {
+        let (mut b, mut s) = (Both::new(), 3);
+        let mut ys = Vec::new();
+        for i in 0..24 {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let y = if wild.contains(&i) {
+                side * 1e6
+            } else {
+                normal(&mut s)
+            };
+            ys.push(y);
+            b.row(Some(y), 1.0, 1.0);
+            assert_eq!(b.young.is_empty(), i == 23, "{wild:?}, row {i}");
+        }
+        let mut sorted = ys.clone();
+        sorted.sort_by(f64::total_cmp);
+        let m = 0.5 * (sorted[11] + sorted[12]);
+        ys.sort_by(|a, b| (a - m).abs().total_cmp(&(b - m).abs()));
+        let (_, v) = capped(ys.into_iter().map(|y| (y, 1.0)), 12.0);
+        assert!((b.tube.var(0) - v).abs() <= 1e-10 * v, "{wild:?}");
+        assert!(
+            b.sd() < 1.3 * 2f64.powf(0.5 * wild.len() as f64),
+            "{wild:?}"
+        );
+        assert!(b.plain.band(0, 1.0) > 1e5);
+        // The memory's weight is its own: only the moments were replaced.
+        assert_eq!(b.tube.0[0].n_eff(), 24.0);
+    }
+}
+
+/// Where the rows read again are not less than half the spread, it stays as
+/// it was learned: a skewed stream whose clamp binds in the second reading
+/// keeps its own variance.
+#[test]
+fn a_reading_within_a_factor_of_two_moves_nothing() {
+    let (mut bound, mut s) = (0, 8);
+    for _ in 0..200 {
+        let mut b = Both::new();
+        let mut rows = Vec::new();
+        for _ in 0..24 {
+            let y = normal(&mut s).exp();
+            rows.push(y);
+            b.row(Some(y), 1.0, 1.0);
+        }
+        rows.sort_by(f64::total_cmp);
+        let m = 0.5 * (rows[11] + rows[12]);
+        rows.sort_by(|a, b| (a - m).abs().total_cmp(&(b - m).abs()));
+        let (_, v) = capped(rows.into_iter().map(|y| (y, 1.0)), 12.0);
+        if b.plain.var(0) <= 2.0 * v {
+            assert_eq!(b.tube, b.plain);
+            bound += usize::from(b.plain.var(0) > 1.01 * v);
+        } else {
+            assert!((b.tube.var(0) - v).abs() <= 1e-10 * v);
+        }
+    }
+    assert!(bound > 20, "{bound} readings bound and were not taken");
+}
+
+/// A real change of scale or of level is believed: the spread reaches half
+/// of the new one within some tens of rows of memory 1,000, and it is never
+/// held where the plain recursion has caught up.
+#[test]
+fn a_real_change_is_believed() {
+    for (scale, level, within) in [(1e6, 0.0, 60), (1.0, 1e6, 60), (30.0, 0.0, 20)] {
+        let lam = 0.5f64.powf(1.0 / 200.0);
+        let (mut b, mut s) = (Both::new(), 21);
+        for _ in 0..1_000 {
+            b.row(Some(normal(&mut s)), lam, 1.0);
+        }
+        for _ in 0..within {
+            b.row(Some(level + scale * normal(&mut s)), lam, 1.0);
+        }
+        let share = b.sd() / b.plain.band(0, 1.0);
+        assert!(share > 0.5, "scale {scale}, level {level}: {share}");
+    }
+}
+
+/// A spread of 0 holds no row to anything: the first value to differ from a
+/// target that held one is believed whole, as ever.
+#[test]
+fn a_target_that_held_one_value_believes_the_next() {
+    let mut b = Both::new();
+    for _ in 0..500 {
+        b.row(Some(7.0), 1.0, 1.0);
+    }
+    assert_eq!(b.tube.var(0), 0.0);
+    b.row(Some(9.0), 1.0, 1.0);
+    assert!(b.tube.var(0) > 0.0);
+    assert_eq!(b.tube, b.plain);
+}
+
+/// After a gap that leaves the memory lighter than one row the spread is
+/// young again, and a target that moved in the gap is believed at once; the
+/// 24 rows after it are held and dropped as the first ones are, a wild one
+/// among them too.
+#[test]
+fn a_gap_that_empties_the_memory_makes_it_young_again() {
+    for wild in [false, true] {
+        let (mut b, mut s) = (Both::new(), 31);
+        for _ in 0..1_000 {
+            b.row(Some(normal(&mut s)), 1.0, 1.0);
+        }
+        for i in 0..40 {
+            let lam = if i == 0 { 1e-9 } else { 1.0 };
+            let y = if wild && i == 5 {
+                1e9
+            } else {
+                1e3 + 50.0 * normal(&mut s)
+            };
+            b.row(Some(y), lam, 1.0);
+            assert_eq!(b.young.is_empty(), i >= 23, "row {i}");
+            if !wild {
+                assert_eq!(b.tube, b.plain, "row {i}");
+            }
+        }
+        assert!((25.0..100.0).contains(&b.sd()), "{wild}: {}", b.sd());
+    }
+}
+
+/// The rule's edge: a row as heavy as the memory is held to it, and one
+/// heavier starts the spread's young rows.
+#[test]
+fn a_row_that_outweighs_the_memory_starts_the_young_rows() {
+    for (w, starts) in [(24.0, false), (24.0f64.next_up(), true)] {
+        let (mut b, mut s) = (Both::new(), 41);
+        for _ in 0..24 {
+            b.row(Some(normal(&mut s)), 1.0, 1.0);
+        }
+        assert!(b.young.is_empty());
+        b.row(Some(1e6), 1.0, w);
+        assert_eq!(!b.young.is_empty(), starts, "{w}");
+        assert_eq!(b.sd() > 1e5, starts, "{w}");
+    }
+}
+
+/// Null targets and rows of weight 0 age the young rows and are not among
+/// them: the spread settles on the 24th row that teaches, whatever is
+/// between, and a row of weight 0 at no decay changes nothing at all.
+#[test]
+fn rows_that_teach_nothing_are_not_young_rows() {
+    let (mut b, mut s, mut taught) = (Both::new(), 51, 0);
+    while taught < 24 {
+        let before = (b.tube.clone(), b.young.clone());
+        b.row(Some(1e6), 1.0, 0.0);
+        b.row(NONE, 1.0, 1.0);
+        b.row(Some(f64::NAN), 1.0, 1.0);
+        assert_eq!((b.tube.clone(), b.young.clone()), before);
+        b.row(Some(normal(&mut s)), 1.0, 1.0);
+        taught += 1;
+        assert_eq!(b.young.is_empty(), taught == 24);
+    }
+    // Decay reaches the rows held through a null as through a row.
+    let (mut a, mut c) = (Both::new(), Both::new());
+    for y in [1.0, 5.0, 2.0] {
+        a.row(Some(y), 1.0, 1.0);
+        c.row(Some(y), 1.0, 1.0);
+    }
+    a.row(NONE, 0.5, 1.0);
+    a.row(Some(3.0), 0.5, 1.0);
+    c.row(Some(3.0), 0.25, 1.0);
+    assert_eq!((a.tube, a.young), (c.tube, c.young));
+}
+
+/// A gap that forgets every young row to nothing drops them all.
+#[test]
+fn young_rows_aged_to_nothing_are_dropped() {
+    let mut b = Both::new();
+    for y in [1.0, 5.0, 2.0] {
+        b.row(Some(y), 1.0, 1.0);
+    }
+    b.row(NONE, 0.0, 1.0);
+    assert!(b.young.is_empty());
+    b.row(Some(4.0), 1.0, 1.0);
+    b.row(Some(6.0), 1.0, 1.0);
+    assert_eq!((b.tube.var(0), b.young.0[0].rows.len()), (1.0, 2));
+}
+
+/// At a half-life of 5 rows no count settles: the rows held stay at most 24
+/// and at the memory's own weight, and the spread is the plain one, which
+/// forgets a wild row in some tens of rows by itself.
+#[test]
+fn a_short_half_life_stays_young_and_bounded() {
+    let lam = 0.5f64.powf(0.2);
+    let (mut b, mut s) = (Both::new(), 61);
+    for i in 0..500 {
+        let y = if i == 250 { 1e6 } else { normal(&mut s) };
+        b.row(Some(y), lam, 1.0);
+        let held = &b.young.0[0];
+        assert!(held.is_valid() && held.rows.len() == HELD_ROWS.min(i + 1));
+        let w: f64 = held.rows.iter().map(|r| r.1).sum();
+        assert!((w - b.tube.0[0].n_eff()).abs() <= 1e-12 * w, "row {i}");
+        assert_eq!(b.tube, b.plain, "row {i}");
+    }
+}
+
+/// Past 24 rows the lightest goes to its nearer neighbour: under a half-life
+/// of 10 rows, where 29 is the most Kish's count reaches, the pairs merge
+/// before it settles and a wild row's weight stays its own.
+#[test]
+fn the_lightest_pair_goes_to_its_nearer_neighbour() {
+    let mut y = Young {
+        rows: vec![(0.0, 2.0), (1.0, 1.0), (3.0, 2.0), (1e6, 1.0)],
+        ..Young::default()
+    };
+    y.merge_lightest();
+    assert_eq!(y.rows, [(0.0, 3.0), (3.0, 2.0), (1e6, 1.0)]);
+    y.merge_lightest();
+    assert_eq!(y.rows, [(0.0, 3.0), (3.0, 3.0)]);
+    y.rows = vec![(0.0, 1.0), (1.0, 2.0)];
+    y.merge_lightest();
+    assert_eq!(y.rows, [(1.0, 3.0)]);
+    y.rows = vec![(0.0, 2.0), (1.0, 1.0), (1.5, 2.0)];
+    y.merge_lightest();
+    assert_eq!(y.rows, [(0.0, 2.0), (1.5, 3.0)]);
+    // As near to either: the one below.
+    y.rows = vec![(0.0, 2.0), (1.0, 1.0), (2.0, 2.0)];
+    y.merge_lightest();
+    assert_eq!(y.rows, [(0.0, 3.0), (2.0, 2.0)]);
+
+    let lam = 0.5f64.powf(0.1);
+    let (mut b, mut s, mut rows) = (Both::new(), 71, 0);
+    loop {
+        b.row(Some(if rows == 6 { 1e6 } else { normal(&mut s) }), lam, 1.0);
+        rows += 1;
+        if b.young.is_empty() {
+            break;
+        }
+    }
+    // `(1 − λⁿ)(1 + λ) / ((1 + λⁿ)(1 − λ))` first passes 23.2 at `n = 33`.
+    assert_eq!(rows, 33);
+    assert!(b.sd() < 3.0, "{}", b.sd());
+}
+
+/// The spread is free of the target's level and sign, and scales with its
+/// unit and not with the weights' own: with wild rows young and old.
+#[test]
+fn the_capped_spread_is_equivariant() {
+    let run = |shift: f64, scale: f64, unit: f64| {
+        let (mut b, mut s, mut out) = (Both::new(), 81, Vec::new());
+        for i in 0..300 {
+            let far = if i == 7 || i == 150 { 1e4 } else { 0.0 };
+            b.row(Some(shift + scale * (normal(&mut s) + far)), 0.999, unit);
+            out.push(b.sd() / scale.abs());
+        }
+        out
+    };
+    let want = run(0.0, 1.0, 1.0);
+    for (shift, scale, unit) in [
+        (1e4, 1.0, 1.0),
+        (0.0, -1.0, 1.0),
+        (0.0, 1e-9, 1.0),
+        (0.0, 1e9, 1.0),
+        (0.0, 1.0, 1e-90),
+        (0.0, 1.0, 1e90),
+    ] {
+        for (i, (a, b)) in run(shift, scale, unit).iter().zip(&want).enumerate() {
+            assert!(
+                (a - b).abs() <= 1e-9 * b,
+                "{shift} {scale} {unit}, row {i}: {a} {b}"
+            );
+        }
+    }
+}
+
+/// Weights far apart, a log-normal draw of standard deviation 3 under a
+/// half-life of 30: the clamp binds on some heavy rows and leaves the
+/// spread within a factor of what it was in all but a few of them, never
+/// wider than the plain one by more than the mean's own move.
+#[test]
+fn uneven_weights_keep_a_usable_spread() {
+    let lam = 0.5f64.powf(1.0 / 30.0);
+    let (mut ratios, mut s) = (Vec::new(), 91);
+    for _ in 0..20 {
+        let mut b = Both::new();
+        for i in 0..2_000 {
+            let w = (3.0 * normal(&mut s)).exp();
+            b.row(Some(normal(&mut s)), lam, w);
+            if i > 100 {
+                ratios.push(b.sd() / b.plain.band(0, 1.0));
+            }
+        }
+    }
+    ratios.sort_by(f64::total_cmp);
+    let at = |q: f64| ratios[(q * (ratios.len() - 1) as f64) as usize];
+    assert!(at(0.5) > 0.99, "{}", at(0.5));
+    assert!(at(0.01) > 0.4, "{}", at(0.01));
+    assert!(at(0.99) < 1.5, "{}", at(0.99));
+}
+
+/// Values at the ends of the doubles neither panic nor draw a band that is
+/// not a number, and spoil no spread the plain recursion keeps.
+#[test]
+fn values_at_the_ends_of_the_doubles_draw_a_finite_band() {
+    for first in [1e160, f64::MAX] {
+        let mut b = Both::new();
+        for i in 0..60 {
+            let y = match i % 3 {
+                0 => first,
+                1 => -first,
+                _ => i as f64,
+            };
+            b.row(Some(y), 1.0, 1.0);
+            assert!(
+                !b.tube.var(0).is_nan() || b.plain.var(0).is_nan(),
+                "{first}, row {i}"
+            );
+            assert!(b.sd().is_finite());
+        }
+    }
+    let (mut b, mut s) = (Both::new(), 101);
+    for _ in 0..100 {
+        b.row(Some(normal(&mut s)), 1.0, 1.0);
+    }
+    for y in [f64::MAX, -f64::MAX, f64::MIN_POSITIVE] {
+        b.row(Some(y), 1.0, 1.0);
+    }
+    assert!((1.0..4.0).contains(&b.sd()), "{}", b.sd());
+}
+
+/// A count is needed of the rows held alone: `Σω²` keeps its digits where
+/// the squares leave the doubles, with a power of two of its own.
+#[test]
+fn weights_whose_squares_underflow_settle_as_others_do() {
+    let (mut b, mut s) = (Both::new(), 111);
+    for i in 0..24 {
+        b.row(
+            Some(if i == 3 { 1e6 } else { normal(&mut s) }),
+            1.0,
+            1e-100 * 1e-90,
+        );
+        assert_eq!(b.young.is_empty(), i == 23);
+        if i < 23 {
+            assert!(b.young.0[0].q_scale != 0 && b.young.fits(1));
+        }
+    }
+    assert!(b.sd() < 3.0);
+}
+
+/// Two targets are young on their own: one that comes late holds its rows
+/// while the other's spread is known, and none are held once both are.
+#[test]
+fn each_target_is_young_on_its_own() {
+    let mut tube = TargetSpread::new(2);
+    let mut young = YoungSpreads::default();
+    let mut s = 121;
+    for i in 0..100 {
+        let late = (i >= 40).then(|| normal(&mut s));
+        let early = if i == 50 { 1e6 } else { normal(&mut s) };
+        tube.learn(0, Some(early), 1.0, 1.0, &mut young);
+        tube.learn(1, late, 1.0, 1.0, &mut young);
+        let held = i < 23 || (40..63).contains(&i);
+        assert_eq!(!young.is_empty(), held, "row {i}");
+        assert!(young.fits(2) && (young.is_empty() || !young.fits(1)));
+    }
+    assert!(tube.band(0, 1.0) < 2.0 && tube.band(1, 1.0) < 2.0);
+}
+
+/// What a state may hold: each fault below is one no stream writes.
+#[test]
+fn a_damaged_set_of_young_rows_is_refused() {
+    let good = Young {
+        rows: vec![(1.0, 1.0), (2.0, 0.5)],
+        q: 1.25,
+        q_scale: 0,
+    };
+    let fits = |y: Young| YoungSpreads(vec![y]).fits(1);
+    assert!(fits(good.clone()));
+    assert!(YoungSpreads::default().fits(1) && YoungSpreads::default().fits(0));
+    assert!(!fits(Young::default()), "written with none held");
+    assert!(!YoungSpreads(vec![good.clone()]).fits(2));
+    let bad = |f: &dyn Fn(&mut Young)| {
+        let mut y = good.clone();
+        f(&mut y);
+        !fits(y)
+    };
+    assert!(bad(&|y| y.rows.reverse()));
+    assert!(bad(&|y| y.rows[0].0 = f64::NAN));
+    assert!(bad(&|y| y.rows[1].0 = f64::INFINITY));
+    assert!(bad(&|y| y.rows[0].1 = 0.0));
+    assert!(bad(&|y| y.rows[0].1 = f64::INFINITY));
+    assert!(bad(&|y| y.rows = vec![(1.0, 1.0); HELD_ROWS + 1]));
+    assert!(!bad(&|y| y.rows = vec![(1.0, 1.0); HELD_ROWS]));
+    assert!(bad(&|y| y.q = 0.0));
+    assert!(bad(&|y| y.q = f64::NAN));
+    assert!(bad(&|y| y.q = f64::INFINITY));
+    assert!(bad(&|y| y.q_scale = 5_000));
+    // One target's rows with a sum and none held, beside a good one.
+    let empty = Young {
+        q: 1.0,
+        ..Young::default()
+    };
+    assert!(!YoungSpreads(vec![good.clone(), empty]).fits(2));
+    assert!(YoungSpreads(vec![good, Young::default()]).fits(2));
+}
+
+/// The bytes yet to come and the bytes held are never less, together, than
+/// what a row later holds, from before the first row to the last young one,
+/// and none are due after it.
+#[test]
+fn the_young_rows_bytes_are_counted_ahead() {
+    let (mut b, mut s) = (Both::new(), 131);
+    let name = crate::encoded_len::encoded_len_bound("young_spread");
+    let ahead = b.tube.unheld_young_bytes(&b.young, "young_spread");
+    let most = ahead - name;
+    assert!(most >= (HELD_ROWS * 2 * 9) as u64, "{ahead}");
+    assert_eq!(b.young.held_bytes(), 0);
+    for i in 0..24 {
+        b.row(Some(normal(&mut s)), 1.0, 1.0);
+        let due = b.tube.unheld_young_bytes(&b.young, "young_spread");
+        let held = b.young.held_bytes();
+        if i < 23 {
+            assert_eq!(due + held, most, "row {i}");
+            assert!(held > 0);
+        } else {
+            assert_eq!((due, held), (0, 0));
+        }
+    }
+}

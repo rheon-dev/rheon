@@ -35,7 +35,8 @@ functions or window operators, outside the `Moves:` grammar.
 ### Changed
 
 - **State files are schema 78**, which holds the first rows of `sgd`'s level
-  under `loss="quantile"` and `loss="epsilon_insensitive"`. Files of every
+  under `loss="quantile"` and `loss="epsilon_insensitive"`, and those of the
+  spread the tube of `pa` and of `"epsilon_insensitive"` is drawn in. Files of every
   released schema load. An earlier version refuses a schema 78 file by its
   number.
 
@@ -53,12 +54,6 @@ functions or window operators, outside the `Moves:` grammar.
     under `quantile=0.5`. With no wild target it is 0.16 to 0.23 and 0.08 to
     0.16. Under `"epsilon_insensitive"` at `half_life=30` it is 0.23 to 0.29,
     as with no wild target.
-  - *Not cured*: `"epsilon_insensitive"` without a half-life. Its tube is drawn
-    in the target's own spread, which one value `1e6` off holds wide for good,
-    so the fit stops learning where it stands. The error goes from about 43,400
-    to 2.2 to 2.5, where it is 0.15 to 0.22 with no wild target, and a wild
-    target after the first rows does the same. A half-life lets the spread
-    forget it.
   - *On streams with no wild target* the fit starts elsewhere and converges to
     the same place. Over 4,000 paired streams of three features, at five
     settings of loss, rate and noise, the mean error is 1% to 3% larger at row
@@ -74,8 +69,66 @@ functions or window operators, outside the `Moves:` grammar.
     after them the same.
   - *A saved group part way through its first rows* holds their mean and not the
     rows, so it goes on under the mean, to the bit. One that has learned no row
-    takes the median, and one past its first rows goes on to the bit.
+    takes the median, and one past its first rows goes on to the bit, but for
+    the tube of the next entry.
     Moves: `sgd.*`, under these two losses alone.
+
+- **One far target no longer stops `pa`, or `sgd` under
+  `loss="epsilon_insensitive"`** (PLAN 985, the tube). Both learn nothing from
+  a residual inside a tube drawn in the target's own standard deviation, and
+  one target `1e6` off made that thousands of times too wide: without a
+  half-life, for good. A row's squared distance from the target's mean now
+  counts for at most what the rows before it add up to, so one row at most
+  doubles the sum of squares. The first rows, about 23 of equal weight, are too
+  few to judge by: they count as they come and are kept, and are read again
+  from their median outward once there are enough.
+  - *Measured* without a half-life, with three features, the truth moving after
+    the far target and `eps=0.1`, the root mean square error at the end, one target
+    `1e6` off on row 1,500: `pa` 1.60 before and 0.44 now, where it is 0.44 with
+    no far target; `sgd` 1.48 before and 0.15 now, where it is 0.15. On row 4 or
+    15 it is the same.
+  - *It covers a number of far targets, not a rate.* Without decay each one's
+    doubling stays. At `eps=0.1` both still learn after 10 spread over the
+    stream and have stopped by 14; at `eps=0.01` they still learn after 14 and
+    have stopped by 29. At `half_life=1000` one far target every half-life
+    leaves the error as it is with none, and two every half-life raise `sgd`'s
+    from 0.14 to 0.45 at `eps=0.1`. `outlier_threshold` is for a stream where
+    they keep coming: at 5 the error stays 0.44 and 0.15 in every one of these
+    cases.
+  - *On streams with no far target* the bound stands at `sqrt(W / w)` standard
+    deviations: 4.9 on the 24th row, up to 38 at a half-life of 1,000 rows and
+    3.9 at 10. Over 400 paired streams a case, normal, Student's t at 3 degrees
+    of freedom and lognormal both ways, at half-lives from 10 rows to none, the
+    error at rows 100, 500 and 1,000 is 0.994 to 1.007 times what it was, and
+    all of the cases past 0.2% are at the half-life of 10. On cached BTC bars
+    it is 0.982 to 1.006 times. Single streams move both ways.
+  - *What it costs `pa`*: a tube too wide also passes over noise. With the first
+    three targets `1e4` off, no half-life and the defaults, over 50 streams, the
+    median of the largest coefficient error was 1.25 at 2,000 rows, 0.39 at 8,000
+    and 0.15 at 32,000, as the tube narrowed. It is now 0.41, 0.50 and 0.41: the
+    far targets leave no trace, and the fit errs as on a clean stream, whose
+    figures those are. A larger `eps` buys the quieter fit on purpose.
+  - *State*: at most 24 pairs of numbers a target, held until the spread is
+    known, and none after: up to 490 bytes a target in a saved file, where such
+    a group is 1.5 to 1.8 KB at one feature. A target that never learns about 23 rows of equal
+    weight keeps them, as every one does at a half-life of 8 rows or less.
+  - *Time*: a row past the first ones takes about 0.5% more instructions. Groups
+    of 20 rows, all of them first rows, take 3% to 6% more, and a half-life of
+    5 rows 13% to 23% more.
+  - *A saved state* goes on with the spread it holds and takes the bound from
+    its next row, so one a far target had widened narrows only as its half-life
+    forgets it. Its first rows were not kept, so they are not read again.
+    A `pa` file saved after 200 rows in three groups, continued for 200 more,
+    predicts within 0.0022 of what it did, 0.5% of its root mean square error.
+    Moves: `pa.*`, `sgd.*`, the second under this loss alone.
+
+- **`outlier_threshold` judges the targets of `sgd` under
+  `loss="epsilon_insensitive"`**, as it does `pa`'s. It judged only their
+  features, and refused `outlier_features=False`, on the ground that the loss
+  bounds a far target. It bounds the step and not the tube, which a far target
+  widens until nothing is learned. A saved bank with the option set on such a
+  spec starts judging targets from its next row. Moves: `sgd.*`, under this loss
+  with the option set.
 
 ## [2.4.0] — 2026-12-30
 

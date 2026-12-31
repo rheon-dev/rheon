@@ -3091,14 +3091,14 @@ n = 50
 
 [case."convergence.pa.wild_inf_at_2000"]
 ideal = 0.0
-worst = 22.9577
+worst = 24.3079
 p95 = 21.6793
 n = 50
 
 [case."convergence.pa.wild_inf_at_8000"]
 ideal = 0.0
-worst = 5.59492
-p95 = 5.2584
+worst = 5.91257
+p95 = 5.56411
 n = 50
 
 [case."convergence.quantile.break_level_at_6"]
@@ -8804,8 +8804,8 @@ p95 = 1.94575
 [case."convergence.pa.wild_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
-worst = 0.630616
-p95 = 0.584766
+worst = 0.889999
+p95 = 0.866623
 
 [case."convergence.sgd_squared.cauchy_inf_truth_at_2000"]
 ideal = 0.0
@@ -16398,3 +16398,43 @@ to = 0.00364973
 date = 2026-12-31
 reason = "PLAN 985: the intercept starts at the median of its first rows, so every stream's path moves, and the 95th percentile of fifty is their third largest; over 4,000 paired streams of the same losses and schedules the mean and the 95th percentile of the error are the old start's within 1.5% from row 500 on (1% to 4% more at row 100), and other cases of the group fell by as much (measured on darwin-arm64)"
 changelog = "from row 500 on the two starts err alike"
+
+[[raised]]
+key = "convergence.pa.wild_inf_at_2000.worst"
+from = 22.9577
+to = 24.3079
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; least squares on the same rows takes in the three far targets, which put about 3e4/n in its intercept, so a fit nearer the truth reads farther from it: the largest error to the truth at 2,000 rows falls from 2.35 to 1.25 (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_at_8000.worst"
+from = 5.59492
+to = 5.91257
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; least squares on the same rows takes in the three far targets, which put about 3e4/n in its intercept, so a fit nearer the truth reads farther from it: the largest error to the truth at 2,000 rows falls from 2.35 to 1.25 (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_at_8000.p95"
+from = 5.2584
+to = 5.56411
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; least squares on the same rows takes in the three far targets, which put about 3e4/n in its intercept, so a fit nearer the truth reads farther from it: the largest error to the truth at 2,000 rows falls from 2.35 to 1.25 (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_truth_at_8000.worst"
+from = 0.630616
+to = 0.889999
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; a tube three far targets had widened passed over noise once it had narrowed, so the old fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now); the fit now errs as on the clean stream (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_truth_at_8000.p95"
+from = 0.584766
+to = 0.866623
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; a tube three far targets had widened passed over noise once it had narrowed, so the old fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now); the fit now errs as on the clean stream (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"

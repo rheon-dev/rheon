@@ -40,10 +40,100 @@
 //! spread at 0.01 had the smaller worst regret. In units of the noise a band is `eps / √(1 − R²)`
 //! noise standard deviations wide, `R²` the fit's; `pa`'s and `sgd`'s
 //! module docs give it per `R²`, with what it costs.
+//!
+//! # The tube's spread
+//!
+//! Inside a band the gradient is zero, so a band too wide stops the fit
+//! where it stands. The recursion above gives one row's `d²` the row's whole
+//! share `b`: a target `1e6` spreads out on row 1,500 made `√v` 26,000
+//! spreads, the band 2,600 at `eps = 0.1`, and without decay it was still
+//! 650 at row 24,000, every row inside it. The two losses that draw a band
+//! ([`TargetSpread::learn`]) therefore hold a row to what the rows before
+//! it add up to, once there are enough of them to say:
+//!
+//! ```text
+//! d* = clamp(d, ±√(v / b))        v' = a·v + a·b·d*²        m' = m + b·d*
+//! ```
+//!
+//! `b·d²` is the row's part of the new sum of squares and `v` is theirs,
+//! each over `W'`, so a row at most doubles the sum, `v' ≤ 2a·v`, however
+//! far out it is. The clamp binds only where `|d| > √(W'/w)` standard
+//! deviations, 4.9 on the 24th row at equal weights, and 38 at a half-life
+//! of 1,000 rows and 3.9 at one of 10 once the memory is full. So at a short
+//! half-life it holds the tail of an ordinary target too; over paired
+//! streams without wild rows, normal, `t` at 3 degrees of freedom and
+//! lognormal both ways, the fit's error stayed within 1% of what it was at
+//! every half-life from 10 rows up. A real
+//! change of scale or level is believed as fast as it doubles the sum, a
+//! factor of `1e6` in the spread in some 40 rows. While `v` is 0 nothing is
+//! held: the first row to differ from a target that held one value is
+//! believed whole.
+//!
+//! **What it covers: a number of wild rows, not a rate.** Each doubles the
+//! sum once and nothing takes the doubling back but decay. Without decay
+//! `k` of them, at any spacing, widen the band by up to `2^(k/2)`. With a
+//! half-life of `h` rows they are absorbed where they come more than `h`
+//! rows apart, and compound where they come closer. A stream whose wild
+//! rows keep coming needs them judged as they arrive, which is the bank's
+//! `outlier_threshold`.
+//!
+//! **The young rows** ([`young`]). The clamp needs a `v` that is the
+//! stream's. Until Kish's count of the rows says it is known
+//! ([`crate::warmup::level_unsettled`], about 23 of equal weight), rows are
+//! learned as they come and held, and on the row that settles it they are
+//! read again from their median outward, the farther half each held to those
+//! before it; that reading replaces the spread where it is less than half of
+//! it. A wild row among them widens the band until then.
+//!
+//! A spread is young from a row that outweighs all the memory before it,
+//! `w > lam·W`: the first row, and the first after a gap that left the
+//! memory lighter than one row. Held to such a memory, a target that moved
+//! in the gap would have to double its way back. A state saved before
+//! schema 78 holds no young rows and has a memory, so its spread is known
+//! by the same rule, and its next row is held to it.
+//!
+//! The unit of the squared and Huber losses' clip is the plain recursion
+//! ([`TargetSpread::update`]): a gradient outside a clip still teaches.
 
 use serde::{Deserialize, Serialize};
 
 use crate::EwDiag;
+
+mod young;
+
+use young::Young;
+
+/// Per target, the young rows of a tube's spread (the module docs): empty
+/// while no target holds one, as before a first row and once every spread is
+/// known, and a state then writes none.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct YoungSpreads(Vec<Young>);
+
+impl YoungSpreads {
+    /// Whether no target holds a young row.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether these are ones a stream of `n_targets` writes: none, or one
+    /// valid set a target with a row in one of them.
+    pub(crate) fn fits(&self, n_targets: usize) -> bool {
+        self.is_empty()
+            || (self.0.len() == n_targets
+                && self.0.iter().all(Young::is_valid)
+                && self.0.iter().any(|y| !y.is_empty()))
+    }
+
+    /// The bytes held in a saved state, none where there are none.
+    pub(crate) fn held_bytes(&self) -> u64 {
+        if self.is_empty() {
+            0
+        } else {
+            crate::encoded_len::encoded_len_bound(self)
+        }
+    }
+}
 
 /// Per target, the EW mean and variance of the target itself: the unit of
 /// an insensitivity band (the module docs). Empty for a model whose loss
@@ -104,7 +194,96 @@ impl TargetSpread {
             _ => self.0[j].update_one(0.0, lam, 0.0),
         }
     }
+
+    /// [`Self::update`] for the unit of a tube: the row held to what the
+    /// rows before it add up to, `young` the rows held until they are enough
+    /// (the module docs, *The tube's spread*).
+    #[inline]
+    pub(crate) fn learn(
+        &mut self,
+        j: usize,
+        y: Option<f64>,
+        lam: f64,
+        weight: f64,
+        young: &mut YoungSpreads,
+    ) {
+        let y = y.filter(|v| v.is_finite() && weight > 0.0);
+        if young.is_empty() {
+            match y {
+                None => return self.0[j].update_one(0.0, lam, 0.0),
+                Some(v) if lam * self.0[j].n_eff() >= weight => {
+                    return self.0[j].update_one_capped(v, lam, weight);
+                }
+                Some(_) => {}
+            }
+        }
+        self.learn_young(j, y, lam, weight, young);
+    }
+
+    /// [`Self::learn`] while a target holds young rows, or takes its first.
+    #[cold]
+    #[inline(never)]
+    fn learn_young(
+        &mut self,
+        j: usize,
+        y: Option<f64>,
+        lam: f64,
+        weight: f64,
+        young: &mut YoungSpreads,
+    ) {
+        young.0.resize_with(self.0.len(), Young::default);
+        let spread = &mut self.0[j];
+        let rows = &mut young.0[j];
+        match y {
+            None => {
+                spread.update_one(0.0, lam, 0.0);
+                rows.age(lam);
+            }
+            Some(v) if rows.is_empty() && lam * spread.n_eff() >= weight => {
+                spread.update_one_capped(v, lam, weight);
+            }
+            Some(v) => {
+                spread.update_one(v, lam, weight);
+                rows.learn(v, lam, weight, spread);
+            }
+        }
+        if young.0.iter().all(Young::is_empty) {
+            *young = YoungSpreads::default();
+        }
+    }
+
+    /// The most bytes the young rows have yet to add to a saved state, their
+    /// field `name` with them: for each target before its first row or part
+    /// way through them.
+    pub(crate) fn unheld_young_bytes(&self, young: &YoungSpreads, name: &str) -> u64 {
+        let holds = |j: usize| young.0.get(j).is_some_and(|y| !y.is_empty());
+        let most = YoungSpreads(
+            (0..self.0.len())
+                .map(|j| {
+                    if holds(j) || self.0[j].n_eff() == 0.0 {
+                        Young::full()
+                    } else {
+                        Young::default()
+                    }
+                })
+                .collect(),
+        );
+        if most.0.iter().all(Young::is_empty) {
+            return 0;
+        }
+        let name = if young.is_empty() {
+            crate::encoded_len::encoded_len_bound(name)
+        } else {
+            0
+        };
+        most.held_bytes()
+            .saturating_add(name)
+            .saturating_sub(young.held_bytes())
+    }
 }
+
+#[cfg(test)]
+mod fit_tests;
 
 #[cfg(test)]
 mod tests {

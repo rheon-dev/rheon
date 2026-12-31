@@ -260,7 +260,8 @@ for guided examples.
     ``half_life``, or with its window. A new group, a reset and a new session
     under ``session_gap="reset"`` start with none.
 
-    Models whose loss already bounds a far target (``huber``, ``quantile``),
+    Models whose loss already bounds a far target (``huber``, ``quantile``, and
+    ``sgd`` under those two losses),
     classifiers, and count losses (``glm`` under ``family="negative_binomial"``,
     ``sgd`` under ``loss="poisson"``) judge the features alone. Where only the
     features hold a row back and the loss grows with the square of the fit's

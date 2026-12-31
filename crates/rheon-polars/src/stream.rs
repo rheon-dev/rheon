@@ -1596,7 +1596,7 @@ impl Stream {
         // rebuilt it from the rows still held, until the minimum schema
         // passed it: docs/PLAN.md tasks 198 and 194-202.)
         let instances = fresh.decay_time.len();
-        p.outliers = outliers::restored(p.outliers.take(), fresh.outliers.clone())?;
+        p.outliers = outliers::restored(spec, p.outliers.take(), fresh.outliers.clone())?;
         if p.pending_clock.len() != fresh.pending_clock.len() {
             return Err(format!(
                 "it is damaged, since the clock of the rows it holds to learn later has {} \

@@ -1,0 +1,198 @@
+"""The tube of ``pa`` and of ``sgd`` under ``epsilon_insensitive`` on streams
+with far targets, through the bank. Nothing is learned from a residual inside
+the tube, which is ``eps`` of the target's own standard deviation wide, so a far
+target that widens it stops the fit. The models hold a few by themselves, and
+``outlier_threshold`` is for a stream where they keep coming.
+
+The truth moves after the last far target in each stream: a fit that a wide
+tube has stopped looks right until then."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import polars as pl
+import pytest
+
+import rheon.polars as rp
+
+TIER = "essential"
+
+INF = float("inf")
+FAR = 1e6
+MODELS = {
+    "sgd": lambda **kw: rp.spec.sgd("m", loss="epsilon_insensitive", learning_rate=0.01, **kw),
+    "pa": lambda **kw: rp.spec.pa("m", c=0.03, **kw),
+}
+
+
+def _spec(model: str, **kw: Any) -> dict:
+    kw = {"targets": ["y"], "features": ["x0", "x1"], "half_life": INF, "eps": 0.1} | kw
+    return MODELS[model](**kw)
+
+
+def _stream(n: int, turn: int, far: list[int], seed: int = 0) -> tuple[pl.DataFrame, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((n, 2))
+    line = np.where(np.arange(n) < turn, 2 + 2 * x[:, 0] - x[:, 1], 1 - x[:, 0] + x[:, 1])
+    y = line + rng.standard_normal(n)
+    y[far] += FAR * rng.choice([-1.0, 1.0], len(far))
+    return pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y}), line
+
+
+def _late_error(spec: dict, df: pl.DataFrame, line: np.ndarray) -> float:
+    p = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
+    return float(np.sqrt(np.mean((p - line)[-1000:] ** 2)))
+
+
+@pytest.mark.parametrize("half_life", [INF, 1000.0])
+@pytest.mark.parametrize("model", MODELS)
+def test_a_few_far_targets_do_not_stop_the_fit(model, half_life):
+    spec = _spec(model, half_life=half_life)
+    clean = _late_error(spec, *_stream(8000, 4000, []))
+    assert clean < 0.4
+    for far in ([4], [15], [1500], [2, 700, 1400, 2100, 2800, 3500]):
+        assert _late_error(spec, *_stream(8000, 4000, far)) < clean + 0.15, far
+
+
+@pytest.mark.parametrize("half_life", [INF, 1000.0])
+@pytest.mark.parametrize("model", MODELS)
+def test_outlier_threshold_holds_a_stream_of_them(model, half_life):
+    """A far target every 100 rows is past what the tube holds by itself; with
+    the option the fit is the clean stream's, judged by its targets alone too."""
+    df, line = _stream(8000, 4000, list(range(50, 4000, 100)))
+    clean = _late_error(_spec(model, half_life=half_life), *_stream(8000, 4000, []))
+    assert _late_error(_spec(model, half_life=half_life), df, line) > 1.0
+    for kw in ({}, {"outlier_features": False}):
+        spec = _spec(model, half_life=half_life, outlier_threshold=5.0, **kw)
+        assert _late_error(spec, df, line) < clean + 0.1, kw
+
+
+def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
+    """The target's standard deviation before each row, from the docstring's
+    equations: rows as they come until Kish's count is known to 0.3, those rows
+    again from ``numpy``'s median outward, and the clamp from there."""
+    out, m, v, total = [], 0.0, 0.0, 0.0
+    rows: list[tuple[float, float]] = []
+    young, squares = True, 0.0
+
+    def step(m, v, total, yi, wi, clamp):
+        b = wi / (total + wi)
+        d = yi - m
+        if clamp and v > 0:
+            d = np.clip(d, -np.sqrt(v / b), np.sqrt(v / b))
+        return m + b * d, (1 - b) * v + b * (1 - b) * d * d, total + wi
+
+    for yi, wi in zip(y, w, strict=True):
+        out.append(np.sqrt(v))
+        if wi == 0:  # moves no clock
+            continue
+        total *= lam
+        rows, squares = [(a, c * lam) for a, c in rows], squares * lam * lam
+        if np.isnan(yi):
+            continue
+        m, v, total = step(m, v, total, yi, wi, clamp=not young)
+        if young:
+            rows, squares = sorted([*rows, (yi, wi)]), squares + wi * wi
+            c = np.array([r[1] for r in rows])
+            if (c.sum() ** 2 / squares - 1) * 0.09 >= 2:
+                young = False
+                mid = np.median([r[0] for r in rows])
+                m2 = v2 = t2 = 0.0
+                for a, ww in sorted(rows, key=lambda r: abs(r[0] - mid)):
+                    m2, v2, t2 = step(m2, v2, t2, a, ww, clamp=t2 >= c.sum() / 2)
+                if v > 2 * v2 > 0:
+                    m, v = m2, v2
+            elif len(rows) > 24:  # the lightest joins its nearer neighbor
+                a, c = rows.pop(int(np.argmin(c)))
+                near = min(range(24), key=lambda i: abs(rows[i][0] - a))
+                rows[near] = (rows[near][0], rows[near][1] + c)
+    return np.array(out)
+
+
+@pytest.mark.parametrize("spread_of_weights", [0.0, 1.0, 3.0])
+def test_the_tube_is_the_docstrings_equations(spread_of_weights):
+    """``pa`` through the origin with one feature of 1 and no cap steps a row
+    outside the tube onto its edge, so ``|y - p|`` after the step is the tube's
+    half-width: ``eps`` of the standard deviation the equations give. Over
+    decay, null targets, uneven weights, rows of weight 0 and far targets,
+    young and not."""
+    rng = np.random.default_rng(4)
+    n, lam = 400, 0.5 ** (1 / 200)
+    y = 5 + rng.standard_normal(n)
+    y[[3, 9, 60, 200]] = [1e5, -1e4, 1e6, -1e6]
+    y[::17] = np.nan
+    # A row that outweighs the memory is held near one standard deviation.
+    w = np.exp(spread_of_weights * rng.standard_normal(n))
+    w = np.where(np.arange(n) % 13 == 6, 0.0, w)
+    df = pl.DataFrame({"x": np.ones(n), "y": y, "w": w}).with_columns(pl.col("y").fill_nan(None))
+    spec = rp.spec.pa(
+        "m", targets=["y"], features=["x"], half_life=200.0, eps=0.1, mode="pa",
+        fit_intercept=False, standardize=False, weight="w", coef_every=0.0, min_weight=0.0,
+    )  # fmt: skip
+    coef = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("coef").list.get(0)
+    b = coef.forward_fill().fill_null(0.0).to_numpy()  # none on a row that teaches nothing
+    before = np.concatenate([[0.0], b[:-1]])
+    tube = 0.1 * _sd(y, w, lam)
+    stepped = ~np.isnan(y) & (w > 0) & (np.abs(y - before) > tube)
+    # A row lighter than the rows' decayed mean weight takes a share of its step.
+    learned, whole, num, den = ~np.isnan(y) & (w > 0), np.zeros(n, bool), 0.0, 0.0
+    for i in np.flatnonzero(w > 0):
+        num, den = lam * num + learned[i] * w[i], lam * den + learned[i]
+        whole[i] = learned[i] and w[i] * den >= num * (1 - 1e-12)
+    onto = stepped & whole
+    assert onto.sum() > 40
+    np.testing.assert_allclose(np.abs(y - b)[onto], tube[onto], rtol=1e-6, atol=1e-6)
+    np.testing.assert_array_equal(b[~stepped], before[~stepped])
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_chunks_and_a_save_among_the_first_rows_change_nothing(model):
+    """One chunk, single rows, and a save and load after every row up to the
+    70th, two groups with late labels, uneven weights, rows of weight 0, null
+    targets and far ones: the same bits, and the same file at the end."""
+    rng = np.random.default_rng(3)
+    n = 120
+    i = np.arange(n)
+    df = pl.DataFrame(
+        {
+            "t": (i // 2).astype(float),
+            "known": (i // 2) + 5.0,
+            "g": np.tile(["a", "b"], n // 2),
+            "x0": rng.normal(size=n),
+            "x1": rng.normal(size=n),
+            "y": rng.normal(size=n) * np.where(np.isin(i, [6, 21, 90]), 1e7, 1.0),
+            "w": np.where(i % 9 == 5, 0.0, 1.0 + i % 3),
+        }
+    ).with_columns(y=pl.when(pl.int_range(n) % 7 != 4).then("y"))
+    spec = _spec(
+        model, group="g", weight="w", clock="t", label_clock="known", half_life=60.0, gap_cap=50.0,
+        coef_every=1.0,
+    )  # fmt: skip
+    whole = rp.ModelBank([spec]).fit_predict(df)
+    rows, saved = rp.ModelBank([spec]), rp.ModelBank([spec])
+    a, b = [], []
+    for k in range(n):
+        a.append(rows.fit_predict(df[k : k + 1]))
+        if k < 70:
+            saved = rp.ModelBank.load_bytes(saved.save_bytes())
+        b.append(saved.fit_predict(df[k : k + 1]))
+    assert pl.concat(a).equals(whole)
+    assert pl.concat(b).equals(whole)
+    assert rows.save_bytes() == saved.save_bytes()
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_the_weights_unit_is_free(model):
+    """Weights times a power of two are the same fit to the bit, far targets
+    young and old among them."""
+    df, _ = _stream(600, 300, [5, 90, 200])
+    w = np.random.default_rng(1).uniform(0.2, 3.0, 600)
+    got = [
+        rp.ModelBank([_spec(model, weight="w", half_life=80.0, min_weight=0.0)])
+        .fit_predict(df.with_columns(w=pl.Series(w * unit)))["m"]
+        .struct.field("pred_y")
+        for unit in (1.0, 2.0**-40, 2.0**40)
+    ]
+    assert got[0].equals(got[1]) and got[0].equals(got[2])

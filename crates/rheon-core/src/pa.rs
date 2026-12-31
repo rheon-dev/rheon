@@ -23,8 +23,9 @@
 //! **The tube is in units of `σ_y`**, the target's own EW standard
 //! deviation as the row arrives: the spread of `y` around its EW mean, over
 //! the rows that carried the target with a weight above 0, on the model's
-//! clock, the row's own `y` joining after it is judged
-//! ([`crate::spread`]). Until the target has a spread -- fewer than two
+//! clock, the row's own `y` joining after it is judged, its squared
+//! deviation held to what the rows before it add up to ([`crate::spread`],
+//! *The tube's spread*). Until the target has a spread -- fewer than two
 //! weighted rows, or every `y` the same -- the tube has no width and every
 //! row teaches. A tube in the target's own units left a target in
 //! hundredths inside it on every row, passive for ever: every prediction
@@ -149,7 +150,7 @@ use crate::sgd::{
     scales_of, standardize_row, standardize_row_learning, standardized, unscale_in_place, unscaled,
 };
 use crate::solve::{dot_aug, dot_aug_inline};
-use crate::spread::TargetSpread;
+use crate::spread::{TargetSpread, YoungSpreads};
 use crate::{Constraint, Decay, EwDiag, Warmup};
 
 /// The intercept's slot of the row `[1, x]`, read in place of a copy.
@@ -293,6 +294,12 @@ pub struct Pa {
     /// Per target, the EW mean and variance of the target itself: the unit
     /// `eps` is in (the module docs; docs/PLAN.md task 202).
     spread: TargetSpread,
+    /// Per target, the first rows of `spread`, held until it is known
+    /// ([`crate::spread`], *The tube's spread*): none once every target's
+    /// is, and then not written, and none in a state saved before schema
+    /// 78, whose spread is taken as known.
+    #[serde(default, skip_serializing_if = "YoungSpreads::is_empty")]
+    young_spread: YoungSpreads,
     /// Decay-weighted Polyak–Ruppert average of the live iterates when
     /// [`PaCfg::average`] is true; `None` otherwise, and then not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -378,6 +385,7 @@ impl Pa {
             w_sum: 0.0,
             w_target: vec![0.0; m],
             spread: TargetSpread::new(m),
+            young_spread: YoungSpreads::default(),
             avg,
             zbuf: vec![0.0; k],
             mbuf: vec![0.0; k],
@@ -605,18 +613,29 @@ impl Pa {
 }
 
 impl OnlineModel for Pa {
-    /// The scaler's warm-up and the weights' own sizes, each written from
-    /// the first row that gives it something to hold.
+    /// The scaler's warm-up, the weights' own sizes and a young spread's
+    /// rows, each written from the first row that gives it something to
+    /// hold.
     fn unsolved_fit_bytes(&self) -> u64 {
         let warmup = if self.cfg.standardize {
             self.warmup.unwritten_bytes(self.cfg.n_features)
         } else {
             0
         };
-        warmup.saturating_add(crate::own_size::unwritten_bytes(
-            &self.own_size,
-            self.cfg.n_targets,
-        ))
+        warmup
+            .saturating_add(crate::own_size::unwritten_bytes(
+                &self.own_size,
+                self.cfg.n_targets,
+            ))
+            .saturating_add(
+                self.spread
+                    .unheld_young_bytes(&self.young_spread, "young_spread"),
+            )
+    }
+
+    /// A young spread's rows ([`crate::spread`]).
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.young_spread.held_bytes())
     }
 
     /// Each target's own weight, the rows that carried it, for the bank's
@@ -789,7 +808,8 @@ impl OnlineModel for Pa {
             // a row without the target or of weight 0 only ages it (the
             // module docs).
             let tube = self.tube(j);
-            self.spread.update(j, y[j], lam, weight);
+            self.spread
+                .learn(j, y[j], lam, weight, &mut self.young_spread);
             // The weights' own size with the row in, over the rows that
             // carry the target, as `w_target` ages them below.
             let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {
@@ -1030,6 +1050,12 @@ impl OnlineModel for Pa {
                 if !m.spread.has_shape(n) {
                     return Err(StateError::Invalid(
                         "pa: its saved target spreads have the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input.".into(),
+                    ));
+                }
+                if !m.young_spread.fits(n) {
+                    return Err(crate::model::damaged(
+                        "pa",
+                        "the first rows it holds for a target's spread are ones no stream writes",
                     ));
                 }
                 // A scaler exactly when `standardize` is on, at the cfg's

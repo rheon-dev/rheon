@@ -102,16 +102,27 @@ pub(super) fn fresh(spec: &Spec, cfg: Option<&OutlierCfg>) -> Option<Box<Vec<Ran
 /// where the spec it was written under and this one differ by the option
 /// ([`Stream::restore`]; a bank refuses the pair), new ones or none. A state
 /// whose ranges are not of this spec's shape, or not numbers a range can
-/// hold, is damaged.
+/// hold, is damaged. A model whose targets were not judged when the state was
+/// saved ([`crate::spec::ModelKind::target_part_since_78`]) keeps its
+/// features' ranges and starts on its targets'.
 #[allow(clippy::box_collection)]
 pub(super) fn restored(
+    spec: &Spec,
     saved: Option<Box<Vec<Ranges>>>,
     fresh: Option<Box<Vec<Ranges>>>,
 ) -> Result<Option<Box<Vec<Ranges>>>, String> {
-    let (saved, fresh) = match (saved, fresh) {
+    let (mut saved, fresh) = match (saved, fresh) {
         (Some(saved), Some(fresh)) => (saved, fresh),
         (_, fresh) => return Ok(fresh),
     };
+    if spec.model.target_part_since_78() {
+        for (r, new) in saved.iter_mut().zip(fresh.iter()) {
+            if r.targets.is_empty() && r.scores.is_empty() {
+                r.targets.clone_from(&new.targets);
+                r.scores.clone_from(&new.scores);
+            }
+        }
+    }
     let shapes = |r: &[Ranges]| -> Vec<(usize, usize, usize)> {
         r.iter()
             .map(|r| (r.features.features(), r.targets.len(), r.scores.len()))

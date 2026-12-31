@@ -147,6 +147,8 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 
 **`huber` and `quantile` bound a far target and not a far feature, so the option adds the feature part to them.** One feature value a million spreads off left `huber`'s error at 1.97, against 0.019 with `outlier_threshold=5`.
 
+**`pa`, and `sgd` under `loss="epsilon_insensitive"`, need the option where far targets keep coming.** Both learn nothing from a residual inside a tube, which is `eps` of the target's own standard deviation wide, so a far target stops them by widening the tube. By themselves they hold one row to doubling the target's sum of squares. That covers a few far targets. Without decay each one's doubling stays: at `eps=0.1` the fit still learns after 7 of them and has stopped by 14. With a half-life, far targets more than a half-life apart are absorbed, and closer ones add up. The option gives each far target almost no weight as it comes, so the tube does not see it.
+
 ## Limits
 
 **A wild value before the model can judge it is learned in full.** A target is judged only once the model has a prediction and two residuals behind it. For `ewridge` with two features that is the sixth row. It is about the 30th for `krls`, the 50th for `dynamic_factor`, and between the 70th and the 160th for `sarima`. With no decay, a wild value there stays in the fit for the rest of the stream. A half-life forgets it.
@@ -195,7 +197,7 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 | `kmeans`, `micro`, `gmm`, `half_space_trees`, `random_cut_forest`, `bocpd` | a point far from the others is what they look for |
 | `seqtest`, `hmm`, `hawkes`, `bandit`, `audit` | they read the values as evidence, each as it comes |
 
-**Some models take only the features.** `huber` and `quantile` bound a far target themselves, as `sgd` does under its Huber, quantile and epsilon-insensitive losses. A class has no distance from a prediction, so classifiers judge only features. The spread of a count target grows with its mean, so models of counts (`negative_binomial`, `sgd` under `poisson`) judge only features too. On all of these, `outlier_features=False` is refused. A wrapper such as `online_bagging_regressor` takes what its base model takes.
+**Some models take only the features.** `huber` and `quantile` bound a far target themselves, as `sgd` does under its Huber and quantile losses. A class has no distance from a prediction, so classifiers judge only features. The spread of a count target grows with its mean, so models of counts (`negative_binomial`, `sgd` under `poisson`) judge only features too. On all of these, `outlier_features=False` is refused. A wrapper such as `online_bagging_regressor` takes what its base model takes.
 
 ## See it working
 

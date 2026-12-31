@@ -125,7 +125,10 @@ def sgd(
         Half-width of the dead-zone tube in units of the target's EW standard
         deviation ``s_y``. Must be at least 0; default ``0.01`` (residuals
         below 1% of ``s_y`` take zero step). Refused outside
-        ``loss = "epsilon_insensitive"``.
+        ``loss = "epsilon_insensitive"``. A far target widens the tube, and
+        nothing is learned inside it: the model holds a few by itself (Notes,
+        *Far targets and the tube*), and ``outlier_threshold`` is for a
+        stream where they keep coming.
     ``learning_rate``
         Base step size per gradient coordinate, finite and above 0. In
         standardized coordinates (when ``standardize = True``), units are
@@ -449,6 +452,37 @@ def sgd(
     standard deviations is ``eps / sqrt(1 - R^2)`` (about ``2.2`` at
     ``eps = 0.01`` and ``R^2 = 0.99998``); a wide tube freezes updates once
     residuals fall inside it.
+
+    **Far targets and the tube.** For ``"epsilon_insensitive"``, a far
+    target's part of ``s_y`` is held to what the rows before it add up to.
+    With ``v`` the variance ``s_y^2`` and ``m`` the mean before the row,
+    ``W`` the decayed weight with it, and ``b = w / W``:
+
+    .. code-block:: text
+
+        d  = clamp(y - m, +/- sqrt(v / b))
+        v <- (1 - b) * v + b * (1 - b) * d^2,    m <- m + b * d
+
+    So one row at most doubles the sum of squares, however far out it is. The
+    clamp stands ``sqrt(W / w)`` standard deviations out: 4.9 on the 24th row,
+    farther with each later one, and with a half-life up to 38 at 1,000 rows
+    and 3.9 at 10. So at a short half-life it also holds the far tail of an
+    ordinary target, which leaves the fit's error the same to within 1%. A
+    real change of scale or level doubles its way in, a millionfold one in
+    some 40 rows. It starts once about 23 rows of equal weight say what the
+    target's spread is. Until then rows count as they come, at most 24 are
+    kept, and at the end they are read again from their median outward, so a
+    far target among them widens the tube only that long. A gap that leaves
+    less than one row of memory starts this over. Under a half-life of 8 rows
+    or less there are never enough rows, and the decay alone forgets a far
+    value.
+
+    This covers a number of far targets, not a stream of them. Without decay
+    each doubles the sum for good: at ``eps = 0.1`` the fit still learns after
+    7 and has stopped by 14. With a half-life, far targets more than one
+    half-life apart are absorbed, and closer ones add up. Set
+    ``outlier_threshold`` where they keep coming: it judges each target by the
+    model's own prediction, and a far one is learned at almost no weight.
 
     **Initial Huber refit and memory.** Starting from zero slopes makes early
     Huber steps vulnerable to a cluster of outliers inflating ``s``. When a
@@ -886,7 +920,10 @@ def pa(
         EW standard deviation. Finite and at least 0; default ``0.01``
         (residuals below 1% of ``sigma`` leave the fit unchanged). On very
         high-R² streams, a wide margin spans multiple noise standard
-        deviations and can freeze updates early.
+        deviations and can freeze updates early. A far target widens it too:
+        the model holds a few by itself (Notes, *Far targets and the
+        margin*), and ``outlier_threshold`` is for a stream where they keep
+        coming.
     ``coef_min``, ``coef_max``, ``coef_sum``
         Box bounds and linear sum constraint on slopes (the intercept stays
         unconstrained), exactly as in :func:`sgd`. Default ``None``. Each
@@ -1023,6 +1060,16 @@ def pa(
     scaling the target by ``a`` scales predictions and coefficients by ``a``
     exactly; under ``"pa1"``, ``c`` sits in target units over ``q``, so target
     scaling is equivariant only while the cap does not bind.
+
+    **Far targets and the margin.** A far target's part of ``sigma^2`` is held
+    to what the rows before it add up to, as under :func:`sgd`'s
+    ``"epsilon_insensitive"`` (its Notes, *Far targets and the tube*, give the
+    equations). One row at most doubles the sum of squares. That covers a
+    number of far targets, not a stream of them: without decay the fit still
+    learns after 7 at ``eps = 0.1`` and has all but stopped by 14, and with a
+    half-life they are absorbed where they come more than one half-life apart.
+    ``outlier_threshold`` is for the rest. It also keeps a far target from
+    moving the coefficients, which the margin does not.
 
     **Drifting levels.** Because coefficients start at zero and ``"pa1"`` caps
     intercept moves near ``c`` per row, a drifting target level lags when

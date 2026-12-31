@@ -594,3 +594,41 @@ fn state_3_a_running_sum_no_stream_writes_is_refused_on_load() {
         }
     }
 }
+
+/// The young rows of a tube's spread are the epsilon-insensitive loss's
+/// alone: a state of it loads with them, and one that holds them for another
+/// loss, or for more targets than it has, is refused.
+#[test]
+fn young_rows_are_loaded_only_where_a_tube_is_drawn() {
+    let tube = SgdLoss::EpsilonInsensitive { eps: 0.1 };
+    let fed = |loss: SgdLoss| {
+        let mut m = Sgd::new(cfg(loss, LearningRate::Constant, 0.1)).unwrap();
+        for (x, y) in rows(9, 3.0) {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        m
+    };
+    let good = fed(tube);
+    assert!(!good.young_spread.is_empty());
+    assert_eq!(Sgd::restore(&good.state()).unwrap(), good);
+    let refused = |m: &Sgd| match Sgd::restore(&m.state()) {
+        Err(StateError::Invalid(e)) => {
+            assert!(
+                e.contains("first rows it holds for a target's spread"),
+                "{e}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    for loss in [SgdLoss::Squared, SgdLoss::Huber { delta: 1.345 }] {
+        let mut m = fed(loss);
+        assert!(m.young_spread.is_empty() && !m.spread.is_empty());
+        m.young_spread = good.young_spread.clone();
+        refused(&m);
+    }
+    let mut m = good;
+    let (mut spread, mut young) = (TargetSpread::new(2), YoungSpreads::default());
+    spread.learn(0, Some(1.0), 1.0, 1.0, &mut young);
+    m.young_spread = young;
+    refused(&m);
+}

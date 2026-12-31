@@ -411,6 +411,25 @@ impl EwDiag {
     /// [`crate::spread`]).
     #[inline]
     pub(crate) fn update_one(&mut self, x: f64, lam: f64, w: f64) {
+        self.update_one_by::<false>(x, lam, w);
+    }
+
+    /// [`Self::update_one`] with the row's deviation held to what the rows
+    /// before it add up to ([`crate::spread`], *The tube's spread*): with
+    /// `v` the variance before the row, above 0,
+    ///
+    /// ```text
+    /// d* = clamp(d, ±√(v / b))        v' = a·v + a·b·d*²  ≤  2a·v        m' = m + b·d*
+    /// ```
+    ///
+    /// The same to the bit as [`Self::update_one`] where `b·d² ≤ v`.
+    #[inline]
+    pub(crate) fn update_one_capped(&mut self, x: f64, lam: f64, w: f64) {
+        self.update_one_by::<true>(x, lam, w);
+    }
+
+    #[inline]
+    fn update_one_by<const CAPPED: bool>(&mut self, x: f64, lam: f64, w: f64) {
         debug_assert_eq!(self.k, 1);
         debug_assert!(
             w >= 0.0,
@@ -435,10 +454,27 @@ impl EwDiag {
         {
             let d = crate::comp::dev(x, *mi, *lo);
             let r = crate::comp::resolved(d, x, *mi);
-            *ci = a * *ci + a * b * r * r;
-            crate::comp::step_toward(mi, lo, x, d, a, b);
+            if CAPPED && *ci > 0.0 && b * r * r > *ci {
+                // `v / b` can pass the largest double where `d²` does too;
+                // the deviation itself is then the smaller.
+                let held = (*ci / b).sqrt().min(d.abs()).copysign(d);
+                *ci *= 2.0 * a;
+                crate::comp::step_toward(mi, lo, *mi + held, held, a, b);
+            } else {
+                *ci = a * *ci + a * b * r * r;
+                crate::comp::step_toward(mi, lo, x, d, a, b);
+            }
         }
         self.w_sum = w_new;
+    }
+
+    /// The mean and the variance of `from`, one slot each, at this
+    /// accumulator's own weight.
+    pub(crate) fn take_moments_of(&mut self, from: &Self) {
+        debug_assert_eq!((self.k, from.k), (1, 1));
+        self.m.copy_from_slice(&from.m);
+        self.m_lo.copy_from_slice(&from.m_lo);
+        self.c.copy_from_slice(&from.c);
     }
 }
 

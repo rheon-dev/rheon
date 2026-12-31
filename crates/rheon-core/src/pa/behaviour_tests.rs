@@ -310,7 +310,12 @@ fn a_damaged_state_is_refused() {
         assert!(load(good.clone()).is_ok());
     }
     type Damage = fn(&mut Pa);
-    let plain_damage: [(&str, Damage); 12] = [
+    let plain_damage: [(&str, Damage); 13] = [
+        ("young rows for three targets", |m| {
+            let (mut spread, mut young) = (TargetSpread::new(3), YoungSpreads::default());
+            spread.learn(0, Some(1.0), 1.0, 1.0, &mut young);
+            m.young_spread = young;
+        }),
         ("a coefficient row short of one", |m| {
             m.beta.pop();
         }),

@@ -1547,7 +1547,18 @@ pub use window::{
 ///   mean, to the bit, since the rows it was of are gone, and one before its
 ///   first row takes the median. The forms are `sgd_start`, `sgd_start_tube`
 ///   and `sgd_start_merged`, and `sgd_start_awaited` before a first row;
-///   77's fixtures are kept (`tests/state_fixtures/v77/`).
+///   77's fixtures are kept (`tests/state_fixtures/v77/`). And within 78:
+///   `sgd` under `epsilon_insensitive` and `pa` keep the first rows of the
+///   spread their tube is drawn in until it is known (`young_spread`: at most
+///   24 pairs of a target and its weight, and the sum of the squared
+///   weights, a target), written only while a target holds one. A state
+///   without them that has learned a row takes its spread as known, and its
+///   next row is held to it (`spread.rs`). The forms are `sgd_start_tube`,
+///   `sgd_tube_joined`, `pa_tube_young` and `pa_tube_merged`, and
+///   `sgd_tube_known` with none held. A bank's stream of `sgd` under
+///   `epsilon_insensitive` and `outlier_threshold` keeps its targets' scales
+///   in `outliers`, which it left empty before; one that has none starts on
+///   them.
 pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

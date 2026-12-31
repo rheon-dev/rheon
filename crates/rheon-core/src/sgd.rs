@@ -92,7 +92,9 @@
 //! skipped where it would not be finite, as `huber`'s is. Under
 //! `epsilon_insensitive`, `s_y²` is the EW variance of `y` around its EW
 //! mean over the rows with the target and a weight above 0, whatever the
-//! fit, the row's own `y` joining after it is judged ([`crate::spread`]).
+//! fit, the row's own `y` joining after it is judged, its squared deviation
+//! held to what the rows before it add up to ([`crate::spread`], *The
+//! tube's spread*).
 //! Before the target has one -- no residual yet, or every one so far
 //! exactly 0, for `s`; fewer than two weighted rows, or every `y` the same,
 //! for `s_y` -- there is nothing to draw a cut or a tube in: the Huber row
@@ -296,12 +298,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::huber_refit::{self, RefitBuf, Rows};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::spread::TargetSpread;
+use crate::spread::{TargetSpread, YoungSpreads};
 use crate::warmup::level_unsettled;
 use crate::{Constraint, Decay, EwDiag, Warmup};
 use start::{Start, StartRow};
 
-mod start;
+pub(crate) mod start;
 pub(crate) mod variants;
 
 /// Loss function, and with it the link (see the module docs).
@@ -1142,6 +1144,10 @@ pub struct Sgd {
     /// `eps` is in (the module docs; docs/PLAN.md task 202). Kept under the
     /// epsilon-insensitive loss only, and empty under every other.
     spread: TargetSpread,
+    /// Per target, the first rows of a tube's `spread`, held until it is
+    /// known ([`crate::spread`], *The tube's spread*): under the
+    /// epsilon-insensitive loss alone, and none once every target's is.
+    young_spread: YoungSpreads,
     /// Per target, the refit's buffer ([`SgdCfg::refit_rows`]): none when
     /// it is off, and in a state written before schema 64.
     refit: Vec<RefitBuf>,
@@ -1250,6 +1256,9 @@ pub struct Sgd {
 /// before them, and carries the gate's sums as `gain`.
 const RULES: u8 = 1;
 
+/// The state's name for [`Sgd::young_spread`].
+const YOUNG_SPREAD: &str = "young_spread";
+
 impl Serialize for Sgd {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -1264,7 +1273,8 @@ impl Serialize for Sgd {
             + usize::from(has_extras)
             + usize::from(self.kish.is_on())
             + usize::from(!crate::own_size::unit(&self.own_size))
-            + usize::from(self.has_start());
+            + usize::from(self.has_start())
+            + usize::from(!self.young_spread.is_empty());
         let mut st = serializer.serialize_struct("Sgd", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("scaler", &self.scaler)?;
@@ -1307,6 +1317,9 @@ impl Serialize for Sgd {
         }
         if self.has_start() {
             st.serialize_field("start", &self.start)?;
+        }
+        if !self.young_spread.is_empty() {
+            st.serialize_field(YOUNG_SPREAD, &self.young_spread)?;
         }
         st.end()
     }
@@ -1365,6 +1378,11 @@ struct SgdV3 {
     /// holds one, and in a state saved before schema 78.
     #[serde(default)]
     start: Vec<Start>,
+    /// The first rows of a tube's spread ([`Sgd::young_spread`]); absent
+    /// while no target holds one, and in a state saved before schema 78,
+    /// whose spread is taken as known.
+    #[serde(default)]
+    young_spread: YoungSpreads,
 }
 
 impl TryFrom<SgdV3> for Sgd {
@@ -1600,6 +1618,7 @@ impl TryFrom<SgdV3> for Sgd {
             kish: v.kish,
             own_size: v.own_size,
             start,
+            young_spread: v.young_spread,
             row_age: Default::default(),
         };
         sgd.check_loaded().map_err(|e| e.to_string())?;
@@ -1697,6 +1716,7 @@ impl Sgd {
             avg_taught: Vec::new(),
             kish: Default::default(),
             own_size: Vec::new(),
+            young_spread: YoungSpreads::default(),
             row_age: Default::default(),
             cfg,
         })
@@ -1962,6 +1982,17 @@ impl Sgd {
             return Err(crate::model::damaged(
                 "sgd",
                 "the first rows it holds for a target's level are ones no stream writes",
+            ));
+        }
+        // Under the loss that draws a tube alone.
+        let tubes = match self.cfg.loss {
+            SgdLoss::EpsilonInsensitive { .. } => self.cfg.n_targets,
+            _ => 0,
+        };
+        if !self.young_spread.fits(tubes) {
+            return Err(crate::model::damaged(
+                "sgd",
+                "the first rows it holds for a target's spread are ones no stream writes",
             ));
         }
         if !self.gain.iter().all(StepGain::is_valid) {
@@ -4239,6 +4270,14 @@ impl OnlineModel for Sgd {
                 self.cfg.n_targets,
             ))
             .saturating_add(self.unheld_start_bytes())
+            .saturating_add(
+                if matches!(self.cfg.loss, SgdLoss::EpsilonInsensitive { .. }) {
+                    self.spread
+                        .unheld_young_bytes(&self.young_spread, YOUNG_SPREAD)
+                } else {
+                    0
+                },
+            )
     }
 
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): a target's rate past its stability bound, in a state saved before the step's cap.
@@ -4296,7 +4335,11 @@ impl OnlineModel for Sgd {
             .sum::<u64>();
         let refit = self.refit.iter().map(RefitBuf::held_bytes).sum::<u64>();
         let start = self.start.iter().map(Start::held_bytes).sum::<u64>();
-        Some(mad.saturating_add(refit).saturating_add(start))
+        Some(
+            mad.saturating_add(refit)
+                .saturating_add(start)
+                .saturating_add(self.young_spread.held_bytes()),
+        )
     }
 
     fn held_state(&self) -> Option<(u64, u64)> {
@@ -4525,6 +4568,7 @@ impl OnlineModel for Sgd {
         // rate's cap and the invariant step; formed once a row, where read.
         let mut zz: Option<f64> = None;
         let caps = caps_rate(&self.cfg);
+        let draws_tube = matches!(self.cfg.loss, SgdLoss::EpsilonInsensitive { .. });
         // Per target, the label a row taught it with, while a refit buffer
         // is open (`SgdCfg::refit_rows`); empty otherwise, which costs a
         // row nothing once every refit has run. The model's own scratch,
@@ -4583,7 +4627,12 @@ impl OnlineModel for Sgd {
                 q.age(lam_scale);
             }
             if !self.spread.is_empty() {
-                self.spread.update(j, y[j], lam, weight);
+                if draws_tube {
+                    self.spread
+                        .learn(j, y[j], lam, weight, &mut self.young_spread);
+                } else {
+                    self.spread.update(j, y[j], lam, weight);
+                }
             }
             let Some(yj) = y[j] else { continue };
             if weight <= 0.0 || !yj.is_finite() {

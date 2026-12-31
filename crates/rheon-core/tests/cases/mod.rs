@@ -7186,6 +7186,7 @@ pub fn all() -> Vec<Case> {
     .chain(sgt::cases())
     .chain(fm::cases())
     .chain(sgd_start::cases())
+    .chain(tube::cases())
     .chain(tobit::cases())
     .chain(ordinal::cases())
     .chain(amrules::cases())
@@ -7802,4 +7803,5 @@ mod smooth_span;
 mod spectral_owed;
 mod tiny_weights;
 mod tobit;
+mod tube;
 mod window_flat;

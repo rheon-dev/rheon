@@ -150,6 +150,39 @@ fn a_state_whose_ranges_are_not_the_specs_is_damaged() {
     assert_eq!(Stream::restore(&on, &state).unwrap().save(), state);
 }
 
+/// A state of `sgd` under `epsilon_insensitive` saved while the option read
+/// its features alone keeps their ranges and starts on its targets'; the
+/// same state of a loss whose targets were always judged is damaged.
+#[test]
+fn a_state_from_before_a_tubes_targets_were_judged_starts_on_them() {
+    let sgd = |loss: &str| {
+        spec(json!({
+            "model": {"type": "sgd", "learning_rate": 0.01, "loss": loss}, "half_life": 20.0,
+        }))
+    };
+    let before = |on: &Spec| {
+        let mut state = Stream::new(on).unwrap().save();
+        for r in state.persisted.outliers.as_mut().unwrap().iter_mut() {
+            r.by_feature.rows = 3;
+            r.targets.clear();
+        }
+        state
+    };
+    let tube = sgd("epsilon_insensitive");
+    let mut want = Stream::new(&tube).unwrap().save();
+    for r in want.persisted.outliers.as_mut().unwrap().iter_mut() {
+        assert_eq!(r.targets.len(), 2);
+        r.by_feature.rows = 3;
+    }
+    assert_eq!(Stream::restore(&tube, &before(&tube)).unwrap().save(), want);
+    let squared = sgd("squared");
+    let e = Stream::restore(&squared, &before(&squared)).err().unwrap();
+    assert!(
+        e.contains("are not of this spec's features and targets"),
+        "{e}"
+    );
+}
+
 /// Counts at the largest number stay there.
 #[test]
 fn the_counts_saturate() {
