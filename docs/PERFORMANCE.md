@@ -173,7 +173,7 @@ Changepoints collapse the posterior to a few dozen run lengths, so `bocpd` runs 
 | 1 | `1e-4` | 3.9 |
 | 1 | `1e-3` | 0.37 |
 
-`prune_below` does not change automatically with feature count. For higher throughput on a single-feature stream, increase `prune_below` or lower `max_run`. Both trim active run lengths and can shift `p_change` and `run_mode`. With five or more features the default already drops the runs that some breaks need, so [lower `prune_below` there](models/regimes.md#bocpd--how-long-has-this-regime-lasted) rather than raise it.
+`prune_below` does not change automatically with feature count. For higher throughput on a single-feature stream, increase `prune_below` or lower `max_run`. Both trim active run lengths and can shift `p_change` and `run_mode`. With five or more features the default already drops the runs that some breaks need, so [lower `prune_below` there](models/regimes.md#bocpd--how-long-has-this-regime-lasted) instead of increasing it.
 
 ### The bank's work around a row
 
