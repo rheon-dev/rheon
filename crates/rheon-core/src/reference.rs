@@ -120,32 +120,110 @@ pub(crate) fn shift_level(level: usize, c: &[f64], psi: &mut [f64]) {
     psi[level] -= rise;
 }
 
-/// Number `i` taken out of a quadratic `h'ψ − ½ ψ'Gψ` at its value `at`: the
-/// sums of the others as they are with it held there, and none of its own.
-pub(crate) fn take_out(i: usize, at_value: f64, g: &mut [f64], h: &mut [f64], n: usize) {
-    for j in 0..n {
-        let v = std::mem::replace(&mut g[at(i.max(j), i.min(j))], 0.0);
-        if let Some(h) = h.get_mut(j) {
-            *h -= v * at_value;
-        }
-    }
-    if let Some(h) = h.get_mut(i) {
-        *h = 0.0;
-    }
+/// The share of a sum of `n` rows, in Kish's count, that its rounding comes
+/// to: `sqrt(n) ε`. A row rounds a sum `S` by up to half its ulp, `c ε S` in
+/// the root mean square with `c` from `1/(2 sqrt(12))` to `1/sqrt(12)` by
+/// where `S` lies between two powers of 2, and rows of unequal terms round it
+/// independently. Without a decay `S` grows as the rows do, and the roundings
+/// add to `c ε S sqrt(n/3)`. With one a row rounds it twice, and what a decay
+/// keeps of them is `c ε S sqrt(n/2)`. What a move leaves of `G_ii` is `G_ii −
+/// 2δ G_i0 + δ² G_00`, three such sums at weights 1, 2 and 1, `sqrt(6)` times
+/// one: 0.20 to 0.41 of `sqrt(n) ε G_ii`, and 0.25 to 0.50 with a decay. So
+/// the share is 2 to 5 of its deviations. Terms equal to the last bit would
+/// round one way and add as `n`; an information weight moves with the fit,
+/// so a model's do not.
+pub(crate) fn rounding(n: f64) -> f64 {
+    n.sqrt() * f64::EPSILON
 }
 
-/// Whether a diagonal a move took from `before` to `after` is within the
-/// rounding of the sum it came from, so that no digit of it need be its own.
-/// A row rounds a sum at most twice by half an ulp, its decay and its
-/// addition, all one way on a tick, and a decay fades the roundings as it does
-/// the rows: `n ε/2` of the sum over `n` rows in Kish's count. What a move
-/// leaves is read from `G_ii − 2δG_i0 + δ²G_00`, four such shares: `2 n ε`.
-pub(crate) fn lost(before: f64, after: f64, n: f64) -> bool {
-    before > 0.0 && after <= 2.0 * n * f64::EPSILON * before
+/// How far a column's numbers about its reference are from its own spread,
+/// `sqrt(1 + m²/s)`, for a row's 1 and then each feature: a sum of products
+/// of columns `i` and `j` is up to `r_i r_j` times what the spreads give.
+pub(crate) fn reaches(mean: &[f64], spread: &[f64]) -> Vec<f64> {
+    let of = |(&m, &s): (&f64, &f64)| {
+        if m == 0.0 {
+            1.0
+        } else {
+            (1.0 + m / s * m).sqrt()
+        }
+    };
+    std::iter::once(1.0)
+        .chain(mean.iter().zip(spread).map(of))
+        .collect()
+}
+
+/// What [`Columns::restate`] puts in place of a column's own numbers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Own {
+    /// The level's information times the column's spread, and every product
+    /// with another column that is more than rounding.
+    Spread,
+    /// The same, and no product with another column.
+    Alone,
+    /// Nothing.
+    None,
+}
+
+/// The columns of an information matrix, and the moments they are judged by.
+pub(crate) struct Columns<'a> {
+    /// Each number's level, and its column: 0 for a level (or a gap between
+    /// two), `i + 1` for feature `i`.
+    pub of: Vec<(usize, usize)>,
+    /// [`reaches`] before the move.
+    pub reach: &'a [f64],
+    /// The features' variances.
+    pub spread: &'a [f64],
+    /// [`rounding`]'s share.
+    pub share: f64,
+}
+
+impl Columns<'_> {
+    /// Whether the sums' rounding covers what the spreads of columns `i` and
+    /// `j` give of their product.
+    pub fn lost(&self, i: usize, j: usize) -> bool {
+        self.share * self.reach[i] * self.reach[j] >= 1.0
+    }
+
+    /// Column `i` (1 on) of `g` stated again from the moments, where a move
+    /// left its sums no digit. The rows' information on a slope is `Σ v (x −
+    /// m)²`, and the level's `Σ v` times the variance is that for weights that
+    /// do not follow the feature: the slope is held as firmly as its rows hold
+    /// it. A product with a column nearer by loses fewer digits, and is kept
+    /// where they are not all lost. Beside a score `h`, the quadratic `h'ψ − ½
+    /// ψ'Gψ` keeps the others' slope at `ψ` and has its top along the column's
+    /// own numbers there.
+    pub fn restate(&self, i: usize, own: Own, g: &mut [f64], h: &mut [f64], psi: &[f64]) {
+        let n = self.of.len();
+        let mine: Vec<usize> = (0..n).filter(|&p| self.of[p].1 == i).collect();
+        for &p in &mine {
+            for (c, &(level, col)) in self.of.iter().enumerate() {
+                let e = at(p.max(c), p.min(c));
+                let new = match own {
+                    Own::None => 0.0,
+                    _ if col == i => {
+                        let l = self.of[p].0;
+                        g[at(l.max(level), l.min(level))] * self.spread[i - 1]
+                    }
+                    Own::Spread if !self.lost(i, col) => g[e],
+                    _ => 0.0,
+                };
+                let old = std::mem::replace(&mut g[e], new);
+                if col != i && !h.is_empty() {
+                    h[c] += (new - old) * psi[p];
+                }
+            }
+        }
+        if !h.is_empty() {
+            for p in mine {
+                h[p] = (0..n).map(|c| g[at(p.max(c), p.min(c))] * psi[c]).sum();
+            }
+        }
+    }
 }
 
 /// The features a move by `dx` moved, the one that went most of its spreads
-/// first: the order in which their sums can have lost their digits.
+/// first: the order in which their sums can have lost their digits. They are
+/// [`Columns`]' numbers, `i + 1` for feature `i`.
 pub(crate) fn farthest_first(dx: &[f64], spread: &[f64]) -> Vec<usize> {
     let mut far: Vec<(f64, usize)> = dx
         .iter()
@@ -155,7 +233,7 @@ pub(crate) fn farthest_first(dx: &[f64], spread: &[f64]) -> Vec<usize> {
         .map(|(i, (d, s))| (d.abs() / s.sqrt(), i))
         .collect();
     far.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    far.into_iter().map(|(_, i)| i).collect()
+    far.into_iter().map(|(_, i)| i + 1).collect()
 }
 
 /// `G ← S G S'` and `h ← S h` where `S` adds `Σ_i d_i` of number `off + i` to

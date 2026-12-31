@@ -270,10 +270,10 @@ def multinomial(
     where a feature lies: once a feature's mean is more than 16 of its spreads
     from 0, the model reads it less a level near its rows, and moves the level
     when the mean has gone as far again. Probabilities at 1e9 spreads from 0
-    are within 1e-8 of the same rows' near 0. The reported intercepts are those
+    are some 1e-8 from the same rows' near 0. The reported intercepts are those
     of the features as given, so at such a level they are large numbers and
     carry the slopes' errors times the level. A feature that holds one value
-    for the whole stream counts for nothing. With ``fit_intercept=False`` a
+    for the whole stream counts as a column of zeros. With ``fit_intercept=False`` a
     feature's level is part of the model and is kept as given. The slope's
     ridge then grows with a feature's distance from 0 past 1,000 spreads and
     pulls the slope toward 0.

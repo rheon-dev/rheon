@@ -386,13 +386,18 @@
 //! reads `10⁻⁶` of a feature's mean square where the spread is less
 //! (`SPREAD_FLOOR`); with one the floor is never the larger once a row's work
 //! is done. A state saved before references were held has its sums about 0
-//! and goes on from them, moved at its next learned row. From some 1e7
-//! spreads those sums hold no digit of the slope's information, and what
-//! the move leaves can be no information matrix at all, one no step can be
-//! solved with. So a moved feature's own row and column of `G` are set to 0
-//! where the move left no more of its diagonal than the rounding of `n` rows'
-//! sum, `2nε` of it, and then, the farthest feature's first, for as long as
-//! `G + P` has no factor: the slope stays where it was, and new rows place it.
+//! and goes on from them, moved at its next learned row. At `r` spreads the
+//! move leaves `1/(1 + r²)` of a slope's diagonal, and the rounding of `n` rows' sums is some `sqrt(n) ε` of it
+//! ([`reference::rounding`]): past `r² = 1/(sqrt(n) ε)`, 5.6e6 spreads at
+//! 20,000 rows and 2.1e6 at a million, what is left holds no digit, and can
+//! be no information matrix at all. Such a feature's information is stated
+//! again from the moments, which kept theirs: `s_i` times the levels', and 0
+//! beside a feature whose product with it is within the rounding too. The
+//! slope stays where it was, held as firmly as its rows held it, and moves as
+//! new rows outweigh them. The same is done, the farthest feature first,
+//! while `G + P` has no factor though it had one before the move. Where it
+//! had none before, no step was being taken, and the information of a feature
+//! past the rounding is set to 0 instead: new rows place the slope.
 //!
 //! **Decay** is `glm`'s: the information, the weights, the class weights
 //! (their squares' sum and `d` by `λ²`), the buffered rows' weights, a
@@ -407,10 +412,10 @@
 //! **The state**: the information, `f(f + 1)/2` numbers for `f = (C − 1)
 //! k̃`, the coefficients and the fit the gate reads `P` at, `2 C k̃`, the
 //! features' moments `2k` (and the offsets' means, `C` more), their
-//! references where one is held, `k` more, the class weights `C`, and a few weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + C) + ~150`
-//! bytes (20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at
-//! ten). Beside
-//! it the dense Cholesky factor of `G + P` the gate reads (`f²` numbers plus
+//! references where one is held, `k` more, the class weights `C`, and a few
+//! weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + C) + ~150` bytes, and `8k` with
+//! references (20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at
+//! ten). Beside it the dense Cholesky factor of `G + P` the gate reads (`f²` numbers plus
 //! its `f`-element diagonal and solver scratch) and the gate's solves,
 //! `3(C − 1)f`, kept between rows in working memory and counted with the
 //! buffer. Until the start commits, its
@@ -430,7 +435,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
-use crate::reference::{self, Move, Reference};
+use crate::reference::{self, Columns, Move, Own, Reference};
 use crate::refit_rule;
 use crate::{ClassSeGate, Decay, RefitStatus};
 
@@ -874,6 +879,8 @@ thread_local! {
 #[cfg(test)]
 #[derive(Debug, Clone, Default)]
 struct Hook {
+    /// `G + P` reads as without a factor once a reference is held.
+    no_factor_moved: bool,
     /// Every replay reads as not passed.
     replay_refused: bool,
     /// Every batch fit reads as not finite.
@@ -1467,59 +1474,90 @@ impl Multinomial {
         }
     }
 
-    /// The move [`Self::settle_levels`] found due.
+    /// The move [`Self::settle_levels`] found due, and what it left no digit
+    /// of stated again (the module docs, *Far from 0*).
     #[cold]
     fn move_levels(&mut self) {
         let k = self.cfg.n_features;
         let by = Move::of_levels(&self.mean[..k], &self.spread);
         let far = reference::farthest_first(&by.x, &self.spread);
-        let before = self.info.clone();
+        let reach = reference::reaches(&self.mean[..k], &self.spread);
+        let stood = self.step_at.is_empty() || self.solvable();
         if self.carry(by) {
-            self.drop_lost(&far, &before);
+            self.restate_lost(&far, &reach, stood);
         }
     }
 
-    /// Take a moved feature's own information out where the move left no
-    /// more of it than the rounding of the sum `before`, and, while the
-    /// matrix the steps solve has no factor, the farthest feature's first
-    /// (the module docs, *Far from 0*): the sums about its old reference did
-    /// not hold it. The slope stays, and new rows place it again.
-    fn drop_lost(&mut self, far: &[usize], before: &[f64]) {
+    /// State again each moved feature whose information about its old
+    /// reference was within its sums' rounding: as its rows' spread has it
+    /// where the steps were being solved (`stood`), and as nothing where they
+    /// were not, for then no fit was going on and new rows place the slope.
+    /// Where they were and the matrix moved has no factor, the farthest
+    /// feature first is stated alone until it has one, and if none of them
+    /// gives it one the sums stay as they were carried.
+    fn restate_lost(&mut self, far: &[usize], reach: &[f64], stood: bool) {
         let held: f64 = self.class_w.iter().sum();
-        let n = held * held / self.class_w2;
-        let kt = self.cfg.kt();
+        let spread = self.spread.clone();
+        let columns = Columns {
+            of: self.columns(),
+            reach,
+            spread: &spread,
+            share: reference::rounding(held * held / self.class_w2),
+        };
+        let own = if stood { Own::Spread } else { Own::None };
         for &i in far {
-            for a in 1..self.cfg.n_classes {
-                let slope = (a - 1) * kt + 1 + i;
-                let own = at(slope, slope);
-                if reference::lost(before[own], self.info[own], n) {
-                    self.take_out(a, i);
-                }
+            if columns.lost(i, i) {
+                self.restate(&columns, i, own);
             }
         }
-        let mut work = std::mem::take(&mut self.work);
-        for &i in far {
-            if self.step_at.is_empty() || self.form_factor(&mut work) {
-                break;
-            }
-            for a in 1..self.cfg.n_classes {
-                self.take_out(a, i);
+        if stood && !self.step_at.is_empty() && !self.solvable() {
+            let s = &self.start;
+            let carried = (
+                self.info.clone(),
+                s.frozen_info.clone(),
+                s.frozen_score.clone(),
+            );
+            let cured = far.iter().any(|&i| {
+                self.restate(&columns, i, Own::Alone);
+                self.solvable()
+            });
+            if !cured {
+                (self.info, self.start.frozen_info, self.start.frozen_score) = carried;
             }
         }
-        self.work = work;
         self.work.read_ok = false;
     }
 
-    /// Class `a`'s information on feature `i` out of the sums, its slope held.
-    fn take_out(&mut self, a: usize, i: usize) {
-        let (kt, n) = (self.cfg.kt(), self.cfg.n_frame());
-        let slope = (a - 1) * kt + 1 + i;
-        let at = self.params[a * kt + 1 + i] - self.params[1 + i];
-        reference::take_out(slope, at, &mut self.info, &mut [], n);
-        if !self.start.frozen_info.is_empty() {
-            let s = &mut self.start;
-            reference::take_out(slope, at, &mut s.frozen_info, &mut s.frozen_score, n);
+    /// Each number of the information, by its class's level and its column.
+    fn columns(&self) -> Vec<(usize, usize)> {
+        let kt = self.cfg.kt();
+        (0..self.cfg.n_frame())
+            .map(|p| (p - p % kt, p % kt))
+            .collect()
+    }
+
+    /// Column `i` of the information, and of a slide's frozen sums, stated
+    /// again at the fit's slope.
+    fn restate(&mut self, columns: &Columns, i: usize, own: Own) {
+        columns.restate(i, own, &mut self.info, &mut [], &[]);
+        let s = &mut self.start;
+        if !s.frozen_info.is_empty() {
+            let mut theta = Vec::new();
+            fit::to_frame(&self.params, self.cfg.kt(), &mut theta);
+            columns.restate(i, own, &mut s.frozen_info, &mut s.frozen_score, &theta);
         }
+    }
+
+    /// Whether `G + P`, the matrix the next step starts from, has a factor.
+    fn solvable(&mut self) -> bool {
+        let mut work = std::mem::take(&mut self.work);
+        let stands = self.form_factor(&mut work);
+        self.work = work;
+        #[cfg(test)]
+        if self.work.hook.no_factor_moved && !self.about.is_empty() {
+            return false;
+        }
+        stands
     }
 
     /// Move the references by `by`'s levels, with everything the state

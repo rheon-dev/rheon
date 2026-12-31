@@ -330,70 +330,129 @@ fn references_back_at_zero_are_none() {
     assert_eq!(r, Reference::default());
 }
 
-/// With number `i` held at a value, the quadratic of the others is what is
-/// left once it is taken out, but for a constant.
+/// Two levels and two features a level, `g` full and positive definite: the
+/// columns of number `p` are 0 for a level and `i + 1` for feature `i`.
+fn two_levels() -> (Vec<(usize, usize)>, Vec<f64>) {
+    let of = (0..6).map(|p| (p - p % 3, p % 3)).collect();
+    let mut g = Vec::new();
+    for i in 0..6 {
+        for j in 0..=i {
+            g.push(if i == j {
+                9.0
+            } else {
+                0.1 * (i + 2 * j) as f64
+            });
+        }
+    }
+    (of, g)
+}
+
+/// A column within the rounding of its sums takes its level's information
+/// times its spread, between two levels too. Its products with a column near
+/// its reference stay, those with one as far are 0, and nothing else moves.
 #[test]
-fn a_number_taken_out_leaves_the_others_quadratic() {
-    let g = [4.0, 1.0, 5.0, -2.0, 0.5, 6.0];
-    let h = [1.0, -3.0, 2.0];
-    let q = |g: &[f64], h: &[f64], p: &[f64; 3]| {
-        let gp: f64 = (0..3)
-            .flat_map(|i| (0..3).map(move |j| (i, j)))
-            .map(|(i, j)| g[at(i.max(j), i.min(j))] * p[i] * p[j])
-            .sum();
-        h.iter().zip(p).map(|(h, p)| h * p).sum::<f64>() - 0.5 * gp
-    };
-    for i in 0..3 {
-        let (mut a, mut b) = ([0.5, -1.0, 2.0], [3.0, 0.25, -4.0]);
-        (a[i], b[i]) = (1.5, 1.5);
-        let (mut left, mut lh) = (g, h);
-        take_out(i, 1.5, &mut left, &mut lh, 3);
-        let (old, new) = (
-            q(&g, &h, &a) - q(&g, &h, &b),
-            q(&left, &lh, &a) - q(&left, &lh, &b),
-        );
-        assert!((old - new).abs() < 1e-12, "{i}: {old} {new}");
-        assert!((0..3).all(|j| left[at(i.max(j), i.min(j))] == 0.0) && lh[i] == 0.0);
-        let mut bare = g;
-        take_out(i, 1.5, &mut bare, &mut [], 3);
-        assert_eq!(bare, left);
+fn a_lost_column_is_stated_from_its_spread() {
+    let (of, g) = two_levels();
+    let spread = [0.5, 2.0];
+    // Feature 0 is lost by itself; feature 1 is, or is not, beside it.
+    for (second, kept) in [(1.0, true), (1e7, false)] {
+        let columns = Columns {
+            of: of.clone(),
+            reach: &[1.0, 1e9, second],
+            spread: &spread,
+            share: 1e-15,
+        };
+        assert!(columns.lost(1, 1) && !columns.lost(0, 1) && !columns.lost(2, 2));
+        assert_eq!(columns.lost(1, 2), !kept);
+        for own in [Own::Spread, Own::Alone, Own::None] {
+            let mut new = g.clone();
+            columns.restate(1, own, &mut new, &mut [], &[]);
+            for a in 0..6 {
+                for b in 0..=a {
+                    let (la, ca) = of[a];
+                    let (lb, cb) = of[b];
+                    let as_was = g[at(a, b)];
+                    let want = match (ca == 1, cb == 1) {
+                        (false, false) => as_was,
+                        _ if own == Own::None => 0.0,
+                        (true, true) => 0.5 * g[at(la.max(lb), la.min(lb))],
+                        _ if own == Own::Spread && (kept || ca + cb == 1) => as_was,
+                        _ => 0.0,
+                    };
+                    assert_eq!(new[at(a, b)], want, "{own:?} {kept} {a} {b}");
+                }
+            }
+        }
     }
 }
 
-/// The two sides of a sum's rounding, and a sum of nothing, which lost
-/// nothing.
+/// A quadratic `h'ψ − ½ ψ'Gψ` keeps the others' slope at the fit when a
+/// column is stated again, and is flat there along the column's own numbers.
 #[test]
-fn a_diagonal_within_its_sum_s_rounding_is_lost() {
-    let (d, n) = (3.0, 1000.0);
-    assert!(lost(d, d * 1.99 * n * f64::EPSILON, n));
-    assert!(!lost(d, d * 2.01 * n * f64::EPSILON, n));
-    assert!(lost(d, 0.0, n) && lost(d, -1.0, n));
-    assert!(!lost(0.0, 0.0, n));
+fn a_column_stated_again_leaves_the_others_slope() {
+    let (of, g) = two_levels();
+    let h = [1.0, -3.0, 2.0, 0.5, 4.0, -1.0];
+    let psi = [0.5, -1.0, 2.0, 3.0, 0.25, -4.0];
+    let slope = |g: &[f64], h: &[f64], a: usize| {
+        h[a] - (0..6)
+            .map(|b| g[at(a.max(b), a.min(b))] * psi[b])
+            .sum::<f64>()
+    };
+    for own in [Own::Spread, Own::Alone, Own::None] {
+        let columns = Columns {
+            of: of.clone(),
+            reach: &[1.0, 1.0, 1e9],
+            spread: &[0.5, 2.0],
+            share: 1e-15,
+        };
+        let (mut new, mut nh) = (g.clone(), h);
+        columns.restate(2, own, &mut new, &mut nh, &psi);
+        for (a, &(_, col)) in of.iter().enumerate() {
+            let want = if col == 2 { 0.0 } else { slope(&g, &h, a) };
+            let got = slope(&new, &nh, a);
+            assert!((got - want).abs() < 1e-12, "{own:?} {a}: {got} {want}");
+        }
+    }
 }
 
-/// The bound holds the roundings of sums about 0: what is left of a feature
-/// 1e7 spreads out once its level is taken out, less the same of its exact
-/// sums about its level.
+/// A column's reach: 1 at its reference, `sqrt(1 + m²/s)` off it, and without
+/// end where it has no spread.
 #[test]
-fn a_far_sum_rounds_by_less_than_the_bound() {
+fn a_reach_is_a_distance_in_spreads() {
+    let r = reaches(&[0.0, 6.0, 5.0, 0.0], &[4.0, 4.0, 0.0, 0.0]);
+    assert_eq!(r, [1.0, 1.0, 10f64.sqrt(), f64::INFINITY, 1.0]);
+}
+
+/// The roundings of sums about 0 are a walk of the size [`rounding`] states,
+/// a third of it in the root mean square, with a decay and without: what is
+/// left of a feature 1e7 spreads out once its level is taken out, less the
+/// same of its sums about its level, over streams of unequal weights.
+#[test]
+fn a_far_sum_rounds_as_the_walk_says() {
     let far = 1e7;
+    let mut s = 7;
     for lam in [1.0, 0.999, 0.9] {
-        let (mut s, mut w, mut w2) = (7, 0.0, 0.0);
-        let (mut g, mut c) = ([0.0; 3], [0.0; 3]);
-        for _ in 0..20_000 {
-            let z = (draw(&mut s) * 48.0).round() / 16.0;
-            let x = z + far;
-            for (sums, row) in [(&mut g, [1.0, x, x * x]), (&mut c, [1.0, z, z * z])] {
-                for (sum, r) in sums.iter_mut().zip(row) {
-                    *sum = lam * *sum + 0.2 * r;
+        let (mut square, streams) = (0.0, 60);
+        for _ in 0..streams {
+            let (mut w, mut w2) = (0.0, 0.0);
+            let (mut g, mut c) = ([0.0; 3], [0.0; 3]);
+            for _ in 0..3000 {
+                let z = (draw(&mut s) * 48.0).round() / 16.0;
+                let v = 0.15 + 0.05 * draw(&mut s);
+                let x = z + far;
+                for (sums, row) in [(&mut g, [1.0, x, x * x]), (&mut c, [1.0, z, z * z])] {
+                    for (sum, r) in sums.iter_mut().zip(row) {
+                        *sum = lam * *sum + v * r;
+                    }
                 }
+                (w, w2) = (lam * w + 1.0, lam * lam * w2 + 1.0);
             }
-            (w, w2) = (lam * w + 1.0, lam * lam * w2 + 1.0);
+            let own = |g: &[f64; 3], d: f64| g[2] - 2.0 * d * g[1] + d * d * g[0];
+            let off = (own(&g, far) - own(&c, 0.0)) / g[2];
+            square += (off / rounding(w * w / w2)).powi(2);
         }
-        let own = |g: &[f64; 3], d: f64| g[2] - 2.0 * d * g[1] + d * d * g[0];
-        let off = (own(&g, far) - own(&c, 0.0)).abs();
-        let n: f64 = w * w / w2;
-        assert!(off > 0.0 && lost(g[2], off, n), "{lam}: {off:e} at {n}");
+        let rms = (square / f64::from(streams)).sqrt();
+        assert!((0.15..0.6).contains(&rms), "{lam}: {rms}");
     }
 }
 
@@ -401,5 +460,5 @@ fn a_far_sum_rounds_by_less_than_the_bound() {
 #[test]
 fn the_farthest_feature_comes_first() {
     let far = farthest_first(&[30.0, 0.0, -80.0, 5.0], &[1.0, 1.0, 4.0, 0.0]);
-    assert_eq!(far, [3, 2, 0]);
+    assert_eq!(far, [4, 3, 1]);
 }

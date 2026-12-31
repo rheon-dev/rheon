@@ -186,29 +186,50 @@ functions or window operators, outside the `Moves:` grammar.
     and 17 at 1e4, and 0.27 and 0.29 at every level now, which is the ridge.
     A column of 0.3 beside a feature that varies, six million rows without a
     decay: 3.6 and 2.8 million steps could not be solved, and now none, with
-    the fit of the same rows without the column. A start beside such a column
-    ended by row 5,472 and now by 512 and 256, as without it.
+    the fit of the same rows and a column of zeros. A start beside such a column
+    ended by row 5,472 and now by 512 and 256, as beside zeros.
   - *Near 0*: of 72 streams of 2,000 or 3,000 rows at 0 and 5 spreads, at 1, 3
     and 20 features, none moved. At 12 spreads 15 of 36 did, a probability by at
     most 6e-13, and past 16 all do, by at most 1.3e-11 at 50. A column of 0 and
     1 moves where one value is rare: none of 18 streams at a share of 0.5, 6 at
     0.9, by at most 2e-11, and all 18 at 0.99. At 0.999, where the column is one
     value over the start's first rows, all 18 moved, by at most 0.003
-    (`multinomial`) and 0.013 (`ordinal`). A `multinomial` start that slides in
+    (`multinomial`) and 0.013 (`ordinal`). A column that holds one value other
+    than 0 for 2,000 rows and then varies moved one by up to 0.08 and 0.07, the
+    largest move there is: the result is, to the bit, 2.4.0's for the same
+    column less that value. Standing away from 0, the column used to hold the
+    start open, so the first rows it varied over were read by a batch fit. Now
+    the start ends as it does without the column, and those rows are learned
+    one step each: over the first hundred of them a probability is 0.024 and
+    0.013 from the batch fit's on average, where it was 0.013 and 0.003, and
+    0.004 and 0.003 over the next 400. The log loss did not differ. A
+    `multinomial` start that slides in
     a small `max_state_bytes` depended on the level: with room for 24 rows, 20
     spreads moved a probability by 3e-4 and 100 by 0.009, and now by under
     1e-15. No null moved in any.
   - *State*: 8 bytes a feature once one of them is read less a level. They are
     counted in the bank's memory, and not held to `max_state_bytes`.
   - *A saved bank* goes on. One whose features are near 0 goes on to the bit. A
-    far feature's sums are moved to its level at the next learned row. Where
-    they lie so far out that the feature's information is within the sums' own
-    rounding (from 1e6 spreads after 20,000 rows), that information is dropped
-    and new rows place the slope again: in 20,000 more rows its probabilities
-    came from 0.08 off to within 0.008 without a half-life, and to 4e-5 with one
-    of 2,000 rows, where 2.4.0 stayed 0.09 off. Nearer, at 1e4 and 1e5 spreads,
-    the slope the ridge had pulled fades with a half-life, and without one new
-    rows only dilute it. Refit a stream with far features and no `half_life`.
+    far feature's sums are moved to its level at the next learned row. A slope
+    the ridge had pulled to 0 starts from there: it fades with a half-life, and
+    without one new rows only dilute it. Refit a stream with far features and no
+    `half_life`. Where a feature lies so far out that its information is within
+    its sums' own rounding, what the fit keeps of its spread stands in for it.
+    That is from 5.6e6 spreads after 20,000 rows, 2.1e6 after a million and
+    1.2e6 after ten million. If 2.4.0 could solve no step any more, the
+    information is dropped, new rows place the slope, and some 9 of the first
+    100 rows are withheld, where 2.4.0 withheld them all.
+  - *Measured* on states 2.4.0 saved after 20,000 to ten million rows, with
+    features at 1e3 to 8e8 spreads, over the next 20,000 rows: the log loss in
+    excess of the true probabilities', in seven stretches of rows, against
+    2.4.0's own going on. No row it served is withheld. The loss is at most
+    2.4.0's but at 1.5e4 to 1e5 spreads under a half-life. There, after some
+    hundred rows or more, it is up to 1.6 times that, which is what a fit of the
+    same rows by this version has: the ridge used to slow the fit, and that
+    helps on a stream that never changes. At 1e7 spreads, over the last 17,000 rows, it is
+    0.03 (`multinomial`) and 0.02 (`ordinal`) of 2.4.0's after 20,000 rows at a
+    half-life of 2,000. Without one it is 0.45 after 20,000 rows, 0.9 after
+    200,000 and 0.98 after a million.
   Moves: `multinomial.*`, `ordinal.*`.
 
 ### Performance
@@ -237,8 +258,10 @@ functions or window operators, outside the `Moves:` grammar.
   `multinomial` at 1, 3 and 20 features, and 0.8%, 0.8% and 0.4% in `ordinal`.
   The time a row was within 1.5% either way. A row at 3,000 spreads takes what
   the same row near 0 does, where at 20 features the fit the ridge had pulled
-  took less: 3% more than before in `multinomial` and 21% in `ordinal`, and the
-  time 4% and 17%.
+  took less: over 20,000 rows, 3% more than before in `multinomial` and 21% in
+  `ordinal`, and the time 4% and 17%. In `ordinal` that is the start, whose rows
+  take 2 to 4 times a later one's: far out it ended at row 1,408, and now at
+  2,816, as near 0. From row 10,000 a row takes 0.4% more.
 
 ## [2.4.0] — 2026-12-30
 

@@ -577,11 +577,15 @@ tests, a commit naming its number, and one line in
       and its rows before that pivot give the line.
 
 - [ ] 1215. **`multinomial` and `ordinal`: an undecayed state saved by 2.4.0 or
-      earlier at 1e4 to some 1e5 spreads heals only as new rows outweigh its
-      own** (left out of 1173): its slope is where the ridge on the mean square
-      pulled it, its information is sound, and no step reads that the ridge
-      changed. Further out the information is dropped (`drop_lost`) and new
-      rows place the slope. One Newton step at the load on the known
+      earlier from 1e4 spreads on heals only as new rows outweigh its own**
+      (left out of 1173): its slope is where the ridge on the mean square
+      pulled it, its information is sound or stated again from the spread
+      (`restate_lost`, past 5.6e6 spreads at 20,000 rows and 2.1e6 at a
+      million), and no step reads that the ridge changed. Setting that
+      information to 0 heals it to 0.02 to 0.05 of the old loss within some
+      thousand rows, but the first 10 to 100 rows after the load were up to 3.4
+      times (`multinomial`, three far features) and 4.2 times (one, ten million
+      rows) worse than 2.4.0 going on, and some of them were withheld. One Newton step at the load on the known
       change, `θ += (G' + P_new)⁻¹ (P_old − P_new) θ`, cut the gap 7 to 17
       times in a prototype without a decay, and made it worse under a
       half-life, where the prior's age was likely misread. For the undecayed
@@ -592,6 +596,16 @@ tests, a commit naming its number, and one line in
       half-lives stood still, by 1% and a probability by 0.02 with the gate off
       (2e-15 at the default ridge, 7e-8 at 1e-3), in 2.3.0 as now. Find what
       amplifies it, and cure or state it.
+
+- [ ] 1217. **`multinomial` and `ordinal`: a feature that first varies after
+      the start has committed** is learned one step a row, and a probability
+      sits up to a quarter of its standard error from the batch fit's for the
+      first hundred such rows (0.013 on average in `ordinal`, 0.024 in
+      `multinomial`; 0.003 and 0.004 over the next 400), whatever value the
+      column stood at (found with 1173). Before 1173 a column standing away
+      from 0 held the start open and hid it. Find a form that reads a feature's
+      first varying rows as the start reads its own, within the buffer's room
+      and with no count of rows, or state it in the docstrings.
 
 ## 11a. Decisions in force
 
