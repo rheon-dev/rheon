@@ -381,7 +381,7 @@ def _over(each: list[streams.Stream], tau: float, **options) -> dict[str, float]
 
 @pytest.mark.parametrize("cell", list(DRIFTS), ids=str)
 def test_a_level_that_drifts_is_followed(cell):
-    """Half a deviation or one a memory, toward either side of the quantile. A
+    """A third of a deviation a half-life to one, toward either side of the quantile. A
     bet on three cells alone cost 43, 15 and 11% on the first cell of each
     half-life, 2.3.0 34, 11 and 7: it pays for a first row in each of two rare
     cells where the side of the prediction has one. A design effect about the
@@ -396,8 +396,8 @@ def test_a_level_that_drifts_is_followed(cell):
 
 @pytest.mark.parametrize(("per_row", "tau"), [(0.0005, 0.1), (-0.0005, 0.9)])
 def test_a_slow_drift_among_errors_in_runs_costs_less_than_no_bet(per_row, tau):
-    """A known limit: toward the tail's long side, an eighth of a deviation a
-    memory, among runs of ten under an embargo of 20, both releases are nearer,
+    """A known limit: toward the tail's long side, a quarter of a deviation
+    a half-life, among runs of ten under an embargo of 20, both releases are nearer,
     5.2 and 4.3%. The drift is too slow for a bet that takes a run as one row.
     The bar is the store with no bet, 7.9% by emulation."""
     each = streams.level_drift(per_row, tau, range(1, DRIFT_SEEDS + 1), runs=True)

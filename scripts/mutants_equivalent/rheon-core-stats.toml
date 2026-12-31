@@ -219,12 +219,12 @@ why = """the spans are read only to move the buckets, and `LevelSketch::spread` 
 file = "crates/rheon-core/src/stats/signed/level.rs"
 function = "Side32::outward"
 mutation = "replace > with >="
-line_has = "let w = if n == 0 && w > 0.0 {"
+line_has = "let share = if w > 0.0 {"
 why = """the two differ only at a weight of 0, which any share leaves of no weight to the walk"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/stats/signed/level.rs"
 function = "Side32::inward"
 mutation = "replace > with >="
-line_has = "let w = if j == i && w > 0.0 {"
+line_has = "let share = if w > 0.0 { self.part(i, far) } else { 1.0 };"
 why = """the two differ only at a weight of 0, which any share leaves of no weight to the walk"""

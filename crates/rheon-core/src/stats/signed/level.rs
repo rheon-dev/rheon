@@ -91,6 +91,9 @@ fn part_under(lo: f64, hi: f64, at: f64) -> f64 {
     ((at - lo) / (hi - lo)).clamp(0.0, 1.0)
 }
 
+/// The buckets [`Window::pass`] takes at once.
+const RUN: usize = 8;
+
 /// The mean of the weighted quantile over the ranks from `bottom` to `top`,
 /// counted from one end of the values, as they are walked toward that end, or
 /// from it where `BACK`.
@@ -151,14 +154,39 @@ impl<const BACK: bool> Window<BACK> {
         }
     }
 
-    /// `take` of each of the `n` buckets, the nearest to the point first or
-    /// last as the walk goes, for as long as it goes on.
+    /// Passes a run of whole buckets, last first where `DOWN`, if it ends before
+    /// the window begins: their weights are added in the order
+    /// [`Self::take`] would, to the same bits.
     #[inline]
-    fn each(&mut self, n: usize, mut take: impl FnMut(&mut Self, usize) -> bool) -> bool {
-        if BACK {
-            (0..n).rev().all(|i| take(self, i))
+    fn pass<const DOWN: bool>(&mut self, run: &[f64; RUN]) -> bool {
+        let mut to = self.rest;
+        for k in 0..RUN {
+            let w = run[if DOWN { RUN - 1 - k } else { k }];
+            to = if BACK { to + w } else { to - w };
+        }
+        let before = if BACK {
+            to <= self.bottom
         } else {
-            (0..n).all(|i| take(self, i))
+            to >= self.top
+        };
+        if before {
+            self.rest = to;
+        }
+        before
+    }
+
+    /// `take` of each of the whole buckets of the weights `w`, last first where
+    /// `DOWN`, of the edges `ends` gives, for as long as it goes on.
+    #[inline]
+    fn each<const DOWN: bool>(&mut self, w: &[f64], ends: impl Fn(usize) -> (f64, f64)) -> bool {
+        if DOWN {
+            let runs = w.as_rchunks().1.iter().rev();
+            let n = w.len() - RUN * runs.take_while(|r| self.pass::<DOWN>(r)).count();
+            (0..n).rev().all(|j| self.take(w[j], || ends(j)))
+        } else {
+            let runs = w.as_chunks().0.iter();
+            let n = RUN * runs.take_while(|r| self.pass::<DOWN>(r)).count();
+            (n..w.len()).all(|j| self.take(w[j], || ends(j)))
         }
     }
 }
@@ -330,47 +358,60 @@ impl Side32 {
     /// `window` over the buckets from the magnitude `far`, in the one at `i`,
     /// away from 0. Whether it goes on.
     fn outward<const BACK: bool>(&self, window: &mut Window<BACK>, i: usize, far: f64) -> bool {
-        window.each(self.buckets.len().saturating_sub(i), |window, n| {
-            let j = i + n;
-            let w = self.buckets[j];
-            let w = if n == 0 && w > 0.0 {
-                w * (1.0 - self.part(j, far))
-            } else {
-                w
-            };
-            window.take(w, || {
-                let (lo, hi) = self.edges(j);
-                ((lo - far).max(0.0), hi - far)
+        let ends = |j| {
+            let (lo, hi) = self.edges(j);
+            ((lo - far).max(0.0), hi - far)
+        };
+        let part = |window: &mut Window<BACK>| {
+            self.buckets.get(i).is_none_or(|&w| {
+                let share = if w > 0.0 {
+                    1.0 - self.part(i, far)
+                } else {
+                    1.0
+                };
+                window.take(w * share, || ends(i))
             })
-        })
+        };
+        let rest = self.buckets.get(i + 1..).unwrap_or_default();
+        let ends = |j| ends(i + 1 + j);
+        if BACK {
+            window.each::<true>(rest, ends) && part(window)
+        } else {
+            part(window) && window.each::<false>(rest, ends)
+        }
     }
 
     /// The same toward 0.
     fn inward<const BACK: bool>(&self, window: &mut Window<BACK>, i: usize, far: f64) -> bool {
-        let n = (i + 1).min(self.buckets.len());
-        window.each(n, |window, m| {
-            let j = n - 1 - m;
-            let w = self.buckets[j];
-            let w = if j == i && w > 0.0 {
-                w * self.part(j, far)
-            } else {
-                w
-            };
-            window.take(w, || {
-                let (lo, hi) = self.edges(j);
-                ((far - hi).max(0.0), far - lo)
+        let ends = |j| {
+            let (lo, hi) = self.edges(j);
+            ((far - hi).max(0.0), far - lo)
+        };
+        let part = |window: &mut Window<BACK>| {
+            self.buckets.get(i).is_none_or(|&w| {
+                let share = if w > 0.0 { self.part(i, far) } else { 1.0 };
+                window.take(w * share, || ends(i))
             })
-        })
+        };
+        let rest = &self.buckets[..i.min(self.buckets.len())];
+        if BACK {
+            window.each::<false>(rest, ends) && part(window)
+        } else {
+            part(window) && window.each::<true>(rest, ends)
+        }
     }
 
     /// The same over all of them, `far` past 0 on the other side.
     fn across<const BACK: bool>(&self, window: &mut Window<BACK>, far: f64) -> bool {
-        window.each(self.buckets.len(), |window, j| {
-            window.take(self.buckets[j], || {
-                let (lo, hi) = self.edges(j);
-                (far + lo, far + hi)
-            })
-        })
+        let ends = |j| {
+            let (lo, hi) = self.edges(j);
+            (far + lo, far + hi)
+        };
+        if BACK {
+            window.each::<true>(&self.buckets, ends)
+        } else {
+            window.each::<false>(&self.buckets, ends)
+        }
     }
 
     /// The weight `w` spread evenly over the magnitudes `[from, to]`. What

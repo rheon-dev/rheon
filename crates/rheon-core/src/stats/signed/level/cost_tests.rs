@@ -44,3 +44,14 @@ fn a_window_near_the_point_is_walked_to_from_the_point() {
     let n = offered(&flat(), middle(100), 0.5);
     assert!(n <= 10, "{n} offered");
 }
+
+/// Of the 192 buckets, those beyond the window are passed 8 at a time, from
+/// whichever side it is walked to: of the 48 past the 0.75 quantile 40, and of
+/// the 96 between a point under them all and the median 88.
+#[test]
+fn the_buckets_beyond_the_window_are_passed_in_runs() {
+    let q = flat();
+    let (tail, median) = (offered(&q, 0.0, 0.75), offered(&q, 0.0, 0.5));
+    assert!(tail <= 11, "{tail} offered");
+    assert!(median <= 11, "{median} offered");
+}

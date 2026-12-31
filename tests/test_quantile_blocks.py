@@ -23,6 +23,9 @@ from rheon import polars as rp
 TIER = "essential"
 #: The rows a fit starts on, some of them scored against no level.
 WARM = 60
+#: From here on a prediction moves by a tenth or two while its target is waited for.
+SETTLED = 150
+HALF_LIFE = 5000.0
 
 
 def _stream(seed: int, n: int = 400) -> pl.DataFrame:
@@ -51,7 +54,7 @@ def _stream(seed: int, n: int = 400) -> pl.DataFrame:
 
 
 def _bank(**wait) -> rp.ModelBank:
-    options = {"targets": ["y"], "features": ["x"], "quantile": 0.8, "half_life": 5000.0}
+    options = {"targets": ["y"], "features": ["x"], "quantile": 0.8, "half_life": HALF_LIFE}
     options |= {"clock": "t", "gap_cap": 1e9, "weight": "w", "group": "g"}
     options |= {"quantile_refit_rows": 0, "min_weight": 3.0} | wait
     return rp.ModelBank([rp.spec.quantile("m", **options)])
@@ -83,6 +86,22 @@ class _Blocks:
         self.first: dict | None = None
         self.place: float | None = None
         self.joined = 0
+        #: Of the rows of the open block, those under their prediction and all of
+        #: them; the same of the closed ones, decayed to the newest row learned.
+        self.open = [0.0, 0.0]
+        self.closed = [0.0, 0.0]
+        self.last = self.taken = -float("inf")
+        #: Whether a row was learned whose side is not known here. One waiting is
+        #: held against the level that stands as it is learned, which is not to
+        #: be had but within some tenths of the prediction it was given.
+        self.near = False
+
+    def goes_on_from(self, level: dict) -> None:
+        """The sums as the state has them, from here on kept by the rule."""
+        blocks = level["blocks"]
+        self.open = [blocks["under"], blocks["staked"]]
+        self.closed = [blocks["all_under"], blocks["all_staked"]]
+        self.near = False
 
     def release(self, now: float) -> None:
         due = [r for r in self.held if r["known"] <= now]
@@ -91,6 +110,15 @@ class _Blocks:
             self.learn(r, now)
 
     def learn(self, r: dict, place: float) -> None:
+        # A row's age is from its own time, and one without a target ages the
+        # others too. A row's stake is its weight over the heaviest taken: under
+        # 1 for one older than the newest of them.
+        last, self.last = self.last, max(r["at"], self.last)
+        self.closed = [0.5 ** ((self.last - last) / HALF_LIFE) * v for v in self.closed]
+        if r["off"] is None:
+            return
+        self.taken = max(r["at"], self.taken)
+        stake = 0.5 ** ((self.taken - r["at"]) / HALF_LIFE)
         first = self.first
         # A row before the first at its very time, whose target is known at it,
         # was predicted before that one was there to learn.
@@ -98,6 +126,10 @@ class _Blocks:
             self.joined += 1
         else:
             self.first, self.place = r, place
+            self.closed = [a + b for a, b in zip(self.closed, self.open, strict=True)]
+            self.open = [0.0, 0.0]
+        self.open = [self.open[0] + stake * (r["off"] < 0), self.open[1] + stake]
+        self.near |= abs(r["off"]) < 0.4
 
 
 def _held_to_the_rule(
@@ -106,25 +138,39 @@ def _held_to_the_rule(
     known: Callable[[dict], float | None],
     drains: bool = False,
     since: int = WARM,
+    sums: bool = True,
 ) -> int:
-    """Row by row, the open block's place in the state against the rule's."""
-    want = {0: _Blocks(), 1: _Blocks()}
+    """Row by row, the open block's place in the state against the rule's, and
+    the rows under their prediction and all of them, in it and in those closed:
+    the weights are 1 or 0, so the newest row learned counts as one. Without
+    ``sums`` the place alone, for a target that is not the column ``y``."""
+    want, summed = {0: _Blocks(), 1: _Blocks()}, 0
     for i, r in enumerate(rows.iter_rows(named=True)):
         b = want[r["g"]]
         learns = r["w"] > 0
         if learns:
             b.release(r["t"])
-        bank.fit_predict(rows.slice(i, 1))
-        if learns and r["y"] is not None and (when := known(r)) is not None:
-            b.held.append({"at": r["t"], "known": when, "row": i})
+        pred = bank.fit_predict(rows.slice(i, 1))["m"][0].get("pred_y")
+        # A row without a target is learned too: it ages the others.
+        if learns and (when := known(r)) is not None:
+            off = None if r["y"] is None else r["y"] - (r["y"] if pred is None else pred)
+            b.held.append({"at": r["t"], "known": when, "row": i, "off": off})
         if drains and i % 37 == 36 and i + 1 < len(rows):
             to = r["t"] + 0.5 * (rows["t"][i + 1] - r["t"])
             bank.drain_to(to)
             for each in want.values():
                 each.release(to)
         for g, level in _levels(bank).items():
+            rule, blocks = want[g], level["blocks"]
             if i >= since:
-                assert _open_since(level) == want[g].place, (i, g)
+                assert _open_since(level) == rule.place, (i, g)
+            if i <= SETTLED or rule.near or not sums:
+                rule.goes_on_from(level)
+                continue
+            summed += 1
+            got = [blocks[k] for k in ("under", "staked", "all_under", "all_staked")]
+            assert got == pytest.approx(rule.open + rule.closed, rel=1e-9), (i, g)
+    assert summed > 1.6 * (len(rows) - SETTLED) or not sums, summed
     return sum(b.joined for b in want.values())
 
 
@@ -153,7 +199,7 @@ def test_a_formula_targets_rows_are_a_block_until_the_first_resolves():
         past = t[t > r["t"] + 3.0]
         return float(past[0]) if ahead.any() and len(past) else None
 
-    blocks = _held_to_the_rule(rows, bank, known, since=200)
+    blocks = _held_to_the_rule(rows, bank, known, since=200, sums=False)
     assert blocks > 60
 
 

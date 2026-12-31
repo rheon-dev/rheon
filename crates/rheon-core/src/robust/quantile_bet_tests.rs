@@ -245,7 +245,8 @@ fn the_two_bets_go_on_side_by_side() {
                 ..before
             };
             let f = beside.on_sides(&row);
-            three.takes(f, &row, alike);
+            three.takes(&row, alike);
+            three.wins(three.step(f, row.u));
         }
         both.row(row, alike);
         assert_eq!((both.two, both.three), (two, three), "row {i}");

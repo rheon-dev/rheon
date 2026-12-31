@@ -98,6 +98,9 @@
 //! most `α` = 0.05 times in as many rows as the fit holds, for rows whose
 //! cells do not depend on the rows before them.
 //!
+//! A row learned late is held against the level that stands as it is learned,
+//! which is the one a win lets go.
+//!
 //! **Rows that say one thing.** Targets learned late are predicted together:
 //! every row predicted before the first of them was known is off by what
 //! happened since, and they fall on one side in a run, at a level that is
@@ -105,8 +108,11 @@
 //! say what one alone would is read off them. A block is the rows predicted
 //! before the block's first row was learned, so what makes rows in flight
 //! together alike is inside a block. What a block shares with the one before
-//! it is not counted: rows alike for longer than they wait are still let go
-//! now and then at a level that is right. With
+//! it is not counted, so the bound is for independent rows and for those alike
+//! within whole blocks alone. Runs of 40 rows learned 40 later lie across two
+//! blocks, and a level that is right was let go 0.10 to 0.42 times in as many
+//! rows as the fit holds; at a wait of 5 and noise that keeps 0.95 of its last
+//! value, 4 to 7 times. With
 //! `z = u (1{e < 0} − c)` over the rows that are not at the prediction,
 //!
 //! ```text
@@ -147,10 +153,10 @@
 //! A row learned from where it sits is a block of its own: `(Σ z)² − Σ z²` is
 //! 0 to the bit, `D` is 1, and no power is taken.
 //!
-//! The power is the `libm` crate's and not the platform's: the wealth is held
-//! to a bound, and on one side of it the rows are let go and on the other they
-//! are not, so a last bit there would part two platforms' predictions for
-//! good.
+//! The power is the `libm` crate's and not the platform's, for its discrete
+//! outcome: the wealth is held to a bound, and on one side of it the rows are
+//! let go and on the other they are not, so a last bit there would part two
+//! platforms' predictions for good.
 
 use std::cmp::Ordering;
 
@@ -188,8 +194,18 @@ impl Bets {
             Some(far) => self.three.on_cells(&row, far),
             None => side,
         };
-        self.two.takes(side, &row, alike);
-        self.three.takes(cell, &row, alike);
+        self.two.takes(&row, alike);
+        self.three.takes(&row, alike);
+        // One power where the two bets are one.
+        let one = cell.to_bits() == side.to_bits() && self.three.alike == self.two.alike;
+        let step = self.two.step(side, row.u);
+        self.two.wins(step);
+        let step = if one {
+            step
+        } else {
+            self.three.step(cell, row.u)
+        };
+        self.three.wins(step);
     }
 
     #[inline]
@@ -290,7 +306,8 @@ impl Bet {
             (Some(_), Some(far)) => self.on_cells(&row, far),
             _ => self.on_sides(&row),
         };
-        self.takes(f, &row, alike);
+        self.takes(&row, alike);
+        self.wins(self.step(f, row.u));
     }
 
     /// The factor of a row by its side of the prediction, which is counted.
@@ -335,19 +352,27 @@ impl Bet {
         f
     }
 
-    /// The row's step of factor `f`, where the rows stand at the design effect
-    /// `alike`.
-    fn takes(&mut self, f: f64, row: &Row, alike: f64) {
+    /// The row's weight is the bet's, which begins where the rows stand at the
+    /// design effect `alike`.
+    fn takes(&mut self, row: &Row, alike: f64) {
         if self.held == 0.0 {
             self.alike = alike;
         }
         self.held += row.w;
-        let step = 1.0 + row.u * (f - 1.0);
-        self.wealth *= if self.alike > 1.0 {
+    }
+
+    /// What a factor `f` at the stake `u` multiplies the wealth by.
+    fn step(&self, f: f64, u: f64) -> f64 {
+        let step = 1.0 + u * (f - 1.0);
+        if self.alike > 1.0 {
             libm::pow(step, 1.0 / self.alike)
         } else {
             step
-        };
+        }
+    }
+
+    fn wins(&mut self, step: f64) {
+        self.wealth *= step;
         if self.wealth < 1.0 {
             *self = Self {
                 over: self.over.map(|_| 0.0),
