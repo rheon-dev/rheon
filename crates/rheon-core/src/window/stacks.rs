@@ -589,6 +589,9 @@ impl<S: Aggregate> Stacks<S> {
             live.clear();
         }
         self.limit.held = self.bytes();
+        if self.thins(self.limit.held) && self.len() > 1 {
+            self.thin(None, live);
+        }
     }
 
     /// What a learned row does to the window, `d_clock` past the model's
@@ -907,10 +910,25 @@ impl<S: Aggregate> Stacks<S> {
     /// given up, the newest kept, and the cadence in force doubled, as often
     /// as it takes. A block without a place of its own joins the one before
     /// it; the rows before the oldest place kept leave the window, early.
+    ///
+    /// Sums pooled together hold what either did, so a block can take more
+    /// room than the blocks it was made of were counted at (a Gram for each
+    /// target its newer rows told apart). It is thinned until what it holds
+    /// fits: a state is saved as its load would thin it.
     fn thin(&mut self, coming: Option<usize>, live: &mut impl Live<S>) {
         let Some(limit) = self.limit.budget.map(|b| b.bytes()) else {
             return;
         };
+        loop {
+            self.thin_once(limit, coming, live);
+            let blocks = self.len() + usize::from(coming.is_some());
+            if blocks <= 1 || (self.limit.held + coming.unwrap_or(0)) as f64 <= limit {
+                return;
+            }
+        }
+    }
+
+    fn thin_once(&mut self, limit: f64, coming: Option<usize>, live: &mut impl Live<S>) {
         // At one block a row until now, the live sums hold the back's.
         let each_row = self.each_row();
         let bytes: Vec<usize> = self.places().map(|(_, _, b)| b).chain(coming).collect();

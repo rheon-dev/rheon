@@ -3000,12 +3000,11 @@ fn a_sharded_step_is_the_unsplit_step_to_the_bit() {
                         );
                     }
                 }
-                // A window snapshot every row flushes every row.
-                let most = if matches!(name, "window" | "window with lags") {
-                    1
-                } else {
-                    2
-                };
+                // A window that begins a block at every row flushes every row,
+                // and so does one with lags, whose products read the rows
+                // before.
+                let lagged = name.starts_with("window") && name.ends_with("with lags");
+                let most = if name == "window" || lagged { 1 } else { 2 };
                 assert!(held >= most, "{name}: rows were held ({held})");
                 m.flush(&shards);
                 assert_eq!(m.held_rows(), 0);

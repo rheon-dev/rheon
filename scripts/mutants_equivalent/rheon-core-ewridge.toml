@@ -1,14 +1,4 @@
 [[equivalent]]
-file = "crates/rheon-core/src/ewridge.rs"
-function = "EwRidge::view_into"
-mutation = "replace > with >="
-line_has = "if acc.cross.w > 0.0 {"
-why = """the cross weight is 0 only in an empty view, where every target's \
-window weight is 0 too, so each target's residual variance takes the \
-branch's 0 before `truncated_scalar` is read: the same 0 the other branch \
-gives"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/ewridge/readiness.rs"
 function = "Readiness::has_pending"
 mutation = "replace Readiness::has_pending -> bool with true"
@@ -183,15 +173,6 @@ only in `out` after a `false` return, which the function leaves unspecified and 
 its one caller (the bank's `gate_moot`) does not read"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/ewridge/sum_unit.rs"
-function = "EwRidge::prior_unit"
-mutation = "replace > with >="
-line_has = "if count > 0.0 && m.is_finite() && m > 0.0 {"
-columns = [18]
-why = """the two part only at a `count` of 0, where `m = (w - f * w_old) / count` \
-is infinite or NaN and `m.is_finite()` refuses it"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/ewridge.rs"
 function = "<impl Clone for StepPrior>::clone"
 mutation = "replace <impl Clone for StepPrior>::clone -> Self with Default::default()"
@@ -232,13 +213,6 @@ function = "EwRidge::merge_acc"
 mutation = "replace || with &&"
 line_has = "self.slow.is_some() || self.cfg.long_half_life.is_some()"
 why = """a model has the slow sums exactly when cfg.session_shrink is set, and validate requires long_half_life with it and only with it, so the two sides are equal"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge.rs"
-function = "EwRidge::absorb_late_row"
-mutation = "replace > with >="
-line_has = "weight > 0.0 && pred[j * nc].is_finite()"
-why = """it differs only at weight 0, where RidgeMoments::absorb returns before it reads a residual"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge.rs"
@@ -298,13 +272,6 @@ function = "EwRidge::solve_bounded"
 mutation = "replace + with *"
 line_has = "parts.scale.extend((0..kf).map(|i| cov.raw(i + 1, i + 1)));"
 why = """the raw second moments are only handed to variance_is_usable, which reads the centred variance alone, so which moments fill the list moves nothing"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge.rs"
-function = "EwRidge::pairwise_sizes_into"
-mutation = "replace > with >="
-line_has = "Some(n as f64).filter(|&n| n > 0.0)"
-why = """reached only with the target's window weight above 0, which the window view keeps only where the target's row count grew since the snapshot, so n is at least 1"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/bounded.rs"
@@ -431,14 +398,6 @@ function = "EwRidge::read_lam_step"
 mutation = "replace > with >="
 line_has = "if d_clock > 0.0 && d_clock.is_finite() {"
 why = """as above: at `d_clock == 0` the decay factor is exactly 1"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/identify.rs"
-function = "EwRidge::row_identification_at"
-mutation = "replace > with >="
-line_has = "if floor > 0.0 {"
-why = """they differ at a `floor` of 0, where the block returns only for a \
-weight below 0 (none is) and otherwise writes a list this call does not read"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/prior.rs"

@@ -611,7 +611,7 @@ The audit flags `x2` as a duplicate of `x0` (correlation `1.0`), and the ridge m
 | a target that has missed a row, under `target_gaps="pairwise"` | never withholds it for a close pair: at `1e-7`, with 0.1% of the target missing, 1.35 off and no row withheld |
 | a line in a feature whose mean is about `1e9` times its standard deviation | can withhold some rows, since the stored values are themselves rounded by `5e-8` of the spread |
 
-A `window_size` or a `half_life` lets go of the rounding with the rows, however long the stream: under a window of 400 rows a pair `3e-7` apart was 0.05 to 0.06 off, which is the error of fitting 400 rows, and at `1e-7` 21% to 45% of the rows were withheld. At `1e-7`, a further feature whose mean was 10 or more of its standard deviations from zero had every row withheld; subtracting a constant from that feature removes its part.
+A `window_size` or a `half_life` lets go of the rounding with the rows, however long the stream. Under a window of 400 rows a pair `3e-7` apart was 0.05 to 0.06 off, which is the error of fitting 400 rows. At `1e-7`, 21% to 45% of the rows were withheld. At `1e-7`, a further feature whose mean was 10 or more of its standard deviations from zero had every row withheld; subtracting a constant from that feature removes its part.
 
 **What to do.** Drop one column from any duplicate pair. For collinear groups, keep the most interpretable feature, combine them into a meaningful summary (such as an average or spread), or increase `ridge`. If you care strictly about predictions and never inspect coefficients, collinearity causes no harm.
 

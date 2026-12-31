@@ -113,13 +113,6 @@ why = """every Gram has a reader (a split moves only some of its targets, and \
 
 [[equivalent]]
 file = "crates/rheon-core/src/gaps.rs"
-function = "AccSnap::absorb"
-mutation = "replace | with ^"
-line_has = "f if f == PRESENT | ABSENT => {"
-why = """`PRESENT` and `ABSENT` are different single bits, so or and exclusive or are one number"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/gaps.rs"
 function = "<impl Clone for Flags>::clone"
 mutation = "replace <impl Clone for Flags>::clone -> Self with Default::default()"
 line_has = "Self(self.0.clone())"

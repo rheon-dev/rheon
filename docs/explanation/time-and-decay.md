@@ -155,7 +155,7 @@ Setting a coarser `snapshot_every` or `max_rows_between_snapshots` keeps one ent
 
 **A row that has left the window leaves nothing behind.** Its value was never in the sums the window now reads. After a value $10^{12}$ spreads off, a weight of $10^{12}$, or two million rows of a rising feature, the fit equals a fresh fit of the rows inside the window, to rounding. While the row is inside, it counts in full, and one far value can dominate the fit. Set [`outlier_threshold`](outlier-threshold.md), where the model takes it, to learn such a row at a small weight.
 
-`spectral` is the exception. It keeps running sums and takes out each block's own sums as the block leaves. When the block that leaves is so large that its rounding would show in the rest, `spectral` adds the window up again from its blocks. What a far value leaves behind is at most about $10^{-8}$ of the window's sums.
+Only `spectral` differs. It keeps running sums and takes out each block's own sums as the block leaves. When the block that leaves is so large that its rounding would show in the rest, `spectral` adds the window up again from its blocks. What a far value leaves behind is at most about $10^{-8}$ of the window's sums.
 
 **Under a hard window, `weight_sum` counts only active weight inside the window, capping below the unbounded ceiling.** Any `min_weight` gate checks that lower windowed ceiling. This example compares `ew_cov` with and without a 150-unit hard window at `half_life=50` and `snapshot_every=10` on `df` ([Example data](../EXAMPLE-DATA.md)). Unbounded weight approaches 72.6, while the window retains fraction $1 - 2^{-\text{edge} / 50}$ for an active edge between 140 and 150 units back:
 

@@ -452,17 +452,6 @@ writes nothing"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewcov.rs"
-function = "<impl crate::OnlineModel for EwCovModel>::step_row_into"
-mutation = "replace > with >="
-line_has = """self.cov.forget_runs();
-        }
-        if weight > 0.0"""
-why = """a row of weight 0 leaves `rows_learned` as it was, so \
-`FirstRows::learned` finds no record waiting for it: the last learned row, \
-of weight above 0, already filled the record it was the first after"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewcov.rs"
 function = "EwCov::flush_riding"
 mutation = "replace > with >="
 line_has = "if ui > 0.0 {"
@@ -512,11 +501,3 @@ mutation = "replace & with ^"
 line_has = "(self.stats_mask.0 & STATS_LOGLIK) != 0,"
 why = """as above; `mask ^ LOGLIK` is 0 only for a mask without the made bit, \
 which this line does not run for"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewcov.rs"
-function = "EwCovModel::window_kish"
-mutation = "replace > with >="
-line_has = "if w > 0.0 && keeps {"
-why = """a sum that keeps a digit is above 0 (`window_q`), so at `w = 0` the \
-branch gives `w·(w/q) = 0`, which the branches below give too"""

@@ -1,24 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/ewclass.rs"
-function = "EwClass::n_eff"
-mutation = "replace match guard old.n_eff > 0.0 with true"
-line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
-why = """a snapshot's weight is never negative, so the guard fails only at \
-0, where the subtraction leaves `n_eff` itself -- the factor to the \
-boundary is at most 1 on a clock that does not step back, which the \
-plumbing refuses, and 0 times it is 0 -- which the floor passes or, at 0, \
-returns as the 0 it is"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewclass.rs"
-function = "EwClass::n_eff"
-mutation = "replace > with >="
-line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
-why = """as the guard's other mutant: at a snapshot weight of 0 the \
-subtraction gives back `n_eff`, which is what the other arm returns"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewclass.rs"
 function = "EwClass::label"
 mutation = "replace < with <="
 line_has = "v.fract() == 0.0 && v < self.cfg.n_classes as f64 {"
@@ -126,24 +107,6 @@ mutation = "replace + with -"
 line_has = "let Some(jitter) = crate::solve::diagonal_jitter(k, |i| cov.var(i) + add)"
 why = """this branch is entered only where some `var(i) + add` is not above 0, \
 with `var(i) >= 0` and `add >= 0` the same for every feature: `add` is 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewclass.rs"
-function = "<impl OnlineModel for EwClass>::target_n_eff_into"
-mutation = "replace match guard old.n_eff > 0.0 with true"
-line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
-why = """a snapshot of weight 0 was taken before the first row: nothing is\
-subtracted, and the window's weight is the total, the other arm's value\
-(both 0 where the total is 0)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewclass.rs"
-function = "<impl OnlineModel for EwClass>::target_n_eff_into"
-mutation = "replace > with >="
-line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
-why = """a snapshot of weight 0 was taken before the first row: nothing is\
-subtracted, and the window's weight is the total, the other arm's value\
-(both 0 where the total is 0)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewclass.rs"

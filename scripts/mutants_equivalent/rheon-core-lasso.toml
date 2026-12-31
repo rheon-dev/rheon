@@ -77,7 +77,7 @@ file = "crates/rheon-core/src/lasso.rs"
 function = "<impl OnlineModel for Lasso>::step_row_into"
 mutation = "replace - with +"
 line_has = "let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();"
-columns = [47, 58]
+columns = [51, 62]
 why = """`(y + p)·(y − p)` overflows exactly where `(y − p)²` does: a target is at \
 most 1e100 (`INPUT_BOUND`), and a prediction beyond 1e139 or so has `fl(p ± y) = \
 p`, so the two products are the same double, while below it neither overflows \
@@ -154,42 +154,3 @@ line_has = "if self.cfg.window.is_some() || self.win.is_some() {"
 why = """the two are one condition: a model holds a window's state exactly \
 when its configuration has `window`, built so by `new` and refused otherwise \
 by `restore`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/lasso.rs"
-function = "LassoMoments::absorb"
-mutation = "replace || with &&"
-line_has = "if w <= 0.0 || w.is_nan() {"
-why = """no weight is both at most 0 and NaN, so a row of weight 0 (or of \
-NaN, `0/0` against a decayed-away snapshot) goes on: the sums' own `absorb` \
-returns at once on it, and it has no selection error, since a row is scored \
-only at a weight above 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/lasso.rs"
-function = "<impl OnlineModel for Lasso>::step_row_into"
-mutation = "replace || with &&"
-line_has = "if holds || weight <= 0.0 {"
-why = """only scratch differs. The sizes taken before the row are read by \
-`reaches_floor` alone, only where `!holds`, and it answers `false` at a \
-weight of 0, whose row returns before the answer is read; where the mutant \
-fills them under `holds`, nothing reads them"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/lasso.rs"
-function = "late_errors"
-mutation = "replace * with +"
-line_has = "if (e * e).is_finite() { e * e } else { f64::NAN }"
-columns = [23]
-why = """it parts from the original only where `e + e` is finite and `e * e` \
-is not, giving `+inf` for NaN, and the one reader, `LassoMoments::absorb`, \
-passes over every error that is not finite"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/lasso.rs"
-function = "Lasso::solve_in"
-mutation = "replace > with >="
-line_has = "*all > 0"
-why = """`all` is read only where the window's view is some, which needs a \
-boundary snapshot of weight other than 0, and such a snapshot counts at least \
-one row: both sides are true there"""

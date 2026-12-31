@@ -140,6 +140,27 @@ fn saves_load_and_go_on((seeds, cases, budgets): Over) {
     assert!(loaded > 20 * cases.len(), "{loaded}");
 }
 
+/// Blocks thinned together hold a Gram for each target any of them told
+/// apart, more than they were counted at: the window is thinned until those
+/// fit, so a state saved after any row is the one its load holds.
+#[test]
+fn a_thinned_window_fits_its_budget_after_every_row() {
+    for (case, mib) in [(CASES[6], 0.001), (CASES[2], 0.001), (CASES[2], 0.002)] {
+        for seed in 1..=3 {
+            let df = frame(60, seed);
+            let s = spec(case, &format!(r#"{{"thin": {mib}}}"#));
+            let mut bank = Bank::new(vec![s.clone()]).unwrap();
+            for start in 0..60 {
+                bank.fit_predict(&df.slice(start, 1)).unwrap();
+                let saved = bank.save_bytes().unwrap();
+                let back = Bank::load_bytes(&saved, Some(std::slice::from_ref(&s))).unwrap();
+                let again = back.save_bytes().unwrap();
+                assert!(saved == again, "{case:?} {mib}, seed {seed}, row {start}");
+            }
+        }
+    }
+}
+
 /// The input row a refusal names, counted from the stream's first.
 fn refused_row(e: &str, start: usize) -> usize {
     let at = "at the chunk's row ";
