@@ -484,6 +484,20 @@ functions or window operators, outside the `Moves:` grammar.
   1.87 times (419 ns and 1.35 µs). A spec that leaves it off costs what it did in
   2.3.0.
 
+### Known issues
+
+- **`bocpd` misses some breaks when it reads five or more features, and
+  after one value far outside the data.** 2.2.0 widened the prior a new run
+  starts from (`mean_precision_prior` from 1.0 to 0.01), so a new run starts
+  further behind the run in progress, by more with each feature, and
+  `prune_below=1e-6` drops it before it can catch up. On normal data at 8
+  features, a break that halves every spread was missed on 8 streams of 8;
+  2.0.0 and 2.1.0 found it on 4 of 4. Setting `prune_below` to
+  `10 ** -(2 * d + 4)` for `d` features finds these breaks, at 4 to 12
+  microseconds a row where it took 0.5 to 0.9. The
+  [`bocpd` notes](docs/models/regimes.md#bocpd--how-long-has-this-regime-lasted) give the measurements, and the
+  settings to use after a far value.
+
 ## [2.3.0] — 2026-12-29
 
 **Upgrading from 2.2.0.** A saved bank keeps the settings it was built with,
