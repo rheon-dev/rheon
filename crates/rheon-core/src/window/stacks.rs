@@ -134,8 +134,9 @@ pub trait Live<S> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Late {
     /// Into a block the live sums hold: the model learns it into them, with
-    /// no step of decay.
-    Live,
+    /// no step of decay. `first` is whether they then begin with it: every
+    /// row of its kind they hold is of a later block.
+    Live { first: bool },
     /// Into sums the window keeps: the model learns nothing.
     Held,
     /// Older than every block of the window, so in none.
@@ -678,7 +679,7 @@ impl<S: Aggregate> Stacks<S> {
             // it.
             let sums = live.sums();
             let decay = self.decay;
-            self.edit_front(usize::MAX, |e| {
+            self.edit_front(usize::MAX, |e, _| {
                 let (f, n) = decay.factors(e.decay);
                 let mut now = sums.clone();
                 now.pool_in(&e.snap, &f[..n], true);
@@ -692,16 +693,19 @@ impl<S: Aggregate> Stacks<S> {
     }
 
     /// Rewrite the front's `n` oldest entries.
-    fn edit_front(&mut self, n: usize, mut edit: impl FnMut(&mut Entry<S>)) {
+    ///
+    /// `edit` is handed the sums past them too, where there are any.
+    fn edit_front(&mut self, n: usize, mut edit: impl FnMut(&mut Entry<S>, Option<&S>)) {
         let mut out = Vec::new();
         while out.len() < n {
-            let Some(mut e) = self.front.pop() else {
+            let Some(e) = self.front.pop() else {
                 break;
             };
-            edit(&mut e);
             out.push(e);
         }
-        for e in out.into_iter().rev() {
+        let then = self.front.top().map(|e| e.snap.clone());
+        for mut e in out.into_iter().rev() {
+            edit(&mut e, then.as_ref());
             self.front.push(e);
         }
         self.version += 1;
@@ -735,13 +739,21 @@ impl<S: Aggregate> Stacks<S> {
     /// inside. At one block a row it is a block of its own, in its place. It
     /// takes no step of decay: `lams` are the factors of none. Every sum the
     /// window keeps that holds the block takes the row, by `absorb`, handed
-    /// the factors that bring that sum's weights to now; what the model's
-    /// live sums do is the answer.
+    /// the factors that bring that sum's weights to now and whether the sum
+    /// then begins with the row; what the model's live sums do is the answer.
+    ///
+    /// `count` is how many rows of the late row's kind (its class, where the
+    /// sums are kept a class) some sums hold, for a model whose sums know
+    /// their first row apart (a precision prior read at its weight): a late
+    /// row is first where none of its kind is of its own block or an older
+    /// one. `None` for a model that asks nothing, whose blocks are then not
+    /// read for it.
     pub fn absorb_late(
         &mut self,
         lams: &[f64],
         live: &mut impl Live<S>,
-        mut absorb: impl FnMut(&mut S, &[f64]),
+        count: impl Fn(&S) -> Option<u64>,
+        mut absorb: impl FnMut(&mut S, &[f64], bool),
     ) -> Late {
         let Some(t) = self.next.take() else {
             return Late::Outside;
@@ -764,9 +776,17 @@ impl<S: Aggregate> Stacks<S> {
         }
         let fronts = self.front.len();
         let decay = self.decay;
-        let mut take = |e: &mut Entry<S>| {
+        // Of the front's sums, `then` those of the blocks past the row's.
+        let mut take = |e: &mut Entry<S>, then: Option<&S>| {
             let (f, n) = decay.factors(e.decay);
-            absorb(&mut e.snap, &f[..n]);
+            let first = count(&e.snap).is_some_and(|n| n == then.and_then(&count).unwrap_or(0));
+            absorb(&mut e.snap, &f[..n], first);
+        };
+        // Whether the closed sums of the back begin with the row: none of its
+        // kind in the first `n` blocks there.
+        let begins = |back: &Ring<S>, n: usize| {
+            let mut blocks = back.entries().take(n);
+            blocks.all(|e| count(&e.snap) == Some(0))
         };
         if own && keep >= fronts {
             // A block of the back.
@@ -776,11 +796,12 @@ impl<S: Aggregate> Stacks<S> {
                 later.extend(self.back.pop_back());
             }
             let clock = later.last().map_or(0.0, |e: &Entry<S>| e.clock);
+            let first = begins(&self.back, keep - fronts);
             self.back.push_offer(clock, t, decay, row);
             for e in later.into_iter().rev() {
                 self.back.push_back(e);
             }
-            return self.recount(live, Late::Live);
+            return self.recount(live, Late::Live { first });
         }
         if own {
             let row = live.row().into_snapshot();
@@ -789,6 +810,7 @@ impl<S: Aggregate> Stacks<S> {
             for _ in 0..keep {
                 older.extend(self.front.pop());
             }
+            let then = self.front.top().map(|e| e.snap.clone());
             if let Some(next) = self.front.top() {
                 let mut e = next.clone();
                 let (f, n) = decay.factors(e.decay);
@@ -799,7 +821,7 @@ impl<S: Aggregate> Stacks<S> {
                 self.front.push(e);
             }
             for mut e in older.into_iter().rev() {
-                take(&mut e);
+                take(&mut e, then.as_ref());
                 self.front.push(e);
             }
             return self.recount(live, Late::Held);
@@ -808,8 +830,9 @@ impl<S: Aggregate> Stacks<S> {
             return Late::Outside;
         }
         if keep == stamps.len() && !self.each_row() {
-            // The newest block, whose later rows the live sums hold.
-            return Late::Live;
+            // The newest block, whose rows the live sums are: in the order
+            // they are learned in.
+            return Late::Live { first: false };
         }
         if keep <= fronts {
             self.edit_front(keep, take);
@@ -819,19 +842,22 @@ impl<S: Aggregate> Stacks<S> {
         while fronts + self.back.len() > keep {
             later.extend(self.back.pop_back());
         }
+        let first = begins(&self.back, keep - fronts);
         if let Some(mut e) = self.back.pop_back() {
-            take(&mut e);
+            let own = count(&e.snap) == Some(0);
+            let (f, n) = decay.factors(e.decay);
+            absorb(&mut e.snap, &f[..n], own);
             self.back.push_back(e);
         }
         for e in later.into_iter().rev() {
             self.back.push_back(e);
         }
         if self.each_row() {
-            return self.recount(live, Late::Live);
+            return self.recount(live, Late::Live { first });
         }
         if let Some((then, run)) = self.run.as_mut() {
             let (f, n) = decay.factors(*then);
-            absorb(run, &f[..n]);
+            absorb(run, &f[..n], first);
             self.version += 1;
         }
         self.recount(live, Late::Held)
@@ -1116,7 +1142,7 @@ impl<S: Aggregate> Stacks<S> {
     /// Every sum held handed to `edit`: a damaged state's window.
     #[cfg(test)]
     pub(crate) fn edit_each(&mut self, mut edit: impl FnMut(&mut S)) {
-        self.edit_front(usize::MAX, |e| edit(&mut e.snap));
+        self.edit_front(usize::MAX, |e, _| edit(&mut e.snap));
         let mut back = Vec::new();
         while let Some(mut e) = self.back.pop_back() {
             edit(&mut e.snap);

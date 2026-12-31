@@ -322,3 +322,48 @@ fn the_pooling_kernel_is_its_formula_at_every_side() {
         }
     }
 }
+
+/// Rows learned in an order of their own, up to eight rows after their time,
+/// are the window's rows at their own ages, and the precision prior is read
+/// at the weight of the first of them by time, whichever was learned first.
+#[test]
+fn a_late_row_may_be_the_windows_first() {
+    let (k, window) = (3, 20.0);
+    for half_life in [f64::INFINITY, 9.0] {
+        let c = cfg(k, window, half_life, None);
+        let decay = c.decay;
+        let s = stream("plain", 420, k, true, 5);
+        let mut order: Vec<usize> = (0..s.x.len()).collect();
+        order.sort_by_key(|&i| i + [3, 0, 0, 8, 1][i % 5]);
+        let mut m = EwCovModel::new(c).unwrap();
+        let (mut newest, mut inside, mut firsts) = (f64::NAN, Vec::<usize>::new(), 0);
+        for (n, &i) in order.iter().enumerate() {
+            let (t, w) = (s.t[i], 0.5 + (i % 3) as f64);
+            m.stamp_next(Stamp::from(t));
+            if t < newest {
+                m.step(&s.x[i], &[], 0.0, w * decay.factor(newest - t));
+            } else {
+                m.step(&s.x[i], &[], if n == 0 { 0.0 } else { t - newest }, w);
+                newest = t;
+            }
+            inside.retain(|&r| newest - s.t[r] < window);
+            firsts += usize::from(!inside.is_empty() && inside.iter().all(|&r| r > i));
+            inside.push(i);
+            inside.sort_unstable();
+            let weight = |r: usize| (0.5 + (r % 3) as f64) * decay.factor(newest - s.t[r]);
+            let rows: Vec<(&[f64], f64)> =
+                (inside.iter().map(|&r| (&s.x[r][..], weight(r)))).collect();
+            let (d, view) = (direct(&rows, k), m.windowed_cov());
+            assert_eq!(view.rows_learned(), rows.len() as u64, "row {n}");
+            for (got, want) in [
+                (view.n_eff(), d.w),
+                (view.precision_scale(), d.first / d.w),
+                (view.mean(0) + 10.0, d.m[0] + 10.0),
+                (view.cov(2, 1) + 10.0, d.c[2][1] + 10.0),
+            ] {
+                assert!((got - want).abs() <= 1e-12 * want, "row {n}: {got} {want}");
+            }
+        }
+        assert!(firsts > 0, "{firsts}");
+    }
+}

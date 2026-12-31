@@ -1897,6 +1897,12 @@ impl Moments {
         absorb_square(&mut self.q, &mut self.ql, w);
     }
 
+    /// A row just absorbed at weight `w` is the first of these sums' by its
+    /// own time: the precision prior is read at its weight.
+    pub(crate) fn begin_with(&mut self, w: f64) {
+        self.prior = self.prior.map(|_| w / self.w);
+    }
+
     /// Whether `cov` has learned a row of positive weight since this
     /// snapshot of it: what a window from here holds, counted exactly where
     /// the weights' difference is a remainder of rounding (docs/PLAN.md task
@@ -2489,9 +2495,16 @@ impl DiagMoments {
             *vi = a * *vi + a * b * d * d;
             *mi += b * d;
         }
+        // The row is not the first unless it is the only one.
+        self.prior = self.prior.map(|s| if a > 0.0 { a * s } else { 1.0 });
         self.w = w_new;
         self.rows = self.rows.map(|r| r + 1);
         absorb_square(&mut self.q, &mut self.ql, w);
+    }
+
+    /// [`Moments::begin_with`], on the diagonal alone.
+    pub(crate) fn begin_with(&mut self, w: f64) {
+        self.prior = self.prior.map(|_| w / self.w);
     }
 
     /// `old`'s diagonal: a snapshot taken when a diagonal owner kept whole

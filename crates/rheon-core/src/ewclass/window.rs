@@ -124,6 +124,17 @@ impl ClassMoments {
         })
     }
 
+    /// How many of these rows are of class `c`.
+    fn rows_of(&self, c: usize) -> Option<u64> {
+        let at = match self.of {
+            Some(of) if of.class as usize != c => return Some(0),
+            Some(_) => 0,
+            None => c,
+        };
+        let full = self.classes.get(at).map(|m| m.rows);
+        full.or_else(|| self.diag_classes.get(at).map(|m| m.rows))?
+    }
+
     /// A row alone written out as the sums it is, for rows to be added to.
     fn fill(&mut self) {
         if self.of.is_some() {
@@ -423,7 +434,8 @@ impl EwClass {
 
     /// The learned row given to the window, before the model's own sums take
     /// it: what is left of its weight for them, 0 where the window keeps it
-    /// among its older rows.
+    /// among its older rows; and whether its class's then begin with it,
+    /// those they hold being of later rows.
     #[inline(always)]
     pub(super) fn window_row(
         &mut self,
@@ -431,9 +443,9 @@ impl EwClass {
         label: Option<usize>,
         d_clock: f64,
         (lam, w): (f64, f64),
-    ) -> f64 {
+    ) -> (f64, bool) {
         if self.win.is_none() {
-            return w;
+            return (w, false);
         }
         self.windowed_row(x, label, d_clock, (lam, w))
     }
@@ -446,31 +458,40 @@ impl EwClass {
         label: Option<usize>,
         d_clock: f64,
         (lam, w): (f64, f64),
-    ) -> f64 {
+    ) -> (f64, bool) {
         let (Some(win), mut live) = self.beside(x, label, (lam, w)) else {
-            return w;
+            return (w, false);
         };
         if !win.snaps.next_is_late() {
             win.snaps.learn(&mut win.clock, d_clock, &[lam], &mut live);
-            return w;
+            return (w, false);
         }
         // A row older than the newest block, learned when its label came
-        // (PLAN 670): taken into the block of its own time, with no step.
-        let went = win.snaps.absorb_late(&[lam], &mut live, |sums, f| {
-            sums.fill();
-            let w = w / f[0];
-            sums.n_eff += w;
-            let Some(c) = label else { return };
-            if let Some(m) = sums.classes.get_mut(c) {
-                m.absorb(x, w);
-            } else if let Some(m) = sums.diag_classes.get_mut(c) {
-                m.absorb(x, w);
-            }
-        });
-        if went == crate::window::Late::Live {
-            w
-        } else {
-            0.0
+        // (PLAN 670): taken into the block of its own time, with no step. A
+        // class's prior is its first row's, by the rows' own times.
+        let count = |sums: &ClassMoments| label.and_then(|c| sums.rows_of(c));
+        let went = win
+            .snaps
+            .absorb_late(&[lam], &mut live, count, |sums, f, first| {
+                sums.fill();
+                let w = w / f[0];
+                sums.n_eff += w;
+                let Some(c) = label else { return };
+                if let Some(m) = sums.classes.get_mut(c) {
+                    m.absorb(x, w);
+                    if first {
+                        m.begin_with(w);
+                    }
+                } else if let Some(m) = sums.diag_classes.get_mut(c) {
+                    m.absorb(x, w);
+                    if first {
+                        m.begin_with(w);
+                    }
+                }
+            });
+        match went {
+            crate::window::Late::Live { first } => (w, first),
+            _ => (0.0, false),
         }
     }
 

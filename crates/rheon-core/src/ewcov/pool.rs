@@ -753,6 +753,15 @@ impl EwCov {
         self.pending.block_rows = live.pending.block_rows;
     }
 
+    /// The row just learned at weight `w` is the first of these rows by its
+    /// own time, though learned after others: the precision prior is read at
+    /// its weight ([`Self::precision_scale`]).
+    pub(crate) fn begin_with(&mut self, w: f64) {
+        if w > 0.0 {
+            self.precision_scale = w / self.w_sum;
+        }
+    }
+
     /// `self`, of `live`'s shape, as `live`'s moments, written over what
     /// `self` holds: a window's where its older rows hold no weight.
     fn set_live(&mut self, live: &EwCov) {

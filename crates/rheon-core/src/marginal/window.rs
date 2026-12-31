@@ -852,10 +852,15 @@ impl Marginal {
             // A row learned late (PLAN 670) goes into the block of its own
             // time, with no step of decay.
             let row = live.row().into_snapshot();
-            let went = win.snaps.absorb_late(&[lam], &mut live, |sums, f| {
-                sums.pool_in(&row, &[1.0 / f[0]], true);
-            });
-            if went == crate::window::Late::Live {
+            let went = win.snaps.absorb_late(
+                &[lam],
+                &mut live,
+                |_| None,
+                |sums, f, _| {
+                    sums.pool_in(&row, &[1.0 / f[0]], true);
+                },
+            );
+            if matches!(went, crate::window::Late::Live { .. }) {
                 w
             } else {
                 0.0

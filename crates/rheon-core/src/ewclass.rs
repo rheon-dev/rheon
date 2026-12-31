@@ -1696,7 +1696,7 @@ impl OnlineModel for EwClass {
         // are of the newest blocks, take the row; keyed by the row's stamp
         // (task 175).
         let learned = if learn { weight } else { 0.0 };
-        let held = self.window_row(xt, label, d_clock, (lam, learned));
+        let (held, first) = self.window_row(xt, label, d_clock, (lam, learned));
         let windowed = self.win.is_some();
         if windowed {
             // A window's moments move on every row, because the shares of
@@ -1753,6 +1753,13 @@ impl OnlineModel for EwClass {
             }
         }
         self.work.nb_x = nb_x;
+        if first && let Some(c) = label {
+            if let Some(cov) = self.classes.get_mut(c) {
+                cov.begin_with(weight);
+            } else if let Some(cov) = self.diag_classes.get_mut(c) {
+                cov.begin_with(weight);
+            }
+        }
         self.n_eff = lam * self.n_eff + held;
         out.n_eff = n_before;
         out.extra = None;

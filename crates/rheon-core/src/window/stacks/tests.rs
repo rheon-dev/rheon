@@ -166,21 +166,26 @@ impl Pair {
             self.old.absorb_late(&[lam], |s, f| {
                 s.pool_in(&Rows::one(id, w / f[0]), &[1.0], false);
             });
-            self.new.absorb_late(&[lam], &mut live, |s, f| {
-                s.pool_in(&Rows::one(id, w / f[0]), &[1.0], false);
-            })
+            self.new.absorb_late(
+                &[lam],
+                &mut live,
+                |_| None,
+                |s, f, _| {
+                    s.pool_in(&Rows::one(id, w / f[0]), &[1.0], false);
+                },
+            )
         } else {
             let all = self.all.scaled(lam);
             self.old
                 .learn_decayed(&mut self.old_clock, d, &[lam], || all);
             self.new.learn(&mut self.clock, d, &[lam], &mut live);
             self.now = t;
-            Late::Live
+            Late::Live { first: false }
         };
         self.all = self.all.scaled(lam);
         self.all.pool_in(&Rows::one(id, w), &[1.0], false);
         self.live = self.live.scaled(lam);
-        if went == Late::Live {
+        if matches!(went, Late::Live { .. }) {
             self.live.pool_in(&Rows::one(id, w), &[1.0], false);
         }
         self.check();

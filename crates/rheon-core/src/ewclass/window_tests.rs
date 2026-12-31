@@ -528,6 +528,68 @@ fn a_late_row_joins_the_block_of_its_time() {
     }
 }
 
+/// Rows learned in an order of their own, up to eight rows after their time:
+/// the scores are those of a model that learned the rows inside the window in
+/// the order of their times. A class whose first row there is learned after
+/// its others reads its precision prior at that row's weight all the same.
+#[test]
+fn late_rows_are_first_of_their_class_by_their_own_time() {
+    for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
+        for half_life in [f64::INFINITY, 9.0] {
+            let c = cfg(covariance, 20.0, None, half_life);
+            let mut fresh = c.clone();
+            (fresh.window, fresh.window_every) = (None, None);
+            let decay = c.decay;
+            let mut m = EwClass::new(c).unwrap();
+            let rows = stream(240, 0.0, 9);
+            let mut at = 0.0;
+            let times: Vec<f64> = (rows.iter())
+                .map(|r| {
+                    at += r.d.min(3.0);
+                    at
+                })
+                .collect();
+            let mut order: Vec<usize> = (0..rows.len()).collect();
+            order.sort_by_key(|&i| i + [0, 3, 0, 8, 1][i % 5]);
+            let (mut newest, mut learned, mut firsts) = (f64::NAN, Vec::new(), 0);
+            for (n, &i) in order.iter().enumerate() {
+                let (r, t) = (&rows[i], times[i]);
+                m.stamp_next(Stamp::from(t));
+                if t < newest {
+                    m.step(&r.x, &r.y(), 0.0, r.w * decay.factor(newest - t));
+                } else {
+                    let d = if n == 0 { 0.0 } else { t - newest };
+                    m.step(&r.x, &r.y(), d, r.w);
+                    newest = t;
+                }
+                let mut inside: Vec<usize> = learned.clone();
+                inside.retain(|&s: &usize| newest - times[s] < 20.0);
+                firsts += usize::from(
+                    inside.iter().any(|&s| rows[s].label == r.label)
+                        && inside.iter().all(|&s| rows[s].label != r.label || s > i),
+                );
+                inside.push(i);
+                learned.clone_from(&inside);
+                inside.sort_unstable();
+                let mut want = EwClass::new(fresh.clone()).unwrap();
+                let mut last = times[inside[0]];
+                for &s in &inside {
+                    want.step(&rows[s].x, &rows[s].y(), times[s] - last, rows[s].w);
+                    last = times[s];
+                }
+                let probe = [0.4, 0.1, -0.2];
+                assert_near(
+                    &m.predict(&probe, 0.0),
+                    &want.predict(&probe, 0.0),
+                    1e-10,
+                    &format!("{covariance:?} {half_life} row {n}, {i} of the stream"),
+                );
+            }
+            assert!(firsts > 2, "{firsts}");
+        }
+    }
+}
+
 /// A discrete likelihood's classes under a window are those of a model fed
 /// the window's rows alone.
 #[test]

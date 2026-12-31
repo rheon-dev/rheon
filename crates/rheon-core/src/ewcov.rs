@@ -4880,7 +4880,7 @@ impl crate::OnlineModel for EwCovModel {
         // 175) beside the clock the model accumulates itself, so the cadence
         // is counted in the stream and the edge cannot depend on how the
         // data was chunked (hard rule 3).
-        let mut held = weight;
+        let (mut held, mut first) = (weight, false);
         if let Some(win) = self.win.as_mut() {
             let mut live = LiveCov {
                 cov: &mut self.cov,
@@ -4891,12 +4891,21 @@ impl crate::OnlineModel for EwCovModel {
             if win.snaps.next_is_late() {
                 // A row older than the newest block, learned when its label
                 // came (PLAN 670): taken into the block of its own time,
-                // with no step.
-                let went = win.snaps.absorb_late(&[lam], &mut live, |sums, f| {
-                    sums.absorb(x, weight / f[0]);
-                });
-                if went != crate::window::Late::Live {
-                    held = 0.0;
+                // with no step. The precision prior is read at the weight of
+                // the window's first row, by the rows' own times.
+                let prior = self.cfg.precision_prior.is_some() && weight > 0.0;
+                let count = |sums: &crate::Moments| sums.rows.filter(|_| prior);
+                let went = win
+                    .snaps
+                    .absorb_late(&[lam], &mut live, count, |sums, f, first| {
+                        sums.absorb(x, weight / f[0]);
+                        if first {
+                            sums.begin_with(weight / f[0]);
+                        }
+                    });
+                match went {
+                    crate::window::Late::Live { first: begins } => first = begins,
+                    _ => held = 0.0,
                 }
             } else {
                 win.snaps.learn(&mut win.clock, d_clock, &[lam], &mut live);
@@ -4906,6 +4915,9 @@ impl crate::OnlineModel for EwCovModel {
             self.learn_fourth(x, lam, held);
         }
         self.cov.update(x, lam, held);
+        if first {
+            self.cov.begin_with(weight);
+        }
         // Kish's size as of this learned row: a row that only ages the
         // moments keeps it ([`crate::ShrinkState`]).
         if weight > 0.0 && self.shrink.is_some() {

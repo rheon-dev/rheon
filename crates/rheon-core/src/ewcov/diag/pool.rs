@@ -197,6 +197,13 @@ impl EwCovDiag {
         self.runs = Runs::off();
     }
 
+    /// [`crate::EwCov::begin_with`].
+    pub(crate) fn begin_with(&mut self, w: f64) {
+        if w > 0.0 {
+            self.precision_scale = w / self.w_sum;
+        }
+    }
+
     /// [`crate::EwCov::set_pooled`], the diagonal of its moments to the bit.
     pub(crate) fn set_pooled(&mut self, live: &EwCovDiag, older: &DiagMoments, f: f64) {
         let k = live.k;
