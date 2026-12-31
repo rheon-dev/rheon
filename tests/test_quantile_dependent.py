@@ -440,8 +440,25 @@ REPEATED = {
 #: so twice 2.3.0's.
 LETS_GO = {(0.9, 0.6, INF), (0.9, 0.85, 1000.0), (0.9, 0.85, INF)}
 
+#: The cells above whose level is the repeated value itself. Whether a row there
+#: is under the level or over it is the rounding of its residual, and with that
+#: when the bet lets rows go: the least weight held is 37 to 290 over 60 streams
+#: that differ in each target's last bit alone, the same in 2.3.0 as here, and
+#: another platform's last bits are one such stream. So the middle one of `NUDGES`
+#: streams is judged: at most this excess, and at least these weights, each just
+#: outside what 200,000 draws of that many out of 45 gave (macOS on arm64).
+ON_THE_VALUE = {
+    (0.1, 0.6, 1000.0): (0.05, 50, 600),
+    (0.1, 0.6, INF): (0.10, 100, 750),
+    (0.5, 0.6, 1000.0): (0.05, 50, 280),
+    (0.5, 0.6, INF): (0.07, 50, 300),
+}
+NUDGES = 9
 
-@pytest.mark.extended(reason="a statistical test: 8 groups of 12,000 rows, a read every 100")
+
+@pytest.mark.extended(
+    reason="a statistical test: 8 groups of 12,000 rows, 9 streams where ties decide"
+)
 @pytest.mark.parametrize(("tau", "share", "half_life"), list(REPEATED))
 def test_a_target_that_repeats_one_value_keeps_its_rows(tau, share, half_life):
     """A level that never moves, of a target with half its values or more at one
@@ -449,12 +466,38 @@ def test_a_target_that_repeats_one_value_keeps_its_rows(tau, share, half_life):
     took a row at an edge of the three cells as in the middle one won here, 92 of
     1,435 rows held at 0.75; one that read the mirrored quantile where the store
     had not kept the tail held 39 of 961 at 0.1."""
+    cell = (tau, share, half_life)
+    if cell in ON_THE_VALUE:
+        each = [_repeated(*cell, nudge) for nudge in range(1, NUDGES + 1)]
+        excess, least, middle = np.median(each, axis=0)
+        most, at_least, at_middle = ON_THE_VALUE[cell]
+        assert excess <= most, each
+        assert least >= at_least and middle >= at_middle, each
+        return
+    excess, least, middle = _repeated(*cell)
+    was, was_least, was_middle = REPEATED[cell]
+    if cell in LETS_GO:
+        assert excess <= 2.0 * was, (excess, was)
+        return
+    assert excess <= was + 0.01, (excess, was)
+    assert least >= 0.75 * was_least and middle >= 0.95 * was_middle, (least, middle)
+
+
+def _repeated(
+    tau: float, share: float, half_life: float, nudge: int = 0
+) -> tuple[float, float, float]:
+    """The excess loss in percent, and the least and the middle weight a group's
+    level holds from row 3,000 on. A `nudge` moves each target by one unit in its
+    last place, up or down."""
     n, groups = 12_000, 8
     rng = np.random.default_rng(5)
     at_value = rng.random(n * groups) < share
     rest = rng.exponential(1.0, n * groups) * np.where(rng.random(n * groups) < 0.1, -1.0, 1.0)
     x = rng.normal(size=n * groups)
     y = np.where(at_value, 0.0, rest) + 0.5 * x
+    if nudge:
+        down = np.random.default_rng([5, nudge]).random(n * groups) < 0.5
+        y = np.nextafter(y, np.where(down, -np.inf, np.inf))
     rows = pl.DataFrame({"g": np.tile(np.arange(groups), n), "x": x, "y": y})
     spec = rp.spec.quantile(
         "m", targets=["y"], features=["x"], quantile=tau, half_life=half_life, group="g"
@@ -473,13 +516,7 @@ def test_a_target_that_repeats_one_value_keeps_its_rows(tau, share, half_life):
         streams.check_loss(y, at, tau)[judged].mean()
         for at in (np.concatenate(pred), 0.5 * x + level)
     ]
-    excess = 100.0 * (loss[0] / loss[1] - 1.0)
-    was, least, middle = REPEATED[tau, share, half_life]
-    if (tau, share, half_life) in LETS_GO:
-        assert excess <= 2.0 * was, (excess, was)
-        return
-    assert excess <= was + 0.01, (excess, was)
-    assert min(held[30:]) >= 0.75 * least and np.median(held[30:]) >= 0.95 * middle, held
+    return 100.0 * (loss[0] / loss[1] - 1.0), min(held[30:]), float(np.median(held[30:]))
 
 
 def _levels(bank: rp.ModelBank) -> list[dict]:
