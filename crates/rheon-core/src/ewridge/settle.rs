@@ -395,7 +395,16 @@ impl EwRidge {
     /// The model with its window cut at a read at `now`: every field but the
     /// ring copied, so a copy costs the sums and not the blocks.
     fn cut_at(&self, win: &Windowed, now: crate::Stamp) -> Self {
-        let (snaps, live) = win.snaps.cut_copy_at(now);
+        self.with_cut(win, win.snaps.cut_copy_at(now))
+    }
+
+    /// The model with its window's `snaps` in the ring's place, and its live
+    /// sums only where they are `live`.
+    fn with_cut(
+        &self,
+        win: &Windowed,
+        (snaps, live): (crate::Stacks<super::window::RidgeMoments>, bool),
+    ) -> Self {
         let mut copy = self.clone_with_win(Some(Box::new(Windowed {
             clock: win.clock,
             snaps,
@@ -592,6 +601,7 @@ impl EwRidge {
             let live;
             dst.clock = src.clock;
             (dst.snaps, live) = src.snaps.cut_copy_at(now);
+            dst.view.get().forget();
             if !live {
                 into.clear_rows();
             }
@@ -632,8 +642,7 @@ impl EwRidge {
             return None;
         }
         if let Some(win) = self.win.as_ref() {
-            let front = win.snaps.boundary_stamp()?;
-            let mut copy = self.cut_at(win, front);
+            let mut copy = self.with_cut(win, win.snaps.cut_copy()?);
             copy.solve_arithmetic_at(1.0);
             return Some(copy);
         }

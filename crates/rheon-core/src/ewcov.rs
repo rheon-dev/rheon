@@ -3247,7 +3247,7 @@ pub struct EwCovModel {
     #[serde(skip)]
     std: Scratch,
     /// The window's moments a row's statistics are read from, kept and
-    /// written over from row to row ([`crate::window::KeptView`]): formed
+    /// written over from row to row ([`crate::window::Kept`]): formed
     /// afresh, the accumulator's copy and the subtraction's four vectors
     /// were all 11 of a windowed row's allocations at four features. Not
     /// state, as `std`.

@@ -364,6 +364,13 @@ pub(super) struct RidgeView {
     closed: Closed<RidgeMoments>,
 }
 
+impl RidgeView {
+    /// What was kept of the window's older sums is of another ring.
+    pub(super) fn forget(&mut self) {
+        self.closed.forget();
+    }
+}
+
 impl EwRidge {
     /// The window, and the model's side of a learned `row` beside it, at its
     /// step's decay `lam`.

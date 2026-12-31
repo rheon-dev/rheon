@@ -3309,7 +3309,7 @@ fn a_configuration_with_two_problems_reports_both() {
 }
 
 /// A windowed model's view, kept between rows and written over
-/// (`crate::window::KeptView`), reads every row's statistics as a view made
+/// (`crate::window::Kept`), reads every row's statistics as a view made
 /// afresh does, to the bit: every statistic, through windows that rows of
 /// weight 0 after a gap leave empty, and a held feature (task 374).
 #[test]

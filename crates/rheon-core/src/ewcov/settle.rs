@@ -88,12 +88,21 @@ impl EwCovModel {
     /// The model, its ring cut at `now`, the components as they stand.
     fn cut_unsettled(&self, now: crate::Stamp) -> Option<Self> {
         let win = self.win.as_ref()?;
-        let (snaps, live) = win.snaps.cut_copy_at(now);
+        Some(self.with_cut(win, win.snaps.cut_copy_at(now)))
+    }
+
+    /// The model with `snaps` in its ring's place, and its live sums only
+    /// where they are `live`.
+    fn with_cut(
+        &self,
+        win: &Windowed,
+        (snaps, live): (crate::Stacks<crate::Moments>, bool),
+    ) -> Self {
         let mut cov = self.cov.clone();
         if !live {
             cov.clear_rows();
         }
-        Some(Self {
+        Self {
             cfg: self.cfg.clone(),
             cov,
             mahal_q: self.mahal_q.clone(),
@@ -116,7 +125,7 @@ impl EwCovModel {
             min_weight_kish: self.min_weight_kish,
             decay_cache: crate::shrink::ExpCache::default(),
             mahal_factor: crate::OnceCache::new(),
-        })
+        }
     }
 
     /// Whether a read at `now` reads other than the model as it stands.
@@ -141,8 +150,8 @@ impl EwCovModel {
         if self.cfg.pca == 0 || self.fit_age() != Some(FitAge::Due) {
             return None;
         }
-        let front = self.win.as_ref()?.snaps.boundary_stamp()?;
-        let mut copy = self.cut_unsettled(front)?;
+        let win = self.win.as_ref()?;
+        let mut copy = self.with_cut(win, win.snaps.cut_copy()?);
         copy.refresh_arithmetic();
         Some(copy)
     }

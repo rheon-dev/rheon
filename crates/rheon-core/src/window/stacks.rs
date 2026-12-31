@@ -271,11 +271,26 @@ pub type Part<'a, S> = Option<(&'a S, [f64; 2])>;
 /// The front's top and the closed blocks of the back pooled, kept by a
 /// reader between rows ([`Stacks::closed`]). Scratch, not state.
 #[derive(Debug, Clone)]
-pub struct Closed<S>(Option<(u64, S)>);
+pub struct Closed<S> {
+    /// The [`Stacks::version`] they are the pooling of.
+    of: Option<u64>,
+    sums: Option<S>,
+}
 
 impl<S> Default for Closed<S> {
     fn default() -> Self {
-        Closed(None)
+        Self {
+            of: None,
+            sums: None,
+        }
+    }
+}
+
+impl<S> Closed<S> {
+    /// Keep the room alone: for a reader handed another window, whose
+    /// versions are its own.
+    pub fn forget(&mut self) {
+        self.of = None;
     }
 }
 
@@ -416,13 +431,13 @@ impl<S: Aggregate> Stacks<S> {
             (Some(e), None) => Some((self.decay.factors(e.decay).0, &e.snap)),
             (None, Some((at, run))) => Some((self.decay.factors(*at).0, run)),
             (Some(e), Some((at, run))) => {
-                if kept.0.as_ref().is_none_or(|(v, _)| *v != self.version) {
+                if kept.of != Some(self.version) || kept.sums.is_none() {
                     let (f, n) = at.factors(e.decay);
-                    let mut s = kept.0.take().map_or_else(|| run.emptied(), |(_, s)| s);
-                    run.pool_into(&e.snap, &f[..n], &mut s);
-                    kept.0 = Some((self.version, s));
+                    let s = kept.sums.get_or_insert_with(|| run.emptied());
+                    run.pool_into(&e.snap, &f[..n], s);
+                    kept.of = Some(self.version);
                 }
-                kept.0.as_ref().map(|(_, s)| (self.decay.factors(*at).0, s))
+                (kept.sums.as_ref()).map(|s| (self.decay.factors(*at).0, s))
             }
         }
     }
@@ -1024,6 +1039,16 @@ impl<S: Aggregate> Stacks<S> {
             }
         };
         (copy, live)
+    }
+
+    /// The window as the last read left it, for a copy of the model
+    /// ([`Self::cut_copy_at`]): empty where that read found it so, and
+    /// `None` before the first row.
+    pub fn cut_copy(&self) -> Option<(Self, bool)> {
+        match self.oldest() {
+            Some(at) => Some(self.cut_copy_at(at)),
+            None => self.emptied.then(|| (self.bare(), false)),
+        }
     }
 
     /// The oldest block after the front's, its place alone.

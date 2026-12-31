@@ -1027,30 +1027,6 @@ impl PartialEq for Limit {
     }
 }
 
-/// A ring's snapshots decoded for rewriting ([`Snapshots::edit`]), written
-/// back into the ring when dropped.
-pub struct Edit<'a, S: Pack + Footprint + Clone> {
-    ring: &'a mut Ring<S>,
-    entries: Vec<Entry<S>>,
-}
-
-impl<S: Pack + Footprint + Clone> Edit<'_, S> {
-    /// The snapshots, oldest first.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut S> {
-        self.entries.iter_mut().map(|e| &mut e.snap)
-    }
-}
-
-impl<S: Pack + Footprint + Clone> Drop for Edit<'_, S> {
-    fn drop(&mut self) {
-        let mut ring = Ring::new();
-        for e in self.entries.drain(..) {
-            ring.push_back(e);
-        }
-        *self.ring = ring;
-    }
-}
-
 /// No clock spacing: what a ring saved before task 162 read its cadence
 /// as, its rows alone.
 fn no_spacing() -> f64 {
@@ -1166,17 +1142,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         self.ring.entries().map(|e| e.snap)
     }
 
-    /// Every snapshot held, decoded, for a caller that must rewrite them in
-    /// place -- a state converted as it is read -- and written back when the
-    /// edit is dropped ([`Edit`]).
-    pub fn edit(&mut self) -> Edit<'_, S> {
-        let entries = self.ring.entries().collect();
-        Edit {
-            ring: &mut self.ring,
-            entries,
-        }
-    }
-
     /// The boundary's stamp: where the last read cut the window.
     pub fn boundary_stamp(&self) -> Option<Stamp> {
         self.ring.front().map(|e| e.stamp)
@@ -1194,7 +1159,10 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
     /// the very factors the live moments decayed by since (docs/PLAN.md task
     /// 275). A snapshot from a state saved before the products, which holds
     /// none, is decayed by `decay` over the summed clock, as it always was,
-    /// so the state's first read after loading is the one it saved.
+    /// so the state's first read after loading is the one it saved. The read
+    /// of a state from before [`Stacks`], which its tests hold a converted
+    /// one to.
+    #[cfg(test)]
     pub fn cut(&self, clock: f64, decay: crate::Decay, which: usize) -> Option<(f64, &S)> {
         self.ring.front().map(|e| {
             let f = match (e.decay.get(which), self.decay.get(which)) {

@@ -207,9 +207,14 @@ fn a_learned_row_handed_the_reads_copy_is_left_as_stamp_next_leaves_it() {
 #[test]
 fn a_copy_made_over_the_last_is_the_copy_made_afresh() {
     let mut reused = 0;
+    // A block a row, and one every third, where a read pools the older blocks
+    // of both stacks and keeps the pooling (task 1205).
+    let forms = [(1, 6.0, None), (3, 6.0, None), (1, 24.0, Some(3))];
     for closed in [crate::WindowClosed::Right, crate::WindowClosed::Both] {
-        for every in [1, 3] {
-            let mut m = EwRidge::new(cfg(every)).unwrap();
+        for (every, window, block) in forms {
+            let mut c = cfg(every);
+            (c.window, c.max_rows_between_snapshots) = (Some(window), block);
+            let mut m = EwRidge::new(c).unwrap();
             m.set_window_closed(closed);
             let mut old: Option<EwRidge> = None;
             let mut read = |m: &EwRidge, now: Stamp, old: &mut Option<EwRidge>| {
@@ -227,7 +232,11 @@ fn a_copy_made_over_the_last_is_the_copy_made_afresh() {
                     let (mut a, mut b) = (Step::default(), Step::default());
                     c.predict_into(&x, 0.0, &mut a);
                     f.predict_into(&x, 0.0, &mut b);
-                    same(&a, &b, &format!("{closed:?}, every {every}"));
+                    same(
+                        &a,
+                        &b,
+                        &format!("{closed:?}, every {every}, a block of {block:?}"),
+                    );
                 }
                 if copy.is_some() {
                     *old = copy;
@@ -247,11 +256,43 @@ fn a_copy_made_over_the_last_is_the_copy_made_afresh() {
             // Predict: reads walking past the newest row, the cut moving,
             // and on past the window, where it is read empty.
             for j in 1..60 {
-                read(&m, Stamp::from(clock + 0.2 * j as f64), &mut old);
+                let on = 0.2 * j as f64 * window / 6.0;
+                read(&m, Stamp::from(clock + on), &mut old);
             }
         }
     }
     assert!(reused > 400, "copies made over the last: {reused}");
+}
+
+/// What a call reports of the model as its last read left it: no fit where
+/// that read found the window empty, with rows learned since or none, and
+/// not the fit of rows that have left.
+#[test]
+fn an_emptied_window_has_no_fit_to_report() {
+    let fitted = |m: &EwRidge| {
+        let slots = m.coefficients().unwrap_or_default();
+        slots.iter().flatten().any(|b| b.is_finite())
+    };
+    for block in [None, Some(3)] {
+        let mut c = cfg(1);
+        c.max_rows_between_snapshots = block;
+        let mut m = EwRidge::new(c).unwrap();
+        for i in 0..30 {
+            let (x, y, d) = row(i);
+            m.step(&x, &[Some(y)], d, 1.0);
+        }
+        let now = Stamp::from(1000.0);
+        assert!(fitted(&m) && m.solved_copy().is_none_or(|c| fitted(&c)));
+        m.settle(now);
+        let copy = m.solved_copy().expect("a fit due at the empty window");
+        assert!(!fitted(&copy), "{block:?}");
+        assert_eq!(copy.n_eff(), 0.0);
+        let (x, y, _) = row(30);
+        m.stamp_next(now);
+        m.step(&x, &[Some(y)], 900.0, 1.0);
+        let copy = m.solved_copy().expect("the row's fit");
+        assert!(fitted(&copy), "{block:?}");
+    }
 }
 
 fn prior_cfg(every: u32, solve_share: Option<f64>) -> EwRidgeCfg {

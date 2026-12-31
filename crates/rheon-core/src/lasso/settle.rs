@@ -144,7 +144,16 @@ impl Lasso {
     /// The copy with its ring cut at `now`, the fit as it stands.
     fn cut_unsettled(&self, now: crate::Stamp) -> Option<Self> {
         let win = self.win.as_ref()?;
-        let (snaps, inside) = win.snaps.cut_copy_at(now);
+        Some(self.with_cut(win, win.snaps.cut_copy_at(now)))
+    }
+
+    /// The copy with `snaps` in its ring's place, and its live sums only
+    /// where they are `inside`.
+    fn with_cut(
+        &self,
+        win: &Windowed,
+        (snaps, inside): (crate::Stacks<super::window::LassoMoments>, bool),
+    ) -> Self {
         let mut copy = self.with_ring(Windowed {
             clock: win.clock,
             snaps,
@@ -154,7 +163,7 @@ impl Lasso {
         if !inside {
             copy.clear_rows();
         }
-        Some(copy)
+        copy
     }
 
     pub(super) fn copy_read_at(&self, now: crate::Stamp) -> Option<Self> {
@@ -170,8 +179,8 @@ impl Lasso {
         if self.fit_age != Some(FitAge::Due) {
             return None;
         }
-        let front = self.win.as_ref()?.snaps.boundary_stamp()?;
-        let mut copy = self.cut_unsettled(front)?;
+        let win = self.win.as_ref()?;
+        let mut copy = self.with_cut(win, win.snaps.cut_copy()?);
         copy.solve_arithmetic();
         Some(copy)
     }
