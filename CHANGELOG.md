@@ -382,8 +382,57 @@ functions or window operators, outside the `Moves:` grammar.
   `standardize=False` by 3e-11 of a prediction.
   Moves: `kalman.*`, `seqtest.*`.
 
+- **`quantile` no longer loses accuracy to targets that arrive late.** 2.3.0 lets go
+  of the residuals its level is read from when the targets stop falling under the
+  prediction at the level's own rate. It counted every row as evidence of its own.
+  Rows that wait for their targets together, under an `embargo`, a `label_clock` or a
+  target over the next rows, share whatever happens in between, and fall on one side
+  together even where the level is right. So a level that was right was let go again
+  and again.
+  - On a week of rows learned 35 minutes late, with noise shared by ten rows at a time,
+    the check loss at `quantile=0.905` was 11.1% over the true quantile's, where 2.2.0's
+    was 5.0%. It is 5.6%. On a second such stream at 0.9 it was 9.7% and is 3.8%, 2.2.0's
+    3.9%.
+  - The evidence of a row is now divided by the design effect of the rows that waited
+    together, as a survey's is by that of its clusters. It is 1 where each target is
+    known before the next row is predicted.
+  - Away from the median a level left behind by a jump is found sooner. The rows are
+    counted by their side of the quantile at the mirrored level too. With each target
+    known at once, a drop of 20 noise deviations at `quantile=0.9` is followed in about
+    75 rows with no half-life, for 450, and in 55 at a half-life of 100, for 230.
+  - The price is that a run of rows with one error in common counts as one row, also
+    where it is the level that moves. Under an `embargo` of 20 rows, with noise shared by
+    ten rows at a time and a level that drifts by a noise deviation in each half-life of
+    500 rows, the loss lies between the two releases': at the median 49% over the true
+    quantile's in 2.2.0, 6% in 2.3.0 and 26% now, and at a tail, toward the side most
+    targets are on, 26%, 12% and 22%. A quarter of that drift is followed later than by
+    either (at 0.1, 5.2%, 5.0% and 6.7%). After a jump of three deviations under such
+    noise the first 200 rows cost about 190% over it, for 2.3.0's 87%.
+  - With no such noise and no wait, a fast drift toward the side most targets are on costs
+    up to 1.8 points more than in 2.3.0 (at 0.9, 0.7 of a deviation in each half-life of 100
+    rows: 35.5% for 33.9%).
+  - Rows alike for longer than they wait still move a level that is right, as in 2.3.0.
+    The bound on how often, once in twenty times as many rows as the fit holds, is for
+    independent rows. With noise shared by 40 rows under an `embargo` of 40, whose runs
+    fall across two waits, it was 0.1 to 0.4 times in as many rows as the fit holds, and
+    with noise that keeps 0.95 of its last value under an `embargo` of 5, 4 to 7 times.
+  - `online_bagging_regressor` over `quantile` moves with it, and so does a spec that
+    reads a `quantile`'s predictions (`prior_from`, `seqtest`). A saved state loads,
+    keeps the residuals it held and serves the same first prediction. The count of rows
+    on either side starts over. Moves: `quantile.*`, `online_bagging_regressor.*`,
+    `ewridge.*`, `seqtest.*`.
+
 ### Performance
 
+- **`quantile` costs up to 11% more instructions a row away from the median, and up to 5%
+  more at it.** It is the price of telling when late targets are evidence and of finding a
+  level left behind (see *Fixed*): away from the median a second quantile is read from the
+  residuals kept at every row. The buckets of a read are now passed eight at a time, which
+  takes back a part. Instructions a row in 2.3.0 and now, at 4 features, with no refit, on
+  arm64: at `quantile=0.9` with a half-life of 1,000 rows 8,039 and 8,947, and with an
+  `embargo` of 12 rows 13,801 and 15,076; with no half-life 11,311 and 12,328, and 16,865
+  and 18,553; at the median 8,767 and 8,776, 14,318 and 14,872, 11,489 and 11,713, and
+  16,980 and 17,740. A saved state of one target is 352 bytes larger, 2%.
 - **`ewridge(ridge=0)` is up to 9% faster on features that are not strongly
   correlated** (0.39 to 0.36 microseconds a row at 20 features, 3.66 to 3.35
   at 100, on an Apple M-series Mac): a product of the factor's pivots settles

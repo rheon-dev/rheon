@@ -354,8 +354,8 @@ returned), so the conjunction is false either way"""
 file = "crates/rheon-core/src/robust/quantile_level.rs"
 function = "LevelStore::score"
 mutation = "replace < with <="
-line_has = "if held >= self.unread && self.bet.held < held {"
-why = """at `self.bet.held == held`, `held` above 0, the body ages the sketch \
+line_has = "if held >= self.unread && won < held {"
+why = """at `won == held`, `held` above 0, the body ages the sketch \
 by `to = held / held`, exactly 1, and multiplies `top` by it: nothing moves"""
 
 [[equivalent]]

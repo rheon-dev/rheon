@@ -547,6 +547,12 @@ const AUDIT: &[Entry] = &[
         note: "the band's table, built once a level, and its threshold, which decides whether a row is a least-squares row",
     },
     Entry {
+        path: "rheon-core/src/robust/quantile_bet.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["pow"],
+        note: "a bet's step at the rows' design effect: the wealth past its bound lets the level's rows go",
+    },
+    Entry {
         path: "rheon-core/src/root.rs",
         case: Case::NoPlatformCounterpart,
         fns: &["scalbn"],

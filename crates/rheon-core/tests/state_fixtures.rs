@@ -2008,6 +2008,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 faded::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if garch_projection::kept(schema, f.name) {
                 garch_projection::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if quantile_bet::kept(schema, f.name) {
+                quantile_bet::tier_a(
+                    &case,
+                    &f.bytes(),
+                    &named(&m.state()),
+                    &current.bytes(),
+                    &what,
+                );
             } else if realized_bv::kept(schema, f.name) {
                 realized_bv::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if renumbered.is_some() {
@@ -2772,6 +2780,8 @@ mod pca_gap;
 mod per_node;
 #[path = "state_fixtures_parts/prior_units_802.rs"]
 mod prior_units_802;
+#[path = "state_fixtures_parts/quantile_bet.rs"]
+mod quantile_bet;
 #[path = "state_fixtures_parts/quantile_conquer.rs"]
 mod quantile_conquer;
 #[path = "state_fixtures_parts/refit_decay.rs"]

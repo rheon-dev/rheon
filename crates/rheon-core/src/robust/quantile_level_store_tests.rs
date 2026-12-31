@@ -191,8 +191,8 @@ fn a_store_made_of_the_rows_is_of_their_residuals() {
     let top = v.iter().copied().fold(0.0, f64::max);
     assert!((store.top / top - 1.0).abs() < 1e-12, "{}", store.top);
     assert_eq!(
-        (store.moved, store.unread, store.stood, store.bet),
-        (0.0, 0.0, 0.0, Bet::NEW)
+        (store.moved, store.unread, store.stood, store.bets),
+        (0.0, 0.0, 0.0, Bets::NEW)
     );
     assert_eq!(store.centre, Centre::new(0));
     for tau in [0.1, 0.5, 0.9] {
@@ -248,22 +248,22 @@ fn a_restored_store_is_one_this_build_writes() {
         ("per_row", |s| s.per_row = 0.0),
         ("per_row", |s| s.per_row = -0.5),
         ("per_row", |s| s.per_row = 1.0 + 3e-9),
-        ("wealth", |s| s.bet.wealth = 0.999),
-        ("under", |s| s.bet.under = -1.0),
-        ("rows", |s| (s.bet.under, s.bet.rows) = (2.0, 1.0)),
-        ("held", |s| s.bet.held = -1.0),
-        ("wealth inf", |s| s.bet.wealth = f64::INFINITY),
-        ("rows inf", |s| s.bet.rows = f64::INFINITY),
-        ("held inf", |s| s.bet.held = f64::INFINITY),
+        ("wealth", |s| s.bets.two.wealth = 0.999),
+        ("under", |s| s.bets.two.under = -1.0),
+        ("rows", |s| (s.bets.two.under, s.bets.two.rows) = (2.0, 1.0)),
+        ("held", |s| s.bets.two.held = -1.0),
+        ("wealth inf", |s| s.bets.two.wealth = f64::INFINITY),
+        ("rows inf", |s| s.bets.two.rows = f64::INFINITY),
+        ("held inf", |s| s.bets.two.held = f64::INFINITY),
         // Each pair sums past the doubles' range.
         ("wealth and rows", |s| {
-            (s.bet.wealth, s.bet.rows) = (f64::MAX, f64::MAX);
+            (s.bets.two.wealth, s.bets.two.rows) = (f64::MAX, f64::MAX);
         }),
         ("rows and held", |s| {
-            (s.bet.rows, s.bet.held) = (f64::MAX, f64::MAX);
+            (s.bets.two.rows, s.bets.two.held) = (f64::MAX, f64::MAX);
         }),
         ("wealth and held", |s| {
-            (s.bet.wealth, s.bet.held) = (f64::MAX, f64::MAX);
+            (s.bets.two.wealth, s.bets.two.held) = (f64::MAX, f64::MAX);
         }),
         ("top", |s| s.top = f64::NAN),
     ];
@@ -278,13 +278,13 @@ fn a_restored_store_is_one_this_build_writes() {
         ("top", |s| s.top = 0.0),
         ("per_row", |s| s.per_row = 1.0),
         ("per_row", |s| s.per_row = 1.0 + 1e-9),
-        ("wealth", |s| s.bet.wealth = 1.0),
-        ("under", |s| s.bet.under = 0.0),
-        ("rows", |s| (s.bet.under, s.bet.rows) = (2.0, 2.0)),
-        ("held", |s| s.bet.held = 0.0),
+        ("wealth", |s| s.bets.two.wealth = 1.0),
+        ("under", |s| s.bets.two.under = 0.0),
+        ("rows", |s| (s.bets.two.under, s.bets.two.rows) = (2.0, 2.0)),
+        ("held", |s| s.bets.two.held = 0.0),
         // Finite each and together, however large the product of two.
         ("large", |s| {
-            (s.bet.wealth, s.bet.rows, s.bet.held) = (1e200, 1e200, 1e200);
+            (s.bets.two.wealth, s.bets.two.rows, s.bets.two.held) = (1e200, 1e200, 1e200);
         }),
     ];
     for (name, set) in allowed {
@@ -319,10 +319,10 @@ fn a_row_of_no_weight_learns_nothing() {
 
     let mut s = LevelStore::new(0);
     (0..100).for_each(|i| s.add(f64::from(i) - 50.0, 1.0));
-    (0..6).for_each(|_| s.score((1.0, 1.0), 0.0, 0.5, 1e6));
-    assert!(s.bet.wealth > 2.0, "{}", s.bet.wealth);
+    (0..6).for_each(|_| s.score((1.0, 1.0), None, 0.0, 0.5, 1e6));
+    assert!(s.bets.two.wealth > 2.0, "{}", s.bets.two.wealth);
     let before = s.clone();
-    s.score((1.0, 0.0), 0.0, 0.5, 1e-3);
+    s.score((1.0, 0.0), None, 0.0, 0.5, 1e-3);
     assert_eq!(s, before);
 }
 
@@ -335,12 +335,12 @@ fn the_rows_are_let_go_past_the_bound_and_not_at_it() {
     let mut s = LevelStore::new(0);
     (0..100).for_each(|i| s.add(f64::from(i) - 50.0, 1.0));
     for k in 1..=4 {
-        s.score((1.0, 1.0), 0.0, 0.5, if k < 4 { 1e6 } else { n });
+        s.score((1.0, 1.0), None, 0.0, 0.5, if k < 4 { 1e6 } else { n });
     }
-    assert_eq!((s.bet.wealth, s.bet.rows), (4.375, 4.0));
+    assert_eq!((s.bets.wealth(), s.bets.two.rows), (4.375, 4.0));
     assert!((s.held() - 100.0).abs() < 1e-9);
-    s.score((1.0, 1.0), 0.0, 0.5, n);
-    assert_eq!(s.bet, Bet::NEW);
+    s.score((1.0, 1.0), None, 0.0, 0.5, n);
+    assert_eq!(s.bets, Bets::NEW);
     assert!((s.held() - 5.0).abs() < 1e-9, "{}", s.held());
 }
 

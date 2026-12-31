@@ -992,6 +992,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
                     d_clock,
                     weight,
                     late,
+                    places: None,
                 },
                 &mut scratch,
             );

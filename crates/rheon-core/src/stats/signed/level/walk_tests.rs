@@ -214,3 +214,36 @@ fn only_the_points_own_bucket_is_shared() {
         assert_eq!(switches::SHARED.with(std::cell::Cell::get) - before, 1);
     }
 }
+
+/// A run of buckets is passed where it ends before the window begins, at the
+/// weight the buckets one by one come to, to the bit and whichever is first.
+#[test]
+fn a_run_is_passed_where_it_ends_before_the_window() {
+    // To the 1 none of the rest adds a bit alone, and to it they do together.
+    let w: [f64; RUN] = std::array::from_fn(|i| if i == 0 { 1.0 } else { 0.5 * f64::EPSILON });
+    let ends = || (0.0, 1.0);
+    let forth = w.iter().fold(0.0, |s, w| s + w);
+    let back = w.iter().rev().fold(0.0, |s, w| s + w);
+    assert_ne!(forth, back, "the premise");
+    let from = |bottom| Window::<true>::new(0.0, (bottom, 9.0));
+    let mut win = from(forth);
+    assert!(win.pass::<false>(&w));
+    assert_eq!(win.rest, forth);
+    let mut win = from(back);
+    assert!(win.pass::<true>(&w));
+    assert_eq!(win.rest, back);
+    // One that ends in the window is walked, and moves nothing here.
+    let mut win = from(forth.next_down());
+    assert!(!win.pass::<false>(&w));
+    assert_eq!(win.rest, 0.0);
+    // Down from rank 10 the window begins at its top.
+    let down = |top| Window::<false>::new(10.0, (2.0, top));
+    let mut one = down(10.0);
+    assert!(w.iter().all(|w| one.take(*w, ends)));
+    let mut win = down(one.rest);
+    assert!(win.pass::<false>(&w));
+    assert_eq!(win.rest, one.rest);
+    let mut win = down(one.rest.next_up());
+    assert!(!win.pass::<false>(&w));
+    assert_eq!(win.rest, 10.0);
+}

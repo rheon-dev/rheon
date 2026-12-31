@@ -167,6 +167,35 @@ impl PartialEq for RowAge {
     }
 }
 
+/// Where the next step's row was predicted and where it is learned
+/// ([`crate::OnlineModel::hold_places`]): held, taken and compared as
+/// [`RowAge`] is.
+#[derive(Debug, Default)]
+pub(crate) struct RowPlaces(Option<(crate::Stamp, crate::Stamp)>);
+
+impl RowPlaces {
+    pub(crate) fn hold(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+        self.0 = Some((at, learned));
+    }
+
+    #[inline]
+    pub(crate) fn take(&mut self) -> Option<(crate::Stamp, crate::Stamp)> {
+        self.0.take()
+    }
+}
+
+impl Clone for RowPlaces {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for RowPlaces {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// `m` after a row: [`after`], or [`after_late`] for one learned `late`.
 #[inline]
 pub(crate) fn next(m: f64, held: f64, weight: f64, late: Option<f64>) -> f64 {

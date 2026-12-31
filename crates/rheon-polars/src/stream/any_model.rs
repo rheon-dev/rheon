@@ -473,6 +473,27 @@ impl AnyModel {
         dispatch!(self, m => m.hold_row_age(age, clock))
     }
 
+    /// Whether the model reads where a row was predicted and where it is
+    /// learned ([`OnlineModel::hold_places`]): `quantile`, alone or as the
+    /// base of a wrapper.
+    pub fn reads_places(&self) -> bool {
+        match self {
+            AnyModel::Robust(m) => matches!(m.cfg().loss, rheon_core::RobustLoss::Quantile { .. }),
+            AnyModel::OnlineBaggingRegressor(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Where the next step's row was predicted and is learned
+    /// ([`OnlineModel::hold_places`]).
+    pub fn hold_places(&mut self, at: Stamp, learned: Stamp) {
+        match self {
+            AnyModel::Robust(m) => m.hold_places(at, learned),
+            AnyModel::OnlineBaggingRegressor(m) => m.hold_places(at, learned),
+            _ => {}
+        }
+    }
+
     /// Which window a read at `stamp` reads where it differs from the
     /// model's own ([`OnlineModel::read_key_at`]).
     pub fn read_key_at(&self, stamp: Stamp) -> Option<CutKey> {

@@ -852,6 +852,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
                     d_clock,
                     weight,
                     late,
+                    places: None,
                 },
                 &mut scratch,
             );
@@ -1099,6 +1100,10 @@ pub struct OnlineBaggingRegressor<M> {
     /// ([`OnlineModel::hold_row_age`](crate::OnlineModel::hold_row_age)).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
+    /// Where the next step's row was predicted and is learned
+    /// ([`OnlineModel::hold_places`](crate::OnlineModel::hold_places)).
+    #[serde(skip)]
+    places: crate::own_size::RowPlaces,
 }
 
 impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
@@ -1173,6 +1178,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         Ok(Self {
             pending_d_clock: vec![0.0; cfg.n_models],
             row_age: Default::default(),
+            places: Default::default(),
             target_weights: vec![0.0; cfg.n_targets],
             kish: Default::default(),
             cfg,
@@ -1544,6 +1550,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         out: &mut Step,
     ) {
         let late = self.row_age.take_both();
+        let places = self.places.take();
         let need_oos = self.cfg.method.uses_adwin();
         let mut oos_preds = Vec::new();
         if need_oos {
@@ -1642,6 +1649,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
                     d_clock,
                     weight,
                     late,
+                    places,
                 },
                 &mut scratch,
             );
@@ -1664,10 +1672,19 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         self.row_age.hold(age, clock);
     }
 
-    /// Drop a held age: the row it was for is refused.
+    /// Where the next step's row was predicted and is learned
+    /// ([`OnlineModel::hold_places`](crate::OnlineModel::hold_places)), for
+    /// its members.
+    #[inline]
+    pub(crate) fn hold_places(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+        self.places.hold(at, learned);
+    }
+
+    /// Drop what is held for a row: it is refused.
     #[inline]
     pub(crate) fn drop_row_age(&mut self) {
         self.row_age.take();
+        self.places.take();
     }
 
     /// `min_weight` set to `floor`, returning the one it held: the floor

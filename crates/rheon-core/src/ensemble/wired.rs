@@ -79,6 +79,7 @@ macro_rules! wired_wrapper {
     (
         $ty:ident, $cfg:ident, $variant:ident, $kind:literal,
         n_targets = $nt:expr, n_outputs = $no:expr
+        $(, { $($own:tt)* })?
     ) => {
         impl Wired<$ty<EnsembleBase>> {
             /// A wrapper over `base`.
@@ -141,6 +142,8 @@ macro_rules! wired_wrapper {
             fn hold_row_age(&mut self, age: f64, clock: f64) {
                 self.0.hold_row_age(age, clock);
             }
+
+            $($($own)*)?
 
             fn step_row_into(
                 &mut self,
@@ -315,7 +318,14 @@ wired_wrapper!(
     OnlineBaggingRegressor,
     "online_bagging_regressor",
     n_targets = |m| m.0.cfg().n_targets,
-    n_outputs = |m| m.0.cfg().n_targets
+    n_outputs = |m| m.0.cfg().n_targets,
+    {
+        /// Of the wrappers this one alone holds a base that reads them, a
+        /// `quantile`.
+        fn hold_places(&mut self, at: crate::Stamp, learned: crate::Stamp) {
+            self.0.hold_places(at, learned);
+        }
+    }
 );
 wired_wrapper!(
     OnlineBoostingClassifier,
