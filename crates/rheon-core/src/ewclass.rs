@@ -853,7 +853,7 @@ impl EwClass {
     /// ([`OnlineModel::target_n_eff_into`]): 0 where they hold no weight. A
     /// class with no sum of squares kept reads its weight as a count of rows.
     fn label_kish(&self) -> f64 {
-        if self.older().next().is_some() {
+        if self.win.is_some() && self.older().next().is_some() {
             self.window_kish()
         } else {
             self.whole_kish()

@@ -424,7 +424,23 @@ impl EwClass {
     /// The learned row given to the window, before the model's own sums take
     /// it: what is left of its weight for them, 0 where the window keeps it
     /// among its older rows.
+    #[inline(always)]
     pub(super) fn window_row(
+        &mut self,
+        x: &[f64],
+        label: Option<usize>,
+        d_clock: f64,
+        (lam, w): (f64, f64),
+    ) -> f64 {
+        if self.win.is_none() {
+            return w;
+        }
+        self.windowed_row(x, label, d_clock, (lam, w))
+    }
+
+    /// Out of line: a row without a window pays the test above alone.
+    #[inline(never)]
+    fn windowed_row(
         &mut self,
         x: &[f64],
         label: Option<usize>,
@@ -478,6 +494,9 @@ impl EwClass {
     /// scored on are windowed, and the `min_weight` gate and the reported
     /// count are too (review 2026-09-12, S14).
     pub fn n_eff(&self) -> f64 {
+        if self.win.is_none() {
+            return self.n_eff;
+        }
         self.older().fold(self.n_eff, |w, (s, f)| w + f * s.n_eff)
     }
 
@@ -489,6 +508,9 @@ impl EwClass {
         let live = full.chain(diag).fold((0.0, 0.0, 0), |(w, q, n), c| {
             (w + c.0, q + c.1.unwrap_or(c.0), n + c.2)
         });
+        if self.win.is_none() {
+            return live;
+        }
         self.older().fold(live, |(w, q, n), (s, f)| {
             let of = s.labelled();
             (w + f * of.0, q + f * f * of.1, n + of.2)
