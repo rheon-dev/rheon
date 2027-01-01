@@ -183,13 +183,13 @@
 //! value.** One heavy row off the value outweighs the rows that repeat, and the
 //! clamp is back until they outweigh it again: at log-normal weights the fit's
 //! error was about 1.1 times that of the plain recursion at `eps = 1`, up to
-//! 1.03 at 0.1 and 1.001 at 0.01. And a target that is nearly at one value on
+//! 1.01 at 0.1 and 1.001 at 0.01. And a target that is nearly at one value on
 //! most of its rows, and never exactly at it, is clamped: its spread does fall
 //! toward 0, where less than one row in `h·log₂(1 + r)` is off the value. The
-//! error was up to 1.7 times as large at `eps = 1` (98% of the rows near it,
+//! error was up to 1.8 times as large at `eps = 1` (98% of the rows near it,
 //! log-normal weights, a half-life of 30), and 1.5 at 0.1 and 1.08 at 0.01
-//! (99.5% near it, no decay). Rounded to a step of some three times its jitter such a
-//! target does repeat; rounded to a step of the jitter's own size it does not.
+//! (99.5% near it, no decay). Rounded to a step of some three times its
+//! jitter such a target does repeat; rounded to a step of the jitter's own size it does not.
 //! A larger `t` keeps its spread: at a half-life of 10 and 95% near, 0.05 of
 //! the plain one at 4.8, 0.67 at 10 and all of it at 30; at 30 and 98%, 0.06,
 //! 0.20 and all; at 100 and 99.5%, 0.11, 0.12 and 0.48, and all at 100.

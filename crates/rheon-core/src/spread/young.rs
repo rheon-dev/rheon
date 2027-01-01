@@ -255,10 +255,11 @@ impl Young {
     }
 }
 
-/// The weighted median of `rows`, given in order (the module docs): with
-/// `S_i` the weight of the rows before row `i` and half its own, the value
-/// at half the weight on the straight lines through `(S_i, e_i)`. The first
-/// row's value where that is at or before it, the last's at or after it.
+/// The weighted median of `rows`, given in order, each row at the middle of
+/// its own share of the weight and straight lines between: with `S_i` the
+/// weight of the rows before row `i` and half its own, the value at half the
+/// weight on the straight lines through `(S_i, e_i)`. The first row's value
+/// where that is at or before it, the last's at or after it.
 fn median(rows: &[(f64, f64)]) -> f64 {
     let half = rows.iter().map(|r| r.1).sum::<f64>() * 0.5;
     let mut before = 0.0;

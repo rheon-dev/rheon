@@ -4397,15 +4397,13 @@ impl OnlineModel for Sgd {
                 self.cfg.n_targets,
             ))
             .saturating_add(self.unheld_start_bytes())
-            .saturating_add(
-                if holds_far_targets(&self.cfg) {
-                    self.spread
-                        .unheld_young_bytes(&self.young_spread, YOUNG_SPREAD)
-                        .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, REPEATS))
-                } else {
-                    0
-                },
-            )
+            .saturating_add(if holds_far_targets(&self.cfg) {
+                self.spread
+                    .unheld_young_bytes(&self.young_spread, YOUNG_SPREAD)
+                    .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, REPEATS))
+            } else {
+                0
+            })
     }
 
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): a target's rate past its stability bound, in a state saved before the step's cap.

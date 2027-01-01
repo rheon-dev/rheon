@@ -231,13 +231,23 @@ fn a_row_that_teaches_nothing_is_not_the_row_before() {
 fn the_first_row_that_teaches_starts_the_count() {
     let mut spread = TargetSpread::new(3);
     let (mut young, mut repeats) = (YoungSpreads::default(), Repeats::default());
-    for (j, y, w) in [(0, None, 1.0), (1, Some(1.0), 0.0), (2, Some(f64::NAN), 1.0)] {
+    for (j, y, w) in [
+        (0, None, 1.0),
+        (1, Some(1.0), 0.0),
+        (2, Some(f64::NAN), 1.0),
+    ] {
         spread.learn(j, y, 1.0, w, Hold::usual(&mut young, &mut repeats));
         assert!(repeats.is_empty(), "{j}");
     }
     let saved = |r: &Repeats| r.0.iter().map(|r| Vec::from(*r)).collect::<Vec<_>>();
     for want in [vec![Some(4.0)], vec![Some(4.0), Some(1.0)]] {
-        spread.learn(1, Some(4.0), 1.0, 1.0, Hold::usual(&mut young, &mut repeats));
+        spread.learn(
+            1,
+            Some(4.0),
+            1.0,
+            1.0,
+            Hold::usual(&mut young, &mut repeats),
+        );
         assert_eq!(saved(&repeats), [vec![], want, vec![]]);
     }
 }
@@ -248,11 +258,7 @@ fn the_first_row_that_teaches_starts_the_count() {
 #[test]
 fn a_count_loads_as_it_was_saved() {
     let of = |last, weight| Repeat { last, weight };
-    let all = Repeats(vec![
-        of(f64::NAN, 0.0),
-        of(0.25, 0.0),
-        of(0.25, 2.0),
-    ]);
+    let all = Repeats(vec![of(f64::NAN, 0.0), of(0.25, 0.0), of(0.25, 2.0)]);
     let bytes = rmp_serde::to_vec_named(&all).unwrap();
     let (last, weight) = ([0xcb, 0x3f, 0xd0], [0xcb, 0x40, 0x00]);
     let want = [

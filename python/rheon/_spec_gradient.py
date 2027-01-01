@@ -578,9 +578,9 @@ def sgd(
 
     Two targets slip past that count. Under uneven weights one heavy row off
     the value outweighs the repeats: at log-normal weights the error was about
-    1.1 times that of no clamp at ``eps = 1``, up to 1.03 times at 0.1, and
+    1.1 times that of no clamp at ``eps = 1``, up to 1.01 times at 0.1, and
     1.001 at the default. And one that stays near a value without repeating it
-    exactly does lose its tube. The error was up to 1.7 times that of no clamp
+    exactly does lose its tube. The error was up to 1.8 times that of no clamp
     at ``eps = 1``, 1.5 at 0.1 and 1.08 at the default, these two with 99% or
     more of the rows near the value and a half-life of 100 rows or more, or
     none. Raise

@@ -143,8 +143,10 @@ fn tubes<'a>(v: &'a rmpv::Value, out: &mut Vec<&'a rmpv::Value>) {
 
 /// A state saved before schema 78 held no far target and says nothing of
 /// `eps_outlier_threshold`. It goes on so: every kept state of a tube, and of
-/// a wrapper's members that draw one, gives its own frozen rows, says `inf`
-/// when it is saved again, and never holds a first row or a repeat.
+/// a wrapper's members that draw one, says `inf` when it is saved again and
+/// never holds a first row or a repeat. It gives its own frozen rows, but for
+/// one saved before schema 76, which 2.4.0 already read under the rows' mean
+/// weight ([`own_size_788`] bounds its move).
 #[test]
 fn a_kept_tube_goes_on_with_no_target_held() {
     if regenerating() {
@@ -181,7 +183,10 @@ fn a_kept_tube_goes_on_with_no_target_held() {
             };
             unheld(&*m, "loaded");
             for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
-                same_out(&format!("{what}, row {i}"), &m.step(row), &want, tol);
+                let got = m.step(row);
+                if !own_size_788::kept(*schema, f.name) {
+                    same_out(&format!("{what}, row {i}"), &got, &want, tol);
+                }
             }
             unheld(&*m, "after its rows");
         }
@@ -194,7 +199,10 @@ fn a_kept_tube_goes_on_with_no_target_held() {
         ),
     ] {
         for name in names {
-            assert!(seen.contains(&(schema, *name)), "v{schema}/{name}: {seen:?}");
+            assert!(
+                seen.contains(&(schema, *name)),
+                "v{schema}/{name}: {seen:?}"
+            );
         }
     }
 }

@@ -103,7 +103,8 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float, threshold: float = USUAL) -> n
         if np.isnan(yi):
             continue
         heavy = wi * (1 + 1e-9) >= total  # one row outweighs the memory: the rows start over
-        young = bool(rows) or heavy
+        # At ``inf`` nothing is held, so no row is kept to be read again.
+        young = (bool(rows) or heavy) and threshold < INF
         mostly = repeats > total / 2 * (1 + 1e-9)
         m, v, total = step(m, v, total, yi, wi, clamp=not young and not mostly)
         repeats, last = repeats + wi * (yi == last), yi
@@ -123,7 +124,10 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float, threshold: float = USUAL) -> n
         if known or (full and (ends - 1) * 0.09 < 2):
             mid = np.interp(c.sum() / 2, np.cumsum(c) - c / 2, [r[0] for r in rows])
             m2 = v2 = t2 = 0.0
-            for a, ww in sorted(rows, key=lambda r: abs(r[0] - mid)):
+            # Walking out from the median: the one below first on a tie, and
+            # of one value the last come first.
+            outward = sorted(reversed(rows), key=lambda r: (abs(r[0] - mid), r[0] > mid))
+            for a, ww in outward:
                 m2, v2, t2 = step(m2, v2, t2, a, ww, clamp=t2 >= c.sum() / 2)
             if v > 2 * v2 > 0 and not mostly:
                 m, v = m2, v2

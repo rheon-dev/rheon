@@ -2258,9 +2258,7 @@ impl Spec {
         };
         tube.then(|| {
             Num(match era {
-                Era::Current => {
-                    code("eps_outlier_threshold", rheon_core::EPS_OUTLIER_THRESHOLD)
-                }
+                Era::Current => code("eps_outlier_threshold", rheon_core::EPS_OUTLIER_THRESHOLD),
                 Era::Released => f64::INFINITY,
             })
         })
@@ -3163,9 +3161,10 @@ w: {"max_error_inflation":"inf","min_settled_frac":0.0,"start_outlier_threshold"
             s.pin(Era::Released);
             let notes = s.moved_defaults();
             assert!(
-                notes.iter().any(|n| n
-                    .contains("eps_outlier_threshold goes on at \"inf\"")
-                    && n.contains("Give eps_outlier_threshold in the base spec")),
+                notes
+                    .iter()
+                    .any(|n| n.contains("eps_outlier_threshold goes on at \"inf\"")
+                        && n.contains("Give eps_outlier_threshold in the base spec")),
                 "{notes:#?}"
             );
         }

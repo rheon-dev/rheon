@@ -97,8 +97,7 @@ impl BaseTable {
             && let Ok(written) = serde_json::to_value(v)
         {
             *start_outlier_threshold = Some(v);
-            self.table
-                .insert("start_outlier_threshold".into(), written);
+            self.table.insert("start_outlier_threshold".into(), written);
         }
     }
 }
