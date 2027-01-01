@@ -321,7 +321,7 @@ A change of scale has the same effect with no value far out, at one to four feat
 | features | 10 times, one level moves by 1 standard deviation: `inf`, `0.5` | 10 times, every spread halves: `inf`, `0.5` | 0.1 times, one level moves by 1 standard deviation: `inf`, `0.5` | 0.1 times, every spread halves: `inf`, `0.5` |
 |---:|---:|---:|---:|---:|
 | 1 | 0, 0 | 0, 0 | 3, 0 | 8, 4 |
-| 2 | 3, 0 | 0, 0 | 7, 1 | 8, 4 |
+| 2 | 3, 0 | 0, 0 | 7, 0 | 8, 3 |
 | 3 | 7, 1 | 1, 0 | 8, 5 | 8, 4 |
 | 4 | 4, 0 | 1, 0 | 8, 8 | 8, 5 |
 
@@ -329,7 +329,18 @@ The breaks still missed at 0.1 times are the prior's: it is ten times too wide f
 
 Four limits remain. The share is of what dropping runs adds to a date, and what the rows themselves leave uncertain comes on top. `max_state_bytes` comes first, so a cap too small for the runs asked for can move a date by more. No break is dated further back than `max_run - 1` rows. And the share counts learned rows, not their weight and not clock time. [`summary()`](../how-to/inspect-a-bank.md) counts in `n_recovered` how often the likeliest run became one that `prune_below` alone would have dropped. To see what a setting costs in dates on your data, run a sample beside `max_break_date_error=0` and compare `run_mode`. The sum of `loglik` says which of two settings predicts better, and nothing about their dates.
 
-A row takes 2 to 6.5 times as long at the default as at `inf` under `"diag"` and 3 to 10 times under `"full"`, and the state is 2 to 7 times the size. At one feature it depends on the stream: on six quiet streams of 6,000 rows a row took 1.0 to 2.0 times as long, 32 to 115 µs. What it costs is below, in microseconds a row and bytes of state a group, on normal data with no break. It was measured on an Apple M4 Pro with one thread at a load average of 12, the best of five runs of 20,000 rows. One feature took three runs of 6,000 rows, and `"full"` runs of 2,400 to 8,000.
+**A value far out in the first rows can move `run_mode` with no break, at many features.** The run that begins just after the value fits best in the end. It is light for its first rows and may be dropped, and then a younger run stands for it. That run may pull ahead of the run from the first row, so `run_mode` moves to a later start, within the share of its age. This table counts the streams of 40 on which the start moved by over 20 rows, in 440 rows with no break after one value far out in the third row:
+
+| features, the value in standard deviations | `0.5` | `0.2` | `0.5` with `prune_below=1e-15` | `0` | `inf` |
+|---|---:|---:|---:|---:|---:|
+| 8, 10 | 0 | 0 | 0 | 0 | 0 |
+| 20, 12 | 2 | 0 | 0 | 0 | 0 |
+| 20, 15 | 20 | 0 | 0 | 0 | 0 |
+| 20, 20 | 1 | 0 | 0 | 0 | 0 |
+
+`max_break_date_error=0.2` removes it, at about twice the cost of a row. `inf` does not move the start because it mostly keeps the far value inside the regime, and its predictions are the worst of the five: at 20 features and 15 standard deviations `loglik` is 0.04 a row below the default's.
+
+A row takes 2 to 6.5 times as long at the default as at `inf` under `"diag"` and 2.4 to 10 times under `"full"`, and the state is 2 to 7 times the size. At one feature it depends on the stream: on six quiet streams of 6,000 rows a row took 1.1 to 2.0 times as long, 31 to 84 µs. What it costs is below, in microseconds a row and bytes of state a group, on normal data with no break. It was measured on an Apple M4 Pro with one thread at a load average of 12, the best of five runs of 20,000 rows. One feature took three runs of 6,000 rows, and `"full"` runs of 2,400 to 8,000.
 
 | features | `covariance_type` | `inf` | `0.5` | `0.2` |
 |---:|---|---:|---:|---:|
@@ -337,9 +348,9 @@ A row takes 2 to 6.5 times as long at the default as at `inf` under `"diag"` and
 | 3 | `"diag"` | 0.59 µs, 1.1 KB | 2.2 µs, 3.9 KB | 4.5 µs, 7.7 KB |
 | 8 | `"diag"` | 0.46 µs, 1.6 KB | 2.5 µs, 8.7 KB | 5.2 µs, 18 KB |
 | 20 | `"diag"` | 0.62 µs, 3.5 KB | 4.0 µs, 20 KB | 8.4 µs, 42 KB |
-| 3 | `"full"` | 1.6 µs, 2.2 KB | 4.5 µs, 5.9 KB | |
-| 8 | `"full"` | 1.5 µs, 4.5 KB | 7.5 µs, 20 KB | |
-| 20 | `"full"` | 2.3 µs, 13 KB | 24 µs, 95 KB | |
+| 3 | `"full"` | 2.1 µs, 2.9 KB | 4.9 µs, 6.2 KB | |
+| 8 | `"full"` | 0.87 µs, 3.1 KB | 7.7 µs, 20 KB | |
+| 20 | `"full"` | 2.3 µs, 13 KB | 23 µs, 91 KB | |
 
 `0` holds every run up to `max_run` and `max_state_bytes`, which at 8 features allows about 900 runs under `"diag"`, so it is for checking a sample, not for long streams.
 

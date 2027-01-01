@@ -147,7 +147,7 @@ Throughput in rows per second for the twenty-two models benchmarked in `scripts/
 | `corrchange` | 4 features, monitor, `window_rows=500` | 6,438,062 | |
 | `corrchange` | 4 features, window 100, permute every 500 | 2,355,692 | permutation null redraws |
 | `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 733,647 (2027-01-01, load average 10) | number of active run lengths; 1,986,281 beside it at `max_break_date_error=inf` |
-| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0`, `max_run=200` | 339,403 (2027-01-01, load average 10) | number of active run lengths; 1,081,590 beside it at `max_break_date_error=inf` |
+| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0`, `max_run=200` | 331,713 (2027-01-01, load average 11) | number of active run lengths; 1,026,598 beside it at `max_break_date_error=inf` |
 | `hmm` | 4 features, K=2 | 2,319,822 | factors one `k × k` covariance per hidden state per row (like `ew_class`, with latent states) |
 | `hmm` | k=20, K=2 | 525,209 | |
 

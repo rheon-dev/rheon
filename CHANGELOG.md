@@ -106,9 +106,14 @@ functions or window operators, outside the `Moves:` grammar.
     becomes 10 or 0.1 times that of the first rows, 900 rows before the break.
     At 10 times, a shift of 1 standard deviation was missed on 3, 7 and 4 of 8 at
     2, 3 and 4 features, and is missed on 0, 1 and 0 now. At 0.1 times it was
-    missed on 3, 7, 8 and 8 at 1 to 4 features, and is on 0, 1, 5 and 8 now. A
-    spread that halves there was missed on all 8 at each, and is on 4 or 5 now:
+    missed on 3, 7, 8 and 8 at 1 to 4 features, and is on 0, 0, 5 and 8 now. A
+    spread that halves there was missed on all 8 at each, and is on 3 to 5 now:
     the prior is ten times too wide for those rows.
+  - *With no break*, `run_mode` can now move to a later start where the first
+    rows hold a value far out and there are many features. At 20 features and a
+    value 15 standard deviations out its start moved by over 20 rows on 20
+    streams of 40, where 2.4.0 moved none. `max_break_date_error=0.2` removes
+    it, and the predictions are better than 2.4.0's at either.
   - *A break in correlation alone* at three features under `"full"` is found on
     20 streams of 20, in a median of 112 rows, where it was 10 of 20 and 208.
   - *`p_change`, `run_mode` and the predictions of a stream without a missed
@@ -147,12 +152,12 @@ functions or window operators, outside the `Moves:` grammar.
   breaks it no longer misses. On an Apple M4 Pro, in microseconds a row on
   normal data without a break, before and now under `covariance_type="diag"`:
   15 and 31 at 1 feature, 0.59 and 2.2 at 3, 0.46 and 2.5 at 8, 0.62 and 4.0 at
-  20; under `"full"` 1.6 and 4.5 at 3, 1.5 and 7.5 at 8, 2.3 and 24 at 20. State
+  20; under `"full"` 1.6 and 4.9 at 3, 1.5 and 7.7 at 8, 2.3 and 23 at 20. State
   a group, before and now: 1.1 and 3.9 KB at 3 features, 1.6 and 8.7 KB at 8, 3.5
-  and 20 KB at 20, and under `"full"` 4.5 and 20 KB at 8, 13 and 95 KB at 20, held
+  and 20 KB at 20, and under `"full"` 4.5 and 20 KB at 8, 13 and 91 KB at 20, held
   to `max_state_bytes` as before. That is 2 to 6.5 times the time under `"diag"`
   and 3 to 10 times under `"full"`, and 2 to 7 times the state. At one feature it
-  depends on the stream: 1.0 to 2.0 times on six quiet streams of 6,000 rows.
+  depends on the stream: 1.1 to 2.0 times on six quiet streams of 6,000 rows.
   `max_break_date_error=inf` has the old cost.
 
 ## [2.4.0] — 2027-01-01
