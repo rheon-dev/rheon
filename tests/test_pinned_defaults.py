@@ -323,11 +323,12 @@ def test_load_notes_never_name_nonexistent_settings() -> None:
         all_notes
     )
     assert any("bytes that lags keep under window_size" in n for n in all_notes), all_notes
-    for where in ("the spec", "the base spec"):
-        for key in ("eps_outlier_threshold", "start_outlier_threshold"):
-            assert any(
-                f'{key} goes on at "inf"' in n and f"Give {key} in {where}" in n for n in all_notes
-            ), all_notes
+    # A file saved before these settings keeps its value whatever the spec
+    # asks for, so the notice sends no one to the spec.
+    for key in ("eps_outlier_threshold", "start_outlier_threshold"):
+        notes = [n for n in all_notes if f'{key} goes on at "inf"' in n]
+        assert notes, all_notes
+        assert all(n.endswith("To get it, fit a new bank.") for n in notes), notes
     assert any("outlier_threshold goes on judging the features alone" in n for n in all_notes), (
         all_notes
     )

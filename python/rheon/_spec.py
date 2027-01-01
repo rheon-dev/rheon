@@ -965,6 +965,19 @@ def _keyword_problem(
     if key == "drift_options" and (problem := _drift_option_problem(who, value)) is not None:
         problems.append(problem)
         return
+    if key == "base" and isinstance(value, Mapping):
+        # A wrapper's base is a model table: what may be infinite in it is
+        # what the kind's own builder takes so.
+        takes = _INF_OK["*"] | _INF_OK.get(str(value.get("type")), frozenset())
+        for k, v in value.items():
+            if k not in takes and not _finite(v):
+                problems.append(
+                    ValueError(
+                        f"{who}: {k} in base must be finite, but it is {_shown(v)}. "
+                        f"Set {k} to a finite number."
+                    )
+                )
+        return
     if key not in inf_ok and key not in _INF_REFUSED_BY_RUST and not _finite(value):
         if isinstance(value, (list, tuple, Mapping)):
             problems.append(

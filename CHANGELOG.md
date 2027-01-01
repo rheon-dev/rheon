@@ -149,6 +149,14 @@ functions or window operators, outside the `Moves:` grammar.
     as well. At a half-life of 5 rows, with the truth moving 10 rows after the
     far target, the error over rows 40 to 140 after the move was 5.3 for `sgd`
     and 5.4 for `pa`. It is now 0.86 and 1.19, as with no far target.
+  - *A far target among the first rows* has a cost until they are read again, on
+    about the 25th row: the tube stands wide until then and the slopes hardly
+    move. With one `1e6` off on the fifth row, `sgd`'s error over rows 25 to 100
+    is about twice that of the same stream without it at a half-life of 30 rows,
+    1.3 times at 5 and 1.1 with none. From row 150 it is within 5% with a
+    half-life, and still 1.1 times without one. `pa`'s is 1.1 times at 30, and
+    level from row 50. A group that ends before its 25th row gets only `sgd`'s
+    start, above, and not the bound.
   - *It covers a number of far targets, not a rate.* Without decay each one's
     doubling stays. At `eps=0.1` both still learn after 6, spread over the
     stream or in a row, and have stopped by 14. On lognormal noise 7 in a row
@@ -196,8 +204,8 @@ functions or window operators, outside the `Moves:` grammar.
     outweighs the repeats, and the bound is back until they outweigh it again.
     With zeros on 50% to 95% of the rows and log-normal weights of spread 0.5 to
     3, the error is about 1.1 times what it was at `eps=1`, where samples of 400
-    streams run from 0.97 to 1.2. At `eps=0.1` it is up to 1.007 times, and at
-    the default `eps` of 0.01 it is 1.001.
+    streams run from 0.97 to 1.2. At `eps=0.1` it is 1.007 times for `pa` and up
+    to 1.03 for `sgd`, and at the default `eps` of 0.01 it is 1.001.
   - *A target that stays near one value and never repeats it exactly* is held,
     and its tube falls toward 0 where few rows are off the value, so every row
     teaches, as at `eps=0`. With 80% to 99.9% of the rows within a tenth of a
@@ -249,9 +257,14 @@ functions or window operators, outside the `Moves:` grammar.
     over rows 150 to 300 and 0.3% after. The error from the true mean, as in the
     table above, is 0.99 to 1.007 times 2.4.0's at half-lives of 5 or less. From
     8 to 100 it is 0.98 to 1.006 times at an `eps` of 0.1 or less and 0.92 to
-    1.004 at 1. Where the target's median is not its mean the fit follows the
-    median, as in 2.4.0, and now from its start: with zeros on half the rows and
-    no half-life it is 1.4 times as far from the mean over rows 25 to 150.
+    1.004 at 1. Where the target's median is not its mean, the distance from the
+    mean can grow. With zeros on half the rows and no half-life it is 1.4 times
+    2.4.0's over rows 25 to 150 and still 1.3 to 1.4 over rows 300 to 600. At a
+    half-life of 30 it is 1.12 and 1.06 times, and at 5 it is the same. That is
+    the fit this loss asks for: the median there is 0 whatever the features are,
+    the loss is lowest at the median, and the new start begins nearer it. Over
+    rows 25 to 150 the mean absolute residual is 6% lower without a half-life
+    and 0.7% lower at 30.
   - *At uneven weights*, log-normal of spread 1 to 3 at a half-life of 30 rows,
     the error is 0.999 to 1.002 times over 400 paired streams a case. At spread
     1 and a half-life of 5 or 10 rows it is at most 1.003 times, over 3,000. At
@@ -293,12 +306,21 @@ functions or window operators, outside the `Moves:` grammar.
     where every row starts the spread over, it takes 4% to 7% more instructions.
     Groups of 20 rows, all of them first rows, take 5% to 7% more instructions
     and about 10% longer at three features.
-  - *A file saved by 2.4.0 or earlier goes on exactly as before*, a bank's groups
-    first met after the load too, and a wrapper's members. It held no far target,
-    so it loads with `eps_outlier_threshold=inf` and says so, and it keeps that
-    when it is saved again. A spec that asks for another value is refused at the
-    load. To get the fix, fit a new bank. Moves: `pa.*`, `sgd.*`, the second under
-    this loss alone.
+  - *A file saved by 2.4.0 or earlier goes on exactly as before*, a bank's
+    groups first met after the load too, and a wrapper's members. It held no far
+    target, so it loads with `eps_outlier_threshold=inf` and says so, and it
+    keeps that when it is saved again. A spec that asks for another value is
+    refused at the load, but for the new default, which is read as no value
+    given and leaves the file at `inf`. To get the fix, fit a new bank, as the
+    load's notice says. Moves: `pa.*`, `sgd.*`, the second under this loss
+    alone.
+
+- **A wrapper's `base` takes `float("inf")`** for the settings the base's own
+  builder takes it for, such as `c`, `clip_gradient`, `huber_delta`, `max_step`
+  and the two thresholds above. `online_bagging_regressor`,
+  `online_bagging_classifier` and `online_boosting_classifier` refused it with
+  "base must hold finite numbers", and took the word `"inf"`. Any other infinite
+  setting is still refused, now by its own name.
 
 - **`outlier_threshold` judges the targets of `sgd` under
   `loss="epsilon_insensitive"`**, as it does `pa`'s. It judged only their

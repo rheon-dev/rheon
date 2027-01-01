@@ -183,7 +183,7 @@
 //! value.** One heavy row off the value outweighs the rows that repeat, and the
 //! clamp is back until they outweigh it again: at log-normal weights the fit's
 //! error was about 1.1 times that of the plain recursion at `eps = 1`, up to
-//! 1.01 at 0.1 and 1.001 at 0.01. And a target that is nearly at one value on
+//! 1.03 at 0.1 and 1.001 at 0.01. And a target that is nearly at one value on
 //! most of its rows, and never exactly at it, is clamped: its spread does fall
 //! toward 0, where less than one row in `h·log₂(1 + r)` is off the value. The
 //! error was up to 1.8 times as large at `eps = 1` (98% of the rows near it,

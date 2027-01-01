@@ -1313,12 +1313,18 @@ impl Spec {
                 self.name
             );
         }
+        // A spec that asks a file for another value of these is refused at the
+        // load, so the notice names what does get the new one.
+        if matches!(key, "eps_outlier_threshold" | "start_outlier_threshold") {
+            return format!(
+                "spec {:?}: {key} goes on at {saved}, the value its state was saved with; a \
+                 new bank of this spec takes {current}. To get it, fit a new bank.",
+                self.name
+            );
+        }
         let (setting, where_) = match key {
             "rls_delta" if matches!(self.model, ModelKind::Rls { .. }) => ("delta", "the spec"),
             "rls_delta" => ("delta", "the base rls spec"),
-            "eps_outlier_threshold" | "start_outlier_threshold" if self.base_spec().is_some() => {
-                (key, "the base spec")
-            }
             _ => (key, "the spec"),
         };
         format!(
@@ -3116,7 +3122,8 @@ w: {"max_error_inflation":"inf","min_settled_frac":0.0,"start_outlier_threshold"
         assert!(
             notes
                 .iter()
-                .any(|n| n.contains("Give start_outlier_threshold in the base spec")),
+                .any(|n| n.contains("start_outlier_threshold goes on at \"inf\"")
+                    && n.ends_with("To get it, fit a new bank.")),
             "{notes:#?}"
         );
         let given = wrapper(r#", "start_outlier_threshold": "inf""#);
@@ -3164,7 +3171,7 @@ w: {"max_error_inflation":"inf","min_settled_frac":0.0,"start_outlier_threshold"
                 notes
                     .iter()
                     .any(|n| n.contains("eps_outlier_threshold goes on at \"inf\"")
-                        && n.contains("Give eps_outlier_threshold in the base spec")),
+                        && n.ends_with("To get it, fit a new bank.")),
                 "{notes:#?}"
             );
         }
@@ -3298,10 +3305,16 @@ w: {"max_error_inflation":"inf","min_settled_frac":0.0,"start_outlier_threshold"
                 continue;
             }
             let note = rls.moved_default_note(key, &v_old, &v_new);
+            let end = match key {
+                "eps_outlier_threshold" | "start_outlier_threshold" => {
+                    "To get it, fit a new bank.".to_owned()
+                }
+                _ => format!("Give {key} in the spec to choose."),
+            };
             assert_eq!(
                 note,
                 format!(
-                    "spec \"b\": {key} goes on at \"old\", the value its state was saved with; a new bank of this spec takes \"new\". Give {key} in the spec to choose."
+                    "spec \"b\": {key} goes on at \"old\", the value its state was saved with; a new bank of this spec takes \"new\". {end}"
                 )
             );
         }

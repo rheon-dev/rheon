@@ -7,10 +7,10 @@ the repository's file-size cap. Import them from :mod:`rheon.spec`.
 
 from __future__ import annotations
 
-from typing import Any, Literal, Unpack
+from typing import Any, Literal, Unpack, cast
 
 from rheon._kwargs import CommonKwargs
-from rheon._spec import _SKIPPED_WHEN_ABSENT, TargetList, _checked, _common
+from rheon._spec import _SKIPPED_WHEN_ABSENT, TargetList, _checked, _common, _decode
 from rheon._spec_words import quoted
 
 _WRAPPER_KEYS = frozenset(
@@ -31,7 +31,8 @@ _SKIPPED_WHEN_ABSENT["online_boosting_classifier"] = _WRAPPER_KEYS | frozenset(
 def _base_table(who: str, base: dict[str, Any]) -> dict[str, Any]:
     """``base`` as a model table: a dict with a ``type``. A whole spec, which
     has a ``model``, is refused: its columns and stream settings would be
-    written twice."""
+    written twice. The word ``"inf"`` where a number belongs is that number,
+    as a loaded bank reports it."""
     if not isinstance(base, dict):
         msg = (
             f"{who}: base must be a model table, a dict with a type, but it is "
@@ -46,7 +47,7 @@ def _base_table(who: str, base: dict[str, Any]) -> dict[str, Any]:
             "rheon.spec.online_bagging(spec) or rheon.spec.online_boosting(spec)."
         )
         raise ValueError(msg)
-    return dict(base)
+    return cast("dict[str, Any]", _decode(base))
 
 
 def _wrapper_keys(
