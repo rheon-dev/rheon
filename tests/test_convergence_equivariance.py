@@ -643,8 +643,9 @@ class TestLevelShift:
         a bucket's weight were spread over it, moves by up to that bucket's
         width (`level_crossing`) until the row has decayed, and by both widths
         where two residuals cross (the median's seed 31, 17.2 times the bound,
-        which is the two widths, 5.7 and 11.3). It is allowed on rows past the bound where the two sketches differ and the two bets do
-        not. Measured 2026-12-25, over 200 streams for either model at
+        which is the two widths, 5.7 and 11.3). It is allowed on rows past
+        the bound where the two sketches differ and the two bets do not.
+        Measured 2026-12-25, over 200 streams for either model at
         `L = -1e9`: in 10 of the 400 it moves a prediction by more than a
         thousandth of its standard error, at worst by 0.025 of it. Every other
         row is within a thousandth.

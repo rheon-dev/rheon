@@ -121,9 +121,9 @@ fn scales(seen: &[([f64; 2], f64)], intercept: bool) -> [f64; 2] {
 fn refined(a: &[f64], b: &[f64], d2: [f64; 2], ridge: f64) -> Vec<f64> {
     let k = b.len();
     let mut a = a.to_vec();
-    for i in 0..2 {
+    for (i, d2) in d2.iter().enumerate() {
         let at = k - 2 + i;
-        a[at * k + at] += ridge * d2[i];
+        a[at * k + at] += ridge * d2;
     }
     let first = oracle::solve(&a, b);
     let mut pull = vec![0.0; k];
@@ -423,10 +423,10 @@ fn a_refits_sums_are_the_rules() {
             let (a, aged) = band_only(&|i| if r[i].abs() < h { c[i] } else { 0.0 });
             let mut centred = [0.0; 4];
             let mean = |i: usize| if intercept { a[1 + i] } else { 0.0 };
-            for p in 0..4 {
+            for (p, c) in centred.iter_mut().enumerate() {
                 let (i, j) = (p / 2, p % 2);
-                centred[p] = a[(k - 2 + i) * k + k - 2 + j] - mean(i) * mean(j);
-                centred[p] += if i == j { m.cfg.ridge * d2[i] } else { 0.0 };
+                *c = a[(k - 2 + i) * k + k - 2 + j] - mean(i) * mean(j);
+                *c += if i == j { m.cfg.ridge * d2[i] } else { 0.0 };
             }
             let enters = |i: usize| {
                 let u = [at(i)[0] - mean(0), at(i)[1] - mean(1)];
