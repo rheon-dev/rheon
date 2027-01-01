@@ -5730,7 +5730,7 @@ key = "instructions.pa"
 from = 2171070
 to = 2232004
 date = 2027-01-01
-reason = "PLAN 985: a far target is held in the spread the tube is drawn in, and its rows that repeat are counted: 36 instructions a row (+1.64% since 2.4.0; the other 1.15% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,232,004"
+reason = "PLAN 985: a far target is held in the spread the tube is drawn in, and its rows that repeat are counted: 36 instructions a row, all in Pa::step_row_into (+1.64% since 2.4.0; the other 1.15% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,232,004"
 changelog = "`pa`'s step takes 2% more instructions to bound a far target"
 
 [[raised]]
@@ -5738,7 +5738,7 @@ key = "instructions.sgd"
 from = 2721026
 to = 2778026
 date = 2027-01-01
-reason = "PLAN 985: 25 instructions a row at any width and loss, for asking whether the loss draws a tube and for the young level's row carried from the step to the state (+0.91% since 2.4.0; the other 1.18% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,778,026"
+reason = "PLAN 985: 25 instructions a row at any width and loss, since a step's level carries a place for the row its start holds and Sgd::took_step, which puts the two in the state, is no longer inlined (one row single-stepped on arm64 in both builds: 2,682 -> 2,714, of which took_step's own 14 and 15 about it in step_row_into) (+0.91% since 2.4.0; the other 1.18% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,778,026"
 changelog = "`sgd`'s step takes about 1% more instructions under every loss"
 
 [[raised]]

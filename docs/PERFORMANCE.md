@@ -146,8 +146,8 @@ Throughput in rows per second for the twenty-two models benchmarked in `scripts/
 | `seqtest` | sign of one column | 12,571,335 | handful of scalar operations per row |
 | `corrchange` | 4 features, monitor, `window_rows=500` | 6,218,398 | |
 | `corrchange` | 4 features, window 100, permute every 500 | 2,066,694 | permutation null redraws |
-| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 741,856 | number of active run lengths; 2.7 times as fast at `max_break_date_error=inf` |
-| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0`, `max_run=200` | 345,483 | number of active run lengths; 3.1 times as fast at `max_break_date_error=inf` |
+| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 741,856 | number of active run lengths; 2.8 times as fast at `max_break_date_error=inf` |
+| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0`, `max_run=200` | 345,483 | number of active run lengths; 3.3 times as fast at `max_break_date_error=inf` |
 | `hmm` | 4 features, K=2 | 2,306,905 | factors one `k × k` covariance per hidden state per row (like `ew_class`, with latent states) |
 | `hmm` | k=20, K=2 | 515,497 | |
 

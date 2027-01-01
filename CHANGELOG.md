@@ -143,9 +143,9 @@ functions or window operators, outside the `Moves:` grammar.
 
 - **`sgd`'s step takes about 1% more instructions under every loss**: 25 a row,
   2,778 for 2,753 at 20 features and 2,047 for 2,022 at 4, counted on x86-64
-  Linux, whatever the number of features. Each row now asks whether its loss
-  draws a tube, and carries a place for a young level's row from the step to
-  the state, which only the two losses under *Fixed* fill.
+  Linux, whatever the number of features. The level a step leaves now has a
+  place beside it for the row its start holds, which only the two losses under
+  *Fixed* fill, and the two go to the state through a call of their own.
 
 ### Fixed
 
