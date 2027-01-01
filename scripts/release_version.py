@@ -322,9 +322,10 @@ RELEASE_PUSH = """### A release's push: {why}
 CI runs macOS too and the suites on other versions run, so that the release can
 take this push's runs of CI, Suites, Budgets and Oracles. Mutants and Benchmark
 start nothing. Once those four are green, run both by hand, and read the
-mutants' report before the release is dispatched:
+mutants' report before the release is dispatched. The mutants are those of the
+lines changed since the last release, named by its full sha:
 
-    gh workflow run mutants.yml --ref main -f continue=true
+    gh workflow run mutants.yml --ref main -f base=<the last release's sha>
     gh workflow run benchmark.yml --ref main
 """
 
