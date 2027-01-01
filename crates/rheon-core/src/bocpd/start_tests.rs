@@ -572,3 +572,459 @@ fn the_threshold_is_above_one_and_stands_without_a_given_spread() {
     let why = refusal(c);
     assert!(why.contains("cannot be used with obs_var"), "{why}");
 }
+
+/// Two values are one where they differ by a share of their size, so a
+/// feature in other units has the same values left out: powers of two are
+/// exact in every step of the rule. One value of more than half the weight
+/// but for its rounding, one that is further apart than that, and one that
+/// moves, each at sizes from 1e-9 to 1e12.
+#[test]
+fn a_features_unit_changes_no_value_left_out() {
+    let w = [1.0; 9];
+    let still = [1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 3.0, 1e6];
+    let by = |share: f64| -> Vec<f64> {
+        let x = still.iter().enumerate();
+        x.map(|(i, x)| x * (1.0 + share * i as f64)).collect()
+    };
+    let moving = vec![1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 3.0, 1e6];
+    for (x, out) in [(by(1e-12), 0), (by(1e-9), 0), (by(1e-7), 4), (moving, 1)] {
+        for power in [-30, -10, 0, 10, 20, 40] {
+            let unit = 2f64.powi(power);
+            let scaled: Vec<f64> = x.iter().map(|x| x * unit).collect();
+            let kept = kept_of(&scaled, &w, 4.0);
+            let want: Vec<bool> = (0..9).map(|i| i < 9 - out).collect();
+            assert_eq!(kept, want, "{x:?} by 2^{power}");
+        }
+    }
+}
+
+/// Values whose spread reads as 0, here since their squares are under the
+/// least double, are no measure of how far another is: nothing is left out.
+#[test]
+fn a_spread_of_zero_leaves_nothing_out() {
+    let x = [1e-170, 2e-170, 3e-170, 5e-170, 1e-100];
+    assert_eq!(kept_of(&x, &[1.0; 5], 4.0), [true; 5]);
+    // In a unit where the squares are numbers the last is far.
+    let x = x.map(|x| x * 1e170);
+    assert_eq!(kept_of(&x, &[1.0; 5], 4.0), [true, true, true, true, false]);
+}
+
+/// Half the weight is half however many rows make it: 240 rows of weights 1
+/// and 3, the value 0 holding half of them, keep the values the definition
+/// does at those weights, whose sums are exact. Over the largest they are
+/// thirds, whose sums drift from half by more units of rounding than a few
+/// rows' do.
+#[test]
+fn half_the_weight_of_many_rows_is_half() {
+    let x = [
+        -1.0, -1.0, 40.0, -2.0, 0.0, -2.0, 0.0, 0.0, -3.0, 0.0, 2.0, 0.0,
+    ];
+    let w = [1.0, 3.0, 3.0, 1.0, 1.0, 1.0, 3.0, 1.0, 1.0, 3.0, 1.0, 3.0];
+    let n = 240;
+    for turn in 0..x.len() {
+        let of = |v: &[f64; 12]| -> Vec<f64> { (0..n).map(|i| v[(i + turn) % 12]).collect() };
+        let (values, whole) = (of(&x), of(&w));
+        let want = kept_by_definition(&values, &whole, 4.0);
+        assert!(want.contains(&false), "0 holds half and no more");
+        for unit in [0.1, 0.3, 4.0 / 3.0] {
+            let weights: Vec<f64> = whole.iter().map(|w| w * unit).collect();
+            assert_eq!(kept_of(&values, &weights, 4.0), want, "{turn} {unit}");
+        }
+    }
+}
+
+/// A weight over half by the allowance itself is half still, and by the least
+/// more is not. Of four rows of weight 1, the last less by `32 ε`, two weigh
+/// 2 and half the total is `2 - 16 ε`: the allowance at four rows, `16 ε`,
+/// takes it to 2. So the answers are the definition's at four equal weights.
+/// With the last less by `36 ε`, two of them hold more than half.
+#[test]
+fn a_weight_over_half_by_the_allowance_is_half() {
+    let on = [1.0, 1.0, 1.0, 1.0 - 32.0 * f64::EPSILON];
+    let past = [1.0, 1.0, 1.0, 1.0 - 36.0 * f64::EPSILON];
+    let median = |x: &[f64; 4], w: &[f64; 4]| {
+        start::median(|i| x[i], w, 0.5 * w.iter().sum::<f64>(), &[0, 1, 2, 3])
+    };
+    assert_eq!(median(&[0.0, 1.0, 2.0, 3.0], &on), 1.5);
+    assert_eq!(median(&[0.0, 1.0, 2.0, 3.0], &past), 1.0);
+    // The value 0 holds half: the far one goes. Holding more, it keeps all.
+    let twice = [0.0, 0.0, 1.0, 1e3];
+    let want = kept_by_definition(&twice, &[1.0; 4], 4.0);
+    assert_eq!(want, [true, true, true, false]);
+    assert_eq!(kept_of(&twice, &on, 4.0), want);
+    assert_eq!(kept_of(&twice, &past, 4.0), [true; 4]);
+    // The nearest two hold half, too little to judge the third by.
+    let apart = [0.0, 1.0, 1e7, -1e7];
+    let want = kept_by_definition(&apart, &[1.0; 4], 4.0);
+    assert_eq!(want, [true; 4]);
+    assert_eq!(kept_of(&apart, &on, 4.0), want);
+}
+
+/// Rows of uneven weights, one far in every feature and of the largest
+/// weight, but under half of it.
+fn uneven_rows(d: usize) -> (Vec<WarmRow>, usize) {
+    let weights = [2.0, 0.5, 3.0, 1.0, 4.0, 1.5, 0.25, 2.5, 1.0, 3.5, 0.75, 2.0];
+    let common = normal_rows(41, weights.len(), 1);
+    let own = normal_rows(42, weights.len(), d);
+    let mut rows: Vec<WarmRow> = own
+        .iter()
+        .zip(&common)
+        .zip(&weights)
+        .map(|((x, c), w)| {
+            let x: Vec<f64> = x.iter().map(|x| 10.0 + 0.6 * x + c[0]).collect();
+            row(&x, *w)
+        })
+        .collect();
+    let far = 4;
+    rows[far].x.fill(1e7);
+    (rows, far)
+}
+
+/// The prior without a far row is the prior of the other rows alone, its
+/// weighted mean and reliability-weight variance those numpy's
+/// `cov(aweights=)` gives of them, which the plain start is held to.
+#[test]
+fn a_left_out_rows_weight_is_in_no_moment() {
+    for (d, emission) in [
+        (1, BocpdEmission::Gaussian),
+        (3, BocpdEmission::Diag),
+        (3, BocpdEmission::Gaussian),
+    ] {
+        let (rows, far) = uneven_rows(d);
+        let mut others = rows.clone();
+        others.remove(far);
+        let mut cfg = defaults(d, emission, Some(4.0));
+        let got = DataPrior::set(&rows, &cfg);
+        cfg.extras.as_mut().unwrap().warm_outlier_threshold = None;
+        let want = DataPrior::set(&others, &cfg);
+        let plain = DataPrior::of(&others, d, false);
+        let m = cfg.prior_rows();
+        for f in 0..d {
+            assert!((got.mean[f] - plain.mean[f]).abs() < 1e-13, "{d} {f}");
+            let (g, p) = (got.scale[f * d + f] / m, plain.scale[f * d + f]);
+            assert!((g - p).abs() < 1e-13 * p, "{d} {f}: {g} {p}");
+        }
+        for (g, w) in got.scale.iter().zip(&want.scale) {
+            assert!((g - w).abs() < 1e-13 * want.scale[0], "{d}: {g} {w}");
+        }
+    }
+}
+
+/// The correlations of `rows` and the share of them Ledoit and Wolf's
+/// intensity for the diagonal target keeps, from the definitions: with `p`
+/// the weights' shares and `z` the standard scores under them,
+/// `r_ij = E[z_i z_j]` and the intensity is
+/// `Σ (E[z_i² z_j²] − r_ij²) / (n Σ r_ij²)` over the pairs, `n = 1/Σ p²`
+/// Kish's size, held to 0 and 1.
+fn shrunk_by_definition(rows: &[WarmRow], d: usize) -> Vec<f64> {
+    let total: f64 = rows.iter().map(|r| r.weight).sum();
+    let p: Vec<f64> = rows.iter().map(|r| r.weight / total).collect();
+    let mean_of =
+        |g: &dyn Fn(&WarmRow) -> f64| -> f64 { rows.iter().zip(&p).map(|(r, p)| p * g(r)).sum() };
+    let m: Vec<f64> = (0..d).map(|i| mean_of(&|r| r.x[i])).collect();
+    let v: Vec<f64> = (0..d)
+        .map(|i| mean_of(&|r| (r.x[i] - m[i]).powi(2)))
+        .collect();
+    let z = |r: &WarmRow, i: usize| (r.x[i] - m[i]) / v[i].sqrt();
+    let (mut above, mut below) = (0.0, 0.0);
+    let mut out = vec![1.0; d * d];
+    for i in 0..d {
+        for j in (0..d).filter(|&j| j != i) {
+            let r = mean_of(&|row| z(row, i) * z(row, j));
+            out[i * d + j] = r;
+            above += mean_of(&|row| (z(row, i) * z(row, j)).powi(2)) - r * r;
+            below += r * r;
+        }
+    }
+    let n = 1.0 / p.iter().map(|p| p * p).sum::<f64>();
+    let keep = 1.0 - (above / (n * below)).clamp(0.0, 1.0);
+    for i in 0..d {
+        for j in (0..d).filter(|&j| j != i) {
+            out[i * d + j] *= keep;
+        }
+    }
+    out
+}
+
+/// The full prior's correlations of `rows` under the default threshold.
+fn prior_correlations(rows: &[WarmRow], d: usize) -> Vec<f64> {
+    let p = DataPrior::set(rows, &defaults(d, BocpdEmission::Gaussian, Some(4.0)));
+    let sd = |i: usize| p.scale[i * d + i].sqrt();
+    (0..d * d)
+        .map(|k| p.scale[k] / (sd(k / d) * sd(k % d)))
+        .collect()
+}
+
+/// Under uneven weights the correlations are the weighted ones and the
+/// intensity counts the rows by Kish's size, over the rows with no value left
+/// out; two of them are enough where their weights differ, and the
+/// correlation they give, 1 or −1, is drawn to 0 by 0.28.
+#[test]
+fn the_correlations_are_drawn_by_the_weights_own_count() {
+    let (rows, far) = uneven_rows(3);
+    let mut others = rows.clone();
+    others.remove(far);
+    let (got, want) = (
+        prior_correlations(&rows, 3),
+        shrunk_by_definition(&others, 3),
+    );
+    for (g, w) in got.iter().zip(&want) {
+        assert!((g - w).abs() < 1e-13, "{got:?} {want:?}");
+    }
+    assert!(want[1] > 0.3 && want[1] < 0.99, "{want:?}");
+
+    // Six rows: in each of the last four, one value is far.
+    let near = [
+        [1.0, 2.0],
+        [2.0, 1.0],
+        [1.5, 0.5],
+        [0.5, 1.5],
+        [2.5, 2.5],
+        [0.0, 0.0],
+    ];
+    let mut two: Vec<WarmRow> = near.iter().map(|x| row(x, 1.0)).collect();
+    two[1].weight = 1.8;
+    for (t, r) in two.iter_mut().enumerate().skip(2) {
+        r.x[t % 2] = 10f64.powi(5 + t as i32);
+    }
+    let cells = start::Cells::of(&two, 2, 4.0).unwrap();
+    assert_eq!(
+        (0..6).filter(|&i| cells.whole(i)).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    let (got, want) = (
+        prior_correlations(&two, 2),
+        shrunk_by_definition(&two[..2], 2),
+    );
+    assert!((got[1] - want[1]).abs() < 1e-13, "{got:?} {want:?}");
+    assert!(got[1] < -0.5 && got[1] > -0.99, "{got:?}");
+}
+
+/// When the warm-up ends, by its own condition: the scale of every row, and
+/// that of the rows kept, each known to a relative error of 0.5, which is a
+/// Kish's size of 9, or twice the rows the first was reached at.
+fn ends_by_definition(rows: &[WarmRow]) -> usize {
+    let known = |rows: &mut dyn Iterator<Item = &WarmRow>| {
+        let (a, b) = rows.fold((0.0, 0.0), |(a, b), r| (a + r.weight, b + r.weight.powi(2)));
+        a * a / b >= 9.0 - 1e-9
+    };
+    let mut first = None;
+    for n in 1..=rows.len() {
+        let held = &rows[..n];
+        let now = known(&mut held.iter());
+        if now && first.is_none() {
+            first = Some(n);
+        }
+        let x: Vec<f64> = held.iter().map(|r| r.x[0]).collect();
+        let w: Vec<f64> = held.iter().map(|r| r.weight).collect();
+        let kept = kept_of(&x, &w, 4.0);
+        let rest = known(&mut held.iter().zip(&kept).filter(|(_, k)| **k).map(|(r, _)| r));
+        if (now && rest) || first.is_some_and(|f| n >= 2 * f) {
+            return n;
+        }
+    }
+    panic!("still warming")
+}
+
+/// The row the warm-up of `rows` ends on.
+fn ends(rows: &[WarmRow]) -> usize {
+    ends_under(BocpdEmission::Diag, rows)
+}
+
+fn ends_under(emission: BocpdEmission, rows: &[WarmRow]) -> usize {
+    let d = rows[0].x.len();
+    let mut m = Bocpd::new(defaults(d, emission, Some(4.0))).unwrap();
+    for (t, r) in rows.iter().enumerate() {
+        m.step(&r.x, &[], 1.0, r.weight);
+        if !m.warming() {
+            return t + 1;
+        }
+    }
+    panic!("still warming")
+}
+
+/// A full covariance can be positive definite only from `d + 1` rows about
+/// their mean, and the warm-up waits for one more: for nine rows, or `d + 2`
+/// where that is more.
+#[test]
+fn a_full_warm_up_waits_for_more_rows_than_features() {
+    for d in 2..13 {
+        let rows: Vec<WarmRow> = normal_rows(700, 40, d)
+            .iter()
+            .map(|x| row(x, 1.0))
+            .collect();
+        assert_eq!(
+            ends_under(BocpdEmission::Gaussian, &rows),
+            9.max(d + 2),
+            "{d}"
+        );
+        assert_eq!(ends_under(BocpdEmission::Diag, &rows), 9, "{d}");
+    }
+}
+
+/// Under uneven weights the warm-up waits for the kept rows' Kish's size,
+/// with far rows that hold a fair share of the weight; and a row so heavy
+/// that the scale is no longer known to its precision does not end it, even
+/// where it holds more than half the weight and so leaves nothing out.
+#[test]
+fn a_warm_up_of_uneven_weights_ends_by_kishs_size() {
+    let mut later = 0;
+    for seed in 0..40 {
+        let mut rng = Normals::new(600 + seed);
+        let rows: Vec<WarmRow> = (0..80)
+            .map(|t| {
+                let far = if t % 7 == 2 {
+                    1e5 * (t + 1) as f64
+                } else {
+                    0.0
+                };
+                row(&[rng.normal() + far], 1.0 + (5.0 * rng.unit()).floor())
+            })
+            .collect();
+        let want = ends_by_definition(&rows);
+        assert_eq!(ends(&rows), want, "{seed}");
+        let all = (1..).find(|&n| {
+            let w = rows[..n].iter().map(|r| r.weight);
+            w.clone().sum::<f64>().powi(2) / w.map(|w| w * w).sum::<f64>() >= 9.0
+        });
+        later += usize::from(want > all.unwrap());
+    }
+    assert!(later > 20, "{later}");
+
+    let mut rows: Vec<WarmRow> = normal_rows(12, 40, 1).iter().map(|x| row(x, 1.0)).collect();
+    rows[3].x[0] = 1e6;
+    assert_eq!(ends(&rows), 10);
+    rows[9].weight = 100.0;
+    assert_eq!(
+        kept_of(&[0.0, 1.0, 9e9], &[1.0, 1.0, 100.0], 4.0),
+        [true; 3]
+    );
+    assert_eq!((ends(&rows), ends_by_definition(&rows)), (18, 18));
+}
+
+/// The weights' unit is no part of the prior at the ends of what a weight may
+/// be, where their squares are not doubles to spare.
+#[test]
+fn weights_of_any_size_set_one_prior() {
+    for (d, emission) in [(3, BocpdEmission::Gaussian), (2, BocpdEmission::Diag)] {
+        let (rows, _) = uneven_rows(d);
+        let cfg = defaults(d, emission, Some(4.0));
+        let want = DataPrior::set(&rows, &cfg);
+        assert!(want.scale[0] < 100.0);
+        for power in [-320, -40, 40, 320] {
+            let mut scaled = rows.clone();
+            scaled.iter_mut().for_each(|r| r.weight *= 2f64.powi(power));
+            assert_eq!(DataPrior::set(&scaled, &cfg), want, "2^{power}");
+        }
+    }
+}
+
+/// A `covariance_prior` is the prior's scale itself where the degrees of
+/// freedom come with it, and under every covariance but the full one of two
+/// features or more, where there is nothing to multiply; and with neither
+/// given the configuration's own is the unit matrix.
+#[test]
+fn a_given_covariance_is_multiplied_only_where_it_is_a_mean() {
+    let shrunk = |d: usize, emission: BocpdEmission, v: Option<f64>, nu: Option<f64>| {
+        let mut cfg = defaults(d, emission, None);
+        cfg.prior_scale = v.map(|v| vec![v]);
+        cfg.prior_nu = nu;
+        Bocpd::new(cfg.clone()).unwrap();
+        cfg.psi0()
+    };
+    let full = BocpdEmission::Gaussian;
+    // `ν₀ − d − 1` is 21 at 24 degrees of freedom and 1.5 by default.
+    assert_eq!(shrunk(2, full, Some(2.0), Some(24.0)), [2.0, 0.0, 0.0, 2.0]);
+    assert_eq!(shrunk(2, full, Some(2.0), None), [3.0, 0.0, 0.0, 3.0]);
+    assert_eq!(shrunk(2, full, None, None), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(shrunk(1, full, Some(2.0), None), [2.0]);
+    for emission in [BocpdEmission::Diag, BocpdEmission::Robust] {
+        assert_eq!(shrunk(2, emission, Some(2.0), None), [2.0, 0.0, 0.0, 2.0]);
+    }
+}
+
+/// One feature has no correlation, so its full covariance is its variance:
+/// the prior the first rows set is the diagonal's at any degrees of freedom,
+/// a far value left out or not, and it holds no `ν₀` of its own.
+#[test]
+fn a_full_prior_of_one_feature_is_the_diagonals() {
+    let (rows, _) = uneven_rows(1);
+    for c in [None, Some(4.0)] {
+        for nu in [None, Some(10.0)] {
+            let of = |emission| {
+                let mut cfg = defaults(1, emission, c);
+                cfg.prior_nu = nu;
+                DataPrior::set(&rows, &cfg)
+            };
+            let full = of(BocpdEmission::Gaussian);
+            assert_eq!(full, of(BocpdEmission::Diag), "{c:?} {nu:?}");
+            assert_eq!(full.nu0, None);
+        }
+    }
+}
+
+/// The `ν₀` a prior was made for is the one it is read under, whatever the
+/// configuration's default has become; and a saved one under which the full
+/// covariance has no mean, `d + 1` or less, or that is no number, is damage.
+#[test]
+fn a_saved_prior_keeps_the_degrees_of_freedom_it_was_made_for() {
+    let rows = normal_rows(23, 60, 3);
+    let mut m = Bocpd::new(defaults(3, BocpdEmission::Gaussian, Some(4.0))).unwrap();
+    run(&mut m, &rows[..30]);
+    assert_eq!((m.cfg().nu0(), m.nu0()), (6.0, 6.0));
+    let with = |nu: f64| {
+        let mut s = m.state();
+        let ModelState::Bocpd(b) = &mut s.model else {
+            unreachable!()
+        };
+        b.data_prior.as_mut().unwrap().nu0 = Some(nu);
+        Bocpd::restore(&s)
+    };
+    for bad in [
+        4.0,
+        3.5,
+        0.0,
+        -9.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+    ] {
+        assert!(with(bad).is_err(), "{bad}");
+    }
+    for good in [4f64.next_up(), 6.0, 24.0] {
+        assert_eq!(with(good).unwrap().nu0(), good);
+    }
+    assert_ne!(
+        run(&mut with(24.0).unwrap(), &rows[30..]),
+        run(&mut with(6.0).unwrap(), &rows[30..])
+    );
+}
+
+/// `inf` is no threshold, and each setting alone makes the extras worth
+/// keeping.
+#[test]
+fn a_setting_alone_is_kept_and_inf_is_none() {
+    for (c, want) in [
+        (None, None),
+        (Some(f64::INFINITY), None),
+        (Some(4.0), Some(4.0)),
+    ] {
+        let cfg = defaults(2, BocpdEmission::Diag, c);
+        assert_eq!(cfg.warm_outlier_threshold(), want);
+    }
+    assert!(BocpdCfgExtras::default().is_empty());
+    let sets: [fn(&mut BocpdCfgExtras); 7] = [
+        |e| e.nb_hazard = Some((2, 0.1)),
+        |e| e.obs_var = Some(vec![1.0]),
+        |e| e.max_state_bytes = Some(4096),
+        |e| e.prior_level = BocpdPriorLevel::Birth,
+        |e| e.max_break_date_error = Some(0.5),
+        |e| e.warm_outlier_threshold = Some(4.0),
+        |e| e.start = BocpdStart::Shrunk,
+    ];
+    for (i, set) in sets.iter().enumerate() {
+        let mut e = BocpdCfgExtras::default();
+        set(&mut e);
+        assert!(!e.is_empty(), "{i}");
+    }
+}
