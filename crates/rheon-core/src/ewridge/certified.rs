@@ -58,15 +58,6 @@ pub(crate) struct StepAt {
     pub(crate) scale: f64,
 }
 
-/// Where the columns of a window's sums lie, in the system's units.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Levels<'a> {
-    /// `|ȳ|`.
-    pub(super) target: f64,
-    /// Each column's `|m_i|`.
-    pub(super) columns: &'a [f64],
-}
-
 impl Certificate {
     /// Of the solutions `sol` (`m` of them, `k` entries each) that `f`, the
     /// factor of `a` raised to rung `eps`, gave for the right-hand sides `b`.
@@ -122,15 +113,9 @@ impl Certificate {
     /// least-squares one as far as they can say: a target with no noise has
     /// a residual sum of squares of rounding alone, and a ratio to that says
     /// nothing.
-    pub(crate) fn shows_a_loss(
-        &self,
-        (square, rss): (f64, f64),
-        n: f64,
-        p: f64,
-        at: Option<Levels<'_>>,
-    ) -> bool {
+    pub(crate) fn shows_a_loss(&self, (square, rss): (f64, f64), n: f64, p: f64) -> bool {
         let nu = n - p;
-        if nu.is_nan() || nu <= 0.0 || self.inside_rounding(square, n, at) {
+        if nu.is_nan() || nu <= 0.0 || self.inside_rounding(square, n) {
             return false;
         }
         self.rise * nu > SE_SHARE * SE_SHARE * p * rss
@@ -144,20 +129,15 @@ impl Certificate {
     /// Whether the residual the step leaves is one the rounding of the sums
     /// makes. A co-moment of columns `i` and `j` summed over `n` rows in the
     /// mean form is off by about `√n u s_i s_j`, so equation `i` by `√n u
-    /// s_i (s_y + Σ_j s_j |β_j + d_j|)`.
-    ///
-    /// A window's sums are pooled from sums whose means are one double each
-    /// ([`crate::Stacks`]), so the difference of two of them is off by the
-    /// means' rounding, which the sums over every row keep beside their
-    /// means. Over `n` poolings a mean is off by about `√n u |m|`, the later
-    /// ones the more, and a co-moment by about `u (s_i |m_j| + s_j |m_i|)`:
-    /// felt where a mean is some `√n` of its column's spreads from 0.
+    /// s_i (s_y + Σ_j s_j |β_j + d_j|)`. Where the columns lie brings no part:
+    /// every mean is kept with what its double leaves out, in the sums over
+    /// every row and in those a window is pooled from ([`crate::Stacks`]).
     ///
     /// The step takes that rounding through `ε (H + ε I)⁻¹`, `H` the system
     /// scaled to a unit diagonal, which lengthens no vector but spreads one
     /// equation's part over the others. So the residual is read in the
     /// system's own scales, against the most any equation can bring in them.
-    pub(crate) fn inside_rounding(&self, square: f64, n: f64, at: Option<Levels<'_>>) -> bool {
+    pub(crate) fn inside_rounding(&self, square: f64, n: f64) -> bool {
         let unit = 0.5 * f64::EPSILON;
         let (mut left, mut reach) = (0.0f64, 0.0);
         for at in &self.step {
@@ -165,16 +145,7 @@ impl Certificate {
             reach += at.scale * at.next;
         }
         let scales = square.max(0.0).sqrt() + reach;
-        let own = (2.0 * n + 5.0).sqrt() * unit * scales;
-        let Some(at) = at else {
-            return left <= own;
-        };
-        let columns = || self.step.iter().zip(at.columns);
-        let levels = at.target + columns().map(|(c, m)| m * c.next).sum::<f64>();
-        let most = columns()
-            .map(|(c, m)| levels + m * scales / c.scale)
-            .fold(0.0, f64::max);
-        left <= own + unit * most
+        left <= (2.0 * n + 5.0).sqrt() * unit * scales
     }
 }
 
@@ -219,25 +190,10 @@ impl EwRidge {
             return false;
         };
         let g = self.acc.grams.of[first];
-        let live = &self.acc.grams.grams[g];
         let second_moment = |tm: &TargetMoments, j: usize| {
             let mean = tm.means()[j];
             let about = if solved.centred { 0.0 } else { mean * mean };
             tm.vars()[j] + about
-        };
-        // A window's sums are pooled, and hold their means' rounding.
-        let by = solved.scale.sqrt();
-        let columns: Option<Vec<f64>> = (!std::ptr::eq(live, held.cov)).then(|| {
-            let of = |(pos, &at): (usize, &usize)| {
-                by * held.cov.mean(zidx[at]).abs() / self.unit_of(solved, pos, at, parts)
-            };
-            solved.keep.iter().enumerate().map(of).collect()
-        });
-        let levels = |tm: &TargetMoments, j: usize| {
-            Some(Levels {
-                target: by * tm.means()[j].abs(),
-                columns: columns.as_deref()?,
-            })
         };
         let size = self.gram_kish().of(g);
         let p = (solved.keep.len() + usize::from(solved.centred)) as f64;
@@ -259,7 +215,7 @@ impl EwRidge {
                         + self.penalty_at_its_centres(solved, j, zidx, held.cross, parts);
                     #[cfg(test)]
                     LAST_JUDGED.set((square - c.explained, n, p));
-                    c.shows_a_loss(c.of_square(square), n, p, levels(tm, j))
+                    c.shows_a_loss(c.of_square(square), n, p)
                 }),
         );
         let any = withheld.contains(&true);

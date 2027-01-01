@@ -3744,19 +3744,20 @@ mod tests {
     /// budget**, not the `k²` co-moments a whole class holds. A snapshot's
     /// footprint is the bytes it holds: the model's weight (8), and per
     /// class the weight, the row count, the Kish sum and the prior's share
-    /// (4·8) beside `k` means and `k` variances (2·8·k). At 3 features and 2
-    /// classes that is `8 + 2·(32 + 48) = 168` bytes, where two whole classes
-    /// are `8 + 2·(32 + 24 + 72) = 264` (`k²` co-moments). With a snapshot every row
+    /// (4·8) beside `k` means, what each leaves out and `k` variances
+    /// (3·8·k). At 3 features and 2 classes that is `8 + 2·(32 + 72) = 216`
+    /// bytes, where two whole classes are `8 + 2·(32 + 48 + 72) = 312` (`k²`
+    /// co-moments). With a snapshot every row
     /// and a window no row leaves, the ring holds one snapshot a learned
     /// row; a refusing budget of 10½ snapshots holds 10 and turns away the
-    /// eleventh, on the eleventh row, reporting the `11·168 = 1,848` bytes
+    /// eleventh, on the eleventh row, reporting the `11·216 = 2,376` bytes
     /// it would have reached; and a thinning one of the same size thins on
     /// that row to every second snapshot and the newest, 6 of them.
     #[test]
     fn a_diagonal_snapshot_counts_its_variances_against_the_budget() {
-        let per = 8 + 2 * (4 * 8 + 2 * 8 * 3);
-        assert_eq!(per, 168);
-        for (shape, bytes) in [(Covariance::Diagonal, 168usize), (Covariance::Full, 264)] {
+        let per = 8 + 2 * (4 * 8 + 3 * 8 * 3);
+        assert_eq!(per, 216);
+        for (shape, bytes) in [(Covariance::Diagonal, 216usize), (Covariance::Full, 312)] {
             let mut c = cfg(3, 2, shape);
             c.window = Some(1e6);
             c.max_rows_between_snapshots = Some(1);

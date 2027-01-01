@@ -1786,6 +1786,13 @@ pub const EMPTY_FRACTION: f64 = 1e-12;
 pub struct Moments {
     pub w: f64,
     pub m: Vec<f64>,
+    /// What each mean leaves out, where these are the sums of a window kept
+    /// as [`Stacks`]: a mean is `m[i] + m_lo[i]` ([`crate::comp`]), so that
+    /// pooling block after block rounds none off at the level of the values.
+    /// Empty, and not written, in a row alone, whose values are its means,
+    /// and in any other snapshot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub m_lo: Vec<f64>,
     /// The co-moments, as the accumulator keeps them: their lower triangle,
     /// written whole, mirrored ([`crate::LowerTriangle`]).
     pub c: crate::LowerTriangle,
@@ -1817,6 +1824,7 @@ pub struct Moments {
 crate::clone_fields!(Moments {
     w,
     m,
+    m_lo,
     c,
     rows,
     q,
@@ -1834,6 +1842,7 @@ impl Moments {
             q: cov.q_sum().map(|q| q * lam * lam),
             ql: if lam == 1.0 { cov.q_lo() } else { None },
             m: cov.means().to_vec(),
+            m_lo: Vec::new(),
             c: cov.comoments().clone(),
             rows: Some(cov.rows_learned()),
             prior: None,
@@ -1846,7 +1855,7 @@ impl Moments {
     /// the co-moments `C' = a C + a b d dᵀ` from the deviation `d = x - m`
     /// against the old mean, the mean `m' = m + b d`, with `a = W/(W + w)`,
     /// `b = w/(W + w)` -- and the row counted, and its weight squared in
-    /// the Kish sum. A row of weight 0 changes nothing.
+    /// the Kish sum; the mean a pair where these keep its low parts. A row of weight 0 changes nothing.
     pub fn absorb(&mut self, x: &[f64], w: f64) {
         if w <= 0.0 || w.is_nan() || x.len() != self.m.len() {
             return;
@@ -1856,10 +1865,13 @@ impl Moments {
         let (a, b) = (self.w / w_new, w / w_new);
         // The row is not the first unless it is the only one.
         self.prior = self.prior.map(|s| if a > 0.0 { a * s } else { 1.0 });
-        let d: Vec<f64> = x.iter().zip(&self.m).map(|(xi, mi)| xi - mi).collect();
+        let low = |i: usize| self.m_lo.get(i).copied().unwrap_or(0.0);
+        let d: Vec<f64> = (x.iter().zip(&self.m).enumerate())
+            .map(|(i, (xi, mi))| crate::comp::dev(*xi, *mi, low(i)))
+            .collect();
         absorb_rank_one(self.c.packed_mut(), &d, a, b);
-        for (mi, di) in self.m.iter_mut().zip(&d) {
-            *mi += b * di;
+        for (i, di) in d.iter().enumerate() {
+            absorb_mean(&mut self.m[i], self.m_lo.get_mut(i), b * di);
         }
         self.w = w_new;
         self.rows = self.rows.map(|r| r + 1);
@@ -1906,6 +1918,7 @@ impl Moments {
 crate::pack_fields!(Moments {
     w,
     m,
+    m_lo,
     c,
     rows,
     q,
@@ -1918,6 +1931,14 @@ crate::pack_fields!(Moments {
 #[inline]
 pub(crate) fn lo_bytes(kept: bool) -> usize {
     if kept { std::mem::size_of::<f64>() } else { 0 }
+}
+
+/// A late row's step of a mean, a pair where its low part is kept.
+fn absorb_mean(m: &mut f64, lo: Option<&mut f64>, step: f64) {
+    match lo {
+        Some(lo) => crate::comp::add(m, lo, step),
+        None => *m += step,
+    }
 }
 
 /// A late row's square taken into a snapshot's Kish sum, with its low part
@@ -1955,6 +1976,7 @@ impl Offer<Moments> for MomentsOf<'_> {
         (cov.n_eff() * lam).pack(out);
         out.dim(cov.means().len());
         out.f64s(cov.means());
+        out.dim(0);
         cov.comoments().pack(out);
         Some(cov.rows_learned()).pack(out);
         cov.q_sum().map(|q| q * lam * lam).pack(out);
@@ -1974,7 +1996,12 @@ impl Footprint for Moments {
         // A row alone, kept without the co-moments that are all 0, counts
         // as the sums it becomes ([`Stacks`]).
         let k = self.m.len();
-        (3 + k + k * k) * std::mem::size_of::<f64>()
+        let low = if self.c.is_empty() {
+            k
+        } else {
+            self.m_lo.len()
+        };
+        (3 + k + low + k * k) * std::mem::size_of::<f64>()
             + lo_bytes(self.ql.is_some())
             + lo_bytes(self.prior.is_some())
     }
@@ -2426,6 +2453,9 @@ impl Footprint for FirstRows {
 pub struct DiagMoments {
     pub w: f64,
     pub m: Vec<f64>,
+    /// What each mean leaves out, as [`Moments::m_lo`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub m_lo: Vec<f64>,
     /// The centred second moments, `C_ii`, length `k`.
     pub v: Vec<f64>,
     /// The accumulator's count of learned rows, as [`Moments::rows`].
@@ -2448,6 +2478,7 @@ impl DiagMoments {
             q: cov.q_sum().map(|q| q * lam * lam),
             ql: if lam == 1.0 { cov.q_lo() } else { None },
             m: cov.means().to_vec(),
+            m_lo: Vec::new(),
             v: cov.comoments().to_vec(),
             rows: Some(cov.rows_learned()),
             prior: None,
@@ -2461,10 +2492,11 @@ impl DiagMoments {
         }
         let w_new = self.w + w;
         let (a, b) = (self.w / w_new, w / w_new);
-        for ((mi, vi), &xi) in self.m.iter_mut().zip(self.v.iter_mut()).zip(x) {
-            let d = xi - *mi;
+        for (i, (vi, &xi)) in self.v.iter_mut().zip(x).enumerate() {
+            let low = self.m_lo.get(i).copied().unwrap_or(0.0);
+            let d = crate::comp::dev(xi, self.m[i], low);
             *vi = a * *vi + a * b * d * d;
-            *mi += b * d;
+            absorb_mean(&mut self.m[i], self.m_lo.get_mut(i), b * d);
         }
         // The row is not the first unless it is the only one.
         self.prior = self.prior.map(|s| if a > 0.0 { a * s } else { 1.0 });
@@ -2485,6 +2517,7 @@ impl DiagMoments {
         Self {
             w: old.w,
             m: old.m.clone(),
+            m_lo: Vec::new(),
             v: (0..k).map(|i| old.c.get(k, i, i)).collect(),
             rows: old.rows,
             q: old.q,
@@ -2516,6 +2549,7 @@ impl DiagMoments {
 crate::pack_fields!(DiagMoments {
     w,
     m,
+    m_lo,
     v,
     rows,
     q,
@@ -2527,6 +2561,7 @@ impl Footprint for DiagMoments {
     fn footprint(&self) -> usize {
         3 * std::mem::size_of::<f64>()
             + floats(&self.m)
+            + floats(&self.m_lo)
             + floats(&self.v)
             + lo_bytes(self.ql.is_some())
             + lo_bytes(self.prior.is_some())
@@ -3465,6 +3500,7 @@ mod tests {
             let old = Moments {
                 w: 2.0,
                 m: vec![4.0],
+                m_lo: Vec::new(),
                 c: vec![3.0 - 3.0 * m * unit].into(),
                 rows: None,
                 q: None,
@@ -4805,6 +4841,7 @@ mod tests {
         let snap = Moments {
             w: 3.0,
             m: vec![1.0, -2.0],
+            m_lo: Vec::new(),
             c: vec![4.0, 0.5, 0.5, 9.0].into(),
             rows: Some(7),
             q: Some(2.5),

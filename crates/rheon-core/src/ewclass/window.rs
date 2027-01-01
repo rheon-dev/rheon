@@ -62,7 +62,7 @@ crate::pack_fields!(ClassMoments {
 /// as the sums it becomes.
 fn class_bytes(n: usize, k: usize, diagonal: bool) -> usize {
     let class = if diagonal {
-        (4 + 2 * k) * std::mem::size_of::<f64>()
+        (4 + 3 * k) * std::mem::size_of::<f64>()
     } else {
         entry_bytes(k, true)
     };
@@ -229,12 +229,12 @@ impl Shape {
     /// The dimensions each class writes: a [`Moments`]' or a
     /// [`DiagMoments`]', its row count, its squares and its prior's share
     /// there and no low part.
-    fn class(&self) -> ([usize; 7], usize) {
+    fn class(&self) -> ([usize; 8], usize) {
         let k = self.k;
         if self.diagonal {
-            ([k, k, 1, 1, 0, 1, 0], 6)
+            ([k, k, k, 1, 1, 0, 1, 0], 7)
         } else {
-            ([k, 0, k, 1, 1, 0, 1], 7)
+            ([k, k, 0, k, 1, 1, 0, 1], 8)
         }
     }
 
@@ -245,7 +245,7 @@ impl Shape {
         } else {
             crate::ewcov::row_at(self.k)
         };
-        4 + self.k + held
+        4 + 2 * self.k + held
     }
 
     /// `None` where `dims` is of no such sums, or of a row alone.
@@ -276,9 +276,9 @@ impl Shape {
     fn is_row(&self, dims: &[usize]) -> bool {
         let k = self.k;
         if self.diagonal {
-            dims == [0, 1, k, 0, 1, 1, 0, 1, 1]
+            dims == [0, 1, k, 0, 0, 1, 1, 0, 1, 1]
         } else {
-            dims == [1, k, 0, 0, 1, 1, 0, 1, 0, 1]
+            dims == [1, k, 0, 0, 0, 1, 1, 0, 1, 0, 1]
         }
     }
 }

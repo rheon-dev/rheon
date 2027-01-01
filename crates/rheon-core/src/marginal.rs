@@ -1524,9 +1524,10 @@ impl Marginal {
             // are read about the window's own means: less the side now's
             // mean's distance from its origin times the lagged side's
             // (`E_w[(a − m_a)(b − m_b)] = E_w[(a − r_a)(b − r_b)] − (m_a −
-            // r_a)·E_w[b − r_b]`).
+            // r_a)·E_w[b − r_b]`), each distance with what the mean's double
+            // leaves out.
             let (ex, ey) = match lag.origin() {
-                Some(o) => (mean_x - o.x(j), mean_y - o.y(t)),
+                Some(o) => ((mean_x - o.x(j)) + m.mx.1, (mean_y - o.y(t)) + m.my.1),
                 None => (0.0, 0.0),
             };
             let about = lag.origin().is_some();

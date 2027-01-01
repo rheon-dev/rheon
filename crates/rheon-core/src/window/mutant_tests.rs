@@ -102,6 +102,7 @@ fn a_truncated_variance_within_rounding_of_its_terms_is_zero() {
     let old = DiagMoments {
         w: 1.0,
         m: vec![big + 4.0; 2],
+        m_lo: Vec::new(),
         v: vec![0.0; 2],
         rows: None,
         q: None,

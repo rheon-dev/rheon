@@ -101,6 +101,8 @@ impl Marginal {
             rows: Some(self.rows_t.clone()),
             lag: self.lag.as_ref().map(|l| l.moments()),
             qt_lo: Vec::new(),
+            my_lo: self.my_lo.clone(),
+            mx_lo: self.mx_lo.clone(),
         };
         let whole = old.w_sum == 0.0;
         let mut held = vec![true; n];
@@ -151,6 +153,9 @@ impl Marginal {
             old.syy[t],
         );
         let r = t * p..(t + 1) * p;
+        // The subtraction reads and leaves each mean as one double.
+        out.my_lo[t] = 0.0;
+        out.mx_lo[r.clone()].fill(0.0);
         // Its learned rows now less the snapshot's, an exact count where the
         // weights' difference is a remainder rounding leaves above 0
         // (docs/PLAN.md task 217); a snapshot with no count reads as holding

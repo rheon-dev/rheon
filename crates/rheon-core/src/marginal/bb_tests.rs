@@ -41,6 +41,8 @@ fn empty() -> MarginalMoments {
         rows: Some(vec![0; T]),
         lag: None,
         qt_lo: Vec::new(),
+        my_lo: vec![0.0; T],
+        mx_lo: vec![0.0; P * T],
     }
 }
 
@@ -127,6 +129,8 @@ fn row((x, y, w): &Row) -> MarginalMoments {
         rows: None,
         lag: None,
         qt_lo: Vec::new(),
+        my_lo: Vec::new(),
+        mx_lo: Vec::new(),
     }
 }
 

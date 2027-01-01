@@ -12,6 +12,12 @@
 //! both sets has `d = 0` and no co-moment in either, so its pooled variance
 //! and covariances are exactly 0. The mean is formed from the heavier side,
 //! so a far set that has all but faded costs the other none of its digits.
+//!
+//! Each mean is a pair of doubles ([`crate::comp`]), as an accumulator's is:
+//! `d = (m2 - m1) + (lo2 - lo1)`. In one double a mean of `r` spreads from 0
+//! is off by up to `r ε/2` of a spread, a variance takes `2 a b d` times
+//! that, and the next pooling starts from both, so the error of a window of a
+//! hundred blocks at `r = 1e6` was some `1e-11` of its variance.
 
 use super::*;
 use crate::window::{Aggregate, Closed, Live, Moments, Offer, Pack, Packer, Stacks};
@@ -200,42 +206,115 @@ pub(crate) fn pooled_variance(was: f64, d: f64, m1: f64, m2: f64, a: f64, b: f64
     was + a * b * r * r
 }
 
-/// The mean of two sets pooled, as a pair, formed from the heavier side:
-/// `m2` is `m2 + lo2`, `d` their difference.
+/// The difference `m2 - m1` of two means, each a pair.
 #[inline]
-pub(crate) fn pooled_mean(m1: f64, (m2, lo2): (f64, f64), d: f64, a: f64, b: f64) -> (f64, f64) {
-    let (mut hi, mut lo) = if a >= b { (m1, 0.0) } else { (m2, lo2) };
+pub(crate) fn difference((m1, lo1): (f64, f64), (m2, lo2): (f64, f64)) -> f64 {
+    (m2 - m1) + (lo2 - lo1)
+}
+
+/// The mean of two sets pooled, formed from the heavier side: each mean a
+/// pair, `d` their [`difference`].
+#[inline]
+pub(crate) fn pooled_mean(m1: (f64, f64), m2: (f64, f64), d: f64, a: f64, b: f64) -> (f64, f64) {
+    let (mut hi, mut lo) = if a >= b { m1 } else { m2 };
     let step = if a >= b { b * d } else { -(a * d) };
     crate::comp::add(&mut hi, &mut lo, step);
     (hi, lo)
 }
 
-/// `d = m2 - m1` for every column, and whether any is a rounding of the
-/// means and not 0 ([`pooled_variance`]).
+/// The means of a set of rows and what each leaves out, `lo` empty in a row
+/// alone, whose values are its means.
+#[derive(Clone, Copy)]
+pub(crate) struct Means<'a> {
+    pub(crate) hi: &'a [f64],
+    pub(crate) lo: &'a [f64],
+}
+
+impl<'a> Means<'a> {
+    /// `n` means from the head of `words`, their low parts after them where
+    /// `low` says so, and the words that follow.
+    #[inline]
+    pub(crate) fn of(words: &'a [f64], n: usize, low: bool) -> (Self, &'a [f64]) {
+        let (hi, rest) = words.split_at(n);
+        let (lo, rest) = rest.split_at(if low { n } else { 0 });
+        (Self { hi, lo }, rest)
+    }
+
+    /// The columns of `r` alone. Not a row's alone.
+    #[inline]
+    pub(crate) fn part(self, r: std::ops::Range<usize>) -> Self {
+        Self {
+            hi: &self.hi[r.clone()],
+            lo: &self.lo[r],
+        }
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, i: usize) -> (f64, f64) {
+        (self.hi[i], self.lo.get(i).copied().unwrap_or(0.0))
+    }
+}
+
+/// [`difference`] for every column, and whether any is a rounding of the
+/// means and not 0 ([`pooled_variance`]). `m1` is not a row's alone.
 #[inline]
-pub(crate) fn differences(d: &mut [f64], m1: &[f64], m2: &[f64]) -> bool {
+pub(crate) fn differences(d: &mut [f64], m1: Means<'_>, m2: Means<'_>) -> bool {
+    let k = d.len();
+    let (hi1, lo1, hi2) = (&m1.hi[..k], &m1.lo[..k], &m2.hi[..k]);
     let mut near = false;
-    for ((d, &m1), &m2) in d.iter_mut().zip(m1).zip(m2) {
-        *d = m2 - m1;
-        near |= (*d != 0.0) & (d.abs() <= crate::comp::threshold(m2, m1));
+    let mut of = |d: f64, m1: f64, m2: f64| {
+        near |= (d != 0.0) & (d.abs() <= crate::comp::threshold(m2, m1));
+        d
+    };
+    if m2.lo.is_empty() {
+        for i in 0..k {
+            d[i] = of((hi2[i] - hi1[i]) + (0.0 - lo1[i]), hi1[i], hi2[i]);
+        }
+    } else {
+        let lo2 = &m2.lo[..k];
+        for i in 0..k {
+            d[i] = of((hi2[i] - hi1[i]) + (lo2[i] - lo1[i]), hi1[i], hi2[i]);
+        }
     }
     near
 }
 
-/// [`pooled_mean`] of every column of two sets whose means are one double
-/// each, the first part of the pair.
+/// [`pooled_mean`] of every column into `hi` and `lo`, `d` the
+/// [`differences`].
 #[inline]
-pub(crate) fn pooled_means(m: &mut [f64], m1: &[f64], m2: &[f64], d: &[f64], a: f64, b: f64) {
-    // `s + 0`, as the compensated step adds the low part there is not.
+pub(crate) fn pooled_means(
+    (hi, lo): (&mut [f64], &mut [f64]),
+    (m1, m2): (Means<'_>, Means<'_>),
+    d: &[f64],
+    a: f64,
+    b: f64,
+) {
+    // [`crate::comp::add`] of each step to the heavier side's pair.
+    let k = d.len();
+    let (hi, lo) = (&mut hi[..k], &mut lo[..k]);
     if a >= b {
-        for ((m, &m1), &d) in m.iter_mut().zip(m1).zip(d) {
-            *m = m1 + (b * d + 0.0);
+        let (from, low) = (&m1.hi[..k], &m1.lo[..k]);
+        for i in 0..k {
+            (hi[i], lo[i]) = stepped(from[i], b * d[i] + low[i]);
+        }
+    } else if m2.lo.is_empty() {
+        let from = &m2.hi[..k];
+        for i in 0..k {
+            (hi[i], lo[i]) = stepped(from[i], -(a * d[i]) + 0.0);
         }
     } else {
-        for ((m, &m2), &d) in m.iter_mut().zip(m2).zip(d) {
-            *m = m2 + (-(a * d) + 0.0);
+        let (from, low) = (&m2.hi[..k], &m2.lo[..k]);
+        for i in 0..k {
+            (hi[i], lo[i]) = stepped(from[i], -(a * d[i]) + low[i]);
         }
     }
+}
+
+/// `m + y` as a pair, `|y| <= |m|`.
+#[inline(always)]
+pub(crate) fn stepped(m: f64, y: f64) -> (f64, f64) {
+    let hi = m + y;
+    (hi, y - (hi - m))
 }
 
 /// Whether a weight is of no row.
@@ -251,12 +330,22 @@ pub(crate) fn pooled_square(q1: Option<f64>, f: f64, q2: Option<f64>) -> Option<
 }
 
 /// The bytes a budget counts of one entry of a window over `k` features: a
-/// weight, a row count, a sum of squares, the means and the whole matrix,
-/// and the prior's share where there is a prior. A row alone is counted as
+/// weight, a row count, a sum of squares, the means, each a pair, and the
+/// whole matrix, and the prior's share where there is a prior. A row alone is counted as
 /// the sums it becomes.
 #[inline]
 pub(crate) fn entry_bytes(k: usize, prior: bool) -> usize {
-    (3 + usize::from(prior) + k + k * k) * std::mem::size_of::<f64>()
+    (3 + usize::from(prior) + 2 * k + k * k) * std::mem::size_of::<f64>()
+}
+
+/// The low parts `from` written over `out`, 0 where a row alone has none.
+#[inline]
+pub(crate) fn copy_or_zero(out: &mut [f64], from: &[f64]) {
+    if from.is_empty() {
+        out.fill(0.0);
+    } else {
+        out.copy_from_slice(from);
+    }
 }
 
 /// `v` written over `out`, whose room is reused.
@@ -272,6 +361,7 @@ impl Moments {
         Self {
             w: 0.0,
             m: vec![0.0; k],
+            m_lo: vec![0.0; k],
             c: LowerTriangle::zeros(k),
             rows: Some(0),
             q: Some(0.0),
@@ -286,6 +376,7 @@ impl Moments {
         let mut out = Self {
             w: 0.0,
             m: Vec::new(),
+            m_lo: Vec::new(),
             c: crate::LowerTriangle::default(),
             rows: None,
             q: None,
@@ -301,6 +392,7 @@ impl Moments {
         let Self {
             w,
             m,
+            m_lo,
             c,
             rows,
             q,
@@ -309,6 +401,7 @@ impl Moments {
         } = self;
         *w = cov.n_eff() * lam;
         set(m, cov.means());
+        set(m_lo, cov.means_lo());
         c.clone_from(cov.comoments());
         *rows = Some(cov.rows_learned());
         *q = cov.q_sum().map(|q| q * lam * lam);
@@ -322,11 +415,20 @@ impl Moments {
         self.c.is_empty() && !self.m.is_empty()
     }
 
+    /// The means, each a pair.
+    pub(crate) fn pairs(&self) -> Means<'_> {
+        Means {
+            hi: &self.m,
+            lo: &self.m_lo,
+        }
+    }
+
     /// Whether this is an entry a window over `k` slots holds, a row alone
     /// only where `row` says one may stand.
     pub(crate) fn fits(&self, k: usize, row: bool, prior: bool) -> bool {
         self.m.len() == k
-            && (self.c.len() == k * k || row && self.is_row())
+            && (self.c.len() == k * k && self.m_lo.len() == k
+                || row && self.is_row() && self.m_lo.is_empty())
             && self.w.is_finite()
             && self.w >= 0.0
             && self.q.is_none_or(|q| q.is_finite() && q >= 0.0)
@@ -335,9 +437,11 @@ impl Moments {
             && self.prior.is_some() == prior
     }
 
-    /// A row alone's co-moments written out, all 0, for sums to be added to.
+    /// A row alone's co-moments and low parts written out, all 0, for sums
+    /// to be added to.
     pub(crate) fn fill(&mut self) {
         if self.is_row() {
+            self.m_lo = vec![0.0; self.m.len()];
             self.c = LowerTriangle::zeros(self.m.len());
         }
     }
@@ -359,6 +463,7 @@ impl Aggregate for Moments {
         if no_weight(w1) {
             self.w = w2;
             self.m.copy_from_slice(&other.m);
+            copy_or_zero(&mut self.m_lo, &other.m_lo);
             if other.is_row() {
                 self.c.packed_mut().fill(0.0);
             } else {
@@ -376,7 +481,7 @@ impl Aggregate for Moments {
         };
         crate::scratch::with_borrow_mut(&DIFF, |d| {
             d.resize(k, 0.0);
-            let resolved = differences(d, &self.m, &other.m);
+            let resolved = differences(d, self.pairs(), other.pairs());
             let was: Vec<f64> = if resolved {
                 let other_c = |i: usize| {
                     if other.is_row() {
@@ -412,8 +517,9 @@ impl Aggregate for Moments {
                 self.c.packed_mut()[row_at(i) + i] =
                     pooled_variance(was, d[i], self.m[i], other.m[i], a, b);
             }
-            for ((m, &x), &d) in self.m.iter_mut().zip(&other.m).zip(d.iter()) {
-                *m = pooled_mean(*m, (x, 0.0), d, a, b).0;
+            let (theirs, lows) = (other.pairs(), self.m.iter_mut().zip(&mut self.m_lo));
+            for (i, ((m, lo), &d)) in lows.zip(d.iter()).enumerate() {
+                (*m, *lo) = pooled_mean((*m, *lo), theirs.get(i), d, a, b);
             }
         });
     }
@@ -431,13 +537,16 @@ impl Aggregate for Moments {
         (block, its): (&[f64], &[usize]),
         f: &[f64],
     ) -> bool {
-        // The dimensions `Moments` writes: the means', the triangle's form
-        // and side, and which of the row count, the squares, their low part
-        // and the prior's share are there.
-        let (&[k, 0, side, 1, 1, 0, prior], &[k2, 0, side2, 1, 1, 0, prior2]) = (of, its) else {
+        // The dimensions `Moments` writes: the means', their low parts', the
+        // triangle's form and side, and which of the row count, the squares,
+        // their low part and the prior's share are there.
+        let (&[k, low, 0, side, 1, 1, 0, prior], &[k2, low2, 0, side2, 1, 1, 0, prior2]) =
+            (of, its)
+        else {
             return false;
         };
-        if k == 0 || (k, prior) != (k2, prior2) || side != k || (side2 != k && side2 != 0) {
+        let whole = [low, side] == [k, k] && ([low2, side2] == [k, k] || [low2, side2] == [0, 0]);
+        if k == 0 || (k, prior) != (k2, prior2) || !whole {
             return false;
         }
         let f = f.first().copied().unwrap_or(1.0);
@@ -463,11 +572,12 @@ pub(crate) fn pool_moment_words(
         return;
     }
     let tri = row_at(k);
-    let (m1, rest) = newer[1..].split_at(k);
+    let (m1, rest) = Means::of(&newer[1..], k, true);
     let (c1, own) = rest.split_at(tri);
-    let (m2, rest) = block[1..].split_at(k);
+    let (m2, rest) = Means::of(&block[1..], k, !row);
     let (c2, theirs) = rest.split_at(if row { 0 } else { tri });
     let (head, rest) = out.split_at_mut(1 + k);
+    let (m_lo, rest) = rest.split_at_mut(k);
     let (c, tail) = rest.split_at_mut(tri);
     // The rows, the squares and the prior's share, which the older block's
     // first row has.
@@ -475,7 +585,8 @@ pub(crate) fn pool_moment_words(
     tail[1] = f * f * theirs[1] + own[1];
     if no_weight(w1) {
         head[0] = w2;
-        head[1..].copy_from_slice(m2);
+        head[1..].copy_from_slice(m2.hi);
+        copy_or_zero(m_lo, m2.lo);
         if row {
             c.fill(0.0);
         } else {
@@ -494,7 +605,7 @@ pub(crate) fn pool_moment_words(
     }
     let mut take = |d: &mut [f64]| {
         let near = differences(d, m1, m2);
-        pooled_means(&mut head[1..], m1, m2, d, a, b);
+        pooled_means((&mut head[1..], m_lo), (m1, m2), d, a, b);
         if row {
             rank_one_out(c, c1, d, a, b);
         } else {
@@ -504,7 +615,7 @@ pub(crate) fn pool_moment_words(
             for (i, &d) in d.iter().enumerate() {
                 let ii = row_at(i) + i;
                 let was = a * c1[ii] + b * c2.get(ii).copied().unwrap_or(0.0);
-                c[ii] = pooled_variance(was, d, m1[i], m2[i], a, b);
+                c[ii] = pooled_variance(was, d, m1.hi[i], m2.hi[i], a, b);
             }
         }
     };
@@ -546,6 +657,7 @@ impl RowOf<'_> {
         crate::DiagMoments {
             w: m.w,
             m: m.m,
+            m_lo: m.m_lo,
             v: Vec::new(),
             rows: m.rows,
             q: m.q,
@@ -563,6 +675,8 @@ impl RowOf<'_> {
             // It teaches nothing, so its values are nowhere.
             self.x.iter().for_each(|_| out.f64(0.0));
         }
+        // Its values are its means: no low parts.
+        out.dim(0);
     }
 
     fn write_counts(&self, out: &mut Packer) {
@@ -593,6 +707,7 @@ impl Offer<Moments> for RowOf<'_> {
             } else {
                 vec![0.0; self.x.len()]
             },
+            m_lo: Vec::new(),
             c: LowerTriangle::default(),
             rows: Some(u64::from(self.w > 0.0)),
             q: Some(self.w * self.w),
@@ -714,6 +829,14 @@ pub(crate) fn window_weights(
 }
 
 impl EwCov {
+    /// The means, each a pair.
+    pub(crate) fn pairs(&self) -> Means<'_> {
+        Means {
+            hi: &self.m,
+            lo: &self.m_lo,
+        }
+    }
+
     /// Hold no row, as a new accumulator does, keeping what is configured:
     /// a window whose rows have all gone to sums it keeps apart, or left.
     pub(crate) fn clear_rows(&mut self) {
@@ -747,26 +870,9 @@ impl EwCov {
         let (a, b) = (w1 / w, w2 / w);
         let mut dev = std::mem::take(&mut self.dev.0);
         dev.resize(k, 0.0);
-        let (m1, m2, lo2) = (&older.m[..k], &live.m[..k], &live.m_lo[..k]);
-        let mut resolved = false;
-        for (((d, &m1), &m2), &lo) in dev.iter_mut().zip(m1).zip(m2).zip(lo2) {
-            *d = (m2 - m1) + lo;
-            resolved |= (*d != 0.0) & (d.abs() <= crate::comp::threshold(m2, m1));
-        }
-        let (hi, lo) = (&mut self.m[..k], &mut self.m_lo[..k]);
-        if a >= b {
-            hi.copy_from_slice(m1);
-            lo.fill(0.0);
-            for ((hi, lo), &d) in hi.iter_mut().zip(lo).zip(&dev) {
-                crate::comp::add(hi, lo, b * d);
-            }
-        } else {
-            hi.copy_from_slice(m2);
-            lo.copy_from_slice(lo2);
-            for ((hi, lo), &d) in hi.iter_mut().zip(lo).zip(&dev) {
-                crate::comp::add(hi, lo, -(a * d));
-            }
-        }
+        let (m1, m2) = (older.pairs(), live.pairs());
+        let resolved = differences(&mut dev, m1, m2);
+        pooled_means((&mut self.m, &mut self.m_lo), (m1, m2), &dev, a, b);
         let (c1, c2) = (older.c.packed(), live.c.packed());
         pool_rows(self.c.packed_mut(), c1, c2, &dev, a, b);
         if resolved {
@@ -869,22 +975,27 @@ impl TargetMoments {
 
     /// Target `j`'s moments with those of another set of its rows: their
     /// mean and variance, and their squares as the pooled sum has them.
-    /// `shares` are the two sets', `None` where these hold no row.
+    /// `shares` are the two sets' and `dy` the [`difference`] of their means,
+    /// `None` where these hold no row. The pooled mean is the one the
+    /// cross-moments beside these keep as a pair, [`Self::set_mean`]'s.
     pub(crate) fn pool(
         &mut self,
         j: usize,
         (y2, v2, q2): (f64, f64, f64),
-        shares: Option<(f64, f64)>,
+        shares: Option<(f64, f64, f64)>,
     ) {
-        let Some((a, b)) = shares else {
-            (self.mean[j], self.var[j], self.q[j]) = (y2, v2, q2 + self.q[j]);
+        let Some((a, b, dy)) = shares else {
+            (self.var[j], self.q[j]) = (v2, q2 + self.q[j]);
             return;
         };
-        let y1 = self.mean[j];
-        let dy = y2 - y1;
-        self.var[j] = pooled_variance(a * self.var[j] + b * v2, dy, y1, y2, a, b);
-        self.mean[j] = pooled_mean(y1, (y2, 0.0), dy, a, b).0;
+        let was = a * self.var[j] + b * v2;
+        self.var[j] = pooled_variance(was, dy, self.mean[j], y2, a, b);
         self.q[j] += q2;
+    }
+
+    /// Target `j`'s mean, as one double.
+    pub(crate) fn set_mean(&mut self, j: usize, mean: f64) {
+        self.mean[j] = mean;
     }
 
     /// Hold no row.

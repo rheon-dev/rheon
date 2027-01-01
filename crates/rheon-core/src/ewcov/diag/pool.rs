@@ -5,7 +5,8 @@
 use super::EwCovDiag;
 use crate::Runs;
 use crate::ewcov::pool::{
-    differences, no_weight, pooled_mean, pooled_means, pooled_square, pooled_variance,
+    Means, copy_or_zero, difference, differences, no_weight, pooled_mean, pooled_means,
+    pooled_square, pooled_variance,
 };
 use crate::window::DiagMoments;
 
@@ -53,17 +54,19 @@ pub(crate) fn pool_diag_words(
         out.copy_from_slice(newer);
         return;
     }
-    let (m1, rest) = newer[1..].split_at(k);
+    let (m1, rest) = Means::of(&newer[1..], k, true);
     let (v1, own) = rest.split_at(k);
-    let (m2, rest) = block[1..].split_at(k);
+    let (m2, rest) = Means::of(&block[1..], k, !row);
     let (v2, theirs) = rest.split_at(if row { 0 } else { k });
     let (head, rest) = out.split_at_mut(1 + k);
+    let (m_lo, rest) = rest.split_at_mut(k);
     let (v, tail) = rest.split_at_mut(k);
     tail[0] = f64::from_bits(own[0].to_bits() + theirs[0].to_bits());
     tail[1] = f * f * theirs[1] + own[1];
     if no_weight(w1) {
         head[0] = w2;
-        head[1..].copy_from_slice(m2);
+        head[1..].copy_from_slice(m2.hi);
+        copy_or_zero(m_lo, m2.lo);
         if row {
             v.fill(0.0);
         } else {
@@ -83,10 +86,10 @@ pub(crate) fn pool_diag_words(
     // The means' differences are kept where the variances go until both are
     // formed.
     let near = differences(v, m1, m2);
-    pooled_means(&mut head[1..], m1, m2, v, a, b);
+    pooled_means((&mut head[1..], m_lo), (m1, m2), v, a, b);
     if near {
         let d = v.to_vec();
-        pool_variances(v, (m1, v1), (m2, v2), &d, near, (a, b));
+        pool_variances(v, (m1.hi, v1), (m2.hi, v2), &d, near, (a, b));
         return;
     }
     let ab = a * b;
@@ -109,8 +112,17 @@ impl DiagMoments {
     pub(crate) fn held(cov: &EwCovDiag, lam: f64) -> Self {
         Self {
             ql: None,
+            m_lo: cov.m_lo.clone(),
             prior: (cov.precision_prior > 0.0).then_some(cov.precision_scale),
             ..Self::of(cov, lam)
+        }
+    }
+
+    /// The means, each a pair.
+    fn pairs(&self) -> Means<'_> {
+        Means {
+            hi: &self.m,
+            lo: &self.m_lo,
         }
     }
 
@@ -124,6 +136,7 @@ impl DiagMoments {
         Self {
             w: 0.0,
             m: vec![0.0; k],
+            m_lo: vec![0.0; k],
             v: vec![0.0; k],
             rows: Some(0),
             q: Some(0.0),
@@ -136,7 +149,8 @@ impl DiagMoments {
     /// ([`crate::Moments::fits`]).
     pub(crate) fn fits(&self, k: usize, row: bool, prior: bool) -> bool {
         self.m.len() == k
-            && (self.v.len() == k || row && self.is_row())
+            && (self.v.len() == k && self.m_lo.len() == k
+                || row && self.is_row() && self.m_lo.is_empty())
             && self.w.is_finite()
             && self.w >= 0.0
             && self.rows.is_some()
@@ -156,6 +170,7 @@ impl DiagMoments {
         if no_weight(w1) {
             self.w = w2;
             self.m.copy_from_slice(&other.m);
+            copy_or_zero(&mut self.m_lo, &other.m_lo);
             if other.is_row() {
                 self.v.fill(0.0);
             } else {
@@ -173,12 +188,13 @@ impl DiagMoments {
             self.prior.map(|s| a * s)
         };
         let mut d = vec![0.0; k];
-        let near = differences(&mut d, &self.m, &other.m);
+        let near = differences(&mut d, self.pairs(), other.pairs());
         let v1 = std::mem::replace(&mut self.v, vec![0.0; k]);
         let theirs = (other.m.as_slice(), other.v.as_slice());
         pool_variances(&mut self.v, (&self.m, &v1), theirs, &d, near, (a, b));
-        for ((m, &x), &d) in self.m.iter_mut().zip(&other.m).zip(&d) {
-            *m = pooled_mean(*m, (x, 0.0), d, a, b).0;
+        let (theirs, lows) = (other.pairs(), self.m.iter_mut().zip(&mut self.m_lo));
+        for (i, ((m, lo), &d)) in lows.zip(&d).enumerate() {
+            (*m, *lo) = pooled_mean((*m, *lo), theirs.get(i), d, a, b);
         }
     }
 }
@@ -229,24 +245,18 @@ impl EwCovDiag {
         let w = w1 + w2;
         let (a, b) = (w1 / w, w2 / w);
         let ab = a * b;
-        let (m1, v1) = (&older.m[..k], &older.v[..k]);
+        let (m1, lo1, v1) = (&older.m[..k], &older.m_lo[..k], &older.v[..k]);
         let (m2, lo2, v2) = (&live.m[..k], &live.m_lo[..k], &live.v[..k]);
         for i in 0..k {
-            let d = (m2[i] - m1[i]) + lo2[i];
+            let (own1, own2) = ((m1[i], lo1[i]), (m2[i], lo2[i]));
+            let d = difference(own1, own2);
             let was = a * v1[i] + b * v2[i];
             self.v[i] = if d != 0.0 && d.abs() <= crate::comp::threshold(m2[i], m1[i]) {
                 pooled_variance(was, d, m1[i], m2[i], a, b)
             } else {
                 was + ab * d * d
             };
-            let (mut hi, mut lo) = if a >= b {
-                (m1[i], 0.0)
-            } else {
-                (m2[i], lo2[i])
-            };
-            let step = if a >= b { b * d } else { -(a * d) };
-            crate::comp::add(&mut hi, &mut lo, step);
-            (self.m[i], self.m_lo[i]) = (hi, lo);
+            (self.m[i], self.m_lo[i]) = pooled_mean(own1, own2, d, a, b);
         }
         self.w_sum = w;
         self.q_sum = crate::sqsum::KishSum::of(pooled_square(older.q, f, live.q_sum()));

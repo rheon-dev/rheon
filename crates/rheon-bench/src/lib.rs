@@ -49,6 +49,10 @@ pub const MODEL_CASES: &[&str] = &[
     // 306).
     "ewridge_k200",
     "ewridge_gram_t10",
+    // A hard window of 500 clock units, its edge exact on every row: the
+    // row's Gram and cross-moments pooled from the window's two stacks, and
+    // a stack rebuilt each time the older one runs out (PLAN 1205).
+    "ewridge_window_k8",
     "huber_k20",
     "huber_k20_sets",
     "huber_k20_sum",
@@ -706,6 +710,10 @@ fn case_spec(id: &str) -> (Value, Shape) {
             (s, Shape::Linear)
         }
         "ewridge_k20" => (fit(json!({"type": "ewridge"}), 20), Shape::Linear),
+        "ewridge_window_k8" => (
+            fit(json!({"type": "ewridge", "window_size": 500.0}), 8),
+            Shape::Linear,
+        ),
         // `min_weight` 200, crossed about 220 rows in at this clock's
         // steps: the warm-up's 2,000 rows are past it, so the block solves
         // and predicts on the default weight-share schedule.

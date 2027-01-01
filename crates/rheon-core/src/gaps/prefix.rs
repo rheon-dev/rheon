@@ -319,13 +319,17 @@ impl Acc {
 /// What such a build wrote and read, for the tests of the reading.
 #[cfg(test)]
 impl Acc {
-    /// The entry it kept of these sums, decayed by `lam`: the target means'
-    /// low parts are in it, which its subtraction read.
+    /// The entry it kept of these sums, decayed by `lam`: of the means' low
+    /// parts only the targets' own moments' are in it, which its subtraction
+    /// read.
     pub(super) fn snapshot(&self, lam: f64) -> AccSnap {
-        AccSnap {
+        let mut old = AccSnap {
             tm: Some(self.tm.decayed(lam)),
             ..AccSnap::held(self, lam)
-        }
+        };
+        (old.cross.my_lo, old.cross.mj_lo) = Default::default();
+        old.grams.grams.iter_mut().for_each(|g| g.m_lo.clear());
+        old
     }
 
     /// [`Self::window_into`] a view of its own.

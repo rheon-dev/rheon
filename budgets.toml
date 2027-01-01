@@ -82,6 +82,10 @@ budget = 216921964
 what = "ewridge, 50 features, 10 targets, gram_block_rows 64, pairwise, a solve every 400: AnyModel::step_into, into one kept Step, the targets folded into the block's merge"
 budget = 14633960
 
+# No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+[instructions.ewridge_window_k8]
+what = "ewridge, 8 features, 1 target, half-life 1000, a window of 500 clock units whose edge is exact on every row: AnyModel::step_into, into one kept Step"
+
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
 budget = 5821084
@@ -599,7 +603,7 @@ small = 4
 large = 32
 
 [scaling.cells."ew_cov.window"]
-what = "ew_cov under a window of 500 clock units, then 4,000: a row subtracts one snapshot whatever the window holds, O(1) in it"
+what = "ew_cov under a window of 500 clock units, then 4,000: a row pools at most three sums whatever the window holds, and each row held is pooled once more when the older sums run out, O(1) a row in it"
 growth = "1"
 small = 500
 large = 4000

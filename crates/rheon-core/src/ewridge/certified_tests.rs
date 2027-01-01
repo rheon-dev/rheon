@@ -3,7 +3,7 @@
 //! (`certified`'s module docs). The quantities are checked against an LU and
 //! an eigendecomposition of the system as given (`oracle`).
 
-use super::certified::{Certificate, Levels, StepAt};
+use super::certified::{Certificate, StepAt};
 use super::judged_ladder_tests::{Rows, cfg, fed, fit, judge, rows};
 use super::sweep_af_support_tests::{assert_close, lcg};
 use super::*;
@@ -105,7 +105,7 @@ fn verdict(rows: &Rows) -> (bool, Certificate, f64) {
     let (a, b, square) = system(rows);
     let (_, _, c) = certified(&a, &b, k);
     let n = rows.len() as f64;
-    let loss = c.shows_a_loss(c.of_square(square), n, (k + 1) as f64, None);
+    let loss = c.shows_a_loss(c.of_square(square), n, (k + 1) as f64);
     (loss, c, square)
 }
 
@@ -151,9 +151,8 @@ fn each_clause_of_the_verdict_has_two_sides() {
         explained: 4.0,
         step: vec![step(2.0)],
     };
-    let loss = |c: &Certificate, square: f64, n: f64, p: f64| {
-        c.shows_a_loss(c.of_square(square), n, p, None)
-    };
+    let loss =
+        |c: &Certificate, square: f64, n: f64, p: f64| c.shows_a_loss(c.of_square(square), n, p);
     assert!(loss(&c(1.001 * line), 5.0, 104.0, 4.0));
     assert!(!loss(&c(0.999 * line), 5.0, 104.0, 4.0));
     // The same share at more rows is more standard errors, at more unknowns
@@ -180,28 +179,6 @@ fn each_clause_of_the_verdict_has_two_sides() {
     };
     assert!(loss(&at(1.001 * bound), 4.0, 104.0, 4.0));
     assert!(!loss(&at(0.999 * bound), 4.0, 104.0, 4.0));
-    // A window's sums hold their means' rounding too, one part in 2^53 of
-    // them whatever the rows: a mean of the target's in every equation, and
-    // column `i`'s in every one at its coefficient, 1/2, and in its own at
-    // the 4 of the sums over its scale, 2.
-    let judged = |target: f64, columns: [f64; 2], left: f64| {
-        let levels = Levels {
-            target,
-            columns: &columns,
-        };
-        at(left).shows_a_loss(at(left).of_square(4.0), 104.0, 4.0, Some(levels))
-    };
-    for (what, target, columns, most) in [
-        ("all at 0", 0.0, [0.0, 0.0], 0.0),
-        ("the target", 300.0, [0.0, 0.0], 300.0),
-        ("the column judged", 0.0, [0.0, 400.0], 200.0 + 800.0),
-        ("the other", 0.0, [200.0, 0.0], 100.0 + 400.0),
-        ("all", 300.0, [200.0, 400.0], 300.0 + 100.0 + 200.0 + 800.0),
-    ] {
-        let line = bound + 2f64.powi(-53) * most;
-        assert!(judged(target, columns, 1.001 * line), "{what}");
-        assert!(!judged(target, columns, 0.999 * line), "{what}");
-    }
     // A residual sum of squares that rounds under 0 is 0, and any loss past
     // the rounding is above it.
     assert!(loss(&c(1e-30), 3.0, 104.0, 4.0));
@@ -281,10 +258,9 @@ fn a_noise_free_target_on_a_dependent_design_is_served() {
     }
 }
 
-/// A sum of two columns, or a line in one, whose level moved: the sums its
-/// window is subtracted from are wider in it than in the other, whose equation
-/// holds their rounding too, and just after the move their means' rounding is
-/// the larger.
+/// A sum of two columns, or a line in one, whose level moved: the window's sums
+/// are wider in it than in the other while rows of both levels are inside, and
+/// its mean is then up to 1e7 of its spreads from 0.
 #[test]
 fn a_dependence_after_one_columns_level_moved_is_served() {
     for seed in 1..=8 {

@@ -1,6 +1,6 @@
-//! Where a window's columns lie, as `judge_raised` reads it into the rounding
-//! bound a verdict turns on (`certified`'s module docs): each term against the
-//! rows themselves, on both sides of the line it draws.
+//! The rounding bound a verdict on a window's fit turns on (`certified`'s
+//! module docs), against the rows themselves, on both sides of the line it
+//! draws.
 
 use super::certified::{Certificate, Held, LAST_JUDGED, StepAt};
 use super::certified_tests::near;
@@ -9,10 +9,8 @@ use super::sweep_af_support_tests::{assert_close, lcg};
 use super::*;
 use crate::oracle;
 
-/// One column over some rows: its mean, and its square about 0 or about that
-/// mean, both a row.
+/// One column over some rows: its square about 0 or about its mean, a row.
 struct Column {
-    mean: f64,
     square: f64,
 }
 
@@ -21,7 +19,7 @@ fn column(rows: &[Vec<f64>], j: usize, centred: bool) -> Column {
     let mean = oracle::sum(rows.iter().map(|r| r[j])) / n;
     let about = if centred { mean } else { 0.0 };
     let square = oracle::dot(rows.iter().map(|r| (r[j] - about, r[j] - about))) / n;
-    Column { mean, square }
+    Column { square }
 }
 
 /// A window of `held` rows on three features, in each form of the solve that
@@ -112,18 +110,17 @@ fn withheld(m: &EwRidge, step: Vec<StepAt>) -> bool {
 /// them, of which the window holds the last 40. In the units of the system,
 /// whose sums are the window's mean form, or `S = 40` times it beside a
 /// parent's prior, and whose column `i` is divided by its spread `s_i` where
-/// it is standardized, with `d_i` the root of its diagonal, `D_i = sqrt(S)
-/// |m_i| / s_i` its level, the target the same with no divisor and `|x_j|` the
-/// step's coefficients, equation `i`'s rounding in its own scale is
+/// it is standardized, with `d_i` the root of its diagonal, the target the same
+/// with no divisor and `|x_j|` the step's coefficients, an equation's rounding
+/// in its own scale is
 ///
 /// ```text
-/// u sqrt(2n + 5) (d_y + Σ d_j |x_j|)
-///  + u (D_y + Σ D_j |x_j| + D_i (d_y + Σ d_j |x_j|) / d_i)        n = 40
+/// u sqrt(2n + 5) (d_y + Σ d_j |x_j|)        n = 40
 /// ```
 ///
-/// the sums' own and that of their means, one double each. A step that leaves
-/// a millionth more than the largest is a loss, one that leaves a millionth
-/// less is not. Nothing of the 210 rows that have left is in it.
+/// A step that leaves a millionth more than that is a loss, one that leaves a
+/// millionth less is not. Nothing of the 210 rows that have left is in it, and
+/// nothing of where the columns lie, up to 1e9 of their spreads from 0.
 #[test]
 fn a_windows_bound_is_the_rounding_of_its_own_sums() {
     let mut s = 3;
@@ -133,8 +130,8 @@ fn a_windows_bound_is_the_rounding_of_its_own_sums() {
             // The level of one column and of the target move as the window
             // begins.
             let up = if i < 210 { 0.0 } else { 1.0 };
-            let x = vec![8.0 * a + 3.0 + 5.0 * up, 0.05 * b - 0.2, 40.0 + 2.0 * c];
-            (x, 2.0 + a - 0.5 * b + 0.3 * e + up)
+            let x = vec![8.0 * a + 3.0 + 5.0 * up, 0.05 * b - 0.2, 2e9 + 2.0 * c];
+            (x, 2e9 + a - 0.5 * b + 0.3 * e + up)
         })
         .collect();
     for (form, mut m) in windows(40.0) {
@@ -165,7 +162,6 @@ fn a_windows_bound_is_the_rounding_of_its_own_sums() {
                     1.0
                 }
             };
-            let level = |j: usize| f64::sqrt(unit) * own[j].mean.abs() / spread(j);
             // The root of the system's diagonal, and coefficients under which
             // every column brings a part.
             let root = |j: usize| (unit * own[j].square).sqrt() / spread(j);
@@ -173,12 +169,7 @@ fn a_windows_bound_is_the_rounding_of_its_own_sums() {
             let total =
                 |of: &dyn Fn(usize) -> f64| of(k) + (0..k).map(|j| of(j) * next(j)).sum::<f64>();
             let (u, sums) = (2f64.powi(-53), total(&root));
-            let bound = (0..k)
-                .map(|i| u * (85f64.sqrt() * sums + total(&level) + level(i) * sums / root(i)))
-                .fold(0.0, f64::max);
-            // The means bring a part that shows.
-            assert!(bound > 1.1 * u * 85f64.sqrt() * sums, "{what}");
-
+            let bound = u * 85f64.sqrt() * sums;
             for at in 0..k {
                 for (times, want) in [(1.0 + 1e-6, true), (1.0 - 1e-6, false)] {
                     let step = |j: usize| StepAt {
@@ -203,8 +194,8 @@ fn a_windows_bound_is_the_rounding_of_its_own_sums() {
 }
 
 /// A power of two on any column or on the target moves no row's verdict under
-/// a window either, in any form of the solve: the bound its means set is in
-/// the units of the system it is compared in.
+/// a window either, in any form of the solve: the bound is in the units of the
+/// system it is compared in.
 #[test]
 fn a_windows_verdict_has_no_units() {
     let data = near(330, 1e-7, 0.05, 0.3, 6);

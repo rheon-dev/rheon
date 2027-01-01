@@ -75,6 +75,7 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::ewridge_k20(args = ("ewridge_k20"), setup = model_setup)]
 #[bench::ewridge_k200(args = ("ewridge_k200"), setup = model_setup)]
 #[bench::ewridge_gram_t10(args = ("ewridge_gram_t10"), setup = model_setup)]
+#[bench::ewridge_window_k8(args = ("ewridge_window_k8"), setup = model_setup)]
 #[bench::huber_k20(args = ("huber_k20"), setup = model_setup)]
 #[bench::huber_k20_sets(args = ("huber_k20_sets"), setup = model_setup)]
 #[bench::huber_k20_sum(args = ("huber_k20_sum"), setup = model_setup)]

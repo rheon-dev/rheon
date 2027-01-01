@@ -190,7 +190,7 @@ impl Robust {
         let p = (k + usize::from(centred)) as f64;
         let rss = unit * v;
         let sums = (c.explained + rss, rss);
-        sys.ill = c.shows_a_loss(sums, self.target_kish_obs(j), p, None);
+        sys.ill = c.shows_a_loss(sums, self.target_kish_obs(j), p);
     }
 
     /// `V` of the module docs: `n` times the variance of a fitted value, over

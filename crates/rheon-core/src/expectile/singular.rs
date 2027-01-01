@@ -170,7 +170,7 @@ impl Fit {
         };
         if past
             .cost
-            .is_some_and(|c| c.shows_a_loss(c.of_square(square), size, p as f64, None))
+            .is_some_and(|c| c.shows_a_loss(c.of_square(square), size, p as f64))
         {
             self.ill = true;
             return false;
@@ -212,7 +212,7 @@ impl Expectile {
         }
         let ill = past.cost.is_some_and(|c| {
             let rows = self.rows[j] as f64;
-            !c.inside_rounding(c.explained, rows, None)
+            !c.inside_rounding(c.explained, rows)
         });
         self.solve_failures += u64::from(past.refused) + u64::from(ill);
         let beta = &mut self.beta[j];

@@ -129,9 +129,10 @@ pub(crate) struct Cross {
     pub(crate) c: Vec<Vec<f64>>,
     /// What `m` and `my` leave out: each mean is a pair no step is rounded
     /// off ([`crate::comp`]; docs/PLAN.md task 101), as a Gram's means are.
-    /// Sized with the means in the live accumulators, and empty in a
-    /// window's snapshot, whose subtraction reads the doubles alone
-    /// ([`Acc::snapshot`]).
+    /// Sized with the means in the live accumulators. The sums of a window
+    /// keep the targets' and not `m_lo` ([`window`]), and a snapshot of a
+    /// state saved before the window's sums were its own keeps none
+    /// ([`Lows`]).
     pub(crate) m_lo: Vec<f64>,
     pub(crate) my_lo: Vec<f64>,
     /// What each `mj` leaves out, as `m_lo`.
@@ -163,6 +164,17 @@ crate::clone_fields!(Cross {
     nj,
     n
 });
+
+/// Which means' low parts a [`Cross`] holds.
+#[derive(Clone, Copy, PartialEq)]
+enum Lows {
+    /// Every mean's: the live accumulators.
+    All,
+    /// Those of a target's own means: the sums of a window's rows.
+    Targets,
+    /// None: a snapshot of a state saved before those.
+    None,
+}
 
 impl Cross {
     pub(crate) fn new(n_targets: usize, k: usize) -> Self {
@@ -341,7 +353,7 @@ impl Cross {
     /// `out` made `Self::new` of this shape, every number 0, written over
     /// in place where it has the shape and made afresh where not.
     pub(crate) fn reset(out: &mut Self, n_targets: usize, k: usize) {
-        if !out.has_shape(n_targets, k, true) {
+        if !out.has_shape(n_targets, k, Lows::All) {
             *out = Self::new(n_targets, k);
             return;
         }
@@ -372,15 +384,12 @@ impl Cross {
     /// with the low parts shaped as the means where `low_parts` -- the live
     /// accumulators -- and absent where not, as a window's snapshot holds
     /// them ([`Acc::snapshot`]).
-    fn has_shape(&self, n_targets: usize, k: usize, low_parts: bool) -> bool {
-        let lows = if low_parts {
-            self.m_lo.len() == k
-                && self.my_lo.len() == n_targets
-                && self.mj_lo.len() == n_targets
-                && self.mj_lo.iter().all(|v| v.len() == k)
-        } else {
-            self.m_lo.is_empty() && self.my_lo.is_empty() && self.mj_lo.is_empty()
-        };
+    fn has_shape(&self, n_targets: usize, k: usize, lows: Lows) -> bool {
+        let t = if lows == Lows::None { 0 } else { n_targets };
+        let lows = self.m_lo.len() == if lows == Lows::All { k } else { 0 }
+            && self.my_lo.len() == t
+            && self.mj_lo.len() == t
+            && self.mj_lo.iter().all(|v| v.len() == k);
         self.m.len() == k
             && self.my.len() == n_targets
             && self.mj.len() == n_targets
@@ -971,7 +980,7 @@ impl Acc {
             && (0..g.grams.len()).all(|i| g.of.contains(&i))
             && self.wj.len() == n_targets
             && tm_has_shape(&self.tm, n_targets)
-            && self.cross.has_shape(n_targets, k, true)
+            && self.cross.has_shape(n_targets, k, Lows::All)
             && self
                 .held
                 .has_shape(n_targets, |j| g.grams[g.of[j]].pending_len())
@@ -1746,7 +1755,7 @@ impl AccSnap {
             && g.of.len() == n_targets
             && g.of.iter().all(|&o| o < g.grams.len())
             && self.wj.len() == n_targets
-            && self.cross.has_shape(n_targets, k, false)
+            && self.cross.has_shape(n_targets, k, Lows::None)
             && self.tm.as_ref().is_none_or(|t| tm_has_shape(t, n_targets))
     }
 
@@ -2298,7 +2307,7 @@ mod tests {
     #[test]
     fn each_part_of_the_cross_moments_shape_is_checked_alone() {
         let good = Cross::new(2, 3);
-        assert!(good.has_shape(2, 3, true));
+        assert!(good.has_shape(2, 3, Lows::All));
         let parts: [Corruption<Cross>; 9] = [
             ("a slot short in m", &|c: &mut Cross| {
                 c.m.pop();
@@ -2331,17 +2340,20 @@ mod tests {
         for (what, corrupt) in parts {
             let mut c = good.clone();
             corrupt(&mut c);
-            assert!(!c.has_shape(2, 3, true), "{what}");
+            assert!(!c.has_shape(2, 3, Lows::All), "{what}");
         }
         // A state's low parts are required, where a state written before
         // them loaded with each at zero (docs/PLAN.md task 198); a window's
         // snapshot carries none, and one that does is not a snapshot.
         let mut old = good.clone();
         old.mj_lo.clear();
-        assert!(!old.has_shape(2, 3, true), "a state without the low parts");
+        assert!(
+            !old.has_shape(2, 3, Lows::All),
+            "a state without the low parts"
+        );
         let mut snap = good.clone();
         (snap.m_lo, snap.my_lo, snap.mj_lo) = (Vec::new(), Vec::new(), Vec::new());
-        assert!(snap.has_shape(2, 3, false) && !good.has_shape(2, 3, false));
+        assert!(snap.has_shape(2, 3, Lows::None) && !good.has_shape(2, 3, Lows::None));
     }
 
     /// One corruption per condition [`Acc::has_shape`] checks, each refused
@@ -2380,8 +2392,9 @@ mod tests {
 
     /// A snapshot's copy of the cross-moments counts every vector it holds:
     /// the weight, `k + T` means, `T·k` own means and as many cross-moments,
-    /// the low parts where they are kept -- a snapshot keeps none -- and the
-    /// row counts, one per target and one over every row (task 217).
+    /// the low parts where they are kept -- a window's sums keep the
+    /// targets' alone, and a snapshot of an older state none -- and the row
+    /// counts, one per target and one over every row (task 217).
     #[test]
     fn the_cross_moments_footprint_counts_every_vector() {
         let (t, k) = (2, 3);
@@ -2389,8 +2402,11 @@ mod tests {
         let floats = 1 + k + t + (k + t) + 3 * t * k;
         let counts = 1 + t;
         assert_eq!(live.footprint(), 8 * (floats + counts));
-        let snap = Acc::new(t, k, 0, true).snapshot(1.0);
-        assert_eq!(snap.cross.footprint(), 8 * (1 + k + t + 2 * t * k + counts));
+        let acc = Acc::new(t, k, 0, true);
+        let sums = 1 + k + t + 2 * t * k;
+        assert_eq!(acc.snapshot(1.0).cross.footprint(), 8 * (sums + counts));
+        let held = AccSnap::held(&acc, 1.0).cross;
+        assert_eq!(held.footprint(), 8 * (sums + t + t * k + counts));
     }
 
     /// The window's weights are each zero below `EMPTY_FRACTION` of the live
@@ -3037,9 +3053,12 @@ mod tests {
     fn a_snapshot_keeping_one_low_part_is_refused() {
         let mut snap = Cross::new(2, 3);
         (snap.m_lo, snap.my_lo) = (Vec::new(), Vec::new());
-        assert!(!snap.has_shape(2, 3, false), "the targets' low parts kept");
+        assert!(
+            !snap.has_shape(2, 3, Lows::None),
+            "the targets' low parts kept"
+        );
         snap.mj_lo.clear();
-        assert!(snap.has_shape(2, 3, false));
+        assert!(snap.has_shape(2, 3, Lows::None));
     }
 
     /// A snapshot whose target reads one Gram past the last is refused.

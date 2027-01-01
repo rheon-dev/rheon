@@ -204,11 +204,18 @@ fn a_snapshot_without_a_kish_sum_round_trips_by_name() {
         q: None,
         ql: None,
         m: vec![1.0, -2.0],
+        m_lo: Vec::new(),
         c: vec![4.0, 0.5, 0.5, 9.0].into(),
         rows: Some(7),
         prior: None,
     };
     roundtrip(&snap, "Moments without q");
+    let pairs = rheon_core::Moments {
+        m_lo: vec![1e-17, -3e-17],
+        q: Some(5.0),
+        ..snap
+    };
+    roundtrip(&pairs, "Moments with the means' low parts");
 }
 
 /// A `humanfloat`-annotated field must be **byte-identical** to a bare `f64`

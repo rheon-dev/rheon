@@ -8,13 +8,15 @@
 //! m = m1 + b d,   C = a C1 + b C2 + a b d d'
 //! ```
 //!
-//! for the two variances and the covariance of a pair ([`crate::ewcov`]'s
-//! `pool` module has the account). A lagged moment is a plain mean over the
+//! for the two variances and the covariance of a pair, every mean a pair of
+//! doubles ([`crate::ewcov`]'s `pool` module has the account). A lagged moment is a plain mean over the
 //! target's rows about a fixed origin ([`crate::LagOrigin`]), so it pools as
 //! `a C1 + b C2`.
 
 use super::*;
-use crate::ewcov::pool::{no_weight, pooled_mean, pooled_variance};
+use crate::ewcov::pool::{
+    Means, copy_or_zero, difference, no_weight, pooled_mean, pooled_variance, stepped,
+};
 use crate::window::{Aggregate, Live, Offer, Pack, Packer, floats};
 
 /// The window's clock and the sums of its rows that the model's own do not
@@ -55,6 +57,13 @@ pub(super) struct MarginalMoments {
     /// the window's sums were its own holds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) qt_lo: Vec<f64>,
+    /// What each mean of a target leaves out ([`crate::comp`]), and each of a
+    /// feature. Empty, and not written, in a row alone, whose values are its
+    /// means, and in a snapshot of such a state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) my_lo: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) mx_lo: Vec<f64>,
 }
 
 crate::pack_fields!(MarginalMoments {
@@ -62,8 +71,10 @@ crate::pack_fields!(MarginalMoments {
     wt,
     qt,
     my,
+    my_lo,
     syy,
     mx,
+    mx_lo,
     sxx,
     sxy,
     rows,
@@ -85,7 +96,9 @@ impl MarginalMoments {
             wt: per.clone(),
             qt: per.clone(),
             my: per.clone(),
-            syy: per,
+            syy: per.clone(),
+            my_lo: per,
+            mx_lo: pairs.clone(),
             mx: pairs.clone(),
             sxx: pairs.clone(),
             sxy: pairs,
@@ -109,6 +122,8 @@ impl MarginalMoments {
             && self.my.len() == t
             && self.qt.len() == per
             && self.syy.len() == per
+            && self.my_lo.len() == per
+            && self.mx_lo.len() == pairs
             && self.mx.len() == if alone { p } else { pairs }
             && self.sxx.len() == pairs
             && self.sxy.len() == pairs
@@ -129,9 +144,15 @@ impl MarginalMoments {
     fn view(&self) -> View<'_> {
         View {
             wt: &self.wt,
-            my: &self.my,
+            my: Means {
+                hi: &self.my,
+                lo: &self.my_lo,
+            },
             syy: &self.syy,
-            mx: &self.mx,
+            mx: Means {
+                hi: &self.mx,
+                lo: &self.mx_lo,
+            },
             sxx: &self.sxx,
             sxy: &self.sxy,
         }
@@ -149,7 +170,15 @@ impl crate::Footprint for MarginalMoments {
         }
         std::mem::size_of::<f64>()
             + [
-                &self.wt, &self.qt, &self.my, &self.syy, &self.mx, &self.sxx, &self.sxy,
+                &self.wt,
+                &self.qt,
+                &self.my,
+                &self.my_lo,
+                &self.syy,
+                &self.mx,
+                &self.mx_lo,
+                &self.sxx,
+                &self.sxy,
             ]
             .iter()
             .map(|v| floats(v))
@@ -165,10 +194,10 @@ impl crate::Footprint for MarginalMoments {
 
 /// The bytes a budget counts of one entry of a window over `p` features and
 /// `t` targets, `lag` of them the lag moments': the weight of every row, and
-/// per target a weight, its squares, a mean, a variance, a count of rows and
-/// three numbers a feature.
+/// per target a weight, its squares, a mean and what it leaves out, a
+/// variance, a count of rows and four numbers a feature.
 fn entry_bytes(p: usize, t: usize, lag: usize) -> usize {
-    (1 + (5 + 3 * p) * t) * std::mem::size_of::<f64>() + lag
+    (1 + (6 + 4 * p) * t) * std::mem::size_of::<f64>() + lag
 }
 
 /// The numbers a pooling reads of one set of rows; `syy`, `sxx` and `sxy`
@@ -176,9 +205,9 @@ fn entry_bytes(p: usize, t: usize, lag: usize) -> usize {
 #[derive(Clone, Copy)]
 struct View<'a> {
     wt: &'a [f64],
-    my: &'a [f64],
+    my: Means<'a>,
     syy: &'a [f64],
-    mx: &'a [f64],
+    mx: Means<'a>,
     sxx: &'a [f64],
     sxy: &'a [f64],
 }
@@ -187,8 +216,10 @@ struct View<'a> {
 struct Out<'a> {
     wt: &'a mut [f64],
     my: &'a mut [f64],
+    my_lo: &'a mut [f64],
     syy: &'a mut [f64],
     mx: &'a mut [f64],
+    mx_lo: &'a mut [f64],
     sxx: &'a mut [f64],
     sxy: &'a mut [f64],
 }
@@ -212,28 +243,36 @@ fn shares(newer: f64, older: f64, f: f64) -> (f64, f64) {
 /// by `f`, written to `out`.
 fn pool(out: &mut Out<'_>, newer: View<'_>, block: View<'_>, f: f64) {
     let n = newer.wt.len();
-    let p = newer.mx.len() / n.max(1);
+    let p = newer.mx.hi.len() / n.max(1);
     let row = block.sxx.is_empty();
     for t in 0..n {
         let r = t * p..(t + 1) * p;
-        let its = if row { 0..p } else { r.clone() };
         let (w1, w2) = (newer.wt[t], f * block.wt[t]);
-        let (m, sx, sc) = (
+        let (m, m_lo, sx, sc) = (
             &mut out.mx[r.clone()],
+            &mut out.mx_lo[r.clone()],
             &mut out.sxx[r.clone()],
             &mut out.sxy[r.clone()],
         );
         if no_weight(w2) {
-            (out.wt[t], out.my[t], out.syy[t]) = (w1, newer.my[t], newer.syy[t]);
-            m.copy_from_slice(&newer.mx[r.clone()]);
+            (out.wt[t], out.syy[t]) = (w1, newer.syy[t]);
+            (out.my[t], out.my_lo[t]) = newer.my.get(t);
+            m.copy_from_slice(&newer.mx.hi[r.clone()]);
+            m_lo.copy_from_slice(&newer.mx.lo[r.clone()]);
             sx.copy_from_slice(&newer.sxx[r.clone()]);
             sc.copy_from_slice(&newer.sxy[r]);
             continue;
         }
-        let m2 = &block.mx[its];
+        let m2 = if row {
+            block.mx
+        } else {
+            block.mx.part(r.clone())
+        };
         if no_weight(w1) {
-            (out.wt[t], out.my[t]) = (w2, block.my[t]);
-            m.copy_from_slice(m2);
+            out.wt[t] = w2;
+            (out.my[t], out.my_lo[t]) = block.my.get(t);
+            m.copy_from_slice(m2.hi);
+            copy_or_zero(m_lo, m2.lo);
             if row {
                 out.syy[t] = 0.0;
                 sx.fill(0.0);
@@ -247,71 +286,63 @@ fn pool(out: &mut Out<'_>, newer: View<'_>, block: View<'_>, f: f64) {
         }
         let w = w1 + w2;
         let (a, b) = (w1 / w, w2 / w);
-        let (my1, my2) = (newer.my[t], block.my[t]);
-        let dy = my2 - my1;
+        let (my1, my2) = (newer.my.get(t), block.my.get(t));
+        let dy = difference(my1, my2);
         let syy2 = if row { 0.0 } else { block.syy[t] };
         out.wt[t] = w;
-        out.syy[t] = pooled_variance(a * newer.syy[t] + b * syy2, dy, my1, my2, a, b);
-        out.my[t] = pooled_mean(my1, (my2, 0.0), dy, a, b).0;
-        let own = [
-            &newer.mx[r.clone()],
-            &newer.sxx[r.clone()],
-            &newer.sxy[r.clone()],
-        ];
+        out.syy[t] = pooled_variance(a * newer.syy[t] + b * syy2, dy, my1.0, my2.0, a, b);
+        (out.my[t], out.my_lo[t]) = pooled_mean(my1, my2, dy, a, b);
+        let m1 = newer.mx.part(r.clone());
+        let own = [&newer.sxx[r.clone()], &newer.sxy[r.clone()]];
         let mix = (a, b, a * b * dy);
         if row {
-            pool_pairs(mix, own, m2, None, m, sx, sc);
+            pool_pairs(mix, (m1, m2), own, None, (m, m_lo), sx, sc);
         } else {
             let theirs = (&block.sxx[r.clone()], &block.sxy[r]);
-            pool_pairs(mix, own, m2, Some(theirs), m, sx, sc);
+            pool_pairs(mix, (m1, m2), own, Some(theirs), (m, m_lo), sx, sc);
         }
     }
 }
 
-/// One target's pairs of [`pool`]: `own` the newer rows' means, variances and
-/// covariances, `m2` and `theirs` the block's, a row's having none.
+/// One target's pairs of [`pool`]: `m1` and `own` the newer rows' means,
+/// variances and covariances, `m2` and `theirs` the block's, a row's having
+/// means alone, with no low parts.
 #[inline(always)]
 fn pool_pairs(
     (a, b, ab_dy): (f64, f64, f64),
-    [m1, s1, c1]: [&[f64]; 3],
-    m2: &[f64],
+    (m1, m2): (Means<'_>, Means<'_>),
+    [s1, c1]: [&[f64]; 2],
     theirs: Option<(&[f64], &[f64])>,
-    m: &mut [f64],
+    (m, m_lo): (&mut [f64], &mut [f64]),
     sx: &mut [f64],
     sc: &mut [f64],
 ) {
     let p = m.len();
-    let (m1, s1, c1, m2) = (&m1[..p], &s1[..p], &c1[..p], &m2[..p]);
+    let (hi1, lo1, hi2) = (&m1.hi[..p], &m1.lo[..p], &m2.hi[..p]);
+    let (s1, c1) = (&s1[..p], &c1[..p]);
     let (sx, sc) = (&mut sx[..p], &mut sc[..p]);
     let ab = a * b;
     let mut near = false;
     match theirs {
         None => {
             for j in 0..p {
-                let d = m2[j] - m1[j];
-                near |= (d != 0.0) & (d.abs() <= crate::comp::threshold(m2[j], m1[j]));
+                let d = difference((hi1[j], lo1[j]), (hi2[j], 0.0));
+                near |= (d != 0.0) & (d.abs() <= crate::comp::threshold(hi2[j], hi1[j]));
                 sx[j] = a * s1[j] + ab * d * d;
                 sc[j] = a * c1[j] + ab_dy * d;
+                // Kept here until the means are formed.
+                m[j] = d;
             }
         }
         Some((s2, c2)) => {
-            let (s2, c2) = (&s2[..p], &c2[..p]);
+            let (s2, c2, lo2) = (&s2[..p], &c2[..p], &m2.lo[..p]);
             for j in 0..p {
-                let d = m2[j] - m1[j];
-                near |= (d != 0.0) & (d.abs() <= crate::comp::threshold(m2[j], m1[j]));
+                let d = difference((hi1[j], lo1[j]), (hi2[j], lo2[j]));
+                near |= (d != 0.0) & (d.abs() <= crate::comp::threshold(hi2[j], hi1[j]));
                 sx[j] = (a * s1[j] + b * s2[j]) + ab * d * d;
                 sc[j] = (a * c1[j] + b * c2[j]) + ab_dy * d;
+                m[j] = d;
             }
-        }
-    }
-    // The mean from the heavier side, as `pooled_mean` forms it.
-    if a >= b {
-        for j in 0..p {
-            m[j] = m1[j] + (b * (m2[j] - m1[j]) + 0.0);
-        }
-    } else {
-        for j in 0..p {
-            m[j] = m2[j] + (-(a * (m2[j] - m1[j])) + 0.0);
         }
     }
     if near {
@@ -320,8 +351,44 @@ fn pool_pairs(
                 None => a * s1[j],
                 Some((s2, _)) => a * s1[j] + b * s2[j],
             };
-            sx[j] = pooled_variance(was, m2[j] - m1[j], m1[j], m2[j], a, b);
+            sx[j] = pooled_variance(was, m[j], hi1[j], hi2[j], a, b);
         }
+    }
+    means_from_differences(m, m_lo, (m1, m2), a, b);
+}
+
+/// [`crate::ewcov::pool::pooled_means`], the differences of the means read
+/// from where the means go.
+#[inline(always)]
+fn means_from_differences(
+    m: &mut [f64],
+    m_lo: &mut [f64],
+    (m1, m2): (Means<'_>, Means<'_>),
+    a: f64,
+    b: f64,
+) {
+    let p = m.len();
+    let m_lo = &mut m_lo[..p];
+    let mut step = |from: &[f64], low: Option<&[f64]>, share: f64| {
+        let from = &from[..p];
+        match low {
+            None => {
+                for j in 0..p {
+                    (m[j], m_lo[j]) = stepped(from[j], share * m[j] + 0.0);
+                }
+            }
+            Some(low) => {
+                let low = &low[..p];
+                for j in 0..p {
+                    (m[j], m_lo[j]) = stepped(from[j], share * m[j] + low[j]);
+                }
+            }
+        }
+    };
+    if a >= b {
+        step(m1.hi, Some(m1.lo), b);
+    } else {
+        step(m2.hi, (!m2.lo.is_empty()).then_some(m2.lo), -a);
     }
 }
 
@@ -348,8 +415,10 @@ impl Aggregate for MarginalMoments {
         for (o, own) in [
             (&mut out.wt, &self.wt),
             (&mut out.my, &self.my),
+            (&mut out.my_lo, &self.my_lo),
             (&mut out.syy, &self.syy),
             (&mut out.mx, &self.mx),
+            (&mut out.mx_lo, &self.mx_lo),
             (&mut out.sxx, &self.sxx),
             (&mut out.sxy, &self.sxy),
         ] {
@@ -360,8 +429,10 @@ impl Aggregate for MarginalMoments {
             &mut Out {
                 wt: &mut out.wt,
                 my: &mut out.my,
+                my_lo: &mut out.my_lo,
                 syy: &mut out.syy,
                 mx: &mut out.mx,
+                mx_lo: &mut out.mx_lo,
                 sxx: &mut out.sxx,
                 sxy: &mut out.sxy,
             },
@@ -408,27 +479,30 @@ impl Aggregate for MarginalMoments {
         (block, its): (&[f64], &[usize]),
         f: &[f64],
     ) -> bool {
-        // The dimensions `MarginalMoments` writes: the seven vectors', then
+        // The dimensions `MarginalMoments` writes: the nine vectors', then
         // whether the counts are there and how many, then the lag moments'.
-        let [t, _, _, _, fx, _, pt, 1, _, lags @ ..] = of else {
+        let [t, _, _, _, _, _, _, _, pt, 1, _, lags @ ..] = of else {
             return false;
         };
         let (t, pt) = (*t, *pt);
-        if t == 0 || of[..9] != [t, t, t, t, pt, pt, pt, 1, t] || *fx != pt {
+        if t == 0 || of[..11] != [t, t, t, t, t, pt, pt, pt, pt, 1, t] {
             return false;
         }
         let p = pt / t;
         let (row, its_lags) = match its {
-            [t2, 0, t3, 0, p2, 0, 0, 0, lags @ ..] if (*t2, *t3, *p2) == (t, t, p) => (true, lags),
-            whole if whole.len() >= 9 && whole[..9] == of[..9] => (false, &whole[9..]),
+            [t2, 0, t3, 0, 0, p2, 0, 0, 0, 0, lags @ ..] if (*t2, *t3, *p2) == (t, t, p) => {
+                (true, lags)
+            }
+            whole if whole.len() >= 11 && whole[..11] == of[..11] => (false, &whole[11..]),
             _ => return false,
         };
         if lags != its_lags {
             return false;
         }
         let f = f.first().copied().unwrap_or(1.0);
-        // `w_sum`, `wt`, `qt`, `my`, `syy`, `mx`, `sxx`, `sxy`, `rows`.
-        let sums = 1 + 5 * t + 3 * pt;
+        // `w_sum`, `wt`, `qt`, `my`, `my_lo`, `syy`, `mx`, `mx_lo`, `sxx`,
+        // `sxy`, `rows`.
+        let sums = 1 + 6 * t + 4 * pt;
         let own = Laid::of(&newer[..sums], t, pt);
         let (theirs, taken) = if row {
             let wt = &block[1..1 + t];
@@ -437,9 +511,9 @@ impl Aggregate for MarginalMoments {
             let none = &block[..0];
             let view = View {
                 wt,
-                my,
+                my: Means { hi: my, lo: none },
                 syy: none,
-                mx,
+                mx: Means { hi: mx, lo: none },
                 sxx: none,
                 sxy: none,
             };
@@ -452,16 +526,20 @@ impl Aggregate for MarginalMoments {
         let (wt, rest) = o[1..].split_at_mut(t);
         let (qt, rest) = rest.split_at_mut(t);
         let (my, rest) = rest.split_at_mut(t);
+        let (my_lo, rest) = rest.split_at_mut(t);
         let (syy, rest) = rest.split_at_mut(t);
         let (mx, rest) = rest.split_at_mut(pt);
+        let (mx_lo, rest) = rest.split_at_mut(pt);
         let (sxx, rest) = rest.split_at_mut(pt);
         let (sxy, rows) = rest.split_at_mut(pt);
         pool(
             &mut Out {
                 wt,
                 my,
+                my_lo,
                 syy,
                 mx,
+                mx_lo,
                 sxx,
                 sxy,
             },
@@ -509,9 +587,9 @@ impl<'a> Laid<'a> {
     fn of(words: &'a [f64], t: usize, pt: usize) -> Self {
         let (wt, rest) = words[1..].split_at(t);
         let (qt, rest) = rest.split_at(t);
-        let (my, rest) = rest.split_at(t);
+        let (my, rest) = Means::of(rest, t, true);
         let (syy, rest) = rest.split_at(t);
-        let (mx, rest) = rest.split_at(pt);
+        let (mx, rest) = Means::of(rest, pt, true);
         let (sxx, rest) = rest.split_at(pt);
         let (sxy, rows) = rest.split_at(pt);
         Self {
@@ -559,7 +637,7 @@ impl Live<MarginalMoments> for LiveOf<'_> {
     }
 
     fn sums_into(&self, out: &mut MarginalMoments) {
-        let [wt, qt, my, syy, mx, sxx, sxy, _, _] = &self.sums;
+        let [wt, qt, my, syy, mx, sxx, sxy, mx_lo, my_lo] = &self.sums;
         let lam = self.lam;
         out.w_sum = *self.w_sum * lam;
         let scaled = |out: &mut Vec<f64>, v: &[f64], by: &dyn Fn(f64) -> f64| {
@@ -570,8 +648,10 @@ impl Live<MarginalMoments> for LiveOf<'_> {
         scaled(&mut out.qt, qt, &|q| q * lam * lam);
         for (out, v) in [
             (&mut out.my, my),
+            (&mut out.my_lo, my_lo),
             (&mut out.syy, syy),
             (&mut out.mx, mx),
+            (&mut out.mx_lo, mx_lo),
             (&mut out.sxx, sxx),
             (&mut out.sxy, sxy),
         ] {
@@ -632,6 +712,8 @@ impl Offer<MarginalMoments> for RowOf<'_> {
         for &y in self.y {
             out.f64(self.value(y));
         }
+        // No low parts: its values are its means.
+        out.dim(0);
         out.dim(0);
         out.dim(self.x.len());
         if self.w > 0.0 {
@@ -639,8 +721,7 @@ impl Offer<MarginalMoments> for RowOf<'_> {
         } else {
             self.x.iter().for_each(|_| out.f64(0.0));
         }
-        out.dim(0);
-        out.dim(0);
+        (0..3).for_each(|_| out.dim(0));
         None::<Vec<u64>>.pack(out);
         self.lag.map(|l| l.row_moments(self.x, self.y)).pack(out);
         out.dim(0);
@@ -663,6 +744,8 @@ impl Offer<MarginalMoments> for RowOf<'_> {
             rows: None,
             lag: self.lag.map(|l| l.row_moments(self.x, self.y)),
             qt_lo: Vec::new(),
+            my_lo: Vec::new(),
+            mx_lo: Vec::new(),
         }
     }
 }
@@ -699,14 +782,14 @@ impl PairSums {
         }
         let w = w1 + w2;
         let (a, b) = (w1 / w, w2 / w);
-        let dx = (self.mx.0 - older.mx.0) + self.mx.1;
-        let dy = (self.my.0 - older.my.0) + self.my.1;
+        let dx = difference(older.mx, self.mx);
+        let dy = difference(older.my, self.my);
         Self {
             w,
             q,
             rows,
-            mx: pooled_mean(older.mx.0, self.mx, dx, a, b),
-            my: pooled_mean(older.my.0, self.my, dy, a, b),
+            mx: pooled_mean(older.mx, self.mx, dx, a, b),
+            my: pooled_mean(older.my, self.my, dy, a, b),
             sxx: pooled_variance(
                 a * older.sxx + b * self.sxx,
                 dx,
@@ -894,8 +977,8 @@ impl Marginal {
             w: s.wt[t],
             q: s.qt[t],
             rows: s.rows.as_ref().map_or(0, |r| r[t]),
-            mx: (s.mx[i], 0.0),
-            my: (s.my[t], 0.0),
+            mx: (s.mx[i], s.mx_lo[i]),
+            my: (s.my[t], s.my_lo[t]),
             sxx: s.sxx[i],
             syy: s.syy[t],
             sxy: s.sxy[i],

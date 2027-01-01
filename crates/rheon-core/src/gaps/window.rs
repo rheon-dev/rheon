@@ -9,6 +9,11 @@
 //! c = a c1 + b c2 + a b dy dz,   v = a v1 + b v2 + a b dy²
 //! ```
 //!
+//! Both means are pairs, as a Gram's are. The mean over every row, `m`, is
+//! one double: no cross-moment is about it, and no output of a model with a
+//! window reads it. So is the mean in the target's own moments, a copy of the
+//! first part of the cross-moments' pair, which every difference is taken of.
+//!
 //! **Which Gram a target reads.** Targets part and never join ([`Grams`]),
 //! so the later of two sets of rows parts them at least as finely as the
 //! earlier, whose Gram for a target is the one all of its readers read. The
@@ -20,8 +25,8 @@
 
 use super::*;
 use crate::ewcov::pool::{
-    self, RowOf, differences, no_weight, pool_moment_words, pooled_mean, pooled_means,
-    pooled_variance,
+    self, Means, RowOf, copy_or_zero, difference, differences, no_weight, pool_moment_words,
+    pooled_mean, pooled_means, pooled_variance,
 };
 use crate::window::{Aggregate, Offer, Pack, Packer, Unpacker};
 
@@ -47,7 +52,8 @@ impl Pack for TargetGaps {
 pub(crate) fn sums_bytes(n: usize, t: usize, k: usize) -> usize {
     // The all-row weight, count and mean; per target its Gram, weight, count,
     // mean and cross-moments, its feature means, and its own three moments.
-    let cross = 2 + k + t * (4 + 2 * k);
+    // Its two means are pairs.
+    let cross = 2 + k + t * (5 + 3 * k);
     n * pool::entry_bytes(k, false) + (cross + 3 * t) * std::mem::size_of::<f64>()
 }
 
@@ -202,8 +208,8 @@ impl AccSnap {
         my.clone_from(&live.my);
         c.clone_from(&live.c);
         m_lo.clear();
-        my_lo.clear();
-        mj_lo.clear();
+        my_lo.clone_from(&live.my_lo);
+        mj_lo.clone_from(&live.mj_lo);
         nj.clone_from(&live.nj);
         *n = live.n;
         let tm = tm.get_or_insert_with(|| TargetMoments::none(0));
@@ -214,7 +220,7 @@ impl AccSnap {
     /// Sums of no row, `t` targets reading one Gram over `k` slots.
     fn none(t: usize, k: usize) -> Self {
         let mut cross = Cross::new(t, k);
-        (cross.m_lo, cross.my_lo, cross.mj_lo) = Default::default();
+        cross.m_lo = Vec::new();
         Self {
             grams: GramsSnap {
                 grams: vec![Moments::none(k)],
@@ -298,9 +304,11 @@ impl AccSnap {
                     && c.mj.is_empty()
                     && c.c.is_empty()
                     && c.nj.is_empty()
+                    && c.my_lo.is_empty()
+                    && c.mj_lo.is_empty()
             } else {
                 g.of.iter().all(|&o| o < g.grams.len())
-                    && c.has_shape(t, k, false)
+                    && c.has_shape(t, k, Lows::Targets)
                     && self.tm.as_ref().is_none_or(|tm| tm.fits(t))
             }
     }
@@ -353,7 +361,6 @@ impl Aggregate for AccSnap {
         } else {
             &[]
         };
-        let mut dz = vec![0.0; k];
         for j in 0..t {
             let f = decay_into(f, other.wj[j], self.wj[j]);
             let (w1, w2) = (self.wj[j], f * other.wj[j]);
@@ -362,16 +369,22 @@ impl Aggregate for AccSnap {
             }
             let c = &mut self.cross;
             let (m2, c2) = if row {
-                (z, &[][..])
+                (Means { hi: z, lo: &[] }, &[][..])
             } else {
-                (other.cross.mj[j].as_slice(), other.cross.c[j].as_slice())
+                let (hi, lo) = (&other.cross.mj[j], &other.cross.mj_lo[j]);
+                (Means { hi, lo }, other.cross.c[j].as_slice())
             };
-            let (y2, rows) = (other.cross.my[j], if row { 1 } else { other.cross.nj[j] });
+            let y2 = (
+                other.cross.my[j],
+                other.cross.my_lo.get(j).copied().unwrap_or(0.0),
+            );
+            let rows = if row { 1 } else { other.cross.nj[j] };
             c.nj[j] += rows;
             let w = w1 + w2;
             self.wj[j] = w;
             let (a, b) = (w1 / w, w2 / w);
-            let dy = y2 - c.my[j];
+            let y1 = (c.my[j], c.my_lo[j]);
+            let dy = difference(y1, y2);
             let target = if row {
                 Some((0.0, other.wj[j] * other.wj[j]))
             } else {
@@ -379,13 +392,18 @@ impl Aggregate for AccSnap {
             };
             match (self.tm.as_mut(), target) {
                 (Some(tm), Some((v2, q2))) => {
-                    tm.pool(j, (y2, v2, f * f * q2), (w1 > 0.0).then_some((a, b)));
+                    let shares = (w1 > 0.0).then_some((a, b, dy));
+                    tm.pool(j, (y2.0, v2, f * f * q2), shares);
                 }
                 _ => self.tm = None,
             }
             if no_weight(w1) {
-                c.mj[j].copy_from_slice(m2);
-                c.my[j] = y2;
+                c.mj[j].copy_from_slice(m2.hi);
+                copy_or_zero(&mut c.mj_lo[j], m2.lo);
+                (c.my[j], c.my_lo[j]) = y2;
+                if let Some(tm) = self.tm.as_mut() {
+                    tm.set_mean(j, y2.0);
+                }
                 if row {
                     c.c[j].fill(0.0);
                 } else {
@@ -393,20 +411,21 @@ impl Aggregate for AccSnap {
                 }
                 continue;
             }
-            let (own_m, own_c) = (&mut c.mj[j], &mut c.c[j]);
-            for (((c, m), (&m2, dz)), i) in (own_c.iter_mut().zip(own_m.iter_mut()))
-                .zip(m2.iter().zip(&mut dz))
-                .zip(0..)
-            {
-                *dz = m2 - *m;
+            let (own_m, own_lo, own_c) = (&mut c.mj[j], &mut c.mj_lo[j], &mut c.c[j]);
+            for (i, c) in own_c.iter_mut().enumerate() {
+                let (m1, m2) = ((own_m[i], own_lo[i]), m2.get(i));
+                let dz = difference(m1, m2);
                 let was = match c2.get(i) {
                     Some(c2) => a * *c + b * c2,
                     None => a * *c,
                 };
-                *c = was + (a * b * dy) * *dz;
-                *m = pooled_mean(*m, (m2, 0.0), *dz, a, b).0;
+                *c = was + (a * b * dy) * dz;
+                (own_m[i], own_lo[i]) = pooled_mean(m1, m2, dz, a, b);
             }
-            c.my[j] = pooled_mean(c.my[j], (y2, 0.0), dy, a, b).0;
+            (c.my[j], c.my_lo[j]) = pooled_mean(y1, y2, dy, a, b);
+            if let Some(tm) = self.tm.as_mut() {
+                tm.set_mean(j, c.my[j]);
+            }
         }
         let (w1, w2) = (self.cross.w, f * other.cross.w);
         if no_weight(w2) {
@@ -421,7 +440,7 @@ impl Aggregate for AccSnap {
         } else {
             let (a, b) = (w1 / c.w, w2 / c.w);
             for (m, &m2) in c.m.iter_mut().zip(m2) {
-                *m = pooled_mean(*m, (m2, 0.0), m2 - *m, a, b).0;
+                *m = pooled_mean((*m, 0.0), (m2, 0.0), m2 - *m, a, b).0;
             }
         }
     }
@@ -472,19 +491,20 @@ fn take_n(dims: &[usize], want: usize, n: usize) -> Option<&[usize]> {
 }
 
 impl At {
-    /// The numbers a Gram takes: `w`, `m`, the triangle, the rows and the
-    /// squares.
+    /// The numbers a Gram takes: `w`, `m`, its low parts, the triangle, the
+    /// rows and the squares.
     #[inline]
     fn gram(self) -> usize {
-        3 + self.k + crate::ewcov::row_at(self.k)
+        3 + 2 * self.k + crate::ewcov::row_at(self.k)
     }
 
     /// Where the numbers of what follows the Grams begin: which Gram each
     /// target reads; and from there, each target's weight, the all-row
     /// weight, its mean, the targets' feature means, their means, their
-    /// cross-moments, their counts, the all-row count and the target moments.
+    /// cross-moments, the low parts of their means and of their feature
+    /// means, their counts, the all-row count and the target moments.
     #[inline]
-    fn fields(self) -> [usize; 10] {
+    fn fields(self) -> [usize; 12] {
         let Self { n, t, k } = self;
         let of = n * self.gram();
         let wj = of + t;
@@ -493,9 +513,11 @@ impl At {
         let mj = m + k;
         let my = mj + t * k;
         let c = my + t;
-        let nj = c + t * k;
+        let my_lo = c + t * k;
+        let mj_lo = my_lo + t;
+        let nj = mj_lo + t * k;
         let n = nj + t;
-        [of, wj, w, m, mj, my, c, nj, n, n + 1]
+        [of, wj, w, m, mj, my, c, my_lo, mj_lo, nj, n, n + 1]
     }
 
     /// The shape of the sums `dims` begins with, and what is left of them.
@@ -503,14 +525,16 @@ impl At {
         let (&n, mut dims) = dims.split_first()?;
         let &k = dims.first()?;
         for _ in 0..n {
-            dims = take(dims, &[k, 0, k, 1, 1, 0, 0])?;
+            dims = take(dims, &[k, k, 0, k, 1, 1, 0, 0])?;
         }
         let &t = dims.first()?;
         dims = take(dims, &[t, t, k, t])?;
         dims = take_n(dims, k, t)?;
         dims = take(dims, &[t, t])?;
         dims = take_n(dims, k, t)?;
-        dims = take(dims, &[0, 0, 0, t, 1, t, t, t, 0, 0, 0])?;
+        dims = take(dims, &[0, t, t])?;
+        dims = take_n(dims, k, t)?;
+        dims = take(dims, &[t, 1, t, t, t, 0, 0, 0])?;
         (n > 0 && k > 0 && t > 0).then_some((Self { n, t, k }, dims))
     }
 
@@ -518,7 +542,7 @@ impl At {
     /// slots: whether it is `pairwise`, and what is left of them.
     fn row(self, dims: &[usize]) -> Option<(bool, &[usize])> {
         let Self { t, k, .. } = self;
-        let dims = take(dims, &[1, k, 0, 0, 1, 1, 0, 0, t, t, 0, 0, t])?;
+        let dims = take(dims, &[1, k, 0, 0, 0, 1, 1, 0, 0, t, t, 0, 0, t])?;
         let dims = take(dims, &[0, 0, 0, 0, 0, 0, 1])?;
         let (&gaps, dims) = dims.split_first()?;
         Some((gaps == 1, dims))
@@ -537,7 +561,20 @@ pub(crate) fn pool_acc_words(
 ) -> Option<(Used, Used)> {
     let (at, rest) = At::of(of)?;
     let At { n, t, k } = at;
-    let [o_of, o_wj, o_w, o_m, o_mj, o_my, o_c, o_nj, o_n, o_tm] = at.fields();
+    let [
+        o_of,
+        o_wj,
+        o_w,
+        o_m,
+        o_mj,
+        o_my,
+        o_c,
+        o_yl,
+        o_ml,
+        o_nj,
+        o_n,
+        o_tm,
+    ] = at.fields();
     let words = o_tm + 3 * t;
     let used = (words, of.len() - rest.len());
     // The block's: a row alone's, or sums of a partition no finer.
@@ -553,12 +590,12 @@ pub(crate) fn pool_acc_words(
     let b_gram = if is_row { 3 + k } else { at.gram() };
     let b_of = b_at.n * b_gram;
     let (b_wj, b_w) = (b_of + t, b_of + 2 * t);
-    let [b_m, b_mj, b_my, b_c, b_nj, b_n, b_tm] = if is_row {
+    let [b_m, b_mj, b_my, b_c, b_yl, b_ml, b_nj, b_n, b_tm] = if is_row {
         // Its features are its Gram's mean.
-        [1, 1, b_w + 1, 0, 0, b_w + 1 + t, 0]
+        [1, 1, b_w + 1, 0, 0, 0, 0, b_w + 1 + t, 0]
     } else {
-        let at = b_at.fields();
-        [at[3], at[4], at[5], at[6], at[7], at[8], at[9]]
+        let [.., m, mj, my, c, yl, ml, nj, n, tm] = b_at.fields();
+        [m, mj, my, c, yl, ml, nj, n, tm]
     };
     let b_words = if is_row { b_n + 1 } else { b_tm + 3 * t };
     let (newer, block, out) = (&newer[..words], &block[..b_words], &mut out[..words]);
@@ -593,34 +630,40 @@ pub(crate) fn pool_acc_words(
                 o_mj + j * k..o_mj + (j + 1) * k,
                 o_c + j * k..o_c + (j + 1) * k,
             );
-            let (m1, c1) = (&newer[mj.clone()], &newer[cj.clone()]);
-            let (w1, y1) = (newer[o_wj + j], newer[o_my + j]);
+            let ml = o_ml + j * k..o_ml + (j + 1) * k;
+            let m1 = Means {
+                hi: &newer[mj.clone()],
+                lo: &newer[ml.clone()],
+            };
+            let c1 = &newer[cj.clone()];
+            let (w1, y1) = (newer[o_wj + j], (newer[o_my + j], newer[o_yl + j]));
             let (v1, q1) = (newer[o_tm + t + j], newer[o_tm + 2 * t + j]);
             let raw = block[b_wj + j];
             let f = decay_into(f, raw, w1);
             let w2 = f * raw;
             if no_weight(w2) {
-                out[mj].copy_from_slice(m1);
+                out[mj].copy_from_slice(m1.hi);
+                out[ml].copy_from_slice(m1.lo);
                 out[cj].copy_from_slice(c1);
                 out[o_wj + j] = w1;
-                out[o_my + j] = y1;
+                (out[o_my + j], out[o_yl + j]) = y1;
                 out[o_nj + j] = newer[o_nj + j];
                 (0..3).for_each(|i| out[o_tm + i * t + j] = newer[o_tm + i * t + j]);
                 continue;
             }
             let (m2, c2) = if is_row {
-                (&block[b_mj..b_mj + k], &[][..])
+                let (hi, lo) = (&block[b_mj..b_mj + k], &[][..]);
+                (Means { hi, lo }, &[][..])
             } else {
-                (
-                    &block[b_mj + j * k..b_mj + (j + 1) * k],
-                    &block[b_c + j * k..b_c + (j + 1) * k],
-                )
+                let of = |from: usize| &block[from + j * k..from + (j + 1) * k];
+                let (hi, lo) = (of(b_mj), of(b_ml));
+                (Means { hi, lo }, of(b_c))
             };
             let (y2, v2, q2, rows) = if is_row {
-                (block[b_my + j], 0.0, raw * raw, 1)
+                ((block[b_my + j], 0.0), 0.0, raw * raw, 1)
             } else {
                 (
-                    block[b_my + j],
+                    (block[b_my + j], block[b_yl + j]),
                     block[b_tm + t + j],
                     block[b_tm + 2 * t + j],
                     block[b_nj + j].to_bits(),
@@ -629,29 +672,31 @@ pub(crate) fn pool_acc_words(
             out[o_nj + j] = count(newer[o_nj + j], rows);
             out[o_tm + 2 * t + j] = f * f * q2 + q1;
             if no_weight(w1) {
-                out[mj].copy_from_slice(m2);
+                out[mj].copy_from_slice(m2.hi);
+                copy_or_zero(&mut out[ml], m2.lo);
                 if is_row {
                     out[cj].fill(0.0);
                 } else {
                     out[cj].copy_from_slice(c2);
                 }
                 out[o_wj + j] = w2;
-                out[o_my + j] = y2;
-                out[o_tm + j] = y2;
+                (out[o_my + j], out[o_yl + j]) = y2;
+                out[o_tm + j] = y2.0;
                 out[o_tm + t + j] = v2;
                 continue;
             }
             let w = w1 + w2;
             let (a, b) = (w1 / w, w2 / w);
-            let dy = y2 - y1;
+            let dy = difference(y1, y2);
             differences(dz, m1, m2);
-            pooled_means(&mut out[mj], m1, m2, dz, a, b);
+            let (his, los) = out.split_at_mut(ml.start);
+            pooled_means((&mut his[mj], &mut los[..k]), (m1, m2), dz, a, b);
             pool_cross(&mut out[cj], c1, c2, dz, (a, b), dy);
-            let y = pooled_mean(y1, (y2, 0.0), dy, a, b).0;
+            let y = pooled_mean(y1, y2, dy, a, b);
             out[o_wj + j] = w;
-            out[o_my + j] = y;
-            out[o_tm + j] = y;
-            out[o_tm + t + j] = pooled_variance(a * v1 + b * v2, dy, y1, y2, a, b);
+            (out[o_my + j], out[o_yl + j]) = y;
+            out[o_tm + j] = y.0;
+            out[o_tm + t + j] = pooled_variance(a * v1 + b * v2, dy, y1.0, y2.0, a, b);
         }
         let (w1, w2) = (newer[o_w], f * block[b_w]);
         let (m1, m2) = (&newer[o_m..o_m + k], &block[b_m..b_m + k]);
@@ -665,8 +710,10 @@ pub(crate) fn pool_acc_words(
             m.copy_from_slice(m2);
         } else {
             let w = w1 + w2;
-            differences(dz, m1, m2);
-            pooled_means(m, m1, m2, dz, w1 / w, w2 / w);
+            let (a, b) = (w1 / w, w2 / w);
+            for ((m, &m1), &m2) in m.iter_mut().zip(m1).zip(m2) {
+                *m = pooled_mean((m1, 0.0), (m2, 0.0), m2 - m1, a, b).0;
+            }
         }
         out[o_w] = w1 + w2;
         out[o_n] = count(newer[o_n], block[b_n].to_bits());
@@ -885,7 +932,7 @@ impl AccView {
                 None => out.clone_from(own),
             }
         }
-        if !cross.has_shape(t, k, true) {
+        if !cross.has_shape(t, k, Lows::All) {
             *cross = Cross::new(t, k);
         }
         wj.clear();
@@ -896,9 +943,6 @@ impl AccView {
             *tm = TargetMoments::new(t);
         }
         let own = &live.cross;
-        let pair = |out: (&mut f64, &mut f64), m1: f64, (m2, lo2), d, (a, b)| {
-            (*out.0, *out.1) = pooled_mean(m1, (m2, lo2), d, a, b);
-        };
         for j in 0..t {
             let f = decay_into(f, older.wj[j], live.wj[j]);
             let (w1, w2) = (f * older.wj[j], live.wj[j]);
@@ -914,24 +958,28 @@ impl AccView {
                 let w = w1 + w2;
                 wj.push(w);
                 let (a, b) = (w1 / w, w2 / w);
-                let (y1, y2, y_lo) = (older.cross.my[j], own.my[j], own.my_lo[j]);
-                let dy = (y2 - y1) + y_lo;
+                let y1 = (older.cross.my[j], older.cross.my_lo[j]);
+                let y2 = (own.my[j], own.my_lo[j]);
+                let dy = difference(y1, y2);
                 cross.nj[j] = own.nj[j] + older.cross.nj[j];
-                let y = pooled_mean(y1, (y2, y_lo), dy, a, b);
+                let y = pooled_mean(y1, y2, dy, a, b);
                 (cross.my[j], cross.my_lo[j]) = y;
                 let v = a * b * dy;
                 let (mj, lo) = (&mut cross.mj[j][..k], &mut cross.mj_lo[j][..k]);
                 let c = &mut cross.c[j][..k];
-                let (m1, c1) = (&older.cross.mj[j][..k], &older.cross.c[j][..k]);
+                let (m1, lo1) = (&older.cross.mj[j][..k], &older.cross.mj_lo[j][..k]);
+                let c1 = &older.cross.c[j][..k];
                 let (m2, lo2, c2) = (&own.mj[j][..k], &own.mj_lo[j][..k], &own.c[j][..k]);
                 for i in 0..k {
-                    let dz = (m2[i] - m1[i]) + lo2[i];
+                    let (from, to) = ((m1[i], lo1[i]), (m2[i], lo2[i]));
+                    let dz = difference(from, to);
                     c[i] = (a * c1[i] + b * c2[i]) + v * dz;
-                    pair((&mut mj[i], &mut lo[i]), m1[i], (m2[i], lo2[i]), dz, (a, b));
+                    (mj[i], lo[i]) = pooled_mean(from, to, dz, a, b);
                 }
                 let then = older.tm.as_ref();
                 let (v1, q1) = then.map_or((f64::NAN, 0.0), |t| (t.vars()[j], t.q()[j]));
-                let var = pooled_variance(a * v1 + b * live.tm.vars()[j], dy, y1, y2, a, b);
+                let was = a * v1 + b * live.tm.vars()[j];
+                let var = pooled_variance(was, dy, y1.0, y2.0, a, b);
                 lost[j] = var.is_nan();
                 // The solver's own, whose floors and stopping rules read a
                 // spread it cannot tell as none.
@@ -957,15 +1005,9 @@ impl AccView {
         cross.n = own.n + older.cross.n;
         let (a, b) = (w1 / cross.w, w2 / cross.w);
         for (i, &m1) in older.cross.m.iter().enumerate() {
-            let (m2, lo2) = (own.m[i], own.m_lo[i]);
-            let d = (m2 - m1) + lo2;
-            pair(
-                (&mut cross.m[i], &mut cross.m_lo[i]),
-                m1,
-                (m2, lo2),
-                d,
-                (a, b),
-            );
+            let (m1, m2) = ((m1, 0.0), (own.m[i], own.m_lo[i]));
+            let d = difference(m1, m2);
+            (cross.m[i], cross.m_lo[i]) = pooled_mean(m1, m2, d, a, b);
         }
     }
 
@@ -1037,7 +1079,7 @@ impl AccSnap {
         } else {
             0
         };
-        (cross.m_lo, cross.my_lo, cross.mj_lo) = Default::default();
+        cross.m_lo = Vec::new();
         if let Some(tm) = tm.as_mut() {
             for (j, lost) in lost.into_iter().enumerate() {
                 if lost {

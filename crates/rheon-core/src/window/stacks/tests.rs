@@ -423,8 +423,9 @@ fn moments_pooled_in_place_are_those_pooled_as_structs() {
                 let mut m: Vec<f64> = (0..k).map(|_| g.uniform() - 0.5).collect();
                 m[0] = 1e9 * (1.0 + f64::EPSILON * (i % 3) as f64);
                 let sums = i % 7 == 3;
-                let mut c = LowerTriangle::default();
+                let (mut c, mut m_lo) = (LowerTriangle::default(), Vec::new());
                 if sums {
+                    m_lo = (0..k).map(|_| 1e-17 * (g.uniform() - 0.5)).collect();
                     c = LowerTriangle::zeros(k);
                     c.packed_mut().iter_mut().for_each(|v| *v = g.uniform());
                 }
@@ -440,6 +441,7 @@ fn moments_pooled_in_place_are_those_pooled_as_structs() {
                     snap: Moments {
                         w,
                         m,
+                        m_lo,
                         c,
                         rows: Some(if sums { 9 } else { u64::from(w > 0.0) }),
                         q: Some(w * w / if sums { 9.0 } else { 1.0 }),
