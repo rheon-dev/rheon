@@ -678,13 +678,18 @@ impl EwClass {
                 }
             });
             let classes = classes.collect();
-            let diag = self.diag_classes.iter().zip(&old.diag_classes).enumerate();
+            let diag = self.diag_classes.iter().zip(&old.diag_classes);
+            // Every class's rows: each decayed them all.
+            let decays = (diag.clone())
+                .map(|(cov, old)| cov.rows_learned().saturating_sub(old.rows.unwrap_or(0)))
+                .sum();
+            let diag = diag.enumerate();
             let diag = diag.map(|(c, (cov, old))| {
                 let held = DiagMoments::held(cov, 1.0);
                 let held = if whole {
                     held
                 } else if let Some(mut cut) =
-                    crate::window::since_diag(cov, old, f, &mut bounds[c * k..][..k])
+                    crate::window::since_diag(cov, old, f, decays, &mut bounds[c * k..][..k])
                 {
                     if let Some(sum) = prior(c, old.rows) {
                         cut.set_window_prior(sum);

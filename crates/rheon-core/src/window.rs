@@ -2614,7 +2614,7 @@ impl Footprint for DiagMoments {
 /// (`window::tests`' `the_diagonal_window_is_the_full_ones_diagonal`).
 pub fn truncated_diag(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Option<EwCovDiag> {
     let mut work = TruncWork::default();
-    let (w, q) = truncated_diag_parts(cov, old, f, &mut work)?;
+    let (w, q) = truncated_diag_parts(cov, old, f, 0, &mut work)?;
     for (c, &floor) in work.cen.iter_mut().zip(&work.floor) {
         if *c <= floor {
             *c = 0.0;
@@ -2632,25 +2632,30 @@ fn cut_of_diag(cov: &EwCovDiag, f: f64, (w, q): (f64, Option<f64>), work: &Trunc
     out
 }
 
-/// [`since`] for a diagonal accumulator.
+/// [`since`] for a diagonal accumulator, `decays` as [`truncated_diag_parts`]
+/// reads it.
 pub(crate) fn since_diag(
     cov: &EwCovDiag,
     old: &DiagMoments,
     f: f64,
+    decays: u64,
     bounds: &mut [f64],
 ) -> Option<EwCovDiag> {
     let mut work = TruncWork::default();
-    let (w, q) = truncated_diag_parts(cov, old, f, &mut work)?;
+    let (w, q) = truncated_diag_parts(cov, old, f, decays, &mut work)?;
     work.raise(w, bounds);
     Some(cut_of_diag(cov, f, (w, q), &work))
 }
 
 /// [`truncated_diag`]'s arithmetic into `work.mean` and `work.cen` (the
-/// window's means and variances), as [`truncated_parts`].
+/// window's means and variances), as [`truncated_parts`]. `decays` is the rows
+/// since the snapshot as far as they are counted, this accumulator's own or
+/// not: each decayed its weight.
 fn truncated_diag_parts(
     cov: &EwCovDiag,
     old: &DiagMoments,
     f: f64,
+    decays: u64,
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
     let k = cov.k();
@@ -2693,24 +2698,41 @@ fn truncated_diag_parts(
     // value the run says, and it leaves no variance. The mean alone is not
     // enough: rows of 0 and 2 have the mean of a run of 1.
     //
-    // What a held window leaves of either is rounding, a few roundings a row
-    // learned since the snapshot. The window's weight is a difference too, off
-    // by the rounding of the two it is of, so the value's size counts in the
-    // mean's share, and two means a double apart can come out the same, so the
-    // square of their rounding counts in the variance's. Sums past the largest
-    // double say nothing against a run.
+    // What a held window of the value `v` leaves of either is rounding. Of the
+    // rows before it `Δ = m_old − v`, `d = Δ/g` and `C_now/W − C_old/W =
+    // ratio·g·d²`, so the variance's three terms cancel. Each row since the
+    // snapshot rounds the two weights, their decay and the two comoments a few
+    // times, 4ε a row with the 64ε of `rounding_floor`; under a decay a row of
+    // another class rounds the weights as one of this class does.
+    //
+    // - The means are compensated, so they are off by their own last digit
+    //   however many rows there were: `slip`, in `d`.
+    // - A relative error `e` of the two weights is `(g + ratio)·e` of their
+    //   difference `W`, and `g` and `ratio` move by it together: the mean by
+    //   `(g + ratio)·e·ratio·|d| ≤ 2(1 + ratio)·e·|Δ|`, and the variance by
+    //   `(g + ratio)·e·ratio·g·d²`. The second is the largest by far where the
+    //   value is many spreads from the rows before it and the window is a small
+    //   share of their weight, as where a flag goes from 0 to 1.
+    // - The rest of the variance's rounding is `floor`, and `ratio·g·slip²`
+    //   where the two means are a double or so apart.
+    //
+    // A variance under 0 is rounding, and no spread of other rows; it is also
+    // all an accumulator of counts leaves, which keeps means alone. Sums past
+    // the largest double say nothing against a run.
     if let Some(rows) = old.rows {
-        let since = cov.rows_learned().saturating_sub(rows) as f64;
-        let share = 1.0 + since / 16.0;
+        let own = cov.rows_learned().saturating_sub(rows);
+        let since = if f == 1.0 { own } else { own.max(decays) };
+        let share = 1.0 + since as f64 / 16.0;
         for i in 0..k {
             let Some(value) = cov.held_from(i, rows + 1) else {
                 continue;
             };
             let level = cov.mean(i).abs() + old.m[i].abs();
             let apart = share * rounding_floor((1.0 + ratio) * (level + value.abs()));
-            let slip = share * rounding_floor(level);
-            let spread = share * floor[i] + ratio * g * slip * slip;
-            if (mean[i] - value).abs() > apart || cen[i].abs() > spread {
+            let slip = rounding_floor(level);
+            let weights = rounding_floor((g + ratio) * ratio * g * d[i] * d[i]);
+            let spread = share * (floor[i] + weights) + ratio * g * slip * slip;
+            if (mean[i] - value).abs() > apart || cen[i] > spread {
                 continue;
             }
             mean[i] = value;

@@ -204,6 +204,44 @@ def test_a_class_whose_mean_is_a_late_rows_value_keeps_its_spread(seed, at, tmp_
         assert np.allclose(a, b, rtol=1e-9, atol=1e-9, equal_nan=True), c
 
 
+@pytest.mark.parametrize("half_life", [math.inf, 70_000.0])
+@pytest.mark.parametrize("held", ["flag", "far", "bernoulli", "multinomial"])
+def test_a_feature_held_far_from_its_past_has_no_spread(held, half_life, tmp_path) -> None:
+    """A flag that was 0 for a long time and then 1, and a value 1,000 spreads
+    from the rows before it: both classes' windows hold the one value, and the
+    file goes on as a stream begun on this build. So do a likelihood's counts
+    of a feature that has gone to 0: the smoothing alone is the chance of the 1
+    that comes back."""
+    g = np.random.default_rng(7)
+    n, at, window = 200_040, 200_000, 10
+    x = np.abs(g.normal(size=(n, 2)))
+    x[:, 1] = {"flag": 0.0, "far": x[:, 1]}.get(held, g.integers(0, 2, n))
+    x[at - 2 * window - 5 :, 1] = {"flag": 1.0, "far": 1000.0}.get(held, 0.0)
+    if held in ("bernoulli", "multinomial"):
+        x[at + 7, 1] = 1.0
+    lab = np.where(x[:, 0] + g.normal(0.0, 0.7, n) > 0.7, "a", "b")
+    w = g.uniform(0.1, 3.0, n)
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "lab": lab, "w": w})
+    own = {
+        "bernoulli": {"likelihood": "bernoulli", "binarize": 0.5, "alpha": 1e-9},
+        "multinomial": {"likelihood": "multinomial", "alpha": 1e-9},
+    }.get(held, {"precision_prior": 1e-9})
+    kw = {
+        "features": ["x0", "x1"],
+        "label": "lab",
+        "classes": ["a", "b"],
+        "covariance_type": "diag",
+        "half_life": half_life,
+        "window_size": float(window),
+        "weight": "w",
+        **own,
+    }
+    _, got, want = went_on(tmp_path, RELEASE, df, "ew_class", kw, at)
+    for c in ("p_a", "p_b", "weight_sum"):
+        a, b = _float(got[c]), _float(want[c])
+        assert np.allclose(a, b, rtol=1e-9, atol=1e-9, equal_nan=True), c
+
+
 FITS: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {
     "ewridge": (
         "ewridge",

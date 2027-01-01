@@ -109,7 +109,7 @@ fn a_truncated_variance_within_rounding_of_its_terms_is_zero() {
         prior: None,
     };
     let mut work = TruncWork::default();
-    truncated_diag_parts(&cov, &old, 1.0, &mut work).unwrap();
+    truncated_diag_parts(&cov, &old, 1.0, 0, &mut work).unwrap();
     for (v, &floor) in work.cen.iter_mut().zip(&work.floor) {
         if *v <= floor {
             *v = 0.0;
@@ -136,8 +136,13 @@ fn one_feature(rows: &[f64]) -> EwCovDiag {
 /// A window of one feature, as its mean and variance: a held one's are the
 /// value and 0 exactly.
 fn window_of(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> (f64, f64) {
+    window_after(cov, old, f, 0)
+}
+
+/// [`window_of`] of a class, `decays` rows of any class since.
+fn window_after(cov: &EwCovDiag, old: &DiagMoments, f: f64, decays: u64) -> (f64, f64) {
     let mut work = TruncWork::default();
-    truncated_diag_parts(cov, old, f, &mut work).unwrap();
+    truncated_diag_parts(cov, old, f, decays, &mut work).unwrap();
     (work.mean[0], work.cen[0])
 }
 
@@ -188,6 +193,72 @@ fn a_held_window_is_held_however_long_and_wherever_its_value_is() {
     }
 }
 
+/// A value many spreads from the rows before it, held in a window that is a
+/// small share of the weight: a flag that went from 0 to 1. The window's weight
+/// is a difference of two far larger ones, and its rounding reaches the variance
+/// times the square of how far the value is.
+#[test]
+fn a_held_window_is_held_however_far_its_value_is_from_the_rows_before() {
+    let near: Vec<f64> = (0..40_000).map(|i| f64::from(i % 7 - 3)).collect();
+    for (before, value) in [(vec![0.0; 40_000], 0.5), (near, 1000.0)] {
+        for (lam, w, rows) in [(1.0, 0.7, 2), (1.0, 1.3, 50), (0.99999, 1.0, 10)] {
+            let none = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+            let then = learned(none, &before, lam, w);
+            let old = DiagMoments::of(&then, 1.0);
+            let cov = learned(then, &vec![value; rows], lam, w);
+            let f = (0..rows).fold(1.0, |f, _| f * lam);
+            assert_eq!(
+                window_of(&cov, &old, f),
+                (value, 0.0),
+                "{lam} {w} {rows} {value}"
+            );
+        }
+    }
+}
+
+/// An accumulator of counts keeps means alone, so its subtraction has no
+/// variance to speak against a run with.
+#[test]
+fn a_held_count_is_held_though_no_variance_is_kept() {
+    let mut cov = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+    for i in 0..1000 {
+        cov.update_mean_only(&[f64::from(i % 3)], 0.999, 0.7);
+    }
+    let old = DiagMoments::of(&cov, 1.0);
+    for _ in 0..20 {
+        cov.update_mean_only(&[0.0], 0.999, 0.7);
+    }
+    let f = (0..20).fold(1.0, |f, _| f * 0.999);
+    assert_eq!(window_of(&cov, &old, f), (0.0, 0.0));
+}
+
+/// A class whose rows are few: every row of another class decays its weight, a
+/// rounding its own rows do not count.
+#[test]
+fn a_rare_classes_held_window_is_held() {
+    let lam = 0.999_999;
+    let none = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+    let before: Vec<f64> = (0..2000).map(|i| f64::from(i % 7 - 3)).collect();
+    let mut cov = learned(none, &before, lam, 1.0);
+    let old = DiagMoments::of(&cov, 1.0);
+    let (mut f, others) = (1.0, 10_000);
+    for _ in 0..16 {
+        for _ in 0..others {
+            cov.decay(lam);
+            f *= lam;
+        }
+        cov.update(&[30.0], lam, 1.0);
+        f *= lam;
+    }
+    assert_eq!(
+        window_after(&cov, &old, f, 16 * (others + 1)),
+        (30.0, 0.0),
+        "counted"
+    );
+    let (mean, cen) = window_after(&cov, &old, f, 0);
+    assert!(mean != 30.0 || cen != 0.0, "its own rows are no count");
+}
+
 /// Both sides of what counts as rounding against a run, in the variance and in
 /// the mean: 64 epsilons of what each is the difference of, and 4 more a row
 /// learned since the snapshot. Here 16 rows, so 128.
@@ -199,12 +270,15 @@ fn a_run_is_doubted_past_the_rounding_of_its_rows() {
     // Weights 32 and 16: ratio 1, gain 2. The means 0.75 and 0.5.
     let (now, then) = (cov.mean(0), old.m[0]);
     assert_eq!((now, then), (0.75, 0.5));
-    let terms = 2.0 * cov.comoment(0) + old.v[0] + 2.0 * 0.25 * (now + then);
+    // And the weights' own, `(g + ratio)·ratio·g·d²`.
+    let terms = 2.0 * cov.comoment(0) + old.v[0] + 2.0 * 0.25 * (now + then) + 3.0 * 2.0 * 0.0625;
     for (k, held) in [(0.75, true), (1.5, false), (-0.75, true), (-1.5, false)] {
         let mut off = old.clone();
-        off.v[0] += k * 128.0 * f64::EPSILON * terms;
-        let (mean, cen) = window_of(&cov, &off, 1.0);
-        assert_eq!((mean, cen == 0.0), (1.0, held), "variance, {k}");
+        // More before is less of a variance inside, and under 0 is no spread.
+        off.v[0] -= k * 128.0 * f64::EPSILON * terms;
+        // Without a decay another class's rows round nothing of this one's.
+        let (mean, cen) = window_after(&cov, &off, 1.0, 1000);
+        assert_eq!((mean, cen == 0.0), (1.0, held || k < 0.0), "variance, {k}");
 
         let mut off = old.clone();
         off.m[0] += k * 128.0 * f64::EPSILON * 2.0 * (now + then + 1.0);
