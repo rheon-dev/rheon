@@ -118,6 +118,7 @@ def cases() -> list[Any]:
                 continue
             out.append((kind, part))
     out += [(form, "feature") for form in FORMS]
+    out.append(("sgd epsilon_insensitive", "target"))
     slow = pytest.mark.extended(reason="sixteen fits a kind past two kinds")
     return [pytest.param(k, p, marks=[] if k in ESSENTIAL else slow, id=f"{k}-{p}") for k, p in out]
 

@@ -9,10 +9,16 @@ from __future__ import annotations
 import math
 from typing import Any, Literal, Unpack
 
+from rheon import _rheon as _native
 from rheon._duration import Duration
 from rheon._kwargs import CommonKwargs
 from rheon._spec import _SKIPPED_WHEN_ABSENT, TargetList, _checked, _common
 from rheon._spec_words import quoted, refusal
+
+#: The default of ``sgd`` and ``pa``, from its one definition, the Rust side's.
+EPS_OUTLIER_THRESHOLD: float = _native.EPS_OUTLIER_THRESHOLD
+#: The ``sgd`` builder's default, from its one definition, the Rust side's.
+SGD_START_OUTLIER_THRESHOLD: float = _native.SGD_START_OUTLIER_THRESHOLD
 
 
 @_checked
@@ -32,6 +38,8 @@ def sgd(
     refit_budget: float | None = None,
     quantile: float | None = None,
     eps: float | None = None,
+    eps_outlier_threshold: float = EPS_OUTLIER_THRESHOLD,
+    start_outlier_threshold: float = SGD_START_OUTLIER_THRESHOLD,
     learning_rate: float | None = None,
     schedule: Literal["constant", "inv_scaling", "adagrad", "optimal"] | None = None,
     power: float | None = None,
@@ -125,7 +133,35 @@ def sgd(
         Half-width of the dead-zone tube in units of the target's EW standard
         deviation ``s_y``. Must be at least 0; default ``0.01`` (residuals
         below 1% of ``s_y`` take zero step). Refused outside
+        ``loss = "epsilon_insensitive"``. A far target widens the tube, and
+        nothing is learned inside it: the model holds a few by itself (Notes,
+        *Far targets and the tube*), and ``outlier_threshold`` is for a
+        stream where they keep coming.
+    ``eps_outlier_threshold``
+        The least distance at which a far target is held in ``s_y``, the
+        spread ``eps`` is a multiple of: this many running standard deviations
+        of the target from its running mean. Above 0; default ``4.8``, exactly
+        ``sqrt(1 + 2 / 0.3**2)``. The bound stands ``sqrt(W / w)`` of them out
+        where that is farther, ``W`` being the decayed weight with the row in
+        and ``w`` the row's own. So it moves out as the memory grows, to 38 at
+        a half-life of 1,000 rows, and a value of 1 or less changes nothing
+        more. ``inf`` holds no target, and the state then keeps nothing for
+        it: without decay one target ``1e6`` off stops the fit. Raise it, to
+        about 30, for a target that rests near one value without repeating it
+        exactly: the default takes such a target's tube toward 0. A far target
+        then widens the tube for longer. Refused outside
         ``loss = "epsilon_insensitive"``.
+    ``start_outlier_threshold``
+        Under ``"quantile"`` and ``"epsilon_insensitive"``, how far from the
+        median of a target's first rows a row may lie and still count in full
+        in the start of the intercept, in robust standard deviations. Above 0;
+        default ``2.0``. Past it a row counts for less, and past four times it
+        not at all, so a wild target among the first rows does not set the
+        level. ``inf`` starts at the rows' weighted mean, which one wild
+        target can move for good. Try 4 to 8 for a quantile in the long tail of
+        a skewed target, which learns more slowly from a lower setting
+        (*Target level initialization* below). Refused under any other loss and
+        with ``fit_intercept = False``.
     ``learning_rate``
         Base step size per gradient coordinate, finite and above 0. In
         standardized coordinates (when ``standardize = True``), units are
@@ -237,8 +273,9 @@ def sgd(
     - ``learning_rate`` not finite or ``<= 0``, or supplied beside
       ``schedule = "optimal"``;
     - ``clip_gradient <= 0``, ``l1`` not finite or ``< 0``, ``l2 < 0``,
-      ``eps < 0``, ``power < 0``, or ``schedule = "optimal"`` with
-      ``l1 + l2 == 0``;
+      ``eps < 0``, ``eps_outlier_threshold <= 0``, ``power < 0``,
+      ``start_outlier_threshold <= 0``, or
+      ``schedule = "optimal"`` with ``l1 + l2 == 0``;
     - ``invariant = True`` outside ``loss = "squared"`` or beside
       ``schedule = "adagrad"``;
     - ``huber_delta <= 0``, ``huber_scale_half_life <= 0``,
@@ -422,6 +459,48 @@ def sgd(
     first learned row of a target, the intercept absorbs the full residual and
     slopes do not move.
 
+    Under ``"quantile"`` and ``"epsilon_insensitive"`` the intercept steps to
+    a mean of those first rows that leaves out the far ones, each row ``e``
+    read as its target less the slopes' part of its prediction. Every later
+    step of these losses is at most the learning rate, so a wild target in a
+    plain mean would stay in the fit: one 1e6 off among 23 rows leaves the
+    mean about 43,000 off. With ``m`` the rows' weighted median and ``s`` their
+    median absolute deviation from it over 0.6745, the intercept is::
+
+        sum(w * h * e) / sum(w * h)    h = Hampel's weight of |e - m| / s
+
+    With ``u`` that distance and ``d`` the ``start_outlier_threshold``, ``h``
+    is 1 up to ``d``, ``d / u`` up to ``2 * d``, ``(4 * d - u) / (2 * u)`` up
+    to ``4 * d``, and 0 past it. Where ``s`` is 0 the intercept is ``m``. The
+    weighted median is the mean of the rows' quantile function over the
+    middle ``sum(w**2) / sum(w)**2`` of the weight, the usual median at equal
+    weights. Rows far out are left out while their share of the weight is
+    under ``(1 - sum(w**2) / sum(w)**2) / 2``: 11 of 23 rows at equal weights.
+
+    It is the start at every ``quantile``, since the 0.99 quantile of 23 rows
+    is their largest, which one wild row is.
+
+    The protection has a cost on a skewed target. Its start lies nearer the
+    bulk of the rows than their mean does, because 23 rows cannot tell a long
+    tail from a few wild values. So a quantile in the long tail learns more
+    slowly at first, and the other quantiles faster. The long tail is the upper
+    one of a right-skewed or mostly zero target, and the lower one of a
+    left-skewed target. On counts of doctor visits the 0.9 quantile's excess
+    loss at row 1,000 is 29% higher than from the mean, and the 0.1 quantile's
+    44% lower. Raise ``start_outlier_threshold`` to 4 to keep about half of
+    that cost, or to 8 to keep about a fifth. Either still leaves out targets
+    many times farther off. Set ``inf`` only where no wild target can come
+    among the first rows. To choose, fit the candidates side by side on many short stretches of your
+    data, and compare their loss over the early rows, as `the model guide
+    <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#sgd--stochastic-gradient-descent>`_
+    shows.
+
+    The state keeps the rows while the level is young, at most 24
+    pairs of numbers a target. Past 24 the lightest row's weight goes to the
+    nearer of its neighbors. They are dropped once the learning rate takes
+    over. A group whose weights never bring ``n_kish`` to about 23, because it
+    is short or because its weights keep growing, keeps them.
+
     **Residual scale and dead-zone tube.** ``s`` updates after each row that
     has a target, positive weight, and prediction, and ages on every row;
     until ``s > 0``, Huber behaves like squared loss. ``s_y`` tracks the EW
@@ -435,6 +514,82 @@ def sgd(
     standard deviations is ``eps / sqrt(1 - R^2)`` (about ``2.2`` at
     ``eps = 0.01`` and ``R^2 = 0.99998``); a wide tube freezes updates once
     residuals fall inside it.
+
+    **Far targets and the tube.** For ``"epsilon_insensitive"``, a far target's
+    part of ``s_y`` is held to what the rows before it add up to, or to ``t``
+    of their standard deviations where that is more, ``t`` being
+    ``eps_outlier_threshold``. With ``v`` the variance ``s_y^2`` and ``m`` the
+    mean before the row, ``W`` the decayed weight with it, and ``b = w / W``:
+
+    .. code-block:: text
+
+        d  = clamp(y - m, +/- sqrt(v * max(1 / b, t^2)))
+        v <- (1 - b) * v + b * (1 - b) * d^2,    m <- m + b * d
+
+    So one row at most doubles the sum of squares where the memory is long,
+    however far out it is, and takes ``v`` to at most 6.3 times itself at a
+    half-life just above a row. The clamp stands 5 standard deviations out on
+    the 25th row, farther with each later one, and with a half-life up to 38 at
+    1,000 rows and ``t`` itself at 16 or less. The default ``t`` of 4.8 is the
+    square root of 23.2, ``1 + 2 / 0.3^2``, the rows at which a normal variance
+    is known to a relative error of 0.3: nearer than that, a memory of a few
+    rows would hold ordinary targets too and the tube would read narrow. On
+    streams without far targets the
+    fit's error stayed within 1.5% of what it is with no clamp, and rose by at
+    most 0.5%, at half-lives from 1 row to 100. A real change of scale or level
+    doubles its way in, a millionfold one in some 40 rows.
+
+    The clamp starts once about 23 rows of equal weight say what the target's
+    spread is. Until then rows count as they come, at most 24 are kept, and at
+    the end they are read again from their median outward, so a far target
+    among them widens the tube only that long. A row that weighs as much as all
+    the rows before it starts this over and is itself believed whole: the first
+    after a long gap, one far heavier than the rest, and every row at a
+    half-life of 1 or less. Under a half-life of 8 rows or less, or at very
+    uneven weights, there are never enough rows: the 24 kept are then read
+    again as soon as there are 24, with no one of them half their weight. That
+    is the limit of what is stored, not a sign that the spread is known.
+
+    This covers a number of far targets, not a stream of them. Without decay
+    each doubles the sum for good: at ``eps = 0.1`` the fit still learns after
+    6 and has stopped by 14. Where the noise is strongly skewed, 10 leave it
+    with five to eight times the error. With a half-life of 16 rows or more,
+    far targets more than one half-life apart are absorbed, and closer ones add
+    up. Under 16 rows they must come farther apart: the fit is close to a clean
+    stream's from about 16 rows apart at a half-life of 10, 12 at 5, 10 at 3 and
+    6 just above 1, and nearly as far off as with no clamp at 12, 10, 8 and 4.
+    Set ``outlier_threshold`` where they keep coming: it judges each target by
+    the model's own prediction, and a far one is learned at almost no weight.
+
+    Neither covers a target that has held one value so far. Its spread is 0,
+    which gives nothing to judge a row by, so the first row to differ is
+    believed whole. If that one is far, it widens the tube until the decay
+    forgets it, and without decay for good.
+
+    A target that mostly repeats one value is not clamped. Each repeat takes
+    ``v`` down by the decay, and the few other rows, held, would bring back
+    less, so the tube would fall toward 0 and every row teach, as at
+    ``eps = 0``. So while the rows that repeat the value before them exactly
+    have more than half the decayed weight, each row counts whole, a far one
+    too. For rows at random that is a value on about 71% of them. A feed that
+    stands still does the same to any target: about one half-life of exact
+    repeats (11 rows at 10, 99 at 100, and without decay more than all the rows
+    before) turns the clamp off, until almost a half-life after they end.
+
+    Two targets slip past that count. Under uneven weights one heavy row off
+    the value outweighs the repeats: at log-normal weights the error was about
+    1.1 times that of no clamp at ``eps = 1``, up to 1.03 times at 0.1, and
+    1.001 at the default. And one that stays near a value without repeating it
+    exactly does lose its tube. The error was up to 1.8 times that of no clamp
+    at ``eps = 1``, 1.5 at 0.1 and 1.08 at the default, these two with 99% or
+    more of the rows near the value and a half-life of 100 rows or more, or
+    none. Raise
+    ``eps_outlier_threshold`` for such a target. At 30 it keeps its tube at
+    half-lives of 10 and 30 rows, with 95% and 98% of the rows near the value.
+    A target ``1e6`` off then leaves the tube over twice as wide for 44 and 92
+    rows, where the default leaves it so for none and ``inf`` for 341 and 981.
+    Rounding the target helps only at a step of three times its jitter or
+    more, where most rows do repeat.
 
     **Initial Huber refit and memory.** Starting from zero slopes makes early
     Huber steps vulnerable to a cluster of outliers inflating ``s``. When a
@@ -484,6 +639,12 @@ def sgd(
         "refit_budget": refit_budget,
         "quantile": quantile,
         "eps": eps,
+        "eps_outlier_threshold": None
+        if eps_outlier_threshold == EPS_OUTLIER_THRESHOLD
+        else eps_outlier_threshold,
+        "start_outlier_threshold": None
+        if start_outlier_threshold == SGD_START_OUTLIER_THRESHOLD
+        else start_outlier_threshold,
         "learning_rate": learning_rate,
         "schedule": schedule,
         "power": power,
@@ -825,6 +986,7 @@ def pa(
     mode: Literal["pa", "pa1", "pa2"] = "pa1",
     c: float | None = None,
     eps: float | None = None,
+    eps_outlier_threshold: float = EPS_OUTLIER_THRESHOLD,
     coef_min: float | list[float] | None = None,
     coef_max: float | list[float] | None = None,
     coef_sum: float | None = None,
@@ -872,7 +1034,21 @@ def pa(
         EW standard deviation. Finite and at least 0; default ``0.01``
         (residuals below 1% of ``sigma`` leave the fit unchanged). On very
         high-R² streams, a wide margin spans multiple noise standard
-        deviations and can freeze updates early.
+        deviations and can freeze updates early. A far target widens it too:
+        the model holds a few by itself (Notes, *Far targets and the
+        margin*), and ``outlier_threshold`` is for a stream where they keep
+        coming.
+    ``eps_outlier_threshold``
+        The least distance at which a far target is held in ``sigma``, as
+        under :func:`sgd`'s ``"epsilon_insensitive"``: this many running
+        standard deviations of the target from its running mean. Above 0;
+        default ``4.8``, exactly ``sqrt(1 + 2 / 0.3**2)``. The bound stands
+        ``sqrt(W / w)`` of them out where that is farther, ``W`` being the
+        decayed weight with the row in and ``w`` the row's own, so it moves out
+        as the memory grows. ``inf`` holds no target, and the state then keeps
+        nothing for it. Raise it, to about 30, for a target that rests near one
+        value without repeating it exactly: the default takes such a target's
+        margin toward 0.
     ``coef_min``, ``coef_max``, ``coef_sum``
         Box bounds and linear sum constraint on slopes (the intercept stays
         unconstrained), exactly as in :func:`sgd`. Default ``None``. Each
@@ -924,7 +1100,7 @@ def pa(
 
     - a ``mode`` other than ``"pa"``, ``"pa1"``, or ``"pa2"``;
     - ``c <= 0``, or any ``c`` passed beside ``mode = "pa"``;
-    - ``eps`` not finite or ``< 0``;
+    - ``eps`` not finite or ``< 0``, or ``eps_outlier_threshold <= 0``;
     - invalid ``coef_min``, ``coef_max``, or ``coef_sum`` (same checks as
       :func:`sgd`).
 
@@ -1010,6 +1186,20 @@ def pa(
     exactly; under ``"pa1"``, ``c`` sits in target units over ``q``, so target
     scaling is equivariant only while the cap does not bind.
 
+    **Far targets and the margin.** A far target's part of ``sigma^2`` is held
+    to what the rows before it add up to, as under :func:`sgd`'s
+    ``"epsilon_insensitive"`` (its Notes, *Far targets and the tube*, give the
+    equations). Under a long memory one row at most doubles the sum of squares.
+    That covers a number of far targets, not a stream of them: without decay
+    the fit still learns after 6 at ``eps = 0.1`` and has all but stopped by
+    14, and with a half-life of 16 rows or more they are absorbed where they
+    come more than one half-life apart. ``outlier_threshold`` is for the rest.
+    It also keeps a far target from moving the coefficients, which the margin
+    does not. A target that mostly repeats one value is not held, nor is any
+    target just after a run of exact repeats, and one that stays near a value
+    without repeating it exactly can lose its margin, as there.
+    ``eps_outlier_threshold`` sets how near the bound may stand.
+
     **Drifting levels.** Because coefficients start at zero and ``"pa1"`` caps
     intercept moves near ``c`` per row, a drifting target level lags when
     ``c`` is small or ``eps * sigma`` is inflated by the trend. Increase ``c``
@@ -1030,6 +1220,9 @@ def pa(
         "mode": mode,
         "c": c,
         "eps": eps,
+        "eps_outlier_threshold": None
+        if eps_outlier_threshold == EPS_OUTLIER_THRESHOLD
+        else eps_outlier_threshold,
         "coef_min": coef_min,
         "coef_max": coef_max,
         "coef_sum": coef_sum,

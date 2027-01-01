@@ -471,6 +471,8 @@ fn sgd_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd", &signature(&mut m, 0), GOLDEN_SGD);
@@ -504,6 +506,8 @@ fn sgd_squared_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_squared", &signature(&mut m, 0), GOLDEN_SGD_SQUARED);
@@ -698,6 +702,7 @@ fn pa_golden() {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("pa", &signature(&mut m, 0), GOLDEN_PA);
@@ -854,6 +859,8 @@ fn sgd_simplex_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_simplex", &signature(&mut m, 0), GOLDEN_SGD_SIMPLEX);
@@ -879,6 +886,7 @@ fn pa_box_golden() {
         }),
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("pa_box", &signature(&mut m, 0), GOLDEN_PA_BOX);
@@ -7208,8 +7216,8 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // with schema 76 (PLAN 763, the noise gate's bound on rls and kalman),
     // as with 75. And again with schema 77 (PLAN 976, a stream's outlier
     // ranges), as with 75: at 76 in this build the old nine return.
-    // And again with schema 78 (PLAN 987, bocpd's runs kept), as with 75: at
-    // 77 in this build the old nine return.
+    // And again with schema 78 (PLAN 985, sgd's start, and PLAN 987, bocpd's
+    // runs kept), as with 75: at 77 in this build the old nine return.
     let want: [u64; 9] = [
         0x775d_d837_b80a_e917,
         0xe61f_d515_46e7_2842,

@@ -137,10 +137,11 @@ LINE: dict[str, dict[str, Any]] = {
 FEATURES_ONLY = {"huber", "quantile", "ftrl"}
 
 #: Where the wild values do the plain fit at least twice the clean stream's
-#: error. The rest are bounded already (a loss, a tree that splits on neither),
+#: error. The rest are bounded already (a loss, a tree that splits on neither,
+#: ``pa``'s tube, which one far target at most doubles the sum of squares of),
 #: so the test holds only that the option does them no harm.
 BITES = {
-    "target": set(LINE) - FEATURES_ONLY - {"sgt_regressor"},
+    "target": set(LINE) - FEATURES_ONLY - {"sgt_regressor", "pa"},
     "feature": {
         "ewridge", "rls", "lasso", "kalman", "sgd", "knn_regressor", "hoeffding_tree_regressor",
         "hat_regressor", "amrules", "expectile", "huber", "quantile", "online_bagging_regressor",

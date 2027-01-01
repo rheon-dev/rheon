@@ -1080,8 +1080,9 @@ def test_schema_version_is_current():
     ``kalman``: ``rls``'s form and ``kalman``'s sums of its own memory's
     weights, which a state of 75 has none of and goes on without (PLAN
     763), and 77 for the ranges ``outlier_threshold`` judges a row by, which a
-    state of 76 has none of (PLAN 976), and 78 for the runs ``bocpd`` keeps
-    for their place, which a state of 77 has none of (PLAN 987)."""
+    state of 76 has none of (PLAN 976), and 78 for the rows a young level of
+    ``sgd`` is the centre of and the runs ``bocpd`` keeps for their place,
+    which a state of 77 has none of (PLAN 985 and 987)."""
     assert rp.schema_version() == 78
 
 

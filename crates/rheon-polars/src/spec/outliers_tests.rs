@@ -136,6 +136,10 @@ fn a_loss_or_a_family_picks_the_parts() {
         OutlierParts::Both
     );
     assert_eq!(of("sgd", "loss", "squared"), OutlierParts::Both);
+    // A far target widens the tube, in which nothing is learned.
+    let tube = of("sgd", "loss", "epsilon_insensitive");
+    assert_eq!(tube, OutlierParts::Both);
+    assert_eq!(of("sgd", "loss", "huber"), OutlierParts::Features(BOUNDED));
     assert_eq!(of("sgd", "loss", "logistic"), OutlierParts::Features(CLASS));
     assert_eq!(of("sgd", "loss", "poisson"), OutlierParts::Features(COUNTS));
     assert_eq!(

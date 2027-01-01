@@ -1023,6 +1023,7 @@
     mode = 'pa1'
     c = None
     eps = None
+    eps_outlier_threshold = 4.818944098266987
     coef_min = None
     coef_max = None
     coef_sum = None
@@ -1135,6 +1136,8 @@
     refit_budget = None
     quantile = None
     eps = None
+    eps_outlier_threshold = 4.818944098266987
+    start_outlier_threshold = 2.0
     learning_rate = None
     schedule = None
     power = None
@@ -5832,7 +5835,7 @@
     online_bagging_regressor: adwin_delta, aggregation, base, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_boosting_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, error_bound, max_state_bytes, method, n_models, seed
     ordinal: classes, link, max_se, max_state_bytes, offset, ridge, se_gate
-    pa: average, c, coef_max, coef_min, coef_sum, eps, mode, standardize
+    pa: average, c, coef_max, coef_min, coef_sum, eps, eps_outlier_threshold, mode, standardize
     pca: learning_rate, max_state_bytes, method, n_components
     power_variation: closed, max_state_bytes, terms, window_rows, window_size
     quantile: max_rows_between_solves, max_state_bytes, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, ridge_factor, solve_every, standardize
@@ -5842,7 +5845,7 @@
     rls: coef_prior, constraints, delta
     sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, params, seasonal_order, spacing
     seqtest: a, a_suffix, b, b_suffix
-    sgd: average, clip_gradient, coef_max, coef_min, coef_sum, eps, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, invariant, l1, l2, learning_rate, loss, max_state_bytes, power, quantile, refit_budget, schedule, standardize, strict_binary
+    sgd: average, clip_gradient, coef_max, coef_min, coef_sum, eps, eps_outlier_threshold, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, invariant, l1, l2, learning_rate, loss, max_state_bytes, power, quantile, refit_budget, schedule, standardize, start_outlier_threshold, strict_binary
     sgt_classifier: classes, delta, gamma, grace_period, init_pred, lambda_value, max_bins, max_depth, max_state_bytes, radius, std_prop
     sgt_regressor: delta, gamma, grace_period, init_pred, lambda_value, max_bins, max_depth, max_state_bytes, radius, std_prop
     spectral: closed, detrend, max_rows_between_snapshots, max_state_bytes, method, periods, scaling, snapshot_every, spacing, window_budget, window_size

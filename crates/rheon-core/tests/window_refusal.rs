@@ -317,6 +317,7 @@ fn a_model_without_a_window_could_refuse_nothing() {
             constraint: None,
             standardize: true,
             average: false,
+            eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
         })
         .unwrap(),
         2,

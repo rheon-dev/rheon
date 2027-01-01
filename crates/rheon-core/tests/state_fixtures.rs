@@ -2830,6 +2830,8 @@ mod refit_slide;
 mod rls_long_step;
 #[path = "state_fixtures_parts/sarima_level.rs"]
 mod sarima_level;
+#[path = "state_fixtures_parts/sgd_start.rs"]
+mod sgd_start;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
 #[path = "state_fixtures_parts/singular.rs"]
@@ -2844,6 +2846,8 @@ mod spectral_level_kept;
 mod tied_pooled;
 #[path = "state_fixtures_parts/tobit.rs"]
 mod tobit_forms;
+#[path = "state_fixtures_parts/tube.rs"]
+mod tube;
 #[path = "state_fixtures_parts/weight_below.rs"]
 mod weight_below;
 #[path = "state_fixtures_parts/wired_ensembles.rs"]

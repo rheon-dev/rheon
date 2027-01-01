@@ -92,7 +92,9 @@
 //! skipped where it would not be finite, as `huber`'s is. Under
 //! `epsilon_insensitive`, `s_y²` is the EW variance of `y` around its EW
 //! mean over the rows with the target and a weight above 0, whatever the
-//! fit, the row's own `y` joining after it is judged ([`crate::spread`]).
+//! fit, the row's own `y` joining after it is judged, its squared deviation
+//! held to what the rows before it add up to ([`crate::spread`], *The
+//! tube's spread*).
 //! Before the target has one -- no residual yet, or every one so far
 //! exactly 0, for `s`; fewer than two weighted rows, or every `y` the same,
 //! for `s_y` -- there is nothing to draw a cut or a tube in: the Huber row
@@ -239,10 +241,14 @@
 //! alone), or while the target's own spread, in which its clip and tube
 //! are drawn, is not yet known to a relative standard error of 0.3 under
 //! the normal law, `(n − 1) · 0.3² < 2` with `n = W² / Σw²` Kish's count of
-//! the rows, about 23 rows ([`crate::WARMUP_PRECISION`]); `a · (y − p)`
-//! under the sign-valued losses, whose gradient is not in the target's
-//! units, while the spread is not known. On the target's first learned row that is its
-//! whole residual and nothing else moves. Once neither holds the level is
+//! the rows, about 23 rows ([`crate::WARMUP_PRECISION`]). Under the
+//! sign-valued losses, whose gradient is not in the target's units, the
+//! intercept takes a mean of those rows that leaves out the far ones,
+//! Hampel's M-estimate from their median, while the spread is not known: a
+//! wild target among them stayed in the plain mean for good, since every step
+//! after it is at most the rate's (PLAN 985; `sgd/start.rs`). On the
+//! target's first learned row either is its whole residual and nothing else
+//! moves. Once neither holds the level is
 //! settled for good, and the rate's step tracks it. AdaGrad's sum learns
 //! the intercept's gradient either way. The larger of the two gains is the
 //! rule `holt` keeps too; a level now costs rounding (0.0077 at either
@@ -293,11 +299,32 @@ use serde::{Deserialize, Serialize};
 
 use crate::huber_refit::{self, RefitBuf, Rows};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::spread::TargetSpread;
+use crate::spread::{Hold, Repeats, TargetSpread, YoungSpreads};
 use crate::warmup::level_unsettled;
 use crate::{Constraint, Decay, EwDiag, Warmup};
+use start::{Start, StartRow};
 
+mod start;
 pub(crate) mod variants;
+
+/// [`SgdCfg::start_outlier_threshold`]'s default, its one definition: the
+/// builder's is read from it. It is the cut of Hampel's norm at its published
+/// constants (2, 4, 8).
+///
+/// A saved state leaves the cut out where it is this. So once a release has
+/// written states of schema 78, a default that moves needs a second constant:
+/// such a state without the field goes on at the value it was written under,
+/// 2, as one saved earlier goes on at `inf` ([`STARTS_ROBUST_FROM_SCHEMA`]).
+pub const SGD_START_OUTLIER_THRESHOLD: f64 = 2.0;
+
+/// The schema from which a sign-valued loss's level starts at the centre of its
+/// first rows. A state saved before it took their mean, which is the cut `inf`.
+const STARTS_ROBUST_FROM_SCHEMA: u32 = 78;
+const _: () = assert!(crate::SCHEMA_VERSION >= STARTS_ROBUST_FROM_SCHEMA);
+
+fn start_outlier_threshold_default() -> f64 {
+    SGD_START_OUTLIER_THRESHOLD
+}
 
 /// Loss function, and with it the link (see the module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -535,6 +562,33 @@ pub struct SgdCfg {
     /// invariant squared-loss step. Squared loss with a shared rate only.
     #[serde(default)]
     pub invariant: bool,
+    /// Under the losses whose gradient is a sign, the distance `d` from the
+    /// median of a target's first rows, in robust scales, past which a row
+    /// counts for less in the start of its level (`sgd/start.rs`): in full up
+    /// to `d`, not at all past `4 d`. Above 0; `inf` is their weighted mean,
+    /// and holds no rows. Every other loss keeps the default, which it does
+    /// not read. Written where it is not the default, or a later field is. A
+    /// state of schema 78 without it is at the default; one saved earlier
+    /// took the mean and goes on at `inf` ([`Sgd::restore`]).
+    #[serde(
+        default = "start_outlier_threshold_default",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub start_outlier_threshold: f64,
+    /// The least distance from its running mean, in the target's running
+    /// standard deviations, at which a far target is held in the spread `eps`
+    /// is a multiple of: `max(√(W'/w), t)` of them, `W'/w` the memory's
+    /// weight in rows of this one's ([`crate::spread`], *The tube's spread*).
+    /// Above 0; `inf` holds none, and the state then keeps nothing for it.
+    /// Every other loss keeps the default, which it does not read. Written
+    /// where it is not the default. A state of schema 78 without it is at the
+    /// default; one saved earlier held no target and goes on at `inf`
+    /// ([`Sgd::restore`]).
+    #[serde(
+        default = "crate::spread::threshold_default",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub eps_outlier_threshold: f64,
 }
 
 impl Serialize for SgdCfg {
@@ -546,10 +600,17 @@ impl Serialize for SgdCfg {
                 crate::humanfloat::f64_or_tag::serialize(&self.0, s)
             }
         }
-        let has_new = self.l1 != 0.0 || self.average || self.invariant;
+        let has_held = !crate::spread::is_threshold_default(&self.eps_outlier_threshold);
+        let has_cut = has_held || self.start_outlier_threshold != SGD_START_OUTLIER_THRESHOLD;
+        let has_new = has_cut || self.l1 != 0.0 || self.average || self.invariant;
         let has_cap = has_new || self.max_state_bytes.is_some();
         let has_clock = has_cap || self.refit_clock.is_some();
-        let len = 19 + usize::from(has_clock) + usize::from(has_cap) + 3 * usize::from(has_new);
+        let len = 19
+            + usize::from(has_clock)
+            + usize::from(has_cap)
+            + 3 * usize::from(has_new)
+            + usize::from(has_cut)
+            + usize::from(has_held);
         let mut st = serializer.serialize_struct("SgdCfg", len)?;
         st.serialize_field("n_features", &self.n_features)?;
         st.serialize_field("n_targets", &self.n_targets)?;
@@ -580,6 +641,18 @@ impl Serialize for SgdCfg {
             st.serialize_field("l1", &self.l1)?;
             st.serialize_field("average", &self.average)?;
             st.serialize_field("invariant", &self.invariant)?;
+        }
+        if has_cut {
+            st.serialize_field(
+                "start_outlier_threshold",
+                &HumanF64(self.start_outlier_threshold),
+            )?;
+        }
+        if has_held {
+            st.serialize_field(
+                "eps_outlier_threshold",
+                &HumanF64(self.eps_outlier_threshold),
+            )?;
         }
         st.end()
     }
@@ -738,6 +811,16 @@ pub(crate) struct Level {
     /// one branch (review 584, M6-6). Schema 72; written only once set.
     #[serde(default)]
     done: bool,
+}
+
+/// What a row whose step is taken leaves its target's level
+/// ([`Sgd::took_step`]): the level with the row in it, and under the
+/// sign-valued losses the row as their start holds it. Neither is kept for a
+/// row whose step is refused.
+#[derive(Debug, Clone, Copy)]
+struct LevelNext {
+    level: Level,
+    row: Option<StartRow>,
 }
 
 /// `w2_scale` and `done` written only where one of them holds something,
@@ -990,6 +1073,32 @@ impl SgdCfg {
                  \"{loss}\". Set loss=\"logistic\", or leave strict_binary out."
             ));
         }
+        let cut = self.start_outlier_threshold;
+        if cut.is_nan() || cut <= 0.0 {
+            no.refuse(format!(
+                "sgd: start_outlier_threshold must be above 0, but it is {cut}. Set \
+                 start_outlier_threshold to a positive number of scales, or to inf to start at \
+                 the mean of the first rows."
+            ));
+        } else if cut != SGD_START_OUTLIER_THRESHOLD && !sign_valued(self.loss) {
+            no.refuse(format!(
+                "sgd: start_outlier_threshold applies only under loss=\"quantile\" or \
+                 loss=\"epsilon_insensitive\", but loss is \"{loss}\". Set one of them, or leave \
+                 start_outlier_threshold out."
+            ));
+        }
+        let t = self.eps_outlier_threshold;
+        if let Err(e) = crate::spread::check_threshold("sgd", t) {
+            no.refuse(e);
+        } else if !crate::spread::is_threshold_default(&t)
+            && !matches!(self.loss, SgdLoss::EpsilonInsensitive { .. })
+        {
+            no.refuse(format!(
+                "sgd: eps_outlier_threshold applies only under loss=\"epsilon_insensitive\", but \
+                 loss is \"{loss}\". Set loss=\"epsilon_insensitive\", or leave \
+                 eps_outlier_threshold out."
+            ));
+        }
         // The Huber cut's scale and its memory are the Huber loss's
         // (docs/PLAN.md task 271).
         if let SgdLoss::Huber { delta } = self.loss {
@@ -1127,6 +1236,14 @@ pub struct Sgd {
     /// `eps` is in (the module docs; docs/PLAN.md task 202). Kept under the
     /// epsilon-insensitive loss only, and empty under every other.
     spread: TargetSpread,
+    /// Per target, the first rows of a tube's `spread`, held until it is
+    /// known ([`crate::spread`], *The tube's spread*): under the
+    /// epsilon-insensitive loss alone, and none once every target's is.
+    young_spread: YoungSpreads,
+    /// Per target, its last value and the weight of its rows that repeat
+    /// ([`crate::spread`]), under the loss that draws a tube: none under
+    /// another, before a first row, and where no far target is held.
+    repeats: Repeats,
     /// Per target, the refit's buffer ([`SgdCfg::refit_rows`]): none when
     /// it is off, and in a state written before schema 64.
     refit: Vec<RefitBuf>,
@@ -1140,6 +1257,12 @@ pub struct Sgd {
     /// ([`keeps_level`]; the module docs). None otherwise, and in a state
     /// written before schema 64.
     level: Vec<Level>,
+    /// Per target, the rows its level is the centre of while it is young
+    /// ([`Start`]; [`holds_start`]): none once it settles, before its
+    /// first row, and in a state saved by a build that took their mean,
+    /// which a target part way through goes on taking. Empty where no loss
+    /// reads it, and written only while a target holds a row (schema 78).
+    start: Vec<Start>,
     /// The standardized row `[1, z]` under a scaler; unused without one,
     /// where the model reads `x` in place.
     #[serde(skip)]
@@ -1229,6 +1352,12 @@ pub struct Sgd {
 /// before them, and carries the gate's sums as `gain`.
 const RULES: u8 = 1;
 
+/// The state's name for [`Sgd::young_spread`].
+const YOUNG_SPREAD: &str = "young_spread";
+
+/// The state's name for [`Sgd::repeats`].
+const REPEATS: &str = "repeats";
+
 impl Serialize for Sgd {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -1242,7 +1371,10 @@ impl Serialize for Sgd {
             + usize::from(has_warned)
             + usize::from(has_extras)
             + usize::from(self.kish.is_on())
-            + usize::from(!crate::own_size::unit(&self.own_size));
+            + usize::from(!crate::own_size::unit(&self.own_size))
+            + usize::from(self.has_start())
+            + usize::from(!self.young_spread.is_empty())
+            + usize::from(!self.repeats.is_empty());
         let mut st = serializer.serialize_struct("Sgd", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("scaler", &self.scaler)?;
@@ -1282,6 +1414,15 @@ impl Serialize for Sgd {
         }
         if !crate::own_size::unit(&self.own_size) {
             st.serialize_field("own_size", &self.own_size)?;
+        }
+        if self.has_start() {
+            st.serialize_field("start", &self.start)?;
+        }
+        if !self.young_spread.is_empty() {
+            st.serialize_field(YOUNG_SPREAD, &self.young_spread)?;
+        }
+        if !self.repeats.is_empty() {
+            st.serialize_field(REPEATS, &self.repeats)?;
         }
         st.end()
     }
@@ -1336,6 +1477,19 @@ struct SgdV3 {
     /// 1, and in a state saved before PLAN 788.
     #[serde(default)]
     own_size: Vec<f64>,
+    /// The young levels' rows ([`Sgd::start`]); absent while no target
+    /// holds one, and in a state saved before schema 78.
+    #[serde(default)]
+    start: Vec<Start>,
+    /// The first rows of a tube's spread ([`Sgd::young_spread`]); absent
+    /// while no target holds one, and where no far target is held.
+    #[serde(default)]
+    young_spread: YoungSpreads,
+    /// Per target, its last value and the weight of its rows that repeat
+    /// ([`crate::spread`]), under the loss that draws a tube: none under
+    /// another, before a first row, and where no far target is held.
+    #[serde(default)]
+    repeats: Repeats,
 }
 
 impl TryFrom<SgdV3> for Sgd {
@@ -1365,6 +1519,12 @@ impl TryFrom<SgdV3> for Sgd {
             }
         };
         let level = v.level;
+        // A state that holds none has one empty start a target, as `new`'s.
+        let start = if v.start.is_empty() && holds_start(&cfg) {
+            vec![Start::default(); cfg.n_targets]
+        } else {
+            v.start
+        };
         let (place, over, warned, extras) = (v.place, v.over, v.warned, v.extras);
         let k = cfg.k_total();
         let m = cfg.n_targets;
@@ -1564,6 +1724,9 @@ impl TryFrom<SgdV3> for Sgd {
             cap_for_test: None,
             kish: v.kish,
             own_size: v.own_size,
+            start,
+            young_spread: v.young_spread,
+            repeats: v.repeats,
             row_age: Default::default(),
         };
         sgd.check_loaded().map_err(|e| e.to_string())?;
@@ -1592,6 +1755,7 @@ impl Sgd {
         }
         let (residual, own) = scales_kept(&cfg);
         let level = vec![Level::default(); if keeps_level(&cfg) { m } else { 0 }];
+        let start = vec![Start::default(); if holds_start(&cfg) { m } else { 0 }];
         let mad = if residual {
             crate::robust::mad_sketches(cfg.huber_scale, cfg.mad_anchor, m)
         } else {
@@ -1646,6 +1810,7 @@ impl Sgd {
             cap_for_test: None,
             gain: Vec::new(),
             level,
+            start,
             legacy: false,
             zbuf: vec![0.0; k],
             mbuf: vec![0.0; k],
@@ -1659,6 +1824,8 @@ impl Sgd {
             avg_taught: Vec::new(),
             kish: Default::default(),
             own_size: Vec::new(),
+            young_spread: YoungSpreads::default(),
+            repeats: Repeats::default(),
             row_age: Default::default(),
             cfg,
         })
@@ -1904,6 +2071,44 @@ impl Sgd {
             return Err(crate::model::damaged(
                 "sgd",
                 "its running sums hold a value no stream writes",
+            ));
+        }
+        // A target holds its start's rows only while its level is young: one
+        // that has a weight, is not settled, and takes this build's rules.
+        let young = |l: &Level| l.w > 0.0 && !l.done && !self.legacy;
+        if !(self.start.len()
+            == if holds_start(&self.cfg) {
+                self.level.len()
+            } else {
+                0
+            }
+            && self
+                .start
+                .iter()
+                .zip(&self.level)
+                .all(|(s, l)| s.is_valid() && (s.is_empty() || young(l))))
+        {
+            return Err(crate::model::damaged(
+                "sgd",
+                "the first rows it holds for a target's level are ones no stream writes",
+            ));
+        }
+        // Under the loss that draws a tube alone, where it holds far targets.
+        let tubes = if holds_far_targets(&self.cfg) {
+            self.cfg.n_targets
+        } else {
+            0
+        };
+        if !self.young_spread.fits(tubes) {
+            return Err(crate::model::damaged(
+                "sgd",
+                "the first rows it holds for a target's spread are ones no stream writes",
+            ));
+        }
+        if !self.repeats.fits(tubes) {
+            return Err(crate::model::damaged(
+                "sgd",
+                "its count of a target's repeated values is one no stream writes",
             ));
         }
         if !self.gain.iter().all(StepGain::is_valid) {
@@ -2162,14 +2367,42 @@ impl Sgd {
         true
     }
 
+    /// The most bytes the young levels' rows have yet to add to a saved
+    /// state, with their field's own.
+    fn unheld_start_bytes(&self) -> u64 {
+        let young =
+            |(s, l): &(&Start, &Level)| !self.legacy && !l.done && (l.w == 0.0 || !s.is_empty());
+        let rows = self
+            .start
+            .iter()
+            .zip(&self.level)
+            .filter(young)
+            .map(|(s, _)| Start::most_bytes().saturating_sub(s.held_bytes()))
+            .sum::<u64>();
+        if rows == 0 || self.has_start() {
+            rows
+        } else {
+            rows.saturating_add(crate::encoded_len::encoded_len_bound("start"))
+                .saturating_add(crate::encoded_len::encoded_len_bound(&self.start))
+        }
+    }
+
+    /// Whether a target holds a row of its level's start ([`Sgd::start`]).
+    fn has_start(&self) -> bool {
+        self.start.iter().any(|s| !s.is_empty())
+    }
+
     /// Target `j` took its step: its level's weight with the row in it
-    /// becomes its own, and under the gate a state saved before the cap
-    /// keeps, the step's gain joins its sums ([`StepGain`]). Neither moves
+    /// becomes its own, its start holds the row, and under the gate a state saved before the cap
+    /// keeps, the step's gain joins its sums ([`StepGain`]). None moves
     /// for a row the step refused, which [`Sgd::refused_step`] handles.
     #[inline]
-    fn took_step(&mut self, j: usize, level: Option<Level>, gain: Option<f64>) {
-        if let Some(lv) = level {
-            self.level[j] = lv;
+    fn took_step(&mut self, j: usize, level: Option<LevelNext>, gain: Option<f64>) {
+        if let Some(next) = level {
+            self.level[j] = next.level;
+            if let Some(row) = next.row {
+                self.start[j].take(row);
+            }
         }
         if let Some(q) = gain {
             let may_rest = in_target_units(&self.cfg);
@@ -2517,6 +2750,28 @@ fn keeps_level(cfg: &SgdCfg) -> bool {
         && !cfg.invariant
         && cfg.fit_intercept
         && !matches!(cfg.loss, SgdLoss::Poisson | SgdLoss::Logistic)
+}
+
+/// Whether a loss's gradient is a sign, a step at most the rate's.
+fn sign_valued(loss: SgdLoss) -> bool {
+    matches!(
+        loss,
+        SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. }
+    )
+}
+
+/// Whether `cfg`'s young levels are the centre of their rows ([`Start`])
+/// and not their running mean: under the losses whose gradient is a sign,
+/// whose later steps cannot bring back what a wild target put in a mean,
+/// unless the cut is `inf`, which asks for the mean.
+fn holds_start(cfg: &SgdCfg) -> bool {
+    keeps_level(cfg) && sign_valued(cfg.loss) && cfg.start_outlier_threshold.is_finite()
+}
+
+/// Whether `cfg` draws a tube in a spread that holds far targets, and so
+/// keeps the young rows and the repeats ([`crate::spread`]).
+fn holds_far_targets(cfg: &SgdCfg) -> bool {
+    matches!(cfg.loss, SgdLoss::EpsilonInsensitive { .. }) && cfg.eps_outlier_threshold.is_finite()
 }
 
 /// AdaGrad's step for a slot, `lr / (√G + eps) · g`, `G` its sum of
@@ -3802,7 +4057,7 @@ impl Sgd {
         (l1, l2, clip, ada_eps): (f64, f64, f64, f64),
         lr_row: Option<f64>,
         zz: &mut Option<f64>,
-        (level_step, level_next): (Option<f64>, Option<Level>),
+        (level_step, level_next): (Option<f64>, Option<LevelNext>),
         (step_gain, found): (Option<f64>, Option<u32>),
         taught: &mut [Option<(f64, f64)>],
         avg_taught: &mut [bool],
@@ -4127,18 +4382,28 @@ impl Sgd {
 }
 
 impl OnlineModel for Sgd {
-    /// The scaler's warm-up and the weights' own sizes, each written from
-    /// the first row that gives it something to hold.
+    /// The scaler's warm-up, the weights' own sizes and a young level's
+    /// rows, each written from the first row that gives it something to
+    /// hold.
     fn unsolved_fit_bytes(&self) -> u64 {
         let warmup = if self.cfg.standardize {
             self.warmup.unwritten_bytes(self.cfg.n_features)
         } else {
             0
         };
-        warmup.saturating_add(crate::own_size::unwritten_bytes(
-            &self.own_size,
-            self.cfg.n_targets,
-        ))
+        warmup
+            .saturating_add(crate::own_size::unwritten_bytes(
+                &self.own_size,
+                self.cfg.n_targets,
+            ))
+            .saturating_add(self.unheld_start_bytes())
+            .saturating_add(if holds_far_targets(&self.cfg) {
+                self.spread
+                    .unheld_young_bytes(&self.young_spread, YOUNG_SPREAD)
+                    .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, REPEATS))
+            } else {
+                0
+            })
     }
 
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): a target's rate past its stability bound, in a state saved before the step's cap.
@@ -4195,7 +4460,12 @@ impl OnlineModel for Sgd {
             .map(crate::EwQuantile::held_bytes)
             .sum::<u64>();
         let refit = self.refit.iter().map(RefitBuf::held_bytes).sum::<u64>();
-        Some(mad.saturating_add(refit))
+        let start = self.start.iter().map(Start::held_bytes).sum::<u64>();
+        Some(
+            mad.saturating_add(refit)
+                .saturating_add(start)
+                .saturating_add(self.young_spread.held_bytes()),
+        )
     }
 
     fn held_state(&self) -> Option<(u64, u64)> {
@@ -4424,6 +4694,7 @@ impl OnlineModel for Sgd {
         // rate's cap and the invariant step; formed once a row, where read.
         let mut zz: Option<f64> = None;
         let caps = caps_rate(&self.cfg);
+        let draws_tube = matches!(self.cfg.loss, SgdLoss::EpsilonInsensitive { .. });
         // Per target, the label a row taught it with, while a refit buffer
         // is open (`SgdCfg::refit_rows`); empty otherwise, which costs a
         // row nothing once every refit has run. The model's own scratch,
@@ -4482,7 +4753,21 @@ impl OnlineModel for Sgd {
                 q.age(lam_scale);
             }
             if !self.spread.is_empty() {
-                self.spread.update(j, y[j], lam, weight);
+                if draws_tube {
+                    self.spread.learn(
+                        j,
+                        y[j],
+                        lam,
+                        weight,
+                        Hold {
+                            threshold: self.cfg.eps_outlier_threshold,
+                            young: &mut self.young_spread,
+                            repeats: &mut self.repeats,
+                        },
+                    );
+                } else {
+                    self.spread.update(j, y[j], lam, weight);
+                }
             }
             let Some(yj) = y[j] else { continue };
             if weight <= 0.0 || !yj.is_finite() {
@@ -4558,7 +4843,8 @@ impl OnlineModel for Sgd {
             }
             // The intercept's step while the level is young: the running
             // mean's, `−a·d` with `a = w / W` (the module docs), and its gain
-            // `a` on the row's residual, which the rate's cap leaves room for.
+            // `a` on the row's residual, which the rate's cap leaves room for;
+            // under a sign-valued loss its rows' centre's ([`Start`]).
             let mut level_step = None;
             let mut level_next = None;
             let mut level_gain = 0.0;
@@ -4582,6 +4868,13 @@ impl OnlineModel for Sgd {
                 // is not yet known (`level_unsettled`). A state saved before
                 // them compares `w / W` with `lr` and keeps the mean's step
                 // over 22 rows of Kish's count ([`Sgd::legacy`]).
+                //
+                // A sign-valued loss keeps that count for its centre. It is
+                // the rows a spread is known from under the normal law, no
+                // property of a centre; but it serves the median the centre
+                // is read from: under any law the true median lies between
+                // the 7th and the 17th of 23 rows with probability 0.965,
+                // however far out the rest are.
                 let warm = if self.legacy {
                     lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| own / lv.w > lr))
                 } else {
@@ -4590,12 +4883,30 @@ impl OnlineModel for Sgd {
                 };
                 if first || warm {
                     let gain = own / lv.w;
-                    let step = if identity { -gain * d } else { gain * (yj - p) };
+                    // A level part way through its mean, saved by a build
+                    // that took one, holds a weight and no rows: the rows are
+                    // gone, and it goes on under the mean. A cut of `inf` has
+                    // no `start` at all, and is that mean from its first row.
+                    let row = match self.start.get(j) {
+                        Some(s) if !self.legacy && (first || !s.is_empty()) => {
+                            Some(s.offer(yj - p, own, self.cfg.start_outlier_threshold))
+                        }
+                        _ => None,
+                    };
+                    let step = match row {
+                        Some(row) => row.map_or(f64::NAN, |r| r.step()),
+                        None if identity => -gain * d,
+                        None => gain * (yj - p),
+                    };
+                    let next = LevelNext {
+                        level: lv,
+                        row: row.flatten(),
+                    };
                     if first {
                         let b0 = self.beta[j][0] + step;
                         if b0.is_finite() {
                             self.beta[j][0] = b0;
-                            self.level[j] = lv;
+                            self.took_step(j, Some(next), None);
                             if is_optimal && let Some(ex) = self.extras.as_mut() {
                                 ex.t_step[j] = ex.t_step[j].saturating_add(1);
                             }
@@ -4612,13 +4923,19 @@ impl OnlineModel for Sgd {
                         level_step = Some(step);
                         level_gain = gain;
                     }
-                    level_next = Some(lv);
+                    level_next = Some(next);
                 } else if self.legacy {
-                    level_next = Some(lv);
+                    level_next = Some(LevelNext {
+                        level: lv,
+                        row: None,
+                    });
                 } else {
                     // Settled, for good: the rate's step tracks the level
                     // from here, and the level costs a row one branch.
                     self.level[j].done = true;
+                    if let Some(s) = self.start.get_mut(j) {
+                        *s = Start::default();
+                    }
                 }
             }
             // The shared rate, capped so that the step cannot overshoot
@@ -4879,6 +5196,25 @@ impl OnlineModel for Sgd {
         match &s.model {
             ModelState::Sgd(m) => {
                 let mut m = (**m).clone();
+                // A level started at its rows' mean before, a group's first
+                // row still to come among them.
+                if s.schema_version < STARTS_ROBUST_FROM_SCHEMA
+                    && sign_valued(m.cfg.loss)
+                    && m.cfg.fit_intercept
+                {
+                    m.cfg.start_outlier_threshold = f64::INFINITY;
+                    // `inf` holds no start. Rows in one are refused below: no
+                    // such state wrote any.
+                    if m.start.iter().all(Start::is_empty) {
+                        m.start.clear();
+                    }
+                }
+                // The loss that draws a tube held no far target before.
+                if s.schema_version < crate::spread::HELD_FROM_SCHEMA
+                    && matches!(m.cfg.loss, SgdLoss::EpsilonInsensitive { .. })
+                {
+                    m.cfg.eps_outlier_threshold = f64::INFINITY;
+                }
                 // The shapes are checked as the state is read (`SgdV3`).
                 crate::model::check_cfg("sgd", m.cfg.validate())?;
                 m.check_loaded()?;
@@ -5008,6 +5344,10 @@ mod variant_mapped_tests;
 #[cfg(test)]
 #[path = "sgd/legacy_gate_tests.rs"]
 mod legacy_gate_tests;
+
+#[cfg(test)]
+#[path = "sgd/level_start_tests.rs"]
+mod level_start_tests;
 
 /// The vector unit a standardization is about to run in, counted under test:
 /// the lanes and the loop give the same bits, so only the count tells which

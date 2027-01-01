@@ -1006,6 +1006,7 @@ fn tier1_seed_group_slot_independence_multi_learner_wrapping_and_caps() {
                 constraint: None,
                 standardize: false,
                 average: false,
+                eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
             })
             .unwrap(),
         ),

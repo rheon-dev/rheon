@@ -317,6 +317,8 @@ fn sgd_cfg() -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -358,6 +360,7 @@ fn pa_cfg() -> PaCfg {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -681,7 +684,11 @@ fn dist_fit_predict_is_the_step() {
             // A family fitted by likelihood starts once its maximum's 95%
             // region lies inside the trust radius, which the few rows a
             // half-life of 20 holds seldom reach with four parameters.
-            let hl = if family == DistFamily::Normal { 20.0 } else { 200.0 };
+            let hl = if family == DistFamily::Normal {
+                20.0
+            } else {
+                200.0
+            };
             predict_is_the_step_naming_waits(
                 || dist_fit_family(family, floc, Decay::Halflife(hl)),
                 1,

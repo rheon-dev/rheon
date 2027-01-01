@@ -4060,8 +4060,7 @@ impl Bank {
                 // spec's takes its place: to the larger of the two.
                 let cap = cap_grown::model_cap(&bank.specs[si]);
                 for m in &mut st.models {
-                    let need = m.outgrown_bytes().unwrap_or(0);
-                    m.lift_cap(cap.max(need));
+                    m.lift_outgrown(cap);
                 }
                 let shared = &bank.derived[si].shared;
                 let mut need = None;
@@ -4219,6 +4218,8 @@ use assembly::{Sink, assemble};
 use columns::{SharedCols, check_kind_weights, clock_column, session_hashes, weight_column};
 use groups::{Groups, KeyRef, group_indices};
 
+#[cfg(test)]
+mod bagged_quantile_tests;
 #[cfg(test)]
 mod hmm_counts_tests;
 #[cfg(test)]

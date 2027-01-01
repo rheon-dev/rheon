@@ -23,8 +23,9 @@
 //! **The tube is in units of `σ_y`**, the target's own EW standard
 //! deviation as the row arrives: the spread of `y` around its EW mean, over
 //! the rows that carried the target with a weight above 0, on the model's
-//! clock, the row's own `y` joining after it is judged
-//! ([`crate::spread`]). Until the target has a spread -- fewer than two
+//! clock, the row's own `y` joining after it is judged, its squared
+//! deviation held to what the rows before it add up to ([`crate::spread`],
+//! *The tube's spread*). Until the target has a spread -- fewer than two
 //! weighted rows, or every `y` the same -- the tube has no width and every
 //! row teaches. A tube in the target's own units left a target in
 //! hundredths inside it on every row, passive for ever: every prediction
@@ -149,7 +150,7 @@ use crate::sgd::{
     scales_of, standardize_row, standardize_row_learning, standardized, unscale_in_place, unscaled,
 };
 use crate::solve::{dot_aug, dot_aug_inline};
-use crate::spread::TargetSpread;
+use crate::spread::{Hold, Repeats, TargetSpread, YoungSpreads};
 use crate::{Constraint, Decay, EwDiag, Warmup};
 
 /// The intercept's slot of the row `[1, x]`, read in place of a copy.
@@ -228,6 +229,20 @@ pub struct PaCfg {
     /// its own predictions.
     #[serde(default, skip_serializing_if = "is_false")]
     pub average: bool,
+    /// The least distance from its running mean, in the target's running
+    /// standard deviations, at which a far target is held in the spread `eps`
+    /// is a multiple of: `max(√(W'/w), t)` of them, `W'/w` the memory's
+    /// weight in rows of this one's ([`crate::spread`], *The tube's spread*).
+    /// Above 0; `inf` holds none, and the state then keeps nothing for it.
+    /// Written where it is not the default. A state of schema 78 without it is
+    /// at the default; one saved earlier held no target and goes on at `inf`
+    /// ([`Pa::restore`]).
+    #[serde(
+        default = "crate::spread::threshold_default",
+        with = "crate::humanfloat::f64_or_tag",
+        skip_serializing_if = "crate::spread::is_threshold_default"
+    )]
+    pub eps_outlier_threshold: f64,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -264,6 +279,10 @@ impl PaCfg {
                 self.eps
             ));
         }
+        no.take(crate::spread::check_threshold(
+            "pa",
+            self.eps_outlier_threshold,
+        ));
         if let Some(c) = &self.constraint {
             no.take(c.validate(self.n_features, "pa"));
         }
@@ -293,6 +312,16 @@ pub struct Pa {
     /// Per target, the EW mean and variance of the target itself: the unit
     /// `eps` is in (the module docs; docs/PLAN.md task 202).
     spread: TargetSpread,
+    /// Per target, the first rows of `spread`, held until it is known
+    /// ([`crate::spread`], *The tube's spread*): none once every target's
+    /// is, and then not written, and none where no far target is held.
+    #[serde(default, skip_serializing_if = "YoungSpreads::is_empty")]
+    young_spread: YoungSpreads,
+    /// Per target, its last value and the weight of its rows that repeat
+    /// ([`crate::spread`]): none before a first row, and where no far target
+    /// is held.
+    #[serde(default, skip_serializing_if = "Repeats::is_empty")]
+    repeats: Repeats,
     /// Decay-weighted Polyak–Ruppert average of the live iterates when
     /// [`PaCfg::average`] is true; `None` otherwise, and then not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -378,6 +407,8 @@ impl Pa {
             w_sum: 0.0,
             w_target: vec![0.0; m],
             spread: TargetSpread::new(m),
+            young_spread: YoungSpreads::default(),
+            repeats: Repeats::default(),
             avg,
             zbuf: vec![0.0; k],
             mbuf: vec![0.0; k],
@@ -605,18 +636,33 @@ impl Pa {
 }
 
 impl OnlineModel for Pa {
-    /// The scaler's warm-up and the weights' own sizes, each written from
-    /// the first row that gives it something to hold.
+    /// The scaler's warm-up, the weights' own sizes and a young spread's
+    /// rows, each written from the first row that gives it something to
+    /// hold: a spread that holds no far target keeps none.
     fn unsolved_fit_bytes(&self) -> u64 {
         let warmup = if self.cfg.standardize {
             self.warmup.unwritten_bytes(self.cfg.n_features)
         } else {
             0
         };
-        warmup.saturating_add(crate::own_size::unwritten_bytes(
-            &self.own_size,
-            self.cfg.n_targets,
-        ))
+        let tube = if self.cfg.eps_outlier_threshold == f64::INFINITY {
+            0
+        } else {
+            self.spread
+                .unheld_young_bytes(&self.young_spread, "young_spread")
+                .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, "repeats"))
+        };
+        warmup
+            .saturating_add(crate::own_size::unwritten_bytes(
+                &self.own_size,
+                self.cfg.n_targets,
+            ))
+            .saturating_add(tube)
+    }
+
+    /// A young spread's rows ([`crate::spread`]).
+    fn grown_bytes(&self) -> Option<u64> {
+        Some(self.young_spread.held_bytes())
     }
 
     /// Each target's own weight, the rows that carried it, for the bank's
@@ -789,7 +835,17 @@ impl OnlineModel for Pa {
             // a row without the target or of weight 0 only ages it (the
             // module docs).
             let tube = self.tube(j);
-            self.spread.update(j, y[j], lam, weight);
+            self.spread.learn(
+                j,
+                y[j],
+                lam,
+                weight,
+                Hold {
+                    threshold: self.cfg.eps_outlier_threshold,
+                    young: &mut self.young_spread,
+                    repeats: &mut self.repeats,
+                },
+            );
             // The weights' own size with the row in, over the rows that
             // carry the target, as `w_target` ages them below.
             let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {
@@ -1009,6 +1065,9 @@ impl OnlineModel for Pa {
         match &s.model {
             ModelState::Pa(m) => {
                 let mut m = (**m).clone();
+                if s.schema_version < crate::spread::HELD_FROM_SCHEMA {
+                    m.cfg.eps_outlier_threshold = f64::INFINITY;
+                }
                 crate::model::check_cfg("pa", m.cfg.validate())?;
                 let (n, k) = (m.cfg.n_targets, m.cfg.k_total());
                 // One coefficient row per target at the cfg's width; a
@@ -1030,6 +1089,24 @@ impl OnlineModel for Pa {
                 if !m.spread.has_shape(n) {
                     return Err(StateError::Invalid(
                         "pa: its saved target spreads have the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input.".into(),
+                    ));
+                }
+                // A spread that holds no far target keeps nothing for it.
+                let held = if m.cfg.eps_outlier_threshold == f64::INFINITY {
+                    0
+                } else {
+                    n
+                };
+                if !m.young_spread.fits(held) {
+                    return Err(crate::model::damaged(
+                        "pa",
+                        "the first rows it holds for a target's spread are ones no stream writes",
+                    ));
+                }
+                if !m.repeats.fits(held) {
+                    return Err(crate::model::damaged(
+                        "pa",
+                        "its count of a target's repeated values is one no stream writes",
                     ));
                 }
                 // A scaler exactly when `standardize` is on, at the cfg's
@@ -1178,6 +1255,7 @@ mod tests {
             constraint: None,
             standardize: false,
             average: false,
+            eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
         }
     }
 
@@ -1429,7 +1507,9 @@ mod tests {
         // With a wide tube and a target already inside it, nothing moves
         // after the first two rows, which have no spread to draw a tube in
         // and so teach; their two values, 0.4 and 0.6, give the target a
-        // spread every later row is well inside.
+        // spread every later row is well inside. The later rows are as spread
+        // out as those two: among rows far closer together both would be wild,
+        // and the tube narrows once it is drawn without them.
         let mut c = cfg(1, PaMode::Pa1);
         c.eps = 10.0;
         c.min_weight = 0.0;
@@ -1441,7 +1521,7 @@ mod tests {
         let second = m.coefficients()[0].clone();
         assert_ne!(second, first, "and so does the second");
         for i in 0..100 {
-            m.step(&[1.0], &[Some(0.5 + 0.01 * f64::from(i % 3))], 1.0, 1.0);
+            m.step(&[1.0], &[Some(0.45 + 0.05 * f64::from(i % 3))], 1.0, 1.0);
         }
         assert_eq!(m.coefficients()[0], second);
     }
@@ -1933,6 +2013,7 @@ mod tests {
                     constraint: None,
                     standardize: true,
                     average: false,
+                    eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
                 })
                 .unwrap();
                 let rows = level_stream(level, 20_000, 2);

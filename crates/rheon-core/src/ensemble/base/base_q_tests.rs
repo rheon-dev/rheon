@@ -110,6 +110,8 @@ fn sgd(rate: f64) -> EnsembleBase {
             average: false,
             invariant: false,
             l1: 0.0,
+            start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
+            eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
         })
         .unwrap(),
     ))
@@ -129,6 +131,7 @@ fn pa(c: f64) -> EnsembleBase {
             constraint: None,
             standardize: true,
             average: false,
+            eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
         })
         .unwrap(),
     ))

@@ -544,6 +544,16 @@ DECLARED: dict[tuple[str, str], str] = {
     # file goes on dropping a run by `prune_below` alone (7.9e-5 here). 2.4.0
     # is the last to do so by default.
     ("bocpd", "2.4.0"): "the next release, Fixed: `bocpd` keeps the runs a break needs",
+    # PLAN 985 (the next release's Fixed): under the sign-valued losses the
+    # intercept starts at a robust centre of its first rows, which a release's
+    # file holds none of. It goes on from its own fit, as its release did,
+    # where this build's own bank started elsewhere (1.6e-1 here). 2.4.0
+    # is the last to start at the mean.
+    **{
+        (name, "2.4.0"): "the next release, Fixed: `sgd` under a sign-valued loss starts "
+        "at a robust centre of its first rows"
+        for name in ("sgd_quantile", "sgd_epsilon_insensitive")
+    },
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's
@@ -3835,3 +3845,267 @@ def test_a_2_3_0_lattice_fit_goes_on_within_its_bound(tmp_path):
                 wrong[name, field] = f"{gap:.1e}"
         assert checked > 1000, name
     assert not wrong, wrong
+
+
+#: The first release with the online wrappers (`online_bagging_*`,
+#: `online_boosting_classifier`).
+WRAPPED_SINCE = "2.3.0"
+WRAPPED = [v for v in RELEASES if _version(v) >= _version(WRAPPED_SINCE)]
+
+#: A wrapper's bases, each with the settings its form of state turns on.
+TREE_BASES = ("amrules", "hoeffding_tree", "hat", "sgt")
+REGRESSOR_BASES: dict[str, dict] = {
+    "ewridge": {"type": "ewridge"},
+    "rls": {"type": "rls"},
+    "lasso": {"type": "lasso", "penalties": [0.01]},
+    "ftrl": {"type": "ftrl", "loss": "squared"},
+    "pa": {"type": "pa"},
+    "krls": {"type": "krls"},
+    "isotonic": {"type": "isotonic"},
+    "amrules": {"type": "amrules"},
+    "hoeffding_tree": {"type": "hoeffding_tree_regressor"},
+    "hat": {"type": "hat_regressor"},
+    "sgt": {"type": "sgt_regressor"},
+    "sgd": {"type": "sgd", "learning_rate": 0.01},
+    "sgd_huber": {"type": "sgd", "learning_rate": 0.01, "loss": "huber"},
+    "glm_poisson": {"type": "glm", "family": "poisson"},
+    "glm_gamma": {"type": "glm", "family": "gamma"},
+    "huber": {"type": "huber"},
+    "huber_rms": {"type": "huber", "huber_scale": "rms"},
+    "huber_no_refit": {"type": "huber", "huber_refit_rows": 0},
+    "huber_refit_100": {"type": "huber", "huber_refit_rows": 100},
+    "quantile": {"type": "quantile", "quantile": 0.9},
+    "quantile_no_refit": {"type": "quantile", "quantile": 0.5, "quantile_refit_rows": 0},
+    "quantile_refit_100": {"type": "quantile", "quantile": 0.5, "quantile_refit_rows": 100},
+    "expectile": {"type": "expectile", "expectile": 0.9},
+    "expectile_refit_100": {"type": "expectile", "expectile": 0.3, "refit_rows": 100},
+}
+CLASSIFIER_BASES: dict[str, dict] = {
+    "ew_class": {"type": "ew_class", "precision_prior": 1e-3},
+    "hoeffding_tree": {"type": "hoeffding_tree_classifier"},
+    "hat": {"type": "hat_classifier"},
+    "sgt": {"type": "sgt_classifier"},
+    "sgd": {"type": "sgd", "loss": "logistic", "learning_rate": 0.1},
+    "ftrl": {"type": "ftrl", "loss": "logistic"},
+    "glm": {"type": "glm", "family": "binomial"},
+    "glm_refit_100": {"type": "glm", "family": "binomial", "refit_rows": 100},
+}
+#: The rows a wrapper is saved after: its first; while its members' first rows
+#: wait for a refit; about a refit's own row; and long past it.
+WRAPPED_CUTS = (1, 30, 99, 200, 700)
+WRAPPED_ON = 60
+
+
+def _wrapped_specs() -> dict[str, dict]:
+    """Each wrapper over each base, at the default cap, and with three members
+    at the least cap the release takes (``"least"``). ``n_models`` is the
+    default but where the default cap holds no ten refits of 100 rows."""
+    out: dict[str, dict] = {}
+    forms = [("online_bagging_regressor", b, kw) for b, kw in REGRESSOR_BASES.items()]
+    for builder in ("online_bagging_classifier", "online_boosting_classifier"):
+        forms += [(builder, b, kw) for b, kw in CLASSIFIER_BASES.items()]
+    for builder, name, base in forms:
+        kw: dict = {"base": base, "features": ["x0"] if name == "isotonic" else ["x0", "x1", "x2"]}
+        if builder == "online_bagging_regressor":
+            kw["targets"] = [{"glm_poisson": "count", "glm_gamma": "size"}.get(name, "y")]
+        else:
+            kw |= {"label": "label", "classes": ["down", "up"]}
+        if name not in TREE_BASES:
+            kw["half_life"] = 80.0
+        if name.endswith("_100"):
+            kw["n_models"] = 5
+        out[f"{builder} {name}"] = {"builder": builder, "kw": kw, "least": False}
+        # An isotonic fit at the least cap its first row takes is refused its
+        # next distinct value, by the release as by this build; and a wrapper
+        # over `sgd` takes a cap only under `loss="huber"`.
+        if name not in ("isotonic", "sgd"):
+            least = {"builder": builder, "kw": kw | {"n_models": 3}, "least": True}
+            out[f"{builder} {name}, least cap"] = least
+    return out
+
+
+#: Run under the release: each spec fitted in one run, saved at each cut, and
+#: every row's output kept.
+WRAPPED_PROBE = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+
+folder, cuts = sys.argv[1], json.loads(sys.argv[2])
+rows = pl.read_parquet(f"{folder}/rows.parquet")
+
+def bank(case, cap):
+    kw = case["kw"] if cap is None else case["kw"] | {"max_state_bytes": cap}
+    return rp.ModelBank([getattr(rp.spec, case["builder"])("m", **kw)])
+
+def takes(case, cap):
+    try:
+        bank(case, cap).fit_predict(rows.head(1))
+    except ValueError:
+        return False
+    return True
+
+def least(case):
+    low, high = 1, 2**20
+    assert takes(case, high), case
+    while high - low > 1:
+        mid = (low + high) // 2
+        low, high = (low, mid) if takes(case, mid) else (mid, high)
+    return high
+
+for i, case in enumerate(json.load(open(f"{folder}/cases.json")).values()):
+    b = bank(case, least(case) if case["least"] else None)
+    at, parts = 0, []
+    for cut in cuts:
+        parts.append(b.fit_predict(rows[at:cut]))
+        b.save(f"{folder}/{i}-{cut}.state")
+        at = cut
+    parts.append(b.fit_predict(rows[at:]))
+    pl.concat(parts).select("m").write_parquet(f"{folder}/{i}.out.parquet")
+"""
+
+
+@pytest.mark.parametrize("version", WRAPPED)
+def test_a_released_wrapper_loads_at_any_row_and_goes_on(version, tmp_path):
+    """A wrapper a release saved, over each base, at its first row, while its
+    members wait for their refit, and long after, at the default cap and at
+    the least the release takes: each file loads, goes on to the bit as the
+    release's own unbroken run did, and what it saves loads back the same
+    with no cap to raise.
+
+    The workload above saves each spec once, after 200 rows, and wraps trees
+    and `ew_class`, which hold no rows for a refit. A base that does is given
+    all its share of the cap for them, so a field added to its saved form is
+    past the cap until the refit frees the rows: 2.4.0 called 2.3.0's files of
+    a bagged `quantile` damaged, and no released file here was one."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    rng = np.random.default_rng(3)
+    n = max(WRAPPED_CUTS) + WRAPPED_ON
+    x = rng.standard_normal((n, 3))
+    y = 1.0 + x @ [1.0, 2.0, -1.0] + rng.standard_t(3, n)
+    rows = pl.DataFrame(
+        {f"x{i}": x[:, i] for i in range(3)}
+        | {
+            "y": y,
+            "count": rng.poisson(np.exp(0.3 * x[:, 0] + 0.2)).astype(float),
+            "size": np.exp(0.2 * x[:, 0]) * rng.gamma(3.0, 1.0, n),
+            "label": np.where(y + rng.standard_normal(n) > 1.0, "up", "down"),
+        }
+    )
+    rows.write_parquet(tmp_path / "rows.parquet")
+    cases = _wrapped_specs()
+    (tmp_path / "cases.json").write_text(json.dumps(cases), encoding="utf-8")
+    cuts = json.dumps(WRAPPED_CUTS)
+    python = str(compare.released_python(version))
+    subprocess.run([python, "-I", "-c", WRAPPED_PROBE, str(tmp_path), cuts], check=True)
+    wrong = {}
+    for i, case in enumerate(cases):
+        want = pl.read_parquet(tmp_path / f"{i}.out.parquet")
+        for cut in WRAPPED_CUTS:
+            try:
+                bank = rp.ModelBank.load(tmp_path / f"{i}-{cut}.state")
+            except ValueError as e:
+                wrong[case, cut] = str(e)
+                continue
+            saved = bank.save_bytes()
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                again = rp.ModelBank.load_bytes(saved)
+            assert again.save_bytes() == saved, (case, cut)
+            got = bank.fit_predict(rows[cut : cut + WRAPPED_ON]).select("m")
+            gap = _worst_gap(got, want[cut : cut + WRAPPED_ON])
+            if gap != 0.0:
+                wrong[case, cut] = f"{gap:.1e}"
+    assert not wrong, wrong
+
+
+#: The notices a 2.4.0 file of `PINNED_TOGETHER` gives: the spec, and words of
+#: one notice. Each is given once, and nothing else of these settings is.
+PINNED_TOGETHER_SAID = [
+    *(("tube", key) for key in ("eps_outlier_threshold", "start_outlier_threshold")),
+    ("tube", "judging the features alone"),
+    ("level", "start_outlier_threshold"),
+    ("pa", "eps_outlier_threshold"),
+    *(("breaks", key) for key in ("max_break_date_error", "warm_outlier_threshold")),
+    *(("full", key) for key in ("max_break_date_error", "warm_outlier_threshold")),
+    ("full", "the full covariance's prior"),
+]
+
+#: Run under the release: a grouped bank of every kind whose rules schema 78
+#: moved, saved after its first rows, and the rows it gives after the save.
+PINNED_TOGETHER_PROBE = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+
+folder, cut = sys.argv[1], int(sys.argv[2])
+rows = pl.read_parquet(f"{folder}/rows.parquet")
+x = {"features": ["x0", "x1"], "group": "g"}
+fit = x | {"targets": ["y"], "half_life": 40.0}
+step = {"learning_rate": 0.05, "schedule": "constant"}
+s = rp.spec
+specs = [
+    s.sgd("tube", loss="epsilon_insensitive", eps=0.1, outlier_threshold=5.0, **step, **fit),
+    s.sgd("level", loss="quantile", quantile=0.9, **step, **fit),
+    s.pa("pa", eps=0.1, **fit),
+    s.bocpd("breaks", prune_below=0.01, **x),
+    s.bocpd("full", covariance_type="full", prune_below=0.01, **x),
+]
+json.dump(specs, open(f"{folder}/specs.json", "w"))
+bank = rp.ModelBank(specs)
+bank.fit_predict(rows[:cut])
+bank.save(f"{folder}/bank.state")
+bank.fit_predict(rows[cut:]).write_parquet(f"{folder}/out.parquet")
+"""
+
+
+def test_a_2_4_0_bank_of_every_moved_kind_goes_on_and_says_each_rule_once(tmp_path):
+    """One 2.4.0 file holds `sgd`, `pa` and `bocpd` together, the kinds whose
+    defaults moved at schema 78. Loaded, each spec keeps its own release's
+    rules: every row is the release's own to the bit, those of a group first
+    met after the load included, and each rule kept is said once, by this bank
+    and by the one loaded from what this build saves of it.
+
+    The rows hold what the rules are about: a far target and a far feature
+    among each group's first rows, and a break after the load. A new bank of
+    the same specs gives other rows for every spec, so the test would see a
+    rule that was not kept."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    rng = np.random.default_rng(78)
+    n, cut = 900, 400
+    # Groups 0 and 1 from the start, and group 2 from the load on.
+    g = np.where(np.arange(n) < cut, np.arange(n) % 2, np.arange(n) % 3)
+    within = np.array([int((g[:i] == k).sum()) for i, k in enumerate(g)])
+    x = rng.standard_normal((n, 2))
+    x[np.arange(n) >= 650] += 3.0
+    y = 1.0 + x @ [1.0, -2.0] + 0.3 * rng.standard_normal(n)
+    y[within == 5] = 1e4
+    x[within == 7, 0] = 40.0
+    rows = pl.DataFrame({"g": g, "x0": x[:, 0], "x1": x[:, 1], "y": y})
+    rows.write_parquet(tmp_path / "rows.parquet")
+    python = str(compare.released_python("2.4.0"))
+    subprocess.run([python, "-I", "-c", PINNED_TOGETHER_PROBE, str(tmp_path), str(cut)], check=True)
+    want = pl.read_parquet(tmp_path / "out.parquet")
+
+    file = (tmp_path / "bank.state").read_bytes()
+    for again in range(2):
+        bank = rp.ModelBank.load_bytes(file)
+        file = bank.save_bytes()
+        # A bank says what its load kept at its first rows, and not again.
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            got = bank.fit_predict(rows[cut:])
+            bank.fit_predict(rows.tail(1))
+        assert got.equals(want, null_equal=True), again
+        words = [str(w.message) for w in said]
+        for name, key in PINNED_TOGETHER_SAID:
+            given = [w for w in words if f'spec "{name}"' in w and key in w]
+            assert len(given) == 1, (again, name, key, words)
+
+    new = rp.ModelBank(json.loads((tmp_path / "specs.json").read_text(encoding="utf-8")))
+    new.fit_predict(rows[:cut])
+    got = new.fit_predict(rows[cut:])
+    for name in ("tube", "level", "pa", "breaks", "full"):
+        assert not got[name].equals(want[name], null_equal=True), name

@@ -1065,7 +1065,8 @@ def test_a_bank_state_from_before_the_windows_state_changed_is_refused_by_number
     load, and a window run's carried cross-sections, so 74 loads too; 76
     since the noise gate's bound on ``rls`` and ``kalman``, so 75 loads too;
     77 since ``outlier_threshold``'s ranges, so 76 loads too; 78 since the
-    runs ``bocpd`` keeps for their place, so 77 loads too.
+    rows of ``sgd``'s young level and the runs ``bocpd`` keeps for their
+    place, so 77 loads too.
     Since task 791 only a schema a release carried loads (61 to 64, 67, 72
     and 75 to 77): 65, 66, 68 to 71, 73 and 74, written by development builds
     alone, are refused by their number as never released. A file

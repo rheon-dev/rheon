@@ -239,10 +239,14 @@ _INF_OK: dict[str, frozenset[str]] = {
             "huber_delta",
             "huber_scale_half_life",
             "refit_budget",
+            # No target is far enough to be held.
+            "eps_outlier_threshold",
+            # No row of the start is far: it is their mean.
+            "start_outlier_threshold",
         }
     ),
     "quantile": frozenset({"refit_budget"}),
-    "pa": frozenset({"c", "coef_min", "coef_max"}),
+    "pa": frozenset({"c", "coef_min", "coef_max", "eps_outlier_threshold"}),
     "ftrl": frozenset({"max_step"}),
     "holt": frozenset({"trend_half_life", "seasonal_half_life", "damping_half_life"}),
     # No cap on a row's step; no bound on the refit buffers.
@@ -338,7 +342,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
     "rcov": frozenset({"spot_bandwidth", "spot_kind"}),
     "rls": frozenset({"constraints"}),
     "lasso": frozenset({"positive"}),
-    "pa": frozenset({"average"}),
+    "pa": frozenset({"average", "eps_outlier_threshold"}),
     "ftrl": frozenset({"max_step"}),
     "ar": frozenset({"ridge", "max_state_bytes", "select", "spacing"}),
     "vector_ar": frozenset(
@@ -449,6 +453,8 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "l1",
             "average",
             "invariant",
+            "eps_outlier_threshold",
+            "start_outlier_threshold",
         }
     ),
     "quantile": frozenset(

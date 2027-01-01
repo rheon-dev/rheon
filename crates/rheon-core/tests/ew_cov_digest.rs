@@ -263,8 +263,9 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // the noise gate's bound on rls and kalman), the version alone; was
         // 63d2ff88eebed921.
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
-        // alone; was c6df250b6f0b9c49. Then by schema 78 (PLAN 987, bocpd's
-        // runs kept), the version alone; was 1c6fdeca2c15f5ed.
+        // alone; was c6df250b6f0b9c49. Then by schema 78 (PLAN 985, sgd's
+        // start, and PLAN 987, bocpd's runs kept), the version alone; was
+        // 1c6fdeca2c15f5ed.
         "73c86d1616e3fa2d",
         "ew_cov without shrinkage moved"
     );

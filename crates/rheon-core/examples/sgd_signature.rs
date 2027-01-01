@@ -76,6 +76,8 @@ fn main() {
                             l1: 0.0,
                             average: false,
                             invariant: false,
+                            start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+                            eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
                         };
                         let mut model = Sgd::new(cfg).unwrap();
                         let mut acc = 0u64;

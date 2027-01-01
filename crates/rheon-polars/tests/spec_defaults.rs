@@ -195,6 +195,42 @@ fn the_insensitivity_band_is_a_hundredth_of_the_targets_spread() {
     );
 }
 
+/// `pa`'s and `sgd`'s `eps_outlier_threshold` defaults to the root of the
+/// count at which a normal variance is known to 0.3, `sqrt(1 + 2 / 0.3²)`, as
+/// their docs state, and the model's configuration says so only where it is
+/// another. A given one is taken.
+#[test]
+fn the_tubes_threshold_is_the_root_of_a_known_variances_count() {
+    let default = rheon_core::EPS_OUTLIER_THRESHOLD;
+    assert_eq!(default, (1.0 + 2.0 / (0.3f64 * 0.3)).sqrt());
+    for model in [
+        "type = \"pa\"",
+        "type = \"sgd\"\nloss = \"epsilon_insensitive\"",
+    ] {
+        let of = |more: &str| resolved_with("", &format!("{model}{more}"))["model"].clone();
+        let key = "eps_outlier_threshold";
+        assert_eq!(of("")[key], Value::Null);
+        assert_eq!(of(&format!("\n{key} = {default:?}"))[key], Value::Null);
+        assert_eq!(of(&format!("\n{key} = 10.5"))[key], 10.5);
+        assert_eq!(of(&format!("\n{key} = inf"))[key], "inf");
+    }
+}
+
+/// `sgd`'s `start_outlier_threshold` defaults to 2 robust scales, as its docs
+/// state, and the model's configuration says so only where it is another. A
+/// given one is taken.
+#[test]
+fn the_start_cut_is_two_scales() {
+    assert_eq!(rheon_core::SGD_START_OUTLIER_THRESHOLD, 2.0);
+    let model = "type = \"sgd\"\nloss = \"epsilon_insensitive\"";
+    let r = resolved_with("", model);
+    assert_eq!(r["model"]["start_outlier_threshold"], Value::Null);
+    let r = resolved_with("", &format!("{model}\nstart_outlier_threshold = 4.5"));
+    assert_eq!(r["model"]["start_outlier_threshold"], 4.5);
+    let r = resolved_with("", &format!("{model}\nstart_outlier_threshold = inf"));
+    assert_eq!(r["model"]["start_outlier_threshold"], "inf");
+}
+
 /// `pa`'s `c` defaults to 1, in the target's units under PA-I, as its docs
 /// state (review round 5, G5). A given `c` is taken.
 #[test]

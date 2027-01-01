@@ -1,3 +1,4 @@
+mod bank_tube;
 mod bocpd_breaks;
 pub(crate) mod close_ops;
 pub(crate) mod ftrl_sgd_defaults;
@@ -76,6 +77,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             name: "bank_bocpd_breaks",
             first: bocpd_breaks::first,
             run: bocpd_breaks::run,
+        },
+        Kind {
+            name: "bank_tube",
+            first: bank_tube::first,
+            run: bank_tube::run,
         },
     ]
 }
