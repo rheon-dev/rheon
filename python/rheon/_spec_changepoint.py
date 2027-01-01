@@ -192,7 +192,10 @@ def bocpd(
         by: at the nine rows of the default warm-up, ``4`` leaves out half of
         the values ``8.5`` standard deviations away and nearly all at ``15``.
         Under ``3`` it also leaves out ordinary values, in 5% of normal starts
-        at ``3`` and half of them at ``2.15``. A row with a value left out is
+        at ``3`` and half of them at ``2.15``. With a long ``warm_rows`` and
+        one value in close to half of the first rows, it can leave out ordinary
+        values and report breaks that are not there, on 9 streams of 40 against
+        3 at 30 rows and 45%: give ``inf`` there. A row with a value left out is
         still learned. Refused beside ``covariance_prior`` and ``obs_var``,
         which give the spread.
     ``max_state_bytes``
