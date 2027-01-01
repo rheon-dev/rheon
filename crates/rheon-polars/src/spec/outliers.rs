@@ -10,7 +10,10 @@
 //!
 //! The target part: where the model predicts the target's value, a far one
 //! would move the fit in proportion to its distance, and one scale fits every
-//! row.
+//! row. So too where a far one moves the unit of a tube: `sgd` under
+//! `epsilon_insensitive`, and `pa`, learn nothing from a residual inside one,
+//! and each far value widens it. The tube holds a few by itself
+//! (`rheon_core`'s `spread` module); a stream of them needs this part.
 //!
 //! The feature part: where the factor `L²/d²`, `d` the feature's distance and
 //! `L` its limit, caps what a far row adds. The cap is what the same row would
@@ -104,6 +107,7 @@ pub enum RangeDecay {
     PerRow(f64),
 }
 
+const EPSILON_INSENSITIVE: &str = "epsilon_insensitive";
 const BOUNDED: &str = "its loss already bounds what a far target adds";
 const CLASS: &str = "a class has no distance from its prediction to judge";
 const COUNTS: &str = "the spread of its targets grows with their mean, so one scale for every row \
@@ -230,7 +234,7 @@ impl ModelKind {
                 kalman_parts(family.as_deref(), link.as_deref())
             }
             ModelKind::Sgd { loss, .. } => match loss.as_deref() {
-                None | Some("squared") => Both,
+                None | Some("squared" | EPSILON_INSENSITIVE) => Both,
                 Some("logistic") => Features(CLASS),
                 Some("poisson") => Features(COUNTS),
                 Some(_) => Features(BOUNDED),
@@ -292,13 +296,29 @@ impl ModelKind {
     }
 }
 
+impl ModelKind {
+    /// Whether a build before schema 78 judged this kind's features alone
+    /// under the option: `sgd` under `epsilon_insensitive`, whose states then
+    /// hold no scale of their targets, and a wrapper of it. A state saved so
+    /// goes on so (the pin `outlier_parts`).
+    pub(crate) fn target_part_since_78(&self) -> bool {
+        match self {
+            ModelKind::Sgd { loss, .. } => loss.as_deref() == Some(EPSILON_INSENSITIVE),
+            _ => self
+                .wrapper_parts()
+                .and_then(|(_, base, _)| base.model())
+                .is_some_and(ModelKind::target_part_since_78),
+        }
+    }
+}
+
 impl Spec {
     /// The rule this spec judges its rows by; `None` where the option is
     /// off.
     pub fn outlier_rule(&self) -> Option<OutlierRule> {
         let threshold = Threshold::new(self.outlier_threshold?)?;
         let (features, target) = match self.model.outlier_parts() {
-            OutlierParts::Both => (true, true),
+            OutlierParts::Both => (true, !self.outlier_features_only()),
             OutlierParts::Features(_) => (true, false),
             OutlierParts::Neither(_) | OutlierParts::Form(_) => return None,
         };

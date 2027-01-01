@@ -314,10 +314,10 @@ for s in ("pa", "pa1", "pa2", "pa2_small"):
 ```
 
 ```text
-       pa: intercept 1.09 before the bad row, 484.70 after it (planted 1); mse over the next 100 rows 6927.40 (noise 0.09)
-      pa1: intercept 1.09 before the bad row,   2.09 after it (planted 1); mse over the next 100 rows    0.17 (noise 0.09)
-      pa2: intercept 1.09 before the bad row, 326.66 after it (planted 1); mse over the next 100 rows 3129.07 (noise 0.09)
-pa2_small: intercept 1.03 before the bad row,  10.80 after it (planted 1); mse over the next 100 rows   27.34 (noise 0.09)
+       pa: intercept 1.09 before the bad row, 484.70 after it (planted 1); mse over the next 100 rows 6927.56 (noise 0.09)
+      pa1: intercept 1.09 before the bad row,   2.09 after it (planted 1); mse over the next 100 rows    0.20 (noise 0.09)
+      pa2: intercept 1.09 before the bad row, 326.66 after it (planted 1); mse over the next 100 rows 3128.79 (noise 0.09)
+pa2_small: intercept 1.03 before the bad row,  10.80 after it (planted 1); mse over the next 100 rows   27.08 (noise 0.09)
 ```
 
 Uncapped `"pa"` absorbs nearly the entire spike (`484.70`). Default `"pa1"` caps the displacement to `1` target unit (`2.09`), while `"pa2"` at `c=0.01` still jumps to `10.80` and recovers slowly because subsequent steps stay heavily damped.

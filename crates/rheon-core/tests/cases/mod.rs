@@ -660,6 +660,9 @@ pub enum Targets {
     /// scale three times from row 300, a change of regime the fit moves
     /// past its trust radius on. Arithmetic and `sqrt` alone.
     HeavyTailed(usize),
+    /// The same on one row in six and `j` on the others: targets that mostly
+    /// repeat one value. The last of them joins on row 64.
+    Repeating(usize),
     /// `n` linear targets, exactly 0 on every fifth row (`-0.0` for the
     /// second): a sketch's zero count, beside the stores.
     Zeroed(usize),
@@ -923,14 +926,18 @@ impl Case {
                             (!null).then_some(line + v)
                         })
                         .collect(),
-                    Targets::HeavyTailed(t) => (0..t)
+                    Targets::HeavyTailed(t) | Targets::Repeating(t) => (0..t)
                         .map(|j| {
                             let z = gauss(&mut s);
                             let chi: f64 = (0..3).map(|_| square(gauss(&mut s))).sum();
                             let tt = z / (chi / 3.0).sqrt();
                             let (level, scale) = if i < 300 { (0.0, 1.0) } else { (5.0, 3.0) };
                             let k = 1.0 + j as f64;
-                            (!null).then_some(level + k + k * scale * (tt + 0.4 * tt.abs()))
+                            let v = level + k + k * scale * (tt + 0.4 * tt.abs());
+                            let repeating = matches!(self.targets, Targets::Repeating(_));
+                            let joined = !repeating || j + 1 < t || i >= 64;
+                            let at_value = repeating && i % 6 != 1;
+                            (!null && joined).then_some(if at_value { j as f64 } else { v })
                         })
                         .collect(),
                     Targets::Zeroed(t) => (0..t)
@@ -1269,9 +1276,14 @@ fn sgd_cfg(loss: SgdLoss, n_targets: usize) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 
+/// At no `eps_outlier_threshold`, which is what a state saved before schema
+/// 78 goes on at: each kept state of these cases then saves the current
+/// one's bytes. The cases at the default are [`tube`]'s.
 fn pa_cfg() -> PaCfg {
     PaCfg {
         n_features: K,
@@ -1285,6 +1297,7 @@ fn pa_cfg() -> PaCfg {
         constraint: None,
         standardize: true,
         average: false,
+        eps_outlier_threshold: f64::INFINITY,
     }
 }
 
@@ -3009,7 +3022,13 @@ pub fn all() -> Vec<Case> {
             "sgd_eps",
             "Sgd",
             Sgd,
-            Sgd::new(sgd_cfg(SgdLoss::EpsilonInsensitive { eps: 0.5 }, 2)).unwrap(),
+            Sgd::new(SgdCfg {
+                // As `pa_cfg`'s, and the start at the first rows' mean likewise.
+                start_outlier_threshold: f64::INFINITY,
+                eps_outlier_threshold: f64::INFINITY,
+                ..sgd_cfg(SgdLoss::EpsilonInsensitive { eps: 0.5 }, 2)
+            })
+            .unwrap(),
             K,
             Targets::Linear(2),
             40
@@ -6748,6 +6767,8 @@ pub fn all() -> Vec<Case> {
                 constraint: None,
                 standardize: true,
                 average: true,
+                // As `pa_cfg`'s.
+                eps_outlier_threshold: f64::INFINITY,
             })
             .unwrap(),
             K,
@@ -7185,6 +7206,8 @@ pub fn all() -> Vec<Case> {
     .chain(hat::cases())
     .chain(sgt::cases())
     .chain(fm::cases())
+    .chain(sgd_start::cases())
+    .chain(tube::cases())
     .chain(tobit::cases())
     .chain(ordinal::cases())
     .chain(amrules::cases())
@@ -7793,6 +7816,7 @@ mod quantile_level;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sarima;
+mod sgd_start;
 mod sgt;
 mod shrink_diag;
 mod singular;
@@ -7800,4 +7824,5 @@ mod smooth_span;
 mod spectral_owed;
 mod tiny_weights;
 mod tobit;
+mod tube;
 mod window_flat;

@@ -141,6 +141,7 @@ fn pa_cfg() -> PaCfg {
         constraint: None,
         standardize: true,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -263,6 +264,8 @@ fn sgd_cfg() -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 

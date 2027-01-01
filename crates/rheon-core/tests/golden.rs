@@ -471,6 +471,8 @@ fn sgd_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd", &signature(&mut m, 0), GOLDEN_SGD);
@@ -504,6 +506,8 @@ fn sgd_squared_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_squared", &signature(&mut m, 0), GOLDEN_SGD_SQUARED);
@@ -698,6 +702,7 @@ fn pa_golden() {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("pa", &signature(&mut m, 0), GOLDEN_PA);
@@ -854,6 +859,8 @@ fn sgd_simplex_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_simplex", &signature(&mut m, 0), GOLDEN_SGD_SIMPLEX);
@@ -879,6 +886,7 @@ fn pa_box_golden() {
         }),
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("pa_box", &signature(&mut m, 0), GOLDEN_PA_BOX);
@@ -7208,16 +7216,18 @@ fn moments_and_variations_below_the_bound_did_not_move() {
     // with schema 76 (PLAN 763, the noise gate's bound on rls and kalman),
     // as with 75. And again with schema 77 (PLAN 976, a stream's outlier
     // ranges), as with 75: at 76 in this build the old nine return.
+    // And again with schema 78 (PLAN 985, sgd's start), as with 75: at 77 in
+    // this build the old nine return.
     let want: [u64; 9] = [
-        0xc5b5_addd_8d7d_2d5d,
-        0x5189_ac65_8f22_5b6e,
-        0x65e3_f960_a8aa_1713,
-        0x025b_feef_3033_d356,
-        0x3054_420d_73ed_91f7,
-        0x115c_0a5b_c0c9_dc23,
-        0xe027_ac57_7573_3c18,
-        0x89a9_eff8_8714_f2b7,
-        0x4fff_b80b_a5ab_7945,
+        0x775d_d837_b80a_e917,
+        0xe61f_d515_46e7_2842,
+        0xd044_64ea_26f5_b957,
+        0xa928_d876_69c2_4300,
+        0x638d_ca07_57dd_03a9,
+        0x1d5f_57da_1f32_3aa5,
+        0x92ce_ce72_7b00_c91a,
+        0xed3e_eca5_43a0_c18d,
+        0x5ff7_993e_4310_0a51,
     ];
     assert_eq!(
         got.iter().map(|h| format!("{h:#018x}")).collect::<Vec<_>>(),

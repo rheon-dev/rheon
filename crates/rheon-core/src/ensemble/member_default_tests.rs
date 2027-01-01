@@ -24,6 +24,7 @@ fn pa() -> Pa {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap()
 }

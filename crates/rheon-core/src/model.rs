@@ -2153,6 +2153,7 @@ mod tests {
             constraint: None,
             standardize: false,
             average: false,
+            eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
         })
         .unwrap();
         pa.step(&[1.0], &[Some(2.0), Some(-1.0)], 0.0, 1.0);

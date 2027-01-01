@@ -458,6 +458,7 @@ pub use power_variation::{
     PowerVariation, PowerVariationCfg, PvKernel, PvTerm, PvTermKind,
     outputs_per_target as power_variation_outputs,
 };
+pub use spread::EPS_OUTLIER_THRESHOLD;
 pub use sqsum::kish_meets;
 pub use tree_drift::{AlternateCfg, DEFAULT_DRIFT_DELTA, DEFAULT_SWITCH_SIGNIFICANCE};
 // No spec reaches P²; the wheel's river comparison alone reads it.
@@ -497,7 +498,7 @@ pub use scores::{
     SlotIntervalScores, SlotScores, binary_log_loss, interval_width_winkler, pinball_loss,
 };
 pub use seqtest::{SLOTS as SEQTEST_SLOTS, SeqTest, SeqTestCfg};
-pub use sgd::{LearningRate, Sgd, SgdCfg, SgdLoss};
+pub use sgd::{LearningRate, SGD_START_OUTLIER_THRESHOLD, Sgd, SgdCfg, SgdLoss};
 pub use sgt::{
     GradHessStats, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, sgt_obs_reserve,
     sgt_tree_struct_bytes,
@@ -1539,7 +1540,42 @@ pub use window::{
 ///   state moved. A state of 76 or earlier has none, its spec being one
 ///   without the option, and goes on to the bit. The forms are the bank case
 ///   `bank_outliers`; 76's fixtures are kept (`tests/state_fixtures/v76/`).
-pub const SCHEMA_VERSION: u32 = 77;
+/// - 78 (2026-12-31, PLAN 985): `sgd` under a sign-valued loss (`quantile`,
+///   `epsilon_insensitive`) keeps the rows a target's young level is the
+///   centre of (`start`: pairs of an offset and a weight, at most 24 a
+///   target), written only while a target holds one. A state of 77 or
+///   earlier has none: a target part way through its mean goes on taking the
+///   mean, to the bit, since the rows it was of are gone, and one before its
+///   first row likewise. The forms are `sgd_start`, `sgd_start_tube` and
+///   `sgd_start_merged`, and `sgd_start_awaited` before a first row. The
+///   configuration says the centre's cut (`start_outlier_threshold`) where it
+///   is not the default, 2, or where a later field is written: the forms
+///   `sgd_start_cut`, and `sgd_start_mean` at `inf`, which holds no rows. A
+///   state of 77 or earlier goes on at `inf`, whose mean is the one it took,
+///   and a bank pins that for the groups its file has not met.
+///   77's fixtures are kept (`tests/state_fixtures/v77/`). And within 78:
+///   `sgd` under `epsilon_insensitive` and `pa` keep the first rows of the
+///   spread their tube is drawn in until it is known, or until 24 are held
+///   where it never would be (`young_spread`: at most 24 pairs of a target
+///   and its weight, the sum of the squared weights, and the decay since the
+///   first, a target), written only while a target holds one. Both also keep,
+///   for each target, its last value, and the weight of the rows that repeat
+///   the value before them where there are any (`repeats`: 1 or 2 numbers a
+///   target, none before its first row) (`spread.rs`). The forms
+///   are `sgd_start_tube`, `sgd_tube_joined`, `pa_tube_young` and
+///   `pa_tube_merged`, `sgd_tube_known` with no first rows held, and
+///   `pa_tube_repeats` where most rows repeat, and
+///   `online_bagging_regressor_tube` in a wrapper's members. Both
+///   configurations say `eps_outlier_threshold` only where it is not the
+///   default: `pa_tube_threshold` and `sgd_tube_threshold` at a wider one,
+///   and `pa_tube_unheld` and `sgd_tube_unheld` at `inf`, which keeps neither
+///   the first rows nor the repeats. A state of 77 or earlier without it held
+///   no far target and goes on at `inf`, to the bit; a bank pins that for the
+///   groups its file has not met, and pins that `outlier_threshold` judges
+///   the features alone of an `sgd` under `epsilon_insensitive` saved with
+///   it, whose targets' scales a new bank keeps in `outliers` (the bank case
+///   `bank_tube`, 2.4.0's file of which `v77/` holds).
+pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

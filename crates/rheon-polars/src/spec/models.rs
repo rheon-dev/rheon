@@ -136,7 +136,13 @@ impl Spec {
                     ));
                 }
             }
-            ModelKind::Pa { mode, c, eps, .. } => {
+            ModelKind::Pa {
+                mode,
+                c,
+                eps,
+                eps_outlier_threshold,
+                ..
+            } => {
                 const MODE: [&str; 3] = ["pa", "pa1", "pa2"];
                 if let Some(md) = mode
                     && !MODE.contains(&md.as_str())
@@ -172,6 +178,9 @@ impl Spec {
                         None,
                     ));
                 }
+                if let Some(t) = eps_outlier_threshold.filter(|t| !positive(t.0)) {
+                    no.refuse(eps_threshold_refusal(&self.name, t));
+                }
             }
             ModelKind::Sgd {
                 loss,
@@ -191,6 +200,8 @@ impl Spec {
                 l2,
                 strict_binary,
                 invariant,
+                start_outlier_threshold,
+                eps_outlier_threshold,
                 ..
             } => {
                 no.take(check_huber_scale(
@@ -261,6 +272,18 @@ impl Spec {
                         num_label(d.0)
                     ));
                 }
+                if let Some(d) = start_outlier_threshold.filter(|d| !positive(d.0)) {
+                    no.refuse(format!(
+                        "spec {:?}: start_outlier_threshold must be above 0, but it is {}. Set \
+                     start_outlier_threshold to a positive number of scales, such as 4, or to \
+                     inf to start the intercept at the mean of the first rows.",
+                        self.name,
+                        num_label(d.0)
+                    ));
+                }
+                if let Some(t) = eps_outlier_threshold.filter(|t| !positive(t.0)) {
+                    no.refuse(eps_threshold_refusal(&self.name, t));
+                }
                 // A parameter of a loss or a schedule the spec does not use
                 // is refused, as a switch that is off is: each was taken and
                 // ignored. The builder has refused them since task 160 (YA8);
@@ -310,6 +333,25 @@ impl Spec {
                         ));
                     }
                 }
+                // Two losses read it, so it is not in the list below.
+                if start_outlier_threshold.is_some() {
+                    if loss_known && !matches!(loss, "quantile" | "epsilon_insensitive") {
+                        no.refuse(format!(
+                            "spec {:?}: start_outlier_threshold applies only under \
+                             loss=\"quantile\" or loss=\"epsilon_insensitive\", but loss is \
+                             {loss:?}, which does not use it. Leave start_outlier_threshold out, \
+                             or set one of those losses.",
+                            self.name
+                        ));
+                    } else if !self.fit_intercept {
+                        no.refuse(format!(
+                            "spec {:?}: start_outlier_threshold sets where the intercept starts, \
+                             but fit_intercept is False. Leave start_outlier_threshold out, or \
+                             set fit_intercept=True.",
+                            self.name
+                        ));
+                    }
+                }
                 for (key, given, what, owner, chosen) in [
                     ("huber_delta", huber_delta.is_some(), "loss", "huber", loss),
                     ("huber_scale", huber_scale.is_some(), "loss", "huber", loss),
@@ -355,6 +397,13 @@ impl Spec {
                     ),
                     ("quantile", quantile.is_some(), "loss", "quantile", loss),
                     ("eps", eps.is_some(), "loss", "epsilon_insensitive", loss),
+                    (
+                        "eps_outlier_threshold",
+                        eps_outlier_threshold.is_some(),
+                        "loss",
+                        "epsilon_insensitive",
+                        loss,
+                    ),
                     ("strict_binary", *strict_binary, "loss", "logistic", loss),
                     (
                         "power",

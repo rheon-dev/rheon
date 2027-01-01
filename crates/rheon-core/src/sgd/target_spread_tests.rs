@@ -47,6 +47,8 @@ fn cfg(loss: SgdLoss, schedule: LearningRate, learning_rate: f64) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -273,7 +275,9 @@ fn the_level_and_the_spread_survive_a_save() {
 /// the weights' own size (PLAN 788, decayed as the target's weight is), is
 /// below the mean's, `lr·Σw/u < 1`, or
 /// the target's spread is not yet known, `(n − 1)·0.3² < 2` with `n`
-/// Kish's count; `a·(y − p)` under the sign-valued losses while it is not;
+/// Kish's count; the step to the rows' centre under the sign-valued
+/// losses while it is not (PLAN 985), to the last digits here and in full in
+/// `level_start_tests.rs`;
 /// the first row's step alone, and the gradient's step after, for good once
 /// the level has settled; the weights uneven, a zero weight and a null
 /// target among them, which the level does not count.
@@ -300,6 +304,7 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
         // mean over the target's weight, aged by each row's clock as that
         // weight is).
         let (mut unit, mut w_t) = (1.0f64, 0.0f64);
+        let mut taken: Vec<(f64, f64)> = Vec::new();
         for i in 0..300 {
             let w = if i % 13 == 5 {
                 0.0
@@ -333,9 +338,23 @@ fn the_intercept_takes_the_running_means_step_while_it_is_the_larger() {
                 SgdLoss::Squared | SgdLoss::Huber { .. } => {
                     (-a * d, young || lr * (w_sum / unit) < 1.0)
                 }
-                _ => (a * (y - p), young),
+                _ => {
+                    taken.push((y, w));
+                    (super::level_start_tests::longhand(&taken) - p, young)
+                }
             };
             settled |= !first && !warm;
+            let starts = matches!(loss, SgdLoss::Quantile { .. }) && (first || warm) && !settled;
+            if starts {
+                // The pairs past the cap are merged, so the last rows' centres
+                // are near the longhand one and not it.
+                let got = m.coefficients()[0][0];
+                let near = if taken.len() <= 24 { 1e-12 } else { 0.5 };
+                assert!((got - (b0 + level)).abs() <= near, "{what}, row {i}: {got}");
+                b0 = got;
+                by_mean += 1;
+                continue;
+            }
             if first || (warm && !settled) {
                 b0 += level;
                 by_mean += 1;
@@ -559,4 +578,82 @@ fn state_3_a_running_sum_no_stream_writes_is_refused_on_load() {
             );
         }
     }
+}
+
+/// A count of a target's repeats is the epsilon-insensitive loss's alone, one
+/// a target, and of the forms a stream writes: any other is refused.
+#[test]
+fn repeats_are_loaded_only_where_a_tube_is_drawn() {
+    let fed = |loss: SgdLoss| {
+        let mut m = Sgd::new(cfg(loss, LearningRate::Constant, 0.1)).unwrap();
+        for (x, y) in rows(9, 3.0) {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        m
+    };
+    let tube = fed(SgdLoss::EpsilonInsensitive { eps: 0.1 });
+    let with = |m: &Sgd, saved: &str| {
+        let mut m = m.clone();
+        m.repeats = serde_json::from_str(saved).unwrap();
+        Sgd::restore(&m.state())
+    };
+    for good in ["[]", "[[]]", "[[1.0]]", "[[1.0, 2.0]]"] {
+        assert!(with(&tube, good).is_ok(), "{good}");
+    }
+    for bad in ["[[1.0], [1.0]]", "[[1.0, null]]", "[[1.0, 0.0]]"] {
+        assert!(
+            matches!(with(&tube, bad), Err(StateError::Invalid(_))),
+            "{bad}"
+        );
+    }
+    let squared = fed(SgdLoss::Squared);
+    assert!(squared.repeats.is_empty() && with(&squared, "[]").is_ok());
+    assert!(matches!(
+        with(&squared, "[[1.0]]"),
+        Err(StateError::Invalid(_))
+    ));
+}
+
+/// The young rows of a tube's spread are the epsilon-insensitive loss's
+/// alone: a state of it loads with them, and one that holds them for another
+/// loss, or for more targets than it has, is refused.
+#[test]
+fn young_rows_are_loaded_only_where_a_tube_is_drawn() {
+    let tube = SgdLoss::EpsilonInsensitive { eps: 0.1 };
+    let fed = |loss: SgdLoss| {
+        let mut m = Sgd::new(cfg(loss, LearningRate::Constant, 0.1)).unwrap();
+        for (x, y) in rows(9, 3.0) {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        m
+    };
+    let good = fed(tube);
+    assert!(!good.young_spread.is_empty());
+    assert_eq!(Sgd::restore(&good.state()).unwrap(), good);
+    let refused = |m: &Sgd| match Sgd::restore(&m.state()) {
+        Err(StateError::Invalid(e)) => {
+            assert!(
+                e.contains("first rows it holds for a target's spread"),
+                "{e}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    for loss in [SgdLoss::Squared, SgdLoss::Huber { delta: 1.345 }] {
+        let mut m = fed(loss);
+        assert!(m.young_spread.is_empty() && !m.spread.is_empty());
+        m.young_spread = good.young_spread.clone();
+        refused(&m);
+    }
+    let mut m = good;
+    let (mut spread, mut young) = (TargetSpread::new(2), YoungSpreads::default());
+    spread.learn(
+        0,
+        Some(1.0),
+        1.0,
+        1.0,
+        Hold::usual(&mut young, &mut Repeats::default()),
+    );
+    m.young_spread = young;
+    refused(&m);
 }

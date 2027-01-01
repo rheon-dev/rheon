@@ -3135,13 +3135,14 @@ fn kalman_nonlinear_run(bytes: &[u8], input: &DataFrame) -> Ran {
 /// The specs of `bank_regression_variants`: all regression variants in one
 /// schema-72 bank (`ewridge` evidence with `pred_std`, `lasso` `positive`,
 /// `huber` redescending Tukey norm, averaged `pa`, and `sgd` with `l1`,
-/// `optimal`, `average` and `invariant`).
+/// `optimal`, `average` and `invariant`). `pa` holds no far target, which is
+/// how the kept files of this case go on.
 fn regression_variants_specs() -> Vec<Spec> {
     [
         r#"{"name": "ev", "model": {"type": "ewridge", "evidence": true}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 50.0, "weight": "w"}"#,
         r#"{"name": "lpos", "model": {"type": "lasso", "penalties": [0.2, 0.05], "positive": true}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 50.0, "weight": "w"}"#,
         r#"{"name": "tukey", "model": {"type": "huber", "norm": "tukey", "huber_refit_rows": 30}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 50.0, "weight": "w"}"#,
-        r#"{"name": "pa_avg", "model": {"type": "pa", "mode": "pa1", "average": true}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 50.0, "weight": "w"}"#,
+        r#"{"name": "pa_avg", "model": {"type": "pa", "mode": "pa1", "average": true, "eps_outlier_threshold": "inf"}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 50.0, "weight": "w"}"#,
         r#"{"name": "sgd_var", "model": {"type": "sgd", "schedule": "optimal", "l1": 0.01, "l2": 0.05, "average": true, "invariant": true}, "targets": ["y"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 50.0, "weight": "w"}"#,
     ]
     .iter()
@@ -3531,6 +3532,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 78),
     (75, 93),
     (76, 104),
+    (77, 106),
 ];
 
 /// The places a set lacks a case of the set before it. The first: the window

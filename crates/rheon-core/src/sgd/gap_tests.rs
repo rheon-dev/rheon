@@ -63,6 +63,8 @@ pub(super) fn cfg(k: usize, lr: f64, schedule: LearningRate) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -79,6 +81,7 @@ pub(super) fn pa_cfg(k: usize) -> PaCfg {
         constraint: None,
         standardize: true,
         average: false,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     }
 }
 

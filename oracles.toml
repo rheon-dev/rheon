@@ -689,7 +689,7 @@ n = 50
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000"]
 ideal = 0.0
 worst = 0.00163477
-p95 = 0.00113919
+p95 = 0.00125729
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000"]
@@ -3091,14 +3091,14 @@ n = 50
 
 [case."convergence.pa.wild_inf_at_2000"]
 ideal = 0.0
-worst = 22.9577
+worst = 24.3079
 p95 = 21.6793
 n = 50
 
 [case."convergence.pa.wild_inf_at_8000"]
 ideal = 0.0
-worst = 5.59492
-p95 = 5.2584
+worst = 5.91257
+p95 = 5.56411
 n = 50
 
 [case."convergence.quantile.break_level_at_6"]
@@ -3577,7 +3577,7 @@ n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_variance_at_12"]
 ideal = 0.0
-worst = 0.130153
+worst = 0.137292
 p95 = 0.121074
 n = 50
 
@@ -4003,7 +4003,7 @@ n = 50
 
 [case."convergence.sgd_quantile.break_slope_at_12"]
 ideal = 0.0
-worst = 0.038584
+worst = 0.0408114
 p95 = 0.0321442
 n = 50
 
@@ -4028,7 +4028,7 @@ n = 50
 [case."convergence.sgd_quantile.consistency_at_500"]
 ideal = 0.0
 worst = 0.496833
-p95 = 0.258758
+p95 = 0.27243
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_8000"]
@@ -4130,7 +4130,7 @@ n = 50
 [case."convergence.sgd_rates.quantile_power_0_5_at_500"]
 ideal = 0.0
 worst = 0.142297
-p95 = 0.128769
+p95 = 0.137511
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_8000"]
@@ -8804,8 +8804,8 @@ p95 = 1.94575
 [case."convergence.pa.wild_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
-worst = 0.630616
-p95 = 0.584766
+worst = 0.889999
+p95 = 0.866623
 
 [case."convergence.sgd_squared.cauchy_inf_truth_at_2000"]
 ideal = 0.0
@@ -16230,3 +16230,83 @@ changelog = "a level that is right is let go as rarely as in 2.3.0"
 key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se.p95"
 version = "2.4.0"
 reason = "0.0403942 -> 0.0499361 (+24%) since 2.3.0, from the raise of 2026-12-31: PLAN 1230: the 95th percentile of fifty is their third largest, and seed 18, a false alarm of the level's bet that is as rare as in 2.3.0 (see the raise of the case's worst), now stands above it, so it is the next seed's value; over 4,000 such streams the 95th percentile is 0.048 and was 0.049 in 2.3.0 (measured on darwin-arm64)"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.break_variance_at_12.worst"
+from = 0.130153
+to = 0.137292
+date = 2026-12-31
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and up to about 2% in the 95th percentile. Here, over 2,000 fresh seeds, the mean is 0.1% lower (standard error 0.2%) and the 95th percentile 0.1% lower (1.1%). The rest of the move is the fixed seeds: the number is the largest of fifty, and another start puts another seed there (measured on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "convergence.sgd_quantile.break_slope_at_12.worst"
+from = 0.038584
+to = 0.0408114
+date = 2026-12-31
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and up to about 2% in the 95th percentile. Here, over 2,000 fresh seeds, the mean is 0.4% higher (standard error 0.5%) and the 95th percentile 1.7% higher (1.3%). The rest of the move is the fixed seeds: the number is the largest of fifty, and another start puts another seed there (measured on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "convergence.sgd_quantile.consistency_at_500.p95"
+from = 0.258758
+to = 0.27243
+date = 2026-12-31
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and up to about 2% in the 95th percentile. Here, over 2,000 fresh seeds, the mean is 1.1% higher (standard error 0.3%), a real cost, and the 95th percentile 0.1% lower (1.0%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "convergence.sgd_rates.quantile_power_0_5_at_500.p95"
+from = 0.128769
+to = 0.137511
+date = 2026-12-31
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and up to about 2% in the 95th percentile. Here, over 2,000 fresh seeds, the mean is 0.1% lower (standard error 0.5%) and the 95th percentile 0.7% higher (1.1%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.p95"
+from = 0.00113919
+to = 0.00125729
+date = 2026-12-31
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and up to about 2% in the 95th percentile. Here, over 2,000 fresh seeds, the mean is 0.1% lower (standard error 0.3%), 1.0% higher (0.5%) at row 1,000, and the 95th percentile 0.9% higher (1.2%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "convergence.pa.wild_inf_at_2000.worst"
+from = 22.9577
+to = 24.3079
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; least squares on the same rows takes in the three far targets, which put about 3e4/n in its intercept, so a fit nearer the truth reads farther from it: the largest error to the truth at 2,000 rows falls from 2.35 to 1.25 (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_at_8000.worst"
+from = 5.59492
+to = 5.91257
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; least squares on the same rows takes in the three far targets, which put about 3e4/n in its intercept, so a fit nearer the truth reads farther from it: the largest error to the truth at 2,000 rows falls from 2.35 to 1.25 (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_at_8000.p95"
+from = 5.2584
+to = 5.56411
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; least squares on the same rows takes in the three far targets, which put about 3e4/n in its intercept, so a fit nearer the truth reads farther from it: the largest error to the truth at 2,000 rows falls from 2.35 to 1.25 (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_truth_at_8000.worst"
+from = 0.630616
+to = 0.889999
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; a tube three far targets had widened passed over noise once it had narrowed, so the old fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now); the fit now errs as on the clean stream (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_truth_at_8000.p95"
+from = 0.584766
+to = 0.866623
+date = 2026-12-31
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; a tube three far targets had widened passed over noise once it had narrowed, so the old fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now); the fit now errs as on the clean stream (measured on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"

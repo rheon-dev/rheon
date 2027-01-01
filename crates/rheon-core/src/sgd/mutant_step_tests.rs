@@ -42,6 +42,8 @@ fn warmed(schedule: LearningRate, target_spread: bool) -> Sgd {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     let mut s = 21u64;

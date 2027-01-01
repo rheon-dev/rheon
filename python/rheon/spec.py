@@ -233,7 +233,9 @@ for guided examples.
     What it does not hold back:
 
     - A wild target on a row up to and including the first one predicted: there
-      is no earlier residual to judge it by.
+      is no earlier residual to judge it by. :func:`sgd` guards those rows by
+      ``start_outlier_threshold``, under its quantile and epsilon-insensitive
+      losses.
     - A wild value among about the first ten rows of a range: its limit is still
       too wide, and stays so for the length of the memory, which without a decay
       is the stream.
@@ -260,7 +262,8 @@ for guided examples.
     ``half_life``, or with its window. A new group, a reset and a new session
     under ``session_gap="reset"`` start with none.
 
-    Models whose loss already bounds a far target (``huber``, ``quantile``),
+    Models whose loss already bounds a far target (``huber``, ``quantile``, and
+    ``sgd`` under those two losses),
     classifiers, and count losses (``glm`` under ``family="negative_binomial"``,
     ``sgd`` under ``loss="poisson"``) judge the features alone. Where only the
     features hold a row back and the loss grows with the square of the fit's

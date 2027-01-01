@@ -32,6 +32,7 @@ import sys
 
 import numpy as np
 from scipy import optimize, special
+from statsmodels.robust.norms import Hampel
 
 
 def compute_dclock(
@@ -1537,6 +1538,51 @@ def _sketch_representative(k: int) -> float:
     lo, hi = _sketch_value_at(y0), _sketch_value_at(y1)
     r = lo / hi if math.isfinite(hi) else _sketch_value_at(y0 - 1.0) / _sketch_value_at(y1 - 1.0)
     return lo * (2.0 / (1.0 + r))
+
+
+def _window_median(e: np.ndarray, w: np.ndarray) -> float:
+    """The mean of the quantile function of ``e``, each of weight ``w``, over
+    the middle ``sum(w**2) / sum(w)`` of the weight: the usual median at equal
+    weights."""
+    o = np.argsort(e)
+    e, w = e[o], w[o] / w.sum()
+    upto, half = np.cumsum(w), 0.5 * (w @ w)
+    part = np.minimum(upto, 0.5 + half) - np.maximum(upto - w, 0.5 - half)
+    part = np.where(part > 1e-13, part, 0.0)
+    return float(part @ e / part.sum())
+
+
+class LevelStart:
+    """The start of ``sgd``'s level under the losses whose gradient is a sign
+    (PLAN 985), from its definition: the learned rows as ``[value, weight]``,
+    the value being the row's target less the slopes' part of its prediction,
+    kept as an offset from the intercept as it stands. The intercept's step is
+    their centre: from their weighted median, at the scale of their median
+    absolute deviation, the mean under statsmodels' ``Hampel`` weights. Past
+    24 rows the lightest gives its weight to the nearer of the two beside it."""
+
+    def __init__(self) -> None:
+        self.rows: list[list[float]] = []
+
+    def step(self, offset: float, weight: float) -> float:
+        self.rows.append([offset, weight])
+        self.rows.sort(key=lambda r: r[0])
+        e, w = np.array(self.rows).T
+        step = _window_median(e, w)
+        scale = _window_median(np.abs(e - step), w) / 0.6744897501960817
+        if scale > 0:
+            away = e - step
+            step += float(np.average(away, weights=w * Hampel().weights(away / scale)))
+        if len(self.rows) > 24:
+            i = int(np.argmin(w))
+            away = np.abs(e - e[i])
+            away[i] = np.inf
+            beside = [j for j in (i - 1, i + 1) if 0 <= j < len(e)]
+            self.rows[min(beside, key=lambda j: away[j])][1] += w[i]
+            del self.rows[i]
+        for r in self.rows:
+            r[0] -= step
+        return step
 
 
 class EwMedian:

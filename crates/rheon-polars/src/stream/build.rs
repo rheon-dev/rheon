@@ -948,6 +948,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             coef_sum,
             standardize,
             average,
+            eps_outlier_threshold: _,
         } => {
             let mode = match mode.as_deref().unwrap_or("pa1") {
                 "pa" => PaMode::Pa,
@@ -975,6 +976,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 constraint: constraint(spec.k(), coef_min, coef_max, *coef_sum),
                 standardize: *standardize,
                 average: *average,
+                eps_outlier_threshold: spec.eps_outlier_threshold_or_default(),
             };
             Ok(AnyModel::Pa(Box::new(Pa::new(cfg)?)))
         }

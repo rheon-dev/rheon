@@ -1,3 +1,4 @@
+mod bank_tube;
 pub(crate) mod close_ops;
 pub(crate) mod ftrl_sgd_defaults;
 pub(crate) mod kalman_discount;
@@ -70,6 +71,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             name: "bank_window_lags_origin",
             first: window_lags_origin::first,
             run: window_lags_origin::run,
+        },
+        Kind {
+            name: "bank_tube",
+            first: bank_tube::first,
+            run: bank_tube::run,
         },
     ]
 }

@@ -959,16 +959,16 @@ Under the default `standardize=True`, steps operate on standardized features `z�
 \beta_i \leftarrow \beta_i - \frac{\text{lr}_i g_i}{s_i}, \qquad \beta_0 \leftarrow \beta_0 - \text{lr}_0 g_0 + \sum_i \frac{m_i\, \text{lr}_i g_i}{s_i}
 ```
 
-For identity-link losses with an intercept, early rows step the intercept via a running mean instead of a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count (the rate's gain on the intercept is `lr·w/w̄`, so `a > rate` reads `lr·W_y/w̄ < 1`):
+For identity-link losses with an intercept, early rows step the intercept to a mean of the rows so far instead of taking a raw gradient step. Letting `W_y` be the target's cumulative undecayed learned weight (including the current row), `a = w/W_y`, and `n` be Kish's effective count (the rate's gain on the intercept is `lr·w/w̄`, so `a > rate` reads `lr·W_y/w̄ < 1`):
 
 ```math
 \begin{aligned}
 \texttt{squared},\; \texttt{huber}: &\quad \beta_0 \leftarrow \beta_0 - a \cdot d && \text{(while } a > \text{rate or } n \le 22\text{; under \texttt{adagrad}, only } n \le 22\text{)} \\
-\texttt{quantile},\; \texttt{epsilon\_insensitive}: &\quad \beta_0 \leftarrow \beta_0 + a(y - p) && \text{(while } n \le 22\text{)}
+\texttt{quantile},\; \texttt{epsilon\_insensitive}: &\quad \beta_0 \leftarrow \beta_0 + H(e_1, \dots, e_t) && \text{(while } n \le 22\text{)}
 \end{aligned}
 ```
 
-See *The target's level* in the docstring's Notes for details and benchmarks.
+`H` is the mean of the rows learned so far under Hampel's weights at `start_outlier_threshold`, each row read as `e_i`, its target less the slopes' part of its prediction, as an offset from the intercept. See *Target level initialization* in the docstring's Notes for the formula.
 
 #### Example
 
@@ -1005,6 +1005,48 @@ fitted: {'intercept': 0.51, 'x0': 0.31, 'x1': -0.21}
 
 Every fitted coefficient lands within `0.01` of the generating log-rate.
 
+**Choose `start_outlier_threshold` on your own data.** One stream has one start, which says little. So cut the data into many short streams, one a group, and fit the candidates side by side. This target is right-skewed and its feature hardly moves it, where a 0.9 quantile loses most from a robust start:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# 300 short streams of a right-skewed target that the feature hardly moves.
+rng = np.random.default_rng(9)
+n, streams = 1_000, 300
+x = rng.standard_normal(n * streams)
+y = 0.1 * x + rng.lognormal(size=n * streams)
+pl.DataFrame({
+    "stream": np.tile(np.arange(streams), n), "row": np.repeat(np.arange(n), streams), "x": x, "y": y,
+}).write_parquet("streams.parquet")
+
+# The same 0.9 quantile from three starts, one spec each.
+starts = {"start_2": 2.0, "start_4": 4.0, "start_mean": float("inf")}
+bank = rp.ModelBank([
+    rp.spec.sgd(
+        name, targets=["y"], features=["x"], group="stream", half_life=float("inf"),
+        loss="quantile", quantile=0.9, start_outlier_threshold=cut,
+    )
+    for name, cut in starts.items()
+])
+frame = pl.read_parquet("streams.parquet")
+learned = bank.fit_predict(frame).filter(frame["row"] >= 50)
+
+# The mean pinball loss of each start over rows 50 to 999 of every stream.
+for name in starts:
+    r = learned[name].struct.field("resid_y")
+    print(f"{name:10s} {(r * (0.9 - (r < 0))).mean():.4f}")
+```
+
+```text
+start_2    0.5659
+start_4    0.5531
+start_mean 0.5410
+```
+
+The lowest loss wins if the first rows hold no wild target. Here 4 halves what the default loses, and still leaves a wild target out. At `quantile=0.5` the order reverses, and the default wins.
+
 #### See also
 
 Related models and tuning guides:
@@ -1020,6 +1062,57 @@ Related models and tuning guides:
 #### Notes
 
 **Automatic per-row step-size cap prevents single-row overshoot.** A gradient step multiplies the row's residual by `1 − q`, where `q = lr·(w·c·|z|² + l2)` and `c` is the loss curvature. Crossing `q = 1` overshoots the target, and crossing `2` moves farther from it than before. Whenever `q > 1`, `sgd` caps that row's rate to `1 / (w·c·|z|² + l2)` (normalized least mean squares) while leaving all other rows the same to the bit. Constant rates past the uncapped stability threshold (`0.261` across five standardized features) now converge cleanly instead of diverging. The cap guards single-row spikes identically. When a feature sat constant for `3,000` rows before jumping to `z = 35.5` at half-life `1,000`, uncapped SGD spiked its slope to `11.8` (true slope `1`), while the cap held it within `1.21`. Legacy saved states predating this cap continue using their original check, emitting `unstable_rate` while gains exceed the stability bound. See *The step's cap* in the docstring's Notes.
+
+**Quantile and epsilon-insensitive fits leave far targets out of their start.** Their steps are at most the learning rate, so the intercept needs a start near the target's level, and a wild target must not set it. Until about 23 rows of equal weight are learned, the intercept is a mean of those rows under Hampel's weights. Rows within `start_outlier_threshold` (default 2) robust standard deviations of their median count in full, and rows past four times that not at all. With one target `1e6` off among them, their plain mean left the intercept about `43,000` off for good. Up to 11 wild rows of the 23 now leave it in place. A group keeps those rows, at most 24 pairs of numbers a target, until the learning rate takes over the intercept. A group that ends sooner keeps them for good.
+
+**A quantile in the long tail of a skewed target starts more slowly for it.** About 23 rows cannot tell a long tail from a few wild values, so this start lies nearer the bulk of the rows than their mean does. A quantile in the long tail starts farther off, and the other quantiles nearer. The long tail is the upper one of a right-skewed or mostly zero target, and the lower one of a left-skewed target. The table gives the excess pinball loss at row 1,000 against the plain mean's, which `inf` is, over 2,000 streams a row. The fits have five to eight features, no half-life and the default rate:
+
+| target | quantile | `2` | `4` | `8` |
+|---|---|---|---|---|
+| counts of doctor visits (statsmodels' `randhie`) | 0.9 | +29% | +15% | +6% |
+| the same | 0.5 | −54% | −39% | −23% |
+| the same | 0.1 | −44% | −27% | −15% |
+| 60% zeros, the rest lognormal | 0.9 | +25% | +12% | +4% |
+| ages of abalone (LIBSVM's copy) | 0.9 | +5% | +1% | 0% |
+| the same | 0.1 | −5% | −1% | 0% |
+| lognormal, mirrored (left-skewed) | 0.1 | +12% | +5% | +1% |
+| lognormal | 0.9 | +5% | +2% | 0% |
+| normal | 0.1, 0.5, 0.9 | 0% | 0% | 0% |
+
+The cost fades as the rate brings the intercept in. Under `schedule="inv_scaling"`, which is nearer converged at row 1,000, the normal streams' tail quantiles do lose about 1%. On the doctor visits' 0.9 quantile it is 47% at row 100 and 22% at row 2,000. What a higher setting gives up is protection from targets that are off by a few standard deviations. Here is the median's excess loss at row 1,000 on the normal streams, as a multiple of a clean stream's from the mean:
+
+| among the first 23 targets | `2` | `4` | `8` | `inf` |
+|---|---|---|---|---|
+| three off by 5 standard deviations | 1.24 | 1.71 | 1.92 | 1.93 |
+| one off by 20 | 1.01 | 1.01 | 1.22 | 2.61 |
+| one off by `1e6` | 1.01 | 1.01 | 1.01 | 330,000 |
+| eleven off by `1e6` | 1.14 | 1.14 | 1.14 | 3,600,000 |
+
+Keep 2 for a median, for a target of no marked skew, or where the first rows are not to be trusted. Try 4 to 8 for a quantile in the long tail of a skewed target. Set `inf` only where no wild target can come among the first rows. The second example above compares them on data of your own.
+
+**A far target is held to a bound in the epsilon-insensitive tube.** Nothing is learned from a residual inside the tube, which is `eps` of the target's standard deviation `s_y` wide, so one target `1e6` off used to stop the fit: without a half-life, for good. A row's squared distance from the target's mean now counts for at most what all the rows before it add up to, or the square of `eps_outlier_threshold` standard deviations where that is more. At the default of 4.8 the bound is 5 standard deviations out on the 25th row and moves farther with each row, up to 38 at a half-life of 1,000 rows. At 16 rows or less it stands at 4.8. The default is the square root of 23.2, the rows at which a normal variance is known to a relative error of 0.3. A nearer bound would hold ordinary rows too, since a short memory is only a few rows. On streams with no far targets the error stays within 1.5%, and rises by at most 0.5%, at half-lives from 1 row to 100.
+
+The first 23 or so rows are too few to judge by. They are kept, at most 24 pairs of numbers a target, and read again from their median outward once there are enough. Under a half-life of 8 rows or less, or at very uneven weights, there never are, and they are read again once 24 are kept. That is the limit of what is stored, not a sign that the spread is known.
+
+A far target among those rows has a cost until they are read again, on about the 25th row. The tube stands wide until then and the slopes hardly move. With one target `1e6` off on the fifth row, `sgd`'s error over rows 25 to 100 is about twice that of the same stream without it at a half-life of 30 rows, 1.3 times at 5 and 1.1 times with none. From row 150 it is within 5% with a half-life, and still 1.1 times without one. `pa` catches up sooner: 1.1 times over rows 25 to 100 at a half-life of 30, and level from row 50. A group that ends before its 25th row gets only `sgd`'s start, which sets the intercept right, and not the bound.
+
+This covers a number of far targets and not a rate of them. Without decay the fit still learns after 6 at `eps=0.1` and has stopped by 14. Where the noise is strongly skewed, 10 leave it with five to eight times the error. With a half-life of 16 rows or more they are absorbed where they come more than one half-life apart. Under 16 rows they must come farther apart: the fit is close to a clean stream's from about 16 rows apart at a half-life of 10, 12 at 5, 10 at 3 and 6 just above 1. At 12, 10, 8 and 4 rows apart it is nearly as far off as with no bound. Where they keep coming, set [`outlier_threshold`](../explanation/outlier-threshold.md).
+
+Four targets are not covered:
+
+- One that has held a single value so far. Its spread is 0, so the first row to differ is believed whole, and a far one stops the fit until the decay forgets it.
+- A far row that weighs as much as all the rows before it, as after a long gap, or a row of weight 60 among rows of 1 at a half-life of 5. By itself the tube believes it whole, and stands wide until the rows after it outweigh it. At a half-life of 1 row or less that is every row, at equal weights. On a clock of float stamps as large as epoch seconds, rounding can put a half-life of exactly one step on either side of that.
+- One that mostly repeats a value, on about 71% of its rows where they come at random. A bound would take its spread toward 0, and the tube with it. So while the rows that exactly repeat the row before them have more than half the decayed weight, no row is held, and a far one widens the tube. A feed that stands still does this to any target. About one half-life of exact repeats turns the bound off (11 rows at a half-life of 10, 99 at 100), until almost a half-life after they end. Without decay it takes more repeats than all the rows before. Under very uneven weights one heavy row off the value can outweigh the repeats and bring the bound back. The error was then about 1.1 times what it is with no bound at `eps=1`, 1.007 for `pa` and up to 1.03 for `sgd` at `eps=0.1`, and 1.001 at the default.
+- One that stays near a value and never repeats it exactly, such as zeros with a small jitter. It is held, so its tube falls toward 0 and every row teaches, as at `eps=0`. The error was up to 1.8 times what it is with no bound at `eps=1`, 1.5 times at `eps=0.1` and 1.08 times at the default. The last two were largest with 99% or more of the rows near the value and a half-life of 100 rows or more, or none. Rounding helps only at a step of about three times the jitter or more, where most rows do repeat.
+
+**A target that rests near one value needs a higher `eps_outlier_threshold`.** The setting is the least distance the bound may stand at, in the target's running standard deviations. A farther bound keeps that target's spread, and a far target then widens the tube for longer. The table's first figure is the spread of such a target over its plain standard deviation, the median over 6 streams of 4,000 rows. The second is the rows for which one target `1e6` off leaves the tube of a clean stream over twice as wide:
+
+| half-life, share near the value | 4.8 | 10 | 30 | 100 | `inf` |
+|---|---|---|---|---|---|
+| 10 rows, 95% | 0.05, 0 | 0.67, 8 | 1, 44 | 1, 76 | 1, 341 |
+| 30 rows, 98% | 0.06, 0 | 0.20, 0 | 1, 92 | 1, 188 | 1, 981 |
+
+At a half-life of 100 rows with 99.5% near the value it takes 100, which costs 444 rows, where 30 keeps 0.48 of the spread and costs 121. Values from 4.0 to 6.3 behave alike. `inf` holds no target, and one far target then stops the fit for as long as it is remembered. `pa` takes the same setting.
 
 **Default standardization keeps one learning rate usable across heterogeneous feature scales.** Without it, features 100× wider push the default learning rate past its stability ceiling and throttle every step to normalized LMS speed. Once every feature's variance reaches relative standard error `0.3` (row `24` at earliest, later for heavy-tailed features), coefficients stay in raw caller units so ongoing scaler movement does not shift predictions. At `half_life=10` (true slope `2`), storing coefficients in moving standardized coordinates drifted the slope to `3.03` (R² `0.978`), whereas storing them in caller units held it at `2.02`.
 
@@ -1047,7 +1140,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-Each row requires the fit to land within `eps·s_y` of `y`, where `s_y` is the target's exponentially weighted standard deviation (matching `sgd`'s epsilon-insensitive tube). Letting `p` be the prediction and `z = [1, x]` under `standardize=False`, the update follows the chosen `mode`:
+Each row requires the fit to land within `eps·s_y` of `y`, where `s_y` is the target's exponentially weighted standard deviation (matching `sgd`'s epsilon-insensitive tube, and like it holding a far target to [doubling the sum of squares](#sgd--stochastic-gradient-descent)). Letting `p` be the prediction and `z = [1, x]` under `standardize=False`, the update follows the chosen `mode`:
 
 ```math
 \begin{aligned}

@@ -66,6 +66,8 @@ fn sgd(refit_rows: u32) -> EnsembleBase {
         l1: 0.0,
         average: false,
         invariant: false,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     });
     EnsembleBase::Sgd(Box::new(m.unwrap()))
 }
