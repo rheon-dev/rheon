@@ -111,64 +111,75 @@ functions or window operators, outside the `Moves:` grammar.
   16, `p_a` was off by up to 0.18 with `"diag"` and 0.03 with the others, on 3
   to 6 of 282 rows, and is within `1e-14`. With `"diag"` the two releases'
   probabilities differ by more than `3e-4` on about 2% of rows, by a median of
-  0.09 and by up to 0.84 (60 streams of two normal features; up to 1.0 where
-  one takes three values); with the others, only until the window had moved, as
+  0.06 to 0.07 and by up to 0.84 (60 streams of two normal features); where one
+  feature takes three values, on 5% of rows, by a median of 0.09 to 0.10 and by
+  up to 1.0. With the others they differ only until the window had moved, as
   above. 2.3.0 and 2.4.0 had both faults. Without late labels nothing moves.
   Moves: `ew_class.*`.
 
 - **A bank saved with a hard window goes on under the new sums** (PLAN 1205).
   Each entry of its window is made the sums of its own rows once, at the load,
   by the subtraction the file was read by. The fit, its weights and its rows
-  go on, and nothing restarts. On the frozen states of 1.0.0 to 2.4.0 no null,
-  count or category moves, and the outputs go on within `8e-12` of
-  `1 + |value|`, at most `2e-12` of their own standard errors: the last digits,
-  which the subtraction had rounded. Five kinds of file go further. Unless said
-  otherwise, a file does so while one of its own rows is inside the window.
+  go on, and nothing restarts. Files of 1.0.0, 2.0.0, 2.3.0 and 2.4.0 went on
+  as 2.4.0 does from them to within `6e-13`, with no null gained or lost, but
+  for six kinds. Unless said otherwise, a file of these differs while one of
+  its own rows is inside the window. The figures are absolute differences
+  between this version and 2.4.0 going on from the same file.
   - *`ew_class` with `covariance_type="diag"` under `label_clock`*, saved by
     2.3.0 or 2.4.0. Those releases misread such a window (the entry above), and
     would go on misreading it. This version reads it right from the first row
-    after the load, within `2e-12` of a stream begun on it (`1e-6` for a
-    feature at `1e8`, where the file's sums are rounded), and so differs from
-    what 2.4.0 would have printed by as much as new streams do, for as long as
-    the stream runs and not for one window: in 311 of 420 files of those
-    streams, on 2% of their rows.
+    after the load, within `2e-12` of a stream begun on it (`1e-8` for a
+    feature at `1e6` and `1e-6` at `1e8`, where the file's sums are rounded),
+    and so differs from 2.4.0 as new streams do, by the amounts above, for as
+    long as the stream runs and not for one window.
   - *`ew_class` and `ew_cov` with a `precision_prior`*, saved by 1.0.0 to
     2.0.0. Those files do not hold the weight of the window's first row, which
     the prior is read at, so 2.4.0 went on reading it as 1. From the row where
     the file's own have left the prior is read as in a stream begun on this
-    version. The step there is a few thousandths of a probability: `2.2e-3` on
-    the frozen states, 0.006 of a standard error, and `4.4e-3` on a stream in
-    groups. On streams of 600 rows with a prior of 0.05 and a window of 50 it
-    was at most 0.020 of a standard error where the weights were all 5 or
-    within a factor of 4, and 0.05 where they were log-normal; at weights of 1
-    `ew_cov` does not move. In `ew_class` under `label_clock` a file of 2.3.0
-    or 2.4.0 takes such a step too, in every covariance type, by up to `3e-4`
-    of a probability.
+    version, and stays so. A probability moves by up to 0.0044, and `ew_cov`'s
+    `mahal` by up to 0.015. On streams with a prior of
+    0.05 and a window of 50 a probability moved by at most 0.020 of its
+    standard error where the weights were all 5 or within a factor of 4, and
+    0.050 (0.0068) where they were log-normal; at weights of 1 `ew_cov` does
+    not move. In `ew_class` under `label_clock` a file of 2.3.0 or 2.4.0 takes
+    such a step too, in every covariance type, by up to `3.2e-4`.
   - *`marginal(window_lags=True)`* saved by 1.0.0, or by 2.0.0 where a target
     had nulls. Those files hold lag moments about the running means of their
     rows and not where those stood. They are brought to the window's means by
-    each side's own: against a stream begun on this version, a lag correlation
-    is off by 0.004 to 0.024 (root mean square, a window of 40 rows) where
-    2.4.0 going on from the same file was off by 0.03 to 0.10. On one row the
-    two differ by up to 1.4 (-0.36, where 2.4.0 said 1.03 and a stream begun on
-    this version says -0.09). One that comes out past 1 in size, which 2.4.0
-    served, is null.
+    each side's own. A lag correlation moves by up to 1.39 on one row for
+    1.0.0 (-0.36, where 2.4.0 said 1.03 and a stream begun on this version says
+    -0.09) and 0.04 for 2.0.0. Against a stream begun on this version the root
+    mean square error is 0.016 where 2.4.0's is 0.059 for 1.0.0, and 0.0035 in
+    both for 2.0.0. One that comes out past 1 in size, which 2.4.0 served, is
+    null.
   - *After an extreme value*, which need not be inside the window any more:
     without decay, one anywhere in the stream's past counts. The file's sums
-    hold its rounding, and its reads keep it. What was withheld for it stays
-    withheld, and what was served is served as near, by the root mean square
-    over 288 streams with a value of `1e4` to `6e9` spreads at most 0.85 of
-    2.4.0's error in `ewridge`'s predictions and no more than it in `lasso`'s,
-    `ew_cov`'s and `ew_class`'s: where 2.4.0 read such a file wrongly, so does
-    this version, until the file's rows have left. `sigma` and `zscore` after a
-    far target are null where what they are read from is no larger than that
-    rounding, from about `3e7` spreads; 2.4.0 served them there, off by a
-    median of 21% to 100% by the value's size, and within 10% on one row in
-    ten. The window's last row may be served where 2.4.0 withheld it, and is
-    then right.
+    hold its rounding, and its reads keep it until the file's rows have left.
+    What is served is as near as 2.4.0's or nearer: over 576 streams with one
+    value of `1e4` to `1e9` spreads the root mean square error, by model,
+    output and size, is at most 1.01 of 2.4.0's. `sigma`, and `zscore` with it,
+    is null after a target of `3e7` spreads or more where what it is read from
+    is no larger than that rounding: 2,256 of 24,000 values that 2.4.0 served,
+    off by 43% in the median and within 10% on one in ten. Once the file's rows
+    have left this version is right, where 2.4.0 without decay stayed wrong or
+    null for good: a `mahal` of 2.90 was 80.55, and a prediction of -2.78 was
+    0.82.
   - *After a row that outweighs the rest by `1e12` or more*, the last of the
     file's rows is left out of the one read where it is the file's only one
-    inside, and that row's prediction moves with it.
+    inside: a `weight_sum` of 38 where 2.4.0 had 39, and that read's prediction
+    moved by 0.0029 to 0.066, away from a new stream's. `sigma` and `zscore`
+    take it in, and move by up to 0.041 on that row and 0.0016 after it. On
+    other rows a prediction moves by up to `2.6e-5` and a lag correlation by up
+    to `6.3e-5`, towards a new stream's, and seven values of `sigma` and
+    `zscore` that 2.4.0 withheld are served.
+  - *A window at its `window_budget`*, which counts more bytes a row than
+    before (the entry below). Under `{"thin": ...}` it is thinned at another
+    row: a `marginal(window_lags=True)` bank of 2.0.0 held a `weight_sum` of
+    124 where 2.4.0 had thinned it to 117 (a new stream's holds 130), and
+    its correlations moved by up to 0.037, its slopes by 0.028. Under
+    `{"refuse": ...}` a bank saved while its window was still filling may reach
+    the budget, and stop with its error, where 2.4.0 went on. Load it with a
+    larger budget in `specs=`.
 
   Once the file's rows have left, every output read from the window's rows is
   that of a stream begun on this version, to rounding (`1e-15`). `sigma`,
@@ -181,8 +192,8 @@ functions or window operators, outside the `Moves:` grammar.
 - **A block of a hard window counts more against `window_budget`** (PLAN 1227).
   It holds each mean with what the mean's double leaves out, and the budget
   counts that: at one block a row, `ewridge` at 8 features 1,200 bytes for
-  1,072, `ew_cov` 664 for 608, `marginal` 312 for 248, `ew_class` 10% more and
-  `vector_ar` 17%. The default, `{"refuse": 256}`, holds 223,696 such rows of
+  1,072, `ew_cov` 664 for 608, `marginal` 312 for 248, `ew_class` 12% more with full
+  covariances and 46% with `"diag"`, and `vector_ar` 23%. The default, `{"refuse": 256}`, holds 223,696 such rows of
   `ewridge` at 8 features where it held 250,406, and 860,370 of `marginal`
   where it held 1,082,401. A budget set within that margin of its window
   refuses a new stream it took before, or thins it sooner. A bank saved by an
