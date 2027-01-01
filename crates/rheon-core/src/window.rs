@@ -2689,16 +2689,32 @@ fn truncated_diag_parts(
     // joins the sums before the snapshot, and the run then speaks for rows
     // that are not the window's. The full accumulator of a state that could
     // hold one forgets its runs there, and this one did not, so a run counts
-    // only where the subtraction's mean is the value it says.
+    // only where the subtraction does not speak against it: its mean is the
+    // value the run says, and it leaves no variance. The mean alone is not
+    // enough: rows of 0 and 2 have the mean of a run of 1.
+    //
+    // What a held window leaves of either is rounding, a few roundings a row
+    // learned since the snapshot. The window's weight is a difference too, off
+    // by the rounding of the two it is of, so the value's size counts in the
+    // mean's share, and two means a double apart can come out the same, so the
+    // square of their rounding counts in the variance's. Sums past the largest
+    // double say nothing against a run.
     if let Some(rows) = old.rows {
+        let since = cov.rows_learned().saturating_sub(rows) as f64;
+        let share = 1.0 + since / 16.0;
         for i in 0..k {
-            let level = (1.0 + ratio) * (cov.mean(i).abs() + old.m[i].abs());
-            if let Some(value) = cov.held_from(i, rows + 1)
-                && (mean[i] - value).abs() <= rounding_floor(level)
-            {
-                mean[i] = value;
-                cen[i] = 0.0;
+            let Some(value) = cov.held_from(i, rows + 1) else {
+                continue;
+            };
+            let level = cov.mean(i).abs() + old.m[i].abs();
+            let apart = share * rounding_floor((1.0 + ratio) * (level + value.abs()));
+            let slip = share * rounding_floor(level);
+            let spread = share * floor[i] + ratio * g * slip * slip;
+            if (mean[i] - value).abs() > apart || cen[i].abs() > spread {
+                continue;
             }
+            mean[i] = value;
+            cen[i] = 0.0;
         }
     }
     // As [`truncated_parts`]' Kish sum.

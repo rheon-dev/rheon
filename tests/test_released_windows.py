@@ -172,6 +172,38 @@ def test_classes_whose_labels_came_late_go_on(covariance: str, seed: int, tmp_pa
         assert np.allclose(got[c], want[c], rtol=1e-9, atol=1e-9), c
 
 
+@pytest.mark.parametrize(("seed", "at"), [(1, 255), (17, 192)])
+def test_a_class_whose_mean_is_a_late_rows_value_keeps_its_spread(seed, at, tmp_path) -> None:
+    """A feature of three levels: a class's rows in the window are 0 and 2, and
+    the row learned last, whose label came late and which is not one of them,
+    is 1. Their mean is 1 too, and the spread is still theirs, not that row's
+    0."""
+    g = np.random.default_rng(seed + 900)
+    n = 320
+    x = g.normal(size=(n, 2))
+    x[:, 1] = g.integers(0, 3, n)
+    lab = np.where(x[:, 0] + g.normal(0.0, 0.7, n) > 0.0, "a", "b")
+    t = np.cumsum(g.choice([0.25, 1.0, 3.0], n))
+    known = t + g.integers(0, 12, n)
+    df = pl.DataFrame({"t": t, "known": known, "x0": x[:, 0], "x1": x[:, 1], "lab": lab})
+    kw = {
+        "features": ["x0", "x1"],
+        "label": "lab",
+        "classes": ["a", "b"],
+        "covariance_type": "diag",
+        "precision_prior": 0.05,
+        "clock": "t",
+        "gap_cap": 1e6,
+        "half_life": math.inf,
+        "window_size": 16.0,
+        "label_clock": "known",
+    }
+    _, got, want = went_on(tmp_path, RELEASE, df, "ew_class", kw, at)
+    for c in ("p_a", "p_b", "weight_sum"):
+        a, b = _float(got[c]), _float(want[c])
+        assert np.allclose(a, b, rtol=1e-9, atol=1e-9, equal_nan=True), c
+
+
 FITS: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {
     "ewridge": (
         "ewridge",

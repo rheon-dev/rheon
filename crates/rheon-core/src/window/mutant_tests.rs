@@ -120,6 +120,102 @@ fn a_truncated_variance_within_rounding_of_its_terms_is_zero() {
     assert!(got_delta > floor);
 }
 
+/// One feature's rows, each of weight `w`, under a decay of `lam` a row.
+fn learned(mut cov: EwCovDiag, rows: &[f64], lam: f64, w: f64) -> EwCovDiag {
+    for &x in rows {
+        cov.update(&[x], lam, w);
+    }
+    cov
+}
+
+fn one_feature(rows: &[f64]) -> EwCovDiag {
+    let none = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+    learned(none, rows, 1.0, 1.0)
+}
+
+/// A window of one feature, as its mean and variance: a held one's are the
+/// value and 0 exactly.
+fn window_of(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> (f64, f64) {
+    let mut work = TruncWork::default();
+    truncated_diag_parts(cov, old, f, &mut work).unwrap();
+    (work.mean[0], work.cen[0])
+}
+
+/// A label that comes late is learned after younger rows, so the run a diagonal
+/// accumulator ends on can be that row's and not the window's. The window's
+/// mean may still be the run's value: rows of 2 and 0 under a run of 1. Only
+/// where the subtraction leaves no variance either is the window held.
+#[test]
+fn a_run_of_another_rows_value_is_not_the_windows_though_its_mean_is() {
+    let before = [0.0, 1.0, 2.0, 1.0, 1.0];
+    for (window, variance) in [([2.0, 0.0], 1.0), ([1.0, 1.0], 0.0)] {
+        // Learned last, the late row is the boundary's and not the window's.
+        let cov = one_feature(&[&before[..], &window, &[1.0]].concat());
+        let mut old = DiagMoments::of(&one_feature(&[&before[..], &[1.0]].concat()), 1.0);
+        old.rows = Some(7);
+        assert_eq!(cov.held_from(0, 8), Some(1.0), "the late row's run");
+        let (mean, cen) = window_of(&cov, &old, 1.0);
+        assert!((mean - 1.0).abs() < 1e-14);
+        assert!((cen - variance).abs() < 1e-14, "{window:?}: {cen}");
+    }
+    // A value whose square is past the largest double leaves no variance to
+    // subtract: the run alone says what the window holds.
+    let cov = one_feature(&[1e200, 0.0, 3.0, 3.0]);
+    let old = DiagMoments::of(&one_feature(&[1e200, 0.0]), 1.0);
+    assert_eq!(window_of(&cov, &old, 1.0), (3.0, 0.0));
+}
+
+/// A held window is read as held however long it is, and however far the value
+/// is from the mean of the rows before it: what the subtraction leaves grows
+/// with the rows, and with the value.
+#[test]
+fn a_held_window_is_held_however_long_and_wherever_its_value_is() {
+    let before: Vec<f64> = (0..40_000)
+        .map(|i| 3.0 * f64::from(i % 7 - 3) + 0.01 * f64::from(i % 5 - 2))
+        .collect();
+    for (lam, w, rows) in [
+        (0.999, 1.0, 30_000),
+        (0.99999, 1.0, 50),
+        (1.0, 0.7, 50),
+        (1.0, 1.3, 20_000),
+    ] {
+        let none = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+        let then = learned(none, &before, lam, w);
+        let old = DiagMoments::of(&then, 1.0);
+        let cov = learned(then, &vec![1.7; rows], lam, w);
+        let f = (0..rows).fold(1.0, |f, _| f * lam);
+        assert_eq!(window_of(&cov, &old, f), (1.7, 0.0), "{lam} {w} {rows}");
+    }
+}
+
+/// Both sides of what counts as rounding against a run, in the variance and in
+/// the mean: 64 epsilons of what each is the difference of, and 4 more a row
+/// learned since the snapshot. Here 16 rows, so 128.
+#[test]
+fn a_run_is_doubted_past_the_rounding_of_its_rows() {
+    let before: Vec<f64> = (0..16).map(|i| f64::from(i % 2)).collect();
+    let cov = one_feature(&[&before[..], &[1.0; 16]].concat());
+    let old = DiagMoments::of(&one_feature(&before), 1.0);
+    // Weights 32 and 16: ratio 1, gain 2. The means 0.75 and 0.5.
+    let (now, then) = (cov.mean(0), old.m[0]);
+    assert_eq!((now, then), (0.75, 0.5));
+    let terms = 2.0 * cov.comoment(0) + old.v[0] + 2.0 * 0.25 * (now + then);
+    for (k, held) in [(0.75, true), (1.5, false), (-0.75, true), (-1.5, false)] {
+        let mut off = old.clone();
+        off.v[0] += k * 128.0 * f64::EPSILON * terms;
+        let (mean, cen) = window_of(&cov, &off, 1.0);
+        assert_eq!((mean, cen == 0.0), (1.0, held), "variance, {k}");
+
+        let mut off = old.clone();
+        off.m[0] += k * 128.0 * f64::EPSILON * 2.0 * (now + then + 1.0);
+        // The variance the moved mean still leaves at 0.
+        let d = off.m[0] - now;
+        off.v[0] = 2.0 * cov.comoment(0) - 2.0 * d * d;
+        let (mean, _) = window_of(&cov, &off, 1.0);
+        assert_eq!(mean == 1.0, held, "mean, {k}: {mean}");
+    }
+}
+
 thread_local!(static CLONES: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
 
 /// A snapshot that counts how it is copied: `(clone, clone_from)`.

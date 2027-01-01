@@ -2638,7 +2638,10 @@ def lasso(
         out-of-sample squared error ranking the path. Defaults to the spec's
         ``half_life``. ``penalty_selected_<t>`` reports the winner chosen
         before the current row (defaulting to the last penalty before scoring
-        begins; ties keep the first penalty in list order).
+        begins; ties keep the first penalty in list order). Under a
+        ``window_size`` that never holds more rows than coefficients, the
+        intercept among them, no prediction is scored: the last penalty is
+        reported until a row first leaves the window, the first one after.
     ``solve_every``
         Solve cadence in clock units, at least 0 (as in :func:`ewridge`). A
         target's first solve triggers once its decayed Kish sample size
