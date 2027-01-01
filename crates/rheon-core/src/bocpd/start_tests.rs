@@ -153,6 +153,60 @@ fn the_median_is_the_midpoint_where_a_value_holds_half() {
 
 /// Where one value holds more than half the weight nothing is left out, the
 /// values one where they differ by rounding; at half or less the rule goes on.
+/// One value holds half the weight to the last bit, so not more than half, and
+/// the far value goes; with a little more weight it holds more, and nothing
+/// does. Weights 1 and 3 over the largest, and tenths, sum to half in some
+/// orders and a last bit off it in others, so each is read in every rotation
+/// of the rows and with the zeros of either sign.
+#[test]
+fn half_the_weight_is_not_more_than_half_in_any_order() {
+    let x = [
+        -1.0, -1.0, 40.0, -2.0, 0.0, -2.0, 0.0, 0.0, -3.0, 0.0, 2.0, 0.0,
+    ];
+    let threes = [1.0, 3.0, 3.0, 1.0, 1.0, 1.0, 3.0, 1.0, 1.0, 3.0, 1.0, 3.0];
+    let tenths = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 2.0, 1.0, 2.0, 1.0, 0.0];
+    for (w, unit) in [
+        (threes, 1.0),
+        (threes, 4.0 / 3.0),
+        (tenths, 0.1),
+        (tenths, 0.3),
+    ] {
+        for extra in [0.0, 1e-9] {
+            for turn in 0..x.len() {
+                for signs in 0..16u32 {
+                    let mut zero = 0;
+                    let mut rows: Vec<WarmRow> = (0..x.len())
+                        .map(|i| {
+                            let mut v = x[i];
+                            if v == 0.0 {
+                                v = if signs >> zero & 1 == 1 { -0.0 } else { 0.0 };
+                                zero += 1;
+                            }
+                            let more = if i == 6 { extra } else { 0.0 };
+                            row(&[v], (w[i] + more) * unit)
+                        })
+                        .filter(|r| r.weight > 0.0)
+                        .collect();
+                    let n = rows.len();
+                    rows.rotate_left(turn % n);
+                    let kept = start::Cells::of(&rows, 1, 4.0);
+                    let out: Vec<f64> = kept
+                        .iter()
+                        .flat_map(|c| {
+                            rows.iter()
+                                .zip(c.kept())
+                                .filter(|(_, k)| !**k)
+                                .map(|(r, _)| r.x[0])
+                        })
+                        .collect();
+                    let want: &[f64] = if extra > 0.0 { &[] } else { &[40.0] };
+                    assert_eq!(out, want, "{w:?} {unit} {extra} {turn} {signs}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_still_column_keeps_every_value() {
     let w = [1.0; 9];

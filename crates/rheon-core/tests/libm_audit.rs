@@ -139,6 +139,12 @@ const AUDIT: &[Entry] = &[
         note: "linear-counting threshold lc <= THRESHOLDS[p] selects discrete estimator branch",
     },
     Entry {
+        path: "rheon-core/src/bocpd/start.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["expm1"],
+        note: "the limit past which a first row's value is left out of the prior, for the stream's life",
+    },
+    Entry {
         path: "rheon-core/src/boundary.rs",
         case: Case::DiscreteOutcome,
         fns: &["cos", "erfc", "exp", "log"],

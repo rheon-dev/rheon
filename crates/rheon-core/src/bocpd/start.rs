@@ -13,7 +13,8 @@
 //! 1. Two values are the same where they differ by at most `2^-26` of the
 //!    larger ([`SAME`]), the square root of the variance's own floor. Where
 //!    one value, in this sense, holds more than half the weight, that value
-//!    is the regime and nothing is left out.
+//!    is the regime and nothing is left out. Half is not more than half: a
+//!    weight within the rounding of its sums of half is half ([`rounding`]).
 //! 2. From the weighted median outward, the nearest values are kept until
 //!    they hold more than half the weight.
 //! 3. Then each next value `x` is held against the kept ones, of weighted
@@ -52,6 +53,14 @@ use crate::shrink::ledoit_wolf_diag;
 /// Two values are one where they differ by at most this share of the larger:
 /// the square root of the variance's floor, `2^-52`.
 const SAME: f64 = 1.0 / (1u64 << 26) as f64;
+
+/// The most a sum of `w`'s values can be off half of it by rounding, each
+/// weight a quotient. Where a weight is within it of half, it is taken as
+/// half: otherwise weights such as 1 and 3, over the largest, would decide by
+/// the order they are summed in.
+fn rounding(w: &[f64], half: f64) -> f64 {
+    2.0 * w.len() as f64 * f64::EPSILON * half
+}
 
 /// How the prior is made where the first rows, or `prior_scale` without a
 /// `prior_nu`, set the full covariance.
@@ -182,6 +191,7 @@ impl Cells {
 fn nearest_kept(x: impl Fn(usize) -> f64, w: &[f64], c: f64, order: &mut Vec<usize>) -> usize {
     let n = w.len();
     let half = 0.5 * w.iter().sum::<f64>();
+    let more = half + rounding(w, half);
     order.clear();
     order.extend(0..n);
     // Stable, so equal values, and equal distances, are in arrival order.
@@ -191,7 +201,7 @@ fn nearest_kept(x: impl Fn(usize) -> f64, w: &[f64], c: f64, order: &mut Vec<usi
     for (at, &i) in order.iter().enumerate() {
         let again = at > 0 && same(x(i), x(order[at - 1]));
         held = if again { held + w[i] } else { w[i] };
-        if held > half {
+        if held > more {
             return n;
         }
     }
@@ -203,7 +213,7 @@ fn nearest_kept(x: impl Fn(usize) -> f64, w: &[f64], c: f64, order: &mut Vec<usi
     for (at, &i) in order.iter().enumerate() {
         let (xi, wi) = (x(i), w[i]);
         let off = xi - mean;
-        if v1 > half {
+        if v1 > more {
             let kish = v1 / v2 * v1;
             let reliable = v1 - v2 / v1;
             if m2 > 0.0
@@ -227,12 +237,13 @@ fn nearest_kept(x: impl Fn(usize) -> f64, w: &[f64], c: f64, order: &mut Vec<usi
 /// value has exactly `half`, the midpoint with the next.
 pub(super) fn median(x: impl Fn(usize) -> f64, w: &[f64], half: f64, sorted: &[usize]) -> f64 {
     let mut under = 0.0;
+    let tie = rounding(w, half);
     for (at, &i) in sorted.iter().enumerate() {
         under += w[i];
-        if under > half {
+        if under > half + tie {
             return x(i);
         }
-        if under == half
+        if under >= half - tie
             && let Some(&next) = sorted.get(at + 1)
         {
             return 0.5 * x(i) + 0.5 * x(next);
