@@ -111,6 +111,23 @@ macro_rules! wired_wrapper {
                 self.0.n_drifts_detected()
             }
 
+            /// The bytes it reserves over its bases as they restore from a
+            /// file of `schema`, and the cap it carries. `None` where a base
+            /// does not restore. At this schema they restore as they stand.
+            pub(crate) fn reserve_at(&self, schema: u32) -> Option<(u64, u64)> {
+                if schema == crate::SCHEMA_VERSION {
+                    return Some((self.0.reserved_bytes(), self.0.cfg().cap()));
+                }
+                let bases = |template, members| restore_bases($kind, schema, template, members);
+                let m = self.0.clone().try_replace_bases(bases).ok()?;
+                Some((m.reserved_bytes(), m.cfg().cap()))
+            }
+
+            /// Its cap set to `to`, its members left as they are.
+            pub(crate) fn lift_cap(&mut self, to: u64) {
+                self.0.replace_cap(Some(to));
+            }
+
             /// The saved state, held first to what `new` holds its settings
             /// to, then its bases to the kinds the wrapper holds, then its
             /// structure.

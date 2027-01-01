@@ -14,8 +14,9 @@ use crate::{GroupKey, StreamState};
 /// What a spec's saved states ask of its cap.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Need {
-    /// The least cap of a model's own that holds each tree counted at fewer
-    /// bytes when it was saved, 0 where there is none.
+    /// The least cap of a model's own that holds each tree and each online
+    /// wrapper counted at fewer bytes when it was saved, 0 where there is
+    /// none.
     model: u64,
     /// The least `max_state_bytes` that takes a state an earlier try of the
     /// load found past the spec's, 0 where none was.
@@ -104,9 +105,9 @@ pub(super) fn raised(
         let least = least_cap(spec, was, need)?;
         *spec = under(spec, least);
         notices.push(format!(
-            "spec {:?}: this version counts more bytes for this state than the one that saved it \
-             did, and max_state_bytes of {was} does not hold it, so the bank goes on under \
-             {least}. Give max_state_bytes to set another.",
+            "spec {:?}: max_state_bytes of {was} does not hold this saved state as this version \
+             counts its bytes, so the bank goes on under {least}. Give max_state_bytes to set \
+             another.",
             spec.name
         ));
     }

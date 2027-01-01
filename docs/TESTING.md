@@ -501,7 +501,7 @@ the boundary with Polars, `tests/test_ffi_memory.py` and
 | every python block in the README, and every example in the API reference | each one runs |
 | some docstring text | pinned where a test reads it |
 | everything under `examples/` | runs unmodified: the TOML through the real command line, the Pathway example's operator over plain batches, and the cursor examples against real DuckDB and SQLite databases (`tests/test_examples.py`) |
-| the state files every release from 0.10.0 on wrote | a 0.x release's refused by their schema, and a 1.x release's loaded and continued, as the CHANGELOG says (`tests/test_released_state.py`) |
+| the state files every release from 0.10.0 on wrote | a 0.x release's refused by their schema, and a 1.x release's loaded and continued, as the CHANGELOG says; an online wrapper's over each base, saved early, while its members wait for a refit and late, at the default cap and the least (`tests/test_released_state.py`) |
 | `docs/VALIDATION.md`, where the defaults were chosen | regenerated and compared, so the numbers behind them cannot silently stop being true (`tests/test_validation_doc.py`) |
 | no data files in the repository | tests generate or download their own data, and a data file, a large file or generated output that gets tracked fails a test (`tests/test_repo_hygiene.py`) |
 
