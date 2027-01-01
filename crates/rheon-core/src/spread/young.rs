@@ -26,11 +26,34 @@
 //! 2.5% of the normal draws: two rows that all but tie at the median have a
 //! sum of squares that doubling does not bring back in 24 rows.
 //!
-//! **Bounded.** The count settles on the 24th row at weights all equal
-//! without decay, and at no row under a half-life of 8 rows or less or at
-//! weights that keep growing, so the pairs are capped at [`HELD_ROWS`]: past
-//! it the lightest gives its weight to the nearer of its neighbours, whose
-//! value stays.
+//! **Bounded, and settled by the bound where the count cannot settle it.**
+//! The pairs are capped at [`HELD_ROWS`]: past it the lightest gives its
+//! weight to the nearer of its neighbours, whose value stays. The count
+//! settles on the 24th row at weights all equal without decay and on the
+//! 33rd at a half-life of 10 rows, and at 8 rows or less it never does. With
+//! `Λ` the decay over the rows since the first, a count under a steady decay
+//! has come `(1 − Λ) / (1 + Λ)` of the way to where it ends, so it ends at
+//!
+//! ```text
+//! n∞ = n (1 + Λ) / (1 − Λ)
+//! ```
+//!
+//! which at equal weights is `(1 + λ) / (1 − λ)` on every row. Where the
+//! pairs are full and `n∞` does not reach the condition, no row to come would
+//! tell more than those held do, and they are read then. **That is the
+//! memory kept and not a statistical condition**: the spread is known less
+//! well than the count asks, 14 rows' worth at a half-life of 5 where 23 are
+//! asked for, and it is known no better ever after. The same rule then holds
+//! at every half-life, for a stream from its first row and for a saved state
+//! that kept no rows. Weights that grow without end at no decay are the one
+//! case left young for good.
+//!
+//! A row that outweighs all the pairs starts them over, as it starts a
+//! settled spread over: after a gap the pairs from before it are no evidence
+//! of what the count comes to, and would fill places with no weight. The
+//! second row is excepted, which outweighs the first under any decay. So at a
+//! half-life under 1.44 rows, where the third row outweighs the two before it
+//! too, the pairs never fill and the spread is the plain one for good.
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +76,9 @@ pub(super) struct Young {
     q: f64,
     #[serde(default, skip_serializing_if = "crate::sqsum::is_zero")]
     q_scale: i32,
+    /// `Λ`, the decay over the rows since the first: the share of its weight
+    /// that row has left.
+    left: f64,
 }
 
 impl Young {
@@ -75,6 +101,7 @@ impl Young {
             *self = Self::default();
         } else {
             crate::sqsum::add(&mut self.q, &mut self.q_scale, lam, 0.0);
+            self.left *= lam;
         }
     }
 
@@ -86,16 +113,20 @@ impl Young {
     #[inline(never)]
     pub(super) fn learn(&mut self, y: f64, lam: f64, w: f64, spread: &mut EwDiag) {
         self.age(lam);
+        if self.rows.len() > 1 && self.weight() < w {
+            *self = Self::default();
+        }
         if self.rows.is_empty() {
             // One allocation a start, of the most it holds with a row more.
             self.rows.reserve_exact(HELD_ROWS + 1);
+            self.left = 1.0;
         }
         let at = self.rows.partition_point(|r| r.0 <= y);
         self.rows.insert(at, (y, w));
         crate::sqsum::add(&mut self.q, &mut self.q_scale, 1.0, w);
-        let held = self.rows.iter().map(|r| r.1).sum::<f64>();
+        let held = self.weight();
         let count = crate::sqsum::count(held, self.q, self.q_scale);
-        if count.is_none_or(level_unsettled) {
+        if count.is_none_or(|n| level_unsettled(n) && !self.is_all_there_is(n, lam)) {
             if self.rows.len() > HELD_ROWS {
                 self.merge_lightest();
             }
@@ -107,6 +138,20 @@ impl Young {
             spread.take_moments_of(&again);
         }
         *self = Self::default();
+    }
+
+    fn weight(&self) -> f64 {
+        self.rows.iter().map(|r| r.1).sum()
+    }
+
+    /// Whether the pairs are full and the count, `n` now, ends short of the
+    /// condition (the module docs): `lam` is the last row's decay, which
+    /// stands for the one `left` lacks of `Λ`'s as many as there are rows.
+    fn is_all_there_is(&self, n: f64, lam: f64) -> bool {
+        let left = self.left * lam;
+        self.rows.len() >= HELD_ROWS
+            && left < 1.0
+            && level_unsettled(n * (1.0 + left) / (1.0 - left))
     }
 
     /// The rows read from their median outward, the nearer first and the
@@ -164,6 +209,7 @@ impl Young {
             && self.q.is_finite()
             && (self.q > 0.0) != self.is_empty()
             && crate::sqsum::scale_fits(self.q_scale)
+            && (0.0..=1.0).contains(&self.left)
     }
 
     /// A target's rows at their most, for a count of a state's bytes.
@@ -172,6 +218,7 @@ impl Young {
             rows: vec![(1.0, 1.0); HELD_ROWS],
             q: 1.0,
             q_scale: 1,
+            left: 0.5,
         }
     }
 }

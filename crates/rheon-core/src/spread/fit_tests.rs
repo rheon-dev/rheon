@@ -19,13 +19,17 @@ fn normal(state: &mut u64) -> f64 {
 }
 
 fn sgd(half_life: f64) -> Sgd {
+    sgd_at(half_life, 0.01)
+}
+
+fn sgd_at(half_life: f64, learning_rate: f64) -> Sgd {
     Sgd::new(SgdCfg {
         n_features: 2,
         n_targets: 1,
         fit_intercept: true,
         decay: Decay::Halflife(half_life),
         loss: SgdLoss::EpsilonInsensitive { eps: 0.1 },
-        learning_rate: 0.01,
+        learning_rate,
         schedule: LearningRate::Constant,
         l2: 0.0,
         min_weight: 0.0,
@@ -49,13 +53,17 @@ fn sgd(half_life: f64) -> Sgd {
 }
 
 fn pa(half_life: f64) -> Pa {
+    pa_at(half_life, 0.01)
+}
+
+fn pa_at(half_life: f64, c: f64) -> Pa {
     Pa::new(PaCfg {
         n_features: 2,
         n_targets: 1,
         fit_intercept: true,
         decay: Decay::Halflife(half_life),
         mode: PaMode::Pa1,
-        c: 0.01,
+        c,
         eps: 0.1,
         min_weight: 0.0,
         constraint: None,
@@ -161,6 +169,87 @@ fn wild_targets_a_few_half_lives_apart_are_absorbed() {
     };
     assert!(width(1_000) < 2.0, "{}", width(1_000));
     assert!(width(125) > 1e3, "{}", width(125));
+}
+
+/// At half-lives whose count never settles the spread, 3 to 8 rows, a far
+/// target 10 rows before the truth turns is absorbed like any other: the
+/// error over the 100 rows after the turn is the clean stream's. So it is in
+/// a fit that loads a memory and no young rows, as a file of an earlier
+/// schema has it.
+#[test]
+fn a_short_half_life_absorbs_a_far_target_too() {
+    fn without_young_rows(v: &mut rmpv::Value) {
+        match v {
+            rmpv::Value::Map(fields) => {
+                fields.retain(|(name, _)| name.as_str() != Some("young_spread"));
+                fields.iter_mut().for_each(|f| without_young_rows(&mut f.1));
+            }
+            rmpv::Value::Array(items) => items.iter_mut().for_each(without_young_rows),
+            _ => {}
+        }
+    }
+    fn error<M: OnlineModel>(m: M, far: f64, old: bool) -> f64 {
+        let (mut m, mut s, mut sum) = (m, 7, 0.0);
+        for i in 0..1_100 {
+            if i == 10 && old {
+                let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+                let mut state = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+                without_young_rows(&mut state);
+                let mut edited = Vec::new();
+                rmpv::encode::write_value(&mut edited, &state).unwrap();
+                assert!(edited.len() + 100 < bytes.len());
+                m = M::restore(&rmp_serde::from_slice(&edited).unwrap()).unwrap();
+            }
+            let x = [normal(&mut s), normal(&mut s)];
+            let line = if i < 1_000 {
+                2.0 + 2.0 * x[0] - x[1]
+            } else {
+                -2.0 - 2.0 * x[0] + x[1]
+            };
+            let noise = normal(&mut s);
+            let y = line + if i == 990 { far } else { noise };
+            let p = m.step(&x, &[Some(y)], 1.0, 1.0).pred[0];
+            if i >= 1_000 {
+                sum += (p - line).powi(2);
+            }
+        }
+        (sum / 100.0).sqrt()
+    }
+    for half_life in [3.0, 5.0, 8.0] {
+        let run = |far| {
+            [
+                error(sgd_at(half_life, 0.1), far, false),
+                error(pa_at(half_life, 0.1), far, false),
+                error(sgd_at(half_life, 0.1), far, true),
+                error(pa_at(half_life, 0.1), far, true),
+            ]
+        };
+        let (clean, got) = (run(0.0), run(1e6));
+        for (g, c) in got.iter().zip(clean) {
+            assert!(*g < 1.2 * c, "{half_life}: {got:?}, {clean:?} clean");
+        }
+    }
+}
+
+/// What the clamp does not cover: a target at one value has a spread of 0,
+/// which holds no row to anything, and the first far one stops the fit.
+#[test]
+fn a_far_target_after_one_value_is_believed_whole() {
+    let spread = |before: f64| {
+        let (mut m, mut s) = (pa(f64::INFINITY), 3);
+        for i in 0..1_000 {
+            let x = [normal(&mut s), normal(&mut s)];
+            let noise = normal(&mut s);
+            let y = match i {
+                0..300 => before * noise,
+                300 => 1e6,
+                _ => noise,
+            };
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        m.target_variance()[0].sqrt()
+    };
+    assert!(spread(0.0) > 1e4 && spread(1.0) < 2.0);
 }
 
 /// A state saved on any row, among them each young one, goes on as the model

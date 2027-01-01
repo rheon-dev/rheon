@@ -15,8 +15,8 @@ fn sgd() -> Sgd {
 }
 
 /// Saved with both targets' first rows held, wild values among them; past the
-/// most rows a target holds, the lightest merged into their neighbours, at
-/// weights so uneven that no spread settles; one target's spread known and
+/// most rows a target holds, the lightest merged into their neighbours, where
+/// uneven weights settle the count some rows later; one target's spread known and
 /// the other's, which joined late, young; and both known, with wild values
 /// among the rows after the save.
 pub(super) fn cases() -> Vec<Case> {
@@ -30,15 +30,19 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::HeavyTailed(2),
             16
         ),
-        Case {
-            name: "pa_tube_merged",
-            variant: "Pa",
-            build: || Box::new(UnevenWeights(Pa::new(pa_cfg()).unwrap())),
-            restore: restore_uneven::<Pa>,
-            n_features: K,
-            targets: Targets::HeavyTailed(2),
-            before: 40,
-        },
+        case!(
+            "pa_tube_merged",
+            "Pa",
+            Pa,
+            Pa::new(PaCfg {
+                decay: Decay::Halflife(1e3),
+                ..pa_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::HeavyTailed(2),
+            34
+        ),
         case!(
             "sgd_tube_joined",
             "Sgd",

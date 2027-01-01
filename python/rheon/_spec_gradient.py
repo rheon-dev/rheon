@@ -467,22 +467,31 @@ def sgd(
     clamp stands ``sqrt(W / w)`` standard deviations out: 4.9 on the 24th row,
     farther with each later one, and with a half-life up to 38 at 1,000 rows
     and 3.9 at 10. So at a short half-life it also holds the far tail of an
-    ordinary target, which leaves the fit's error the same to within 1%. A
-    real change of scale or level doubles its way in, a millionfold one in
-    some 40 rows. It starts once about 23 rows of equal weight say what the
-    target's spread is. Until then rows count as they come, at most 24 are
-    kept, and at the end they are read again from their median outward, so a
-    far target among them widens the tube only that long. A gap that leaves
-    less than one row of memory starts this over. Under a half-life of 8 rows
-    or less there are never enough rows, and the decay alone forgets a far
-    value.
+    ordinary target. On streams without far targets that left the fit's error
+    the same to within 1% at a half-life of 5 or more, and raised ``pa``'s by
+    up to 2% at 3, where the noise was skewed. A real change of scale or level
+    doubles its way in, a millionfold one in some 40 rows. It starts once
+    about 23 rows of equal weight say what the target's spread is. Until then
+    rows count as they come, at most 24 are kept, and at the end they are read
+    again from their median outward, so a far target among them widens the
+    tube only that long. A gap that leaves less than one row of memory starts
+    this over. Under a half-life of 8 rows or less, or at very uneven weights,
+    there are never enough rows: the 24 kept are then read again as soon as
+    there are 24. That is the limit of what is stored, not a sign that the
+    spread is known.
 
     This covers a number of far targets, not a stream of them. Without decay
     each doubles the sum for good: at ``eps = 0.1`` the fit still learns after
-    7 and has stopped by 14. With a half-life, far targets more than one
-    half-life apart are absorbed, and closer ones add up. Set
-    ``outlier_threshold`` where they keep coming: it judges each target by the
-    model's own prediction, and a far one is learned at almost no weight.
+    6 and has stopped by 14, or by 10 where the noise is strongly skewed. With
+    a half-life, far targets more than one half-life apart are absorbed, and
+    closer ones add up. Set ``outlier_threshold`` where they keep coming: it
+    judges each target by the model's own prediction, and a far one is learned
+    at almost no weight.
+
+    Neither covers a target that has held one value so far. Its spread is 0,
+    which gives nothing to judge a row by, so the first row to differ is
+    believed whole. If that one is far, it widens the tube until the decay
+    forgets it, and without decay for good.
 
     **Initial Huber refit and memory.** Starting from zero slopes makes early
     Huber steps vulnerable to a cluster of outliers inflating ``s``. When a

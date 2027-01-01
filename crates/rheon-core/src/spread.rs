@@ -63,7 +63,8 @@
 //! half-life it holds the tail of an ordinary target too; over paired
 //! streams without wild rows, normal, `t` at 3 degrees of freedom and
 //! lognormal both ways, the fit's error stayed within 1% of what it was at
-//! every half-life from 10 rows up. A real
+//! every half-life from 5 rows up, and at 3 rows rose by 1.8% at most (`pa`
+//! at `eps` of 0.1, lognormal; 1.2% for `sgd`). A real
 //! change of scale or level is believed as fast as it doubles the sum, a
 //! factor of `1e6` in the spread in some 40 rows. While `v` is 0 nothing is
 //! held: the first row to differ from a target that held one value is
@@ -83,7 +84,12 @@
 //! learned as they come and held, and on the row that settles it they are
 //! read again from their median outward, the farther half each held to those
 //! before it; that reading replaces the spread where it is less than half of
-//! it. A wild row among them widens the band until then.
+//! it. A wild row among them widens the band until then. Under a half-life of
+//! 8 rows or less, or at weights as uneven, no count gets there: the rows are
+//! read once as many are held as are ever kept, 24, which is the memory's
+//! bound and not a condition of the statistics. So the clamp holds at every
+//! half-life, and a band it did not hold stood wide for some 60 half-lives
+//! after one target `1e6` off.
 //!
 //! A spread is young from a row that outweighs all the memory before it,
 //! `w > lam·W`: the first row, and the first after a gap that left the
@@ -91,6 +97,10 @@
 //! in the gap would have to double its way back. A state saved before
 //! schema 78 holds no young rows and has a memory, so its spread is known
 //! by the same rule, and its next row is held to it.
+//!
+//! **Not covered: a target that held one value.** While `v` is 0 the first
+//! row to differ is believed whole, and a wild one is held for good without
+//! decay; nor does `outlier_threshold` judge it, whose scale is 0 there too.
 //!
 //! The unit of the squared and Huber losses' clip is the plain recursion
 //! ([`TargetSpread::update`]): a gradient outside a clip still teaches.

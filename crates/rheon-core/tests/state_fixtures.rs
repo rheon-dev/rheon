@@ -2844,6 +2844,8 @@ mod spectral_level_kept;
 mod tied_pooled;
 #[path = "state_fixtures_parts/tobit.rs"]
 mod tobit_forms;
+#[path = "state_fixtures_parts/tube.rs"]
+mod tube;
 #[path = "state_fixtures_parts/weight_below.rs"]
 mod weight_below;
 #[path = "state_fixtures_parts/wired_ensembles.rs"]

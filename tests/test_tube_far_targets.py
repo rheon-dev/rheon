@@ -71,11 +71,12 @@ def test_outlier_threshold_holds_a_stream_of_them(model, half_life):
 
 def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
     """The target's standard deviation before each row, from the docstring's
-    equations: rows as they come until Kish's count is known to 0.3, those rows
-    again from ``numpy``'s median outward, and the clamp from there."""
+    equations: rows as they come until Kish's count is known to 0.3, or until
+    24 are held where the count ends short of that, those rows again from
+    their weighted median outward, and the clamp from there."""
     out, m, v, total = [], 0.0, 0.0, 0.0
     rows: list[tuple[float, float]] = []
-    young, squares = True, 0.0
+    squares = left = 0.0
 
     def step(m, v, total, yi, wi, clamp):
         b = wi / (total + wi)
@@ -89,46 +90,57 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
         if wi == 0:  # moves no clock
             continue
         total *= lam
-        rows, squares = [(a, c * lam) for a, c in rows], squares * lam * lam
+        rows, squares, left = [(a, c * lam) for a, c in rows], squares * lam * lam, left * lam
         if np.isnan(yi):
             continue
+        heavy = wi > total  # one row outweighs the memory
+        young = bool(rows) or heavy
         m, v, total = step(m, v, total, yi, wi, clamp=not young)
-        if young:
-            rows, squares = sorted([*rows, (yi, wi)]), squares + wi * wi
-            c = np.array([r[1] for r in rows])
-            if (c.sum() ** 2 / squares - 1) * 0.09 >= 2:
-                young = False
-                mid = np.median([r[0] for r in rows])
-                m2 = v2 = t2 = 0.0
-                for a, ww in sorted(rows, key=lambda r: abs(r[0] - mid)):
-                    m2, v2, t2 = step(m2, v2, t2, a, ww, clamp=t2 >= c.sum() / 2)
-                if v > 2 * v2 > 0:
-                    m, v = m2, v2
-            elif len(rows) > 24:  # the lightest joins its nearer neighbor
-                a, c = rows.pop(int(np.argmin(c)))
-                near = min(range(24), key=lambda i: abs(rows[i][0] - a))
-                rows[near] = (rows[near][0], rows[near][1] + c)
+        if not young:
+            continue
+        if len(rows) > 1 and sum(r[1] for r in rows) < wi:  # they start over
+            rows, squares = [], 0.0
+        if not rows:
+            left = 1.0
+        rows, squares = sorted([*rows, (yi, wi)]), squares + wi * wi
+        c = np.array([r[1] for r in rows])
+        count, ends = c.sum() ** 2 / squares, left * lam
+        ends = np.inf if ends == 1 else (1 + ends) / (1 - ends) * count
+        known = (count - 1) * 0.09 >= 2
+        if known or (len(rows) >= 24 and (ends - 1) * 0.09 < 2):
+            mid = np.interp(c.sum() / 2, np.cumsum(c) - c / 2, [r[0] for r in rows])
+            m2 = v2 = t2 = 0.0
+            for a, ww in sorted(rows, key=lambda r: abs(r[0] - mid)):
+                m2, v2, t2 = step(m2, v2, t2, a, ww, clamp=t2 >= c.sum() / 2)
+            if v > 2 * v2 > 0:
+                m, v = m2, v2
+            rows = []
+        elif len(rows) > 24:  # the lightest joins its nearer neighbor
+            a, c = rows.pop(int(np.argmin(c)))
+            near = min(range(24), key=lambda i: abs(rows[i][0] - a))
+            rows[near] = (rows[near][0], rows[near][1] + c)
     return np.array(out)
 
 
-@pytest.mark.parametrize("spread_of_weights", [0.0, 1.0, 3.0])
-def test_the_tube_is_the_docstrings_equations(spread_of_weights):
+@pytest.mark.parametrize(
+    ("half_life", "spread_of_weights"), [(200.0, 0.0), (200.0, 1.0), (200.0, 3.0), (5.0, 0.0)]
+)
+def test_the_tube_is_the_docstrings_equations(half_life, spread_of_weights):
     """``pa`` through the origin with one feature of 1 and no cap steps a row
     outside the tube onto its edge, so ``|y - p|`` after the step is the tube's
     half-width: ``eps`` of the standard deviation the equations give. Over
     decay, null targets, uneven weights, rows of weight 0 and far targets,
     young and not."""
     rng = np.random.default_rng(4)
-    n, lam = 400, 0.5 ** (1 / 200)
+    n, lam = 400, 0.5 ** (1 / half_life)
     y = 5 + rng.standard_normal(n)
     y[[3, 9, 60, 200]] = [1e5, -1e4, 1e6, -1e6]
     y[::17] = np.nan
-    # A row that outweighs the memory is held near one standard deviation.
     w = np.exp(spread_of_weights * rng.standard_normal(n))
     w = np.where(np.arange(n) % 13 == 6, 0.0, w)
     df = pl.DataFrame({"x": np.ones(n), "y": y, "w": w}).with_columns(pl.col("y").fill_nan(None))
     spec = rp.spec.pa(
-        "m", targets=["y"], features=["x"], half_life=200.0, eps=0.1, mode="pa",
+        "m", targets=["y"], features=["x"], half_life=half_life, eps=0.1, mode="pa",
         fit_intercept=False, standardize=False, weight="w", coef_every=0.0, min_weight=0.0,
     )  # fmt: skip
     coef = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("coef").list.get(0)
