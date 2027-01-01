@@ -67,7 +67,7 @@ jobs:
       readme_ref: ${{ inputs.publish && steps.v.outputs.tag || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: publishing is from main only
         if: inputs.publish && github.ref != 'refs/heads/main'
@@ -110,7 +110,7 @@ jobs:
       # Today's stable, which the accepted run must have compiled with.
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - id: lookup
         name: a full run of each on this commit
@@ -269,7 +269,7 @@ jobs:
       # not whichever the image carries.
       - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # PyPI shows README.md as the project page, where a relative link to
       # another file resolves against pypi.org and is a 404. Rewritten to the
@@ -428,7 +428,7 @@ jobs:
       # and maturin-action brings its own Python. That was 26 minutes of the
       # Intel macOS job in the first rehearsal.
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       # PyPI shows README.md as the project page, where a relative link to
@@ -627,7 +627,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1033,7 +1033,7 @@ jobs:
       # First, so a failure names its machine (ci.yml's test job says why).
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: install from PyPI and run it
         shell: bash

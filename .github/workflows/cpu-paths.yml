@@ -130,7 +130,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
 
       # Intel SDE is free of charge "for any type of use" under the Intel
@@ -140,7 +140,7 @@ jobs:
       # kit carries (Licenses/). NumPy's own SIMD workflow uses the same
       # action at the same commit.
       - name: Intel SDE
-        uses: petarpetrovt/setup-sde@6d2773bc0ef3005fd52e0ae0bb91782321793aec # v6.0
+        uses: petarpetrovt/setup-sde@88f87005bd9adf38850e3393f7cd7484f88c1859 # v7.0
         with:
           environmentVariableName: SDE_PATH
           sdeVersion: ${{ env.SDE_VERSION }}
@@ -294,7 +294,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
@@ -311,7 +311,7 @@ jobs:
       # As the `sde` job's: Intel's kit, checked by Intel's SHA-256.
       - name: Intel SDE
         if: matrix.sde != ''
-        uses: petarpetrovt/setup-sde@6d2773bc0ef3005fd52e0ae0bb91782321793aec # v6.0
+        uses: petarpetrovt/setup-sde@88f87005bd9adf38850e3393f7cd7484f88c1859 # v7.0
         with:
           environmentVariableName: SDE_PATH
           sdeVersion: ${{ env.SDE_VERSION }}
