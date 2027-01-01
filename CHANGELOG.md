@@ -74,9 +74,8 @@ functions or window operators, outside the `Moves:` grammar.
     on an old break it may be later than the break by up to half its age.
   - *A bank saved by 2.4.0 or earlier* goes on under its own rule to the bit,
     the groups it first meets after the load included. To take the new rule,
-    fit a new bank on recent rows.
-
-  Moves: `bocpd.*`.
+    fit a new bank on recent rows. Every output of a new bank moves, by the
+    sizes above, since each is read over the runs kept. Moves: `bocpd.*`.
 
 ### Performance
 

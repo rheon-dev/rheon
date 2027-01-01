@@ -649,6 +649,9 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/bocpd/extras.rs"]
 
+[messages."crates/rheon-core/src/bocpd/spaced.rs"]
+"remedy" = 1
+
 [messages."crates/rheon-core/src/bocpd/span.rs"]
 
 [messages."crates/rheon-core/src/calibration.rs"]
@@ -1102,6 +1105,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/bars.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/bocpd/extras.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/bocpd/spaced.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/bocpd/span.rs#messages"]
 
