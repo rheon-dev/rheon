@@ -32,6 +32,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A bag of `quantile` 2.3.0 saved during its members' first rows loads.**
+  A member of an online wrapper whose base refits its first rows gives the
+  rows it holds for that all its share of `max_state_bytes` leaves. 2.4.0
+  added to `quantile`'s saved state, so it counted such a wrapper past its
+  cap, and refused the file as damaged: `online_bagging_regressor` over
+  `quantile` at the default settings, from its first row until each member
+  had refitted. The load now raises the cap to the least that holds the saved
+  state and gives both numbers in a notice, as it does for a tree; the bank
+  goes on to the bit as 2.3.0 did, and what it saves loads with no cap to
+  raise. To load such a file in 2.4.0 there is no setting; keep the file and
+  load it in this version.
+
+- **An online wrapper saved at the least `max_state_bytes` it takes loads.**
+  Its members can come to count some bytes more than they did when it was
+  built, and a wrapper saved then was refused as damaged, by the version that
+  saved it as by a later one: over `glm`, over `rls` in its first rows, and
+  over `huber` with `huber_refit_rows=0`. The load raises the cap in the same
+  way.
+
 ## [2.4.0] — 2027-01-01
 
 ### Added
