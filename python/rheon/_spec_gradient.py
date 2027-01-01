@@ -504,11 +504,16 @@ def sgd(
     forgets it, and without decay for good.
 
     A target that mostly repeats one value, such as one that is 0 on 95% of its
-    rows, loses its tube under a short half-life. Each repeat takes ``v`` down
-    by the decay, and the few other rows, held, bring back less. That happens
-    where fewer than one row in ``half_life`` is off the value, or one in 14,
-    10 and 8 at half-lives of 10, 5 and 3. Every row then teaches, as at ``eps
-    = 0``.
+    rows, is not clamped. Each repeat takes ``v`` down by the decay, and the few
+    other rows, held, would bring back less, so the tube would fall toward 0 and
+    every row teach, as at ``eps = 0``. So while the rows that repeat the value
+    before them exactly have more than half the decayed weight, each row counts
+    whole, a far one too. Two targets slip past that count. Under uneven weights
+    one heavy row off the value outweighs the repeats: at log-normal weights the
+    error was up to 1.08 times that of no clamp at ``eps = 1``, and 1.007 times
+    at 0.1. And one that stays near a value without repeating it exactly does
+    lose its tube, with up to 1.7 and 1.2 times the error, and 1.02 at the
+    default ``eps``. Rounding it lets its repeats be seen.
 
     **Initial Huber refit and memory.** Starting from zero slopes makes early
     Huber steps vulnerable to a cluster of outliers inflating ``s``. When a
@@ -1096,8 +1101,9 @@ def pa(
     14, and with a half-life of 16 rows or more they are absorbed where they
     come more than one half-life apart. ``outlier_threshold`` is for the rest.
     It also keeps a far target from moving the coefficients, which the margin
-    does not. A target that mostly repeats one value loses its margin under a
-    short half-life, as there.
+    does not. A target that mostly repeats one value is not held, and one that
+    stays near a value without repeating it exactly can lose its margin, as
+    there.
 
     **Drifting levels.** Because coefficients start at zero and ``"pa1"`` caps
     intercept moves near ``c`` per row, a drifting target level lags when

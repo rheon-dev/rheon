@@ -595,6 +595,40 @@ fn state_3_a_running_sum_no_stream_writes_is_refused_on_load() {
     }
 }
 
+/// A count of a target's repeats is the epsilon-insensitive loss's alone, one
+/// a target, and of the forms a stream writes: any other is refused.
+#[test]
+fn repeats_are_loaded_only_where_a_tube_is_drawn() {
+    let fed = |loss: SgdLoss| {
+        let mut m = Sgd::new(cfg(loss, LearningRate::Constant, 0.1)).unwrap();
+        for (x, y) in rows(9, 3.0) {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        m
+    };
+    let tube = fed(SgdLoss::EpsilonInsensitive { eps: 0.1 });
+    let with = |m: &Sgd, saved: &str| {
+        let mut m = m.clone();
+        m.repeats = serde_json::from_str(saved).unwrap();
+        Sgd::restore(&m.state())
+    };
+    for good in ["[]", "[[]]", "[[1.0]]", "[[1.0, 2.0]]"] {
+        assert!(with(&tube, good).is_ok(), "{good}");
+    }
+    for bad in ["[[1.0], [1.0]]", "[[1.0, null]]", "[[1.0, 0.0]]"] {
+        assert!(
+            matches!(with(&tube, bad), Err(StateError::Invalid(_))),
+            "{bad}"
+        );
+    }
+    let squared = fed(SgdLoss::Squared);
+    assert!(squared.repeats.is_empty() && with(&squared, "[]").is_ok());
+    assert!(matches!(
+        with(&squared, "[[1.0]]"),
+        Err(StateError::Invalid(_))
+    ));
+}
+
 /// The young rows of a tube's spread are the epsilon-insensitive loss's
 /// alone: a state of it loads with them, and one that holds them for another
 /// loss, or for more targets than it has, is refused.
@@ -628,7 +662,7 @@ fn young_rows_are_loaded_only_where_a_tube_is_drawn() {
     }
     let mut m = good;
     let (mut spread, mut young) = (TargetSpread::new(2), YoungSpreads::default());
-    spread.learn(0, Some(1.0), 1.0, 1.0, &mut young);
+    spread.learn(0, Some(1.0), 1.0, 1.0, &mut young, &mut Repeats::default());
     m.young_spread = young;
     refused(&m);
 }

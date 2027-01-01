@@ -129,7 +129,15 @@ impl Young {
     /// dropped.
     #[cold]
     #[inline(never)]
-    pub(super) fn learn(&mut self, y: f64, lam: f64, w: f64, over: bool, spread: &mut EwDiag) {
+    pub(super) fn learn(
+        &mut self,
+        y: f64,
+        lam: f64,
+        w: f64,
+        over: bool,
+        spread: &mut EwDiag,
+        repeat: bool,
+    ) {
         if over {
             (self.q, self.q_scale) = (0.0, 0);
             self.rows.clear();
@@ -153,10 +161,12 @@ impl Young {
             }
             return;
         }
-        let again = self.read_outward(held);
-        let v = again.var(0);
-        if v > 0.0 && spread.var(0) > 2.0 * v {
-            spread.take_moments_of(&again);
+        if !repeat {
+            let again = self.read_outward(held);
+            let v = again.var(0);
+            if v > 0.0 && spread.var(0) > 2.0 * v {
+                spread.take_moments_of(&again);
+            }
         }
         *self = Self::default();
     }
@@ -199,7 +209,7 @@ impl Young {
             if spread.n_eff() < 0.5 * held {
                 spread.update_one(y, 1.0, w);
             } else {
-                spread.update_one_capped(y, 1.0, w);
+                spread.update_one_capped(y, 1.0, w, 0.0);
             }
         }
         spread

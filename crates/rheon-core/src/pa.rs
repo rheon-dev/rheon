@@ -150,7 +150,7 @@ use crate::sgd::{
     scales_of, standardize_row, standardize_row_learning, standardized, unscale_in_place, unscaled,
 };
 use crate::solve::{dot_aug, dot_aug_inline};
-use crate::spread::{TargetSpread, YoungSpreads};
+use crate::spread::{Repeats, TargetSpread, YoungSpreads};
 use crate::{Constraint, Decay, EwDiag, Warmup};
 
 /// The intercept's slot of the row `[1, x]`, read in place of a copy.
@@ -300,6 +300,11 @@ pub struct Pa {
     /// 78, whose spread is taken as known.
     #[serde(default, skip_serializing_if = "YoungSpreads::is_empty")]
     young_spread: YoungSpreads,
+    /// Per target, its last value and the weight of its rows that repeat
+    /// ([`crate::spread`]): none before a first row, nor in a state saved
+    /// before schema 78 until its next.
+    #[serde(default, skip_serializing_if = "Repeats::is_empty")]
+    repeats: Repeats,
     /// Decay-weighted Polyak–Ruppert average of the live iterates when
     /// [`PaCfg::average`] is true; `None` otherwise, and then not written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -386,6 +391,7 @@ impl Pa {
             w_target: vec![0.0; m],
             spread: TargetSpread::new(m),
             young_spread: YoungSpreads::default(),
+            repeats: Repeats::default(),
             avg,
             zbuf: vec![0.0; k],
             mbuf: vec![0.0; k],
@@ -631,6 +637,7 @@ impl OnlineModel for Pa {
                 self.spread
                     .unheld_young_bytes(&self.young_spread, "young_spread"),
             )
+            .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, "repeats"))
     }
 
     /// A young spread's rows ([`crate::spread`]).
@@ -808,8 +815,14 @@ impl OnlineModel for Pa {
             // a row without the target or of weight 0 only ages it (the
             // module docs).
             let tube = self.tube(j);
-            self.spread
-                .learn(j, y[j], lam, weight, &mut self.young_spread);
+            self.spread.learn(
+                j,
+                y[j],
+                lam,
+                weight,
+                &mut self.young_spread,
+                &mut self.repeats,
+            );
             // The weights' own size with the row in, over the rows that
             // carry the target, as `w_target` ages them below.
             let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {
@@ -1056,6 +1069,12 @@ impl OnlineModel for Pa {
                     return Err(crate::model::damaged(
                         "pa",
                         "the first rows it holds for a target's spread are ones no stream writes",
+                    ));
+                }
+                if !m.repeats.fits(n) {
+                    return Err(crate::model::damaged(
+                        "pa",
+                        "its count of a target's repeated values is one no stream writes",
                     ));
                 }
                 // A scaler exactly when `standardize` is on, at the cfg's

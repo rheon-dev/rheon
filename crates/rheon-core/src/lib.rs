@@ -1554,9 +1554,13 @@ pub use window::{
 ///   and its weight, the sum of the squared weights, and the decay since the
 ///   first, a target), written only while a target holds one. A state
 ///   without them that has learned a row takes its spread as known, and its
-///   next row is held to it (`spread.rs`). The forms are `sgd_start_tube`,
-///   `sgd_tube_joined`, `pa_tube_young` and `pa_tube_merged`, and
-///   `sgd_tube_known` with none held. A bank's stream of `sgd` under
+///   next row is held to it (`spread.rs`). Both also keep, for each target,
+///   its last value, and the weight of the rows that repeat the value before
+///   them where there are any (`repeats`: 1 or 2 numbers a target, none before
+///   its first row). A state without them counts from its next row. The forms
+///   are `sgd_start_tube`, `sgd_tube_joined`, `pa_tube_young` and
+///   `pa_tube_merged`, `sgd_tube_known` with no first rows held, and
+///   `pa_tube_repeats` where most rows repeat. A bank's stream of `sgd` under
 ///   `epsilon_insensitive` and `outlier_threshold` keeps its targets' scales
 ///   in `outliers`, which it left empty before; one that has none starts on
 ///   them.

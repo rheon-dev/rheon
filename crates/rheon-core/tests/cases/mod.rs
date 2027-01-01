@@ -660,6 +660,9 @@ pub enum Targets {
     /// scale three times from row 300, a change of regime the fit moves
     /// past its trust radius on. Arithmetic and `sqrt` alone.
     HeavyTailed(usize),
+    /// The same on one row in six and `j` on the others: targets that mostly
+    /// repeat one value. The last of them joins on row 64.
+    Repeating(usize),
     /// `n` linear targets, exactly 0 on every fifth row (`-0.0` for the
     /// second): a sketch's zero count, beside the stores.
     Zeroed(usize),
@@ -923,14 +926,18 @@ impl Case {
                             (!null).then_some(line + v)
                         })
                         .collect(),
-                    Targets::HeavyTailed(t) => (0..t)
+                    Targets::HeavyTailed(t) | Targets::Repeating(t) => (0..t)
                         .map(|j| {
                             let z = gauss(&mut s);
                             let chi: f64 = (0..3).map(|_| square(gauss(&mut s))).sum();
                             let tt = z / (chi / 3.0).sqrt();
                             let (level, scale) = if i < 300 { (0.0, 1.0) } else { (5.0, 3.0) };
                             let k = 1.0 + j as f64;
-                            (!null).then_some(level + k + k * scale * (tt + 0.4 * tt.abs()))
+                            let v = level + k + k * scale * (tt + 0.4 * tt.abs());
+                            let repeating = matches!(self.targets, Targets::Repeating(_));
+                            let joined = !repeating || j + 1 < t || i >= 64;
+                            let at_value = repeating && i % 6 != 1;
+                            (!null && joined).then_some(if at_value { j as f64 } else { v })
                         })
                         .collect(),
                     Targets::Zeroed(t) => (0..t)

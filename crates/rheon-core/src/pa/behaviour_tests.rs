@@ -309,12 +309,19 @@ fn a_damaged_state_is_refused() {
     for good in [&plain, &scaled, &averaged] {
         assert!(load(good.clone()).is_ok());
     }
+    fn repeats(saved: &str) -> Repeats {
+        serde_json::from_str(saved).unwrap()
+    }
     type Damage = fn(&mut Pa);
-    let plain_damage: [(&str, Damage); 13] = [
+    let plain_damage: [(&str, Damage); 15] = [
         ("young rows for three targets", |m| {
             let (mut spread, mut young) = (TargetSpread::new(3), YoungSpreads::default());
-            spread.learn(0, Some(1.0), 1.0, 1.0, &mut young);
+            spread.learn(0, Some(1.0), 1.0, 1.0, &mut young, &mut Repeats::default());
             m.young_spread = young;
+        }),
+        ("repeats for one target", |m| m.repeats = repeats("[[1.0]]")),
+        ("a last value and no weight of its repeats", |m| {
+            m.repeats = repeats("[[1.0, null], []]");
         }),
         ("a coefficient row short of one", |m| {
             m.beta.pop();

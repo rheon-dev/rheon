@@ -147,13 +147,26 @@
 //! row to differ is believed whole, and a wild one is held for good without
 //! decay; nor does `outlier_threshold` judge it, whose scale is 0 there too.
 //!
-//! **Nor a target that mostly repeats one value**, zeros with a few sales
-//! among them. Each row at the value takes `v` to `λ·v`, and a row off it, by
-//! then many standard deviations out, to at most `λ(1 + r)·v`. Where less than
-//! one row in `h·log₂(1 + r)` is off the value, the spacing above, `v` falls
-//! toward 0 without reaching it, and the band with it: every row teaches, as
-//! at `eps` of 0. It stops no fit. A target that then varies on every row
-//! doubles its way back.
+//! **A target that mostly repeats one value** ([`repeats`]), zeros with a few
+//! sales among them, is not clamped at all. Each row at the value takes `v` to
+//! `λ·v`, and a row off it, by then many standard deviations out, would be held
+//! to bring it back to at most `λ(1 + r)·v`, so `v` would fall toward 0 and the
+//! band with it. Where the bulk of a stream is one value every scale that sets
+//! far rows aside reads 0, and nothing says what the spread is but the rows off
+//! the value. So while the rows that repeat the value before them exactly
+//! weigh more than those that do not, every row is taken whole and the young
+//! rows are not read again. The price is that a wild row among them is believed
+//! whole too, as it is by the plain recursion, and so it is among values held
+//! over from the row before.
+//!
+//! **Not covered: uneven weights that hide the repeats, and a target near one
+//! value.** One heavy row off the value outweighs the rows that repeat, and the
+//! clamp is back until they outweigh it again: at log-normal weights the fit's
+//! error was up to 1.08 times that of the plain recursion at `eps = 1`, 1.007 at
+//! 0.1. And a target that is nearly at one value on most of its rows, and never
+//! exactly at it, is clamped: its spread does fall toward 0, where less than one
+//! row in `h·log₂(1 + r)` is off the value, and the error was up to 1.7 times
+//! as large at `eps = 1`, 1.2 at 0.1 and 1.02 at 0.01.
 //!
 //! **Nor a wild row that outweighs the memory**, believed whole as above. The
 //! rows after it are young, and read again without it once they outweigh it
@@ -166,8 +179,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::EwDiag;
 
+mod repeats;
 mod young;
 
+pub(crate) use repeats::{Repeats, mostly_repeat};
 use young::Young;
 
 /// Whether a row of weight `w` is as heavy as all the memory before it, which
@@ -285,18 +300,52 @@ impl TargetSpread {
         lam: f64,
         weight: f64,
         young: &mut YoungSpreads,
+        repeats: &mut Repeats,
+    ) {
+        // The settled row's path alone, each thing asked once: null targets
+        // and the rest go by [`Self::learn_other`].
+        if let Some(v) = y
+            && v.is_finite()
+            && weight > 0.0
+            && young.is_empty()
+            && let (Some(spread), Some(r)) = (self.0.get_mut(j), repeats.of(j))
+            && !outweighs(weight, lam, spread)
+        {
+            let repeating = r.learn(v, lam, weight);
+            return spread.update_one_capped(v, lam, weight, repeating);
+        }
+        self.learn_other(j, y, lam, weight, young, repeats);
+    }
+
+    /// [`Self::learn`] of a row that teaches nothing, or while a target holds
+    /// young rows or takes its first. The first row that teaches any target
+    /// starts the count of repeats, for all of them.
+    #[inline(never)]
+    fn learn_other(
+        &mut self,
+        j: usize,
+        y: Option<f64>,
+        lam: f64,
+        weight: f64,
+        young: &mut YoungSpreads,
+        repeats: &mut Repeats,
     ) {
         let y = y.filter(|v| v.is_finite() && weight > 0.0);
-        if young.is_empty() {
-            match y {
-                None => return self.0[j].update_one(0.0, lam, 0.0),
-                Some(v) if !outweighs(weight, lam, &self.0[j]) => {
-                    return self.0[j].update_one_capped(v, lam, weight);
-                }
-                Some(_) => {}
-            }
+        if repeats.is_empty() && y.is_some() {
+            *repeats = Repeats::start(&self.0);
         }
-        self.learn_young(j, y, lam, weight, young);
+        let repeating = match (repeats.of(j), y) {
+            (Some(r), Some(v)) => r.learn(v, lam, weight),
+            (Some(r), None) => r.age(lam),
+            (None, _) => 0.0,
+        };
+        match y {
+            None if young.is_empty() => self.0[j].update_one(0.0, lam, 0.0),
+            Some(v) if young.is_empty() && !outweighs(weight, lam, &self.0[j]) => {
+                self.0[j].update_one_capped(v, lam, weight, repeating);
+            }
+            _ => self.learn_young(j, y, lam, weight, young, repeating),
+        }
     }
 
     /// [`Self::learn`] while a target holds young rows, or takes its first.
@@ -309,6 +358,7 @@ impl TargetSpread {
         lam: f64,
         weight: f64,
         young: &mut YoungSpreads,
+        repeating: f64,
     ) {
         young.0.resize_with(self.0.len(), Young::default);
         let spread = &mut self.0[j];
@@ -320,11 +370,12 @@ impl TargetSpread {
             }
             Some(v) => {
                 let over = outweighs(weight, lam, spread);
+                let repeat = mostly_repeat(repeating, spread.n_eff());
                 if rows.is_empty() && !over {
-                    spread.update_one_capped(v, lam, weight);
+                    spread.update_one_capped(v, lam, weight, repeating);
                 } else {
                     spread.update_one(v, lam, weight);
-                    rows.learn(v, lam, weight, over, spread);
+                    rows.learn(v, lam, weight, over, spread, repeat);
                 }
             }
         }

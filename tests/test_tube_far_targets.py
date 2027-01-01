@@ -73,8 +73,11 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
     """The target's standard deviation before each row, from the docstring's
     equations: rows as they come until Kish's count is known to 0.3, or until
     24 are held where the count ends short of that, those rows again from
-    their weighted median outward, and the clamp from there."""
+    their weighted median outward, and the clamp from there. Neither the clamp
+    nor the second reading while rows that repeat the value before them have
+    more than half the weight."""
     out, m, v, total = [], 0.0, 0.0, 0.0
+    repeats, last = 0.0, np.nan  # the weight of the rows that repeat, and the last value
     rows: list[tuple[float, float]] = []
     squares = left = 0.0
 
@@ -91,19 +94,23 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
         if wi == 0:  # moves no clock
             continue
         total *= lam
+        repeats *= lam
         rows, squares, left = [(a, c * lam) for a, c in rows], squares * lam * lam, left * lam
         if np.isnan(yi):
             continue
         heavy = wi * (1 + 1e-9) >= total  # one row outweighs the memory: the rows start over
         young = bool(rows) or heavy
-        m, v, total = step(m, v, total, yi, wi, clamp=not young)
+        mostly = repeats > total / 2 * (1 + 1e-9)
+        m, v, total = step(m, v, total, yi, wi, clamp=not young and not mostly)
+        repeats, last = repeats + wi * (yi == last), yi
         if not young:
             continue
         if heavy:
             rows, squares = [], 0.0
         if not rows:
             left = 1.0
-        rows, squares = sorted([*rows, (yi, wi)]), squares + wi * wi
+        # By value alone: a row goes after those of its own value.
+        rows, squares = sorted([*rows, (yi, wi)], key=lambda r: r[0]), squares + wi * wi
         c = np.array([r[1] for r in rows])
         count, ends = c.sum() ** 2 / squares, left * lam
         ends = np.inf if ends == 1 else (1 + ends) / (1 - ends) * count
@@ -114,12 +121,14 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
             m2 = v2 = t2 = 0.0
             for a, ww in sorted(rows, key=lambda r: abs(r[0] - mid)):
                 m2, v2, t2 = step(m2, v2, t2, a, ww, clamp=t2 >= c.sum() / 2)
-            if v > 2 * v2 > 0:
+            if v > 2 * v2 > 0 and not mostly:
                 m, v = m2, v2
             rows = []
         elif len(rows) > 24:  # the lightest joins its nearer neighbor
-            a, c = rows.pop(int(np.argmin(c)))
-            near = min(range(24), key=lambda i: abs(rows[i][0] - a))
+            i = int(np.argmin(c))
+            a, c = rows.pop(i)
+            # Of the two beside it, the one below on a tie.
+            near = min({max(i - 1, 0), min(i, 23)}, key=lambda k: (abs(rows[k][0] - a), k))
             rows[near] = (rows[near][0], rows[near][1] + c)
     return np.array(out)
 
@@ -136,6 +145,7 @@ WEIGHTS = {
 }
 
 
+@pytest.mark.parametrize("held", [0.0, 0.5, 0.9])
 @pytest.mark.parametrize(
     ("half_life", "weights"),
     [
@@ -149,15 +159,16 @@ WEIGHTS = {
         (1.2, "equal"),
     ],
 )
-def test_the_tube_is_the_docstrings_equations(half_life, weights):
+def test_the_tube_is_the_docstrings_equations(half_life, weights, held):
     """``pa`` through the origin with one feature of 1 and no cap steps a row
     outside the tube onto its edge, so ``|y - p|`` after the step is the tube's
     half-width: ``eps`` of the standard deviation the equations give. Over
     decay, null targets, uneven weights, rows of weight 0 and far targets,
-    young and not."""
+    young and not, and where a share ``held`` of the rows is at one value."""
     rng = np.random.default_rng(4)
     n, lam = 800, 0.5 ** (1 / half_life)
     y = 5 + rng.standard_normal(n)
+    y = np.where(np.random.default_rng(5).random(n) < held, 2.0, y)
     y[[3, 9, 60, 200]] = [1e5, -1e4, 1e6, -1e6]
     y[::17] = np.nan
     w = WEIGHTS[weights](rng.standard_normal(n))
@@ -183,11 +194,14 @@ def test_the_tube_is_the_docstrings_equations(half_life, weights):
     np.testing.assert_array_equal(b[~stepped], before[~stepped])
 
 
+@pytest.mark.parametrize("repeats", [False, True])
 @pytest.mark.parametrize("model", MODELS)
-def test_chunks_and_a_save_among_the_first_rows_change_nothing(model):
+def test_chunks_and_a_save_among_the_first_rows_change_nothing(model, repeats):
     """One chunk, single rows, and a save and load after every row up to the
-    70th, two groups with late labels, uneven weights, rows of weight 0, null
-    targets and far ones: the same bits, and the same file at the end."""
+    100th, two groups with late labels, uneven weights, rows of weight 0, null
+    targets and far ones: the same bits, and the same file at the end. Again
+    with a target that is 0 on five rows in six beside one that joins late and
+    repeats on about half."""
     rng = np.random.default_rng(3)
     n = 120
     i = np.arange(n)
@@ -202,16 +216,24 @@ def test_chunks_and_a_save_among_the_first_rows_change_nothing(model):
             "w": np.where(i % 9 == 5, 0.0, 1.0 + i % 3),
         }
     ).with_columns(y=pl.when(pl.int_range(n) % 7 != 4).then("y"))
+    if repeats:
+        held = np.repeat(rng.normal(size=n), rng.integers(1, 4, n))[: n // 2].repeat(2)
+        df = df.with_columns(
+            y=pl.when(pl.Series(i // 2 % 6 != 0) & pl.col("y").is_not_null())
+            .then(0.0)
+            .otherwise("y"),
+            z=pl.when(pl.Series((i > 60) & (i % 11 != 0))).then(pl.Series(held)),
+        )
     spec = _spec(
-        model, group="g", weight="w", clock="t", label_clock="known", half_life=60.0, gap_cap=50.0,
-        coef_every=1.0,
+        model, targets=["y", "z"] if repeats else ["y"], group="g", weight="w", clock="t",
+        label_clock="known", half_life=60.0, gap_cap=50.0, coef_every=1.0,
     )  # fmt: skip
     whole = rp.ModelBank([spec]).fit_predict(df)
     rows, saved = rp.ModelBank([spec]), rp.ModelBank([spec])
     a, b = [], []
     for k in range(n):
         a.append(rows.fit_predict(df[k : k + 1]))
-        if k < 70:
+        if k < 100:
             saved = rp.ModelBank.load_bytes(saved.save_bytes())
         b.append(saved.fit_predict(df[k : k + 1]))
     assert pl.concat(a).equals(whole)
@@ -232,3 +254,26 @@ def test_the_weights_unit_is_free(model):
         for unit in (1.0, 2.0**-40, 2.0**40)
     ]
     assert got[0].equals(got[1]) and got[0].equals(got[2])
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_a_target_near_one_value_loses_its_tube_and_one_at_it_does_not(model):
+    """What the tube does not cover. At exactly 0 on 19 rows in 20 a target's
+    spread follows its other rows, and one that is within 1e-6 of 0 there, and
+    so never repeats, loses it: its tube is a fraction as wide and the fit
+    follows noise that the other's passes over. The two differ by less than
+    any fit could tell but for that."""
+    rng = np.random.default_rng(12)
+    n = 40_000
+    x = rng.standard_normal((n, 2))
+    line = 2 + 2 * x[:, 0] - x[:, 1]
+    off = rng.random(n) < 0.05
+    y = np.where(off, line + rng.standard_normal(n), 0.0)
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y})
+    near = df.with_columns(y=pl.Series(y + np.where(off, 0.0, 1e-6 * rng.standard_normal(n))))
+    spec = _spec(model, half_life=10.0, eps=0.1)
+    errors = []
+    for d in (df, near):
+        p = rp.ModelBank([spec]).fit_predict(d)["m"].struct.field("pred_y").to_numpy()
+        errors.append(np.sqrt(np.mean((p - 0.05 * line)[1000:] ** 2)))
+    assert 1.05 < errors[1] / errors[0] < 1.25

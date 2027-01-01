@@ -1,4 +1,4 @@
-use super::super::{TargetSpread, YoungSpreads};
+use super::super::{Repeats, TargetSpread, YoungSpreads};
 use super::*;
 
 const NONE: Option<f64> = None;
@@ -20,6 +20,7 @@ fn normal(state: &mut u64) -> f64 {
 struct Both {
     tube: TargetSpread,
     young: YoungSpreads,
+    repeats: Repeats,
     plain: TargetSpread,
 }
 
@@ -28,12 +29,14 @@ impl Both {
         Self {
             tube: TargetSpread::new(1),
             young: YoungSpreads::default(),
+            repeats: Repeats::default(),
             plain: TargetSpread::new(1),
         }
     }
 
     fn row(&mut self, y: Option<f64>, lam: f64, w: f64) {
-        self.tube.learn(0, y, lam, w, &mut self.young);
+        self.tube
+            .learn(0, y, lam, w, &mut self.young, &mut self.repeats);
         self.plain.update(0, y, lam, w);
     }
 
@@ -453,7 +456,14 @@ fn the_clamp_stands_no_nearer_than_a_known_spread_needs() {
         let at = (v * w1.max(KNOWN)).sqrt();
         for (d, held) in [(at * (1.0 - 1e-9), false), (at * (1.0 + 1e-6), true)] {
             let (mut tube, mut whole) = (b.tube.clone(), b.tube.clone());
-            tube.learn(0, Some(m + d), lam, 1.0, &mut YoungSpreads::default());
+            tube.learn(
+                0,
+                Some(m + d),
+                lam,
+                1.0,
+                &mut YoungSpreads::default(),
+                &mut Repeats::default(),
+            );
             whole.update(0, Some(m + d), lam, 1.0);
             assert_eq!(tube != whole, held, "{half_life}: {d}");
             let (got, most) = (tube.var(0), growth(1.0 / w1) * v);
@@ -513,17 +523,18 @@ fn a_half_life_of_one_step_is_one_for_stamps_added_up_from_0() {
     }
 }
 
-/// What the clamp does not cover: a target that repeats one value on most of
-/// its rows. Each of those takes the variance down by the decay, and a row off
-/// the value brings back too little, so the spread falls towards 0 and the band
-/// with it. Nine in ten, at a half-life of 10 rows, it still follows.
+/// What the clamp does not cover: a target that is nearly at one value on most
+/// of its rows and never exactly at it, so that no row repeats. Each of
+/// those takes the variance down by the decay, and a row off the value brings
+/// back too little, so the spread falls towards 0 and the band with it. Half of
+/// the rows off it, it follows.
 #[test]
-fn a_target_that_mostly_repeats_one_value_loses_its_spread() {
+fn a_target_mostly_near_one_value_and_never_at_it_loses_its_spread() {
     let ratio = |half_life: f64, off: f64| {
         let (mut b, mut s, mut ratios) = (Both::new(), 68, Vec::new());
         for i in 0..6_000 {
             let y = normal(&mut s);
-            let y = if lcg(&mut s) < off { y } else { 0.0 };
+            let y = if lcg(&mut s) < off { y } else { 1e-9 * y };
             b.row(Some(y), 0.5f64.powf(1.0 / half_life), 1.0);
             if i >= 1_000 {
                 ratios.push(b.sd() / b.plain.band(0, 1.0));
@@ -862,12 +873,13 @@ fn weights_whose_squares_underflow_settle_as_others_do() {
 fn each_target_is_young_on_its_own() {
     let mut tube = TargetSpread::new(2);
     let mut young = YoungSpreads::default();
+    let mut repeats = Repeats::default();
     let mut s = 121;
     for i in 0..100 {
         let late = (i >= 40).then(|| normal(&mut s));
         let early = if i == 50 { 1e6 } else { normal(&mut s) };
-        tube.learn(0, Some(early), 1.0, 1.0, &mut young);
-        tube.learn(1, late, 1.0, 1.0, &mut young);
+        tube.learn(0, Some(early), 1.0, 1.0, &mut young, &mut repeats);
+        tube.learn(1, late, 1.0, 1.0, &mut young, &mut repeats);
         let held = i < 24 || (40..64).contains(&i);
         assert_eq!(!young.is_empty(), held, "row {i}");
         assert!(young.fits(2) && (young.is_empty() || !young.fits(1)));

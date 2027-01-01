@@ -424,7 +424,7 @@ impl EwDiag {
     /// [`crate::spread`]).
     #[inline]
     pub(crate) fn update_one(&mut self, x: f64, lam: f64, w: f64) {
-        self.update_one_by::<false>(x, lam, w);
+        self.update_one_by::<false>(x, lam, w, 0.0);
     }
 
     /// [`Self::update_one`] with the row's deviation held to what the rows
@@ -437,24 +437,28 @@ impl EwDiag {
     /// v' = a·v + a·b·d*²  ≤  a·(1 + r)·v                          m' = m + b·d*
     /// ```
     ///
-    /// The same to the bit as [`Self::update_one`] where `b·d² ≤ r·v`.
+    /// The same to the bit as [`Self::update_one`] where `b·d² ≤ r·v`, and
+    /// where the rows before it mostly repeat, `repeats` being the weight of
+    /// those that do ([`crate::spread::mostly_repeat`]).
     #[inline]
-    pub(crate) fn update_one_capped(&mut self, x: f64, lam: f64, w: f64) {
-        self.update_one_by::<true>(x, lam, w);
+    pub(crate) fn update_one_capped(&mut self, x: f64, lam: f64, w: f64, repeats: f64) {
+        self.update_one_by::<true>(x, lam, w, repeats);
     }
 
     #[inline]
-    fn update_one_by<const CAPPED: bool>(&mut self, x: f64, lam: f64, w: f64) {
+    fn update_one_by<const CAPPED: bool>(&mut self, x: f64, lam: f64, w: f64, repeats: f64) {
         debug_assert_eq!(self.k, 1);
         debug_assert!(
             w >= 0.0,
             "EwDiag::update requires a non-negative weight, got {w}"
         );
-        if w < 0.0 {
+        // A row to be held has a weight above 0, which the caller has asked.
+        debug_assert!(!CAPPED || w > 0.0);
+        if !CAPPED && w < 0.0 {
             return;
         }
         let w_new = lam * self.w_sum + w;
-        if w_new <= 0.0 {
+        if !CAPPED && w_new <= 0.0 {
             self.w_sum = w_new;
             return;
         }
@@ -469,9 +473,15 @@ impl EwDiag {
         {
             let d = crate::comp::dev(x, *mi, *lo);
             let r = crate::comp::resolved(d, x, *mi);
-            // The two parts of `b·d² > r·v`, the nearer first: few rows pass it.
+            // The two parts of `b·d² > r·v`, the nearer first: few rows pass
+            // it, and the rest is asked of those.
             let part = b * r * r;
-            if CAPPED && *ci > 0.0 && part > *ci && part > crate::warmup::SPREAD_KNOWN * b * *ci {
+            if CAPPED
+                && part > *ci
+                && *ci > 0.0
+                && part > crate::warmup::SPREAD_KNOWN * b * *ci
+                && !crate::spread::mostly_repeat(repeats, self.w_sum)
+            {
                 learn_held(ci, mi, lo, d, a, b);
             } else {
                 *ci = a * *ci + a * b * r * r;

@@ -17,8 +17,9 @@ fn sgd() -> Sgd {
 /// Saved with both targets' first rows held, wild values among them; past the
 /// most rows a target holds, the lightest merged into their neighbours, where
 /// uneven weights settle the count some rows later; one target's spread known and
-/// the other's, which joined late, young; and both known, with wild values
-/// among the rows after the save.
+/// the other's, which joined late, young; both known, with wild values
+/// among the rows after the save; and two known of targets that mostly repeat
+/// one value, beside a third before its first row.
 pub(super) fn cases() -> Vec<Case> {
     vec![
         case!(
@@ -59,6 +60,19 @@ pub(super) fn cases() -> Vec<Case> {
             sgd(),
             K,
             Targets::HeavyTailed(2),
+            60
+        ),
+        case!(
+            "pa_tube_repeats",
+            "Pa",
+            Pa,
+            Pa::new(PaCfg {
+                n_targets: 3,
+                ..pa_cfg()
+            })
+            .unwrap(),
+            K,
+            Targets::Repeating(3),
             60
         ),
     ]

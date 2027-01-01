@@ -53,3 +53,44 @@ fn the_young_rows_of_a_tube_are_written() {
         assert!(young(name).is_none(), "{name}");
     }
 }
+
+/// Every state of a tube holds the last value of each target that has learned
+/// a row, with the weight of its rows that repeat where any does, which is
+/// most of the weight where most do; and an empty place for a target with no
+/// row yet. No state of another loss holds any.
+#[test]
+fn the_repeats_of_a_tubes_target_are_written() {
+    if regenerating() {
+        return;
+    }
+    let state = |name: &str| {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let of = |name: &str| -> Option<Vec<Vec<f64>>> {
+        let variant = if name.starts_with("pa") { "Pa" } else { "Sgd" };
+        let held = at(&state(name), &["model", variant, "repeats"]).cloned()?;
+        let numbers = |t: &rmpv::Value| {
+            let t = t.as_array().unwrap().iter();
+            t.map(|v| v.as_f64().unwrap()).collect()
+        };
+        Some(held.as_array().unwrap().iter().map(numbers).collect())
+    };
+    for name in [
+        "pa_tube_young",
+        "pa_tube_merged",
+        "sgd_tube_known",
+        "sgd_tube_joined",
+    ] {
+        let t = of(name).expect(name);
+        assert!(t.iter().all(|t| t.len() == 1), "{name}: {t:?}");
+    }
+    let t = of("pa_tube_repeats").unwrap();
+    assert_eq!(t.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 0]);
+    let held = at(&state("pa_tube_repeats"), &["model", "Pa", "spread"]).cloned();
+    for (t, spread) in t.iter().zip(held.unwrap().as_array().unwrap()).take(2) {
+        let memory = at(spread, &["w_sum"]).unwrap().as_f64().unwrap();
+        assert!(t[1] > 0.5 * memory && t[1] < memory, "{t:?} {memory}");
+    }
+    assert!(of("sgd_spread").is_none() && of("sgd_start").is_none());
+}

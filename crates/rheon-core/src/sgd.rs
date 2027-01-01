@@ -298,7 +298,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::huber_refit::{self, RefitBuf, Rows};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::spread::{TargetSpread, YoungSpreads};
+use crate::spread::{Repeats, TargetSpread, YoungSpreads};
 use crate::warmup::level_unsettled;
 use crate::{Constraint, Decay, EwDiag, Warmup};
 use start::{Start, StartRow};
@@ -1148,6 +1148,11 @@ pub struct Sgd {
     /// known ([`crate::spread`], *The tube's spread*): under the
     /// epsilon-insensitive loss alone, and none once every target's is.
     young_spread: YoungSpreads,
+    /// Per target, its last value and the weight of its rows that repeat
+    /// ([`crate::spread`]), under the loss that draws a tube: none under
+    /// another, none before a first row, nor in a state saved before schema 78
+    /// until its next.
+    repeats: Repeats,
     /// Per target, the refit's buffer ([`SgdCfg::refit_rows`]): none when
     /// it is off, and in a state written before schema 64.
     refit: Vec<RefitBuf>,
@@ -1259,6 +1264,9 @@ const RULES: u8 = 1;
 /// The state's name for [`Sgd::young_spread`].
 const YOUNG_SPREAD: &str = "young_spread";
 
+/// The state's name for [`Sgd::repeats`].
+const REPEATS: &str = "repeats";
+
 impl Serialize for Sgd {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -1274,7 +1282,8 @@ impl Serialize for Sgd {
             + usize::from(self.kish.is_on())
             + usize::from(!crate::own_size::unit(&self.own_size))
             + usize::from(self.has_start())
-            + usize::from(!self.young_spread.is_empty());
+            + usize::from(!self.young_spread.is_empty())
+            + usize::from(!self.repeats.is_empty());
         let mut st = serializer.serialize_struct("Sgd", len)?;
         st.serialize_field("cfg", &self.cfg)?;
         st.serialize_field("scaler", &self.scaler)?;
@@ -1320,6 +1329,9 @@ impl Serialize for Sgd {
         }
         if !self.young_spread.is_empty() {
             st.serialize_field(YOUNG_SPREAD, &self.young_spread)?;
+        }
+        if !self.repeats.is_empty() {
+            st.serialize_field(REPEATS, &self.repeats)?;
         }
         st.end()
     }
@@ -1383,6 +1395,12 @@ struct SgdV3 {
     /// whose spread is taken as known.
     #[serde(default)]
     young_spread: YoungSpreads,
+    /// Per target, its last value and the weight of its rows that repeat
+    /// ([`crate::spread`]), under the loss that draws a tube: none under
+    /// another, none before a first row, nor in a state saved before schema 78
+    /// until its next.
+    #[serde(default)]
+    repeats: Repeats,
 }
 
 impl TryFrom<SgdV3> for Sgd {
@@ -1619,6 +1637,7 @@ impl TryFrom<SgdV3> for Sgd {
             own_size: v.own_size,
             start,
             young_spread: v.young_spread,
+            repeats: v.repeats,
             row_age: Default::default(),
         };
         sgd.check_loaded().map_err(|e| e.to_string())?;
@@ -1717,6 +1736,7 @@ impl Sgd {
             kish: Default::default(),
             own_size: Vec::new(),
             young_spread: YoungSpreads::default(),
+            repeats: Repeats::default(),
             row_age: Default::default(),
             cfg,
         })
@@ -1993,6 +2013,12 @@ impl Sgd {
             return Err(crate::model::damaged(
                 "sgd",
                 "the first rows it holds for a target's spread are ones no stream writes",
+            ));
+        }
+        if !self.repeats.fits(tubes) {
+            return Err(crate::model::damaged(
+                "sgd",
+                "its count of a target's repeated values is one no stream writes",
             ));
         }
         if !self.gain.iter().all(StepGain::is_valid) {
@@ -4274,6 +4300,7 @@ impl OnlineModel for Sgd {
                 if matches!(self.cfg.loss, SgdLoss::EpsilonInsensitive { .. }) {
                     self.spread
                         .unheld_young_bytes(&self.young_spread, YOUNG_SPREAD)
+                        .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, REPEATS))
                 } else {
                     0
                 },
@@ -4628,8 +4655,14 @@ impl OnlineModel for Sgd {
             }
             if !self.spread.is_empty() {
                 if draws_tube {
-                    self.spread
-                        .learn(j, y[j], lam, weight, &mut self.young_spread);
+                    self.spread.learn(
+                        j,
+                        y[j],
+                        lam,
+                        weight,
+                        &mut self.young_spread,
+                        &mut self.repeats,
+                    );
                 } else {
                     self.spread.update(j, y[j], lam, weight);
                 }
