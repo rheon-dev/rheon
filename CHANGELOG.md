@@ -73,7 +73,17 @@ functions or window operators, outside the `Moves:` grammar.
     and now: where every spread halves, 29 and 22 at 5 features, 42 and 23 at
     8, 85 and 27 at 16, but 20 and 21 at 3; where one level moves by 2 standard
     deviations, 9 and 5 at 5 features, 46 and 9 at 8, and at 16 none of 12 found
-    before and all 12 now.
+    before and all 12 now. Up to 8 features most of that is the shrinkage, and
+    from 16 the count.
+  - *What it costs*: where a stream is much quieter than its first rows, a break
+    is found later or missed, and the predictions are worse. The first rows set
+    the prior's spread for good, and a prior of more rows takes more rows to
+    outweigh. With the spread a tenth of the first rows' and then a shift of 3
+    standard deviations, on 8 streams, the shift is found on 2 at 5 features and
+    on none at 8, and `loglik` is 0.08, 0.19 and 0.33 a row below 2.4.0's at 2, 3
+    and 5 features. `degrees_of_freedom_prior=d + 2` keeps the shrunk
+    correlations and finds all 8 at both, with a `loglik` at or above 2.4.0's.
+    Set it where a stream opens in a loud stretch.
   - *To keep the old model* with a `covariance_prior`, write its old default
     out, `degrees_of_freedom_prior=d + 2`: the numbers are then the same to the
     bit. Without a `covariance_prior` that gives the old count, and the
@@ -112,8 +122,11 @@ functions or window operators, outside the `Moves:` grammar.
   - *With no break*, `run_mode` can now move to a later start where the first
     rows hold a value far out and there are many features. At 20 features and a
     value 15 standard deviations out its start moved by over 20 rows on 20
-    streams of 40, where 2.4.0 moved none. `max_break_date_error=0.2` removes
-    it, and the predictions are better than 2.4.0's at either.
+    streams of 40, where 2.4.0 moved none. The start is the far value's own,
+    dated late: at `max_break_date_error=0` every one of the 40 names the row
+    after the value, 0.2 names rows 4 to 16, and the default row 16 or 32 on
+    most. The predictions are better than 2.4.0's at each. At 20 features
+    `prune_below=1e-15` dates it by row 17 at no cost in time.
   - *A break in correlation alone* at three features under `"full"` is found on
     20 streams of 20, in a median of 112 rows, where it was 10 of 20 and 208.
   - *`p_change`, `run_mode` and the predictions of a stream without a missed
@@ -134,8 +147,9 @@ functions or window operators, outside the `Moves:` grammar.
   shift of 3 standard deviations at row 200 was missed on 12 streams of 12 at
   1, 3 and 8 features, and is found on all 12 now.
   - *Where no value is left out nothing moves*, to the bit. On normal data one
-    is left out by chance in about 1 start of 700 for each feature, and on
-    heavy-tailed data in 2 to 10 of 100.
+    is left out by chance in about 1 start of 1,600 for each feature. It is 2.5
+    of 100 for Student's t with 3 degrees of freedom and 13 of 100 for
+    lognormal values.
   - *The warm-up may run longer*: until each feature has the rows it needs from
     the values that count, at most twice the rows it held before. A held row
     takes `8 (d + 4)` bytes, so a group still warming up holds at most 1.0, 2.0
@@ -150,15 +164,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 - **`bocpd` keeps more run lengths, and a row costs more**: the price of the
   breaks it no longer misses. On an Apple M4 Pro, in microseconds a row on
-  normal data without a break, before and now under `covariance_type="diag"`:
+  normal data without a break, at `max_break_date_error=inf` and at the default
+  0.5, under `covariance_type="diag"`:
   15 and 31 at 1 feature, 0.59 and 2.2 at 3, 0.46 and 2.5 at 8, 0.62 and 4.0 at
-  20; under `"full"` 1.6 and 4.9 at 3, 1.5 and 7.7 at 8, 2.3 and 23 at 20. State
-  a group, before and now: 1.1 and 3.9 KB at 3 features, 1.6 and 8.7 KB at 8, 3.5
-  and 20 KB at 20, and under `"full"` 4.5 and 20 KB at 8, 13 and 91 KB at 20, held
+  20; under `"full"` 2.1 and 4.9 at 3, 0.87 and 7.7 at 8, 2.3 and 23 at 20. State
+  a group, in the same order: 1.1 and 3.9 KB at 3 features, 1.6 and 8.7 KB at 8, 3.5
+  and 20 KB at 20, and under `"full"` 3.1 and 20 KB at 8, 13 and 91 KB at 20, held
   to `max_state_bytes` as before. That is 2 to 6.5 times the time under `"diag"`
-  and 3 to 10 times under `"full"`, and 2 to 7 times the state. At one feature it
+  and 2.4 to 10 times under `"full"`, and 2 to 7 times the state. At one feature it
   depends on the stream: 1.1 to 2.0 times on six quiet streams of 6,000 rows.
-  `max_break_date_error=inf` has the old cost.
+  `max_break_date_error=inf` has 2.4.0's cost under `"diag"`. Under `"full"` the
+  new prior changes how many runs it holds: 2.4.0 took 1.6, 1.5 and 2.3
+  microseconds at 3, 8 and 20 features.
 
 ## [2.4.0] — 2027-01-01
 

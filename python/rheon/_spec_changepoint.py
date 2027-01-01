@@ -117,8 +117,10 @@ def bocpd(
         ``d * (d + 1) / 2`` free values and a row brings ``d``, so
         ``(d + 1) / 2`` rows are as many values as it has. Past about 50
         features raise it toward ``2 * (d + 1)``, or the likeliest run starts
-        over on rows with no break. 2.4.0 counted one row, ``d + 2``. Refused
-        beside ``obs_var``.
+        over on rows with no break. 2.4.0 counted one row, ``d + 2``. Set that
+        where a stream's first rows are much louder than the rest: a heavier
+        prior takes longer to outweigh, and hides breaks there. Refused beside
+        ``obs_var``.
     ``covariance_prior``
         Optional prior variance scale list in feature squared units: either
         ``[s]`` for ``s * I`` or ``d * d`` row-major entries of a symmetric

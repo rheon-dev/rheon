@@ -338,9 +338,9 @@ Four limits remain. The share is of what dropping runs adds to a date, and what 
 | 20, 15 | 20 | 0 | 0 | 0 | 0 |
 | 20, 20 | 1 | 0 | 0 | 0 | 0 |
 
-`max_break_date_error=0.2` removes it, at about twice the cost of a row. `inf` does not move the start because it mostly keeps the far value inside the regime, and its predictions are the worst of the five: at 20 features and 15 standard deviations `loglik` is 0.04 a row below the default's.
+The start is the far value's own, and the default dates it late. At `0` the likeliest run becomes the one that begins on the row after the value, on all 40 streams of the third line, since that run never learned the value. At `0.5` the start moves to row 16 or 32 on most of them. `0.2` brings it to rows 4 to 16, at about twice the cost of a row. `prune_below=1e-15` brings it to row 17 at the latest, and costs nothing more at 20 features. At five features or fewer a row takes 3 to 40 times as long as at `1e-9`, so set it only with many features. `inf` does not move the start because it mostly keeps the far value inside the regime, and its predictions are the worst of the five: at 20 features and 15 standard deviations `loglik` is 0.04 a row below the default's.
 
-A row takes 2 to 6.5 times as long at the default as at `inf` under `"diag"` and 2.4 to 10 times under `"full"`, and the state is 2 to 7 times the size. At one feature it depends on the stream: on six quiet streams of 6,000 rows a row took 1.1 to 2.0 times as long, 31 to 84 µs. What it costs is below, in microseconds a row and bytes of state a group, on normal data with no break. It was measured on an Apple M4 Pro with one thread at a load average of 12, the best of five runs of 20,000 rows. One feature took three runs of 6,000 rows, and `"full"` runs of 2,400 to 8,000.
+A row takes 2 to 6.5 times as long at the default as at `inf` under `"diag"` and 2.4 to 10 times under `"full"`, and the state is 2 to 7 times the size. Under `"full"` the column for `inf` is not 2.4.0's cost, since the prior changed too: 2.4.0 took 1.6, 1.5 and 2.3 µs at 3, 8 and 20 features. At one feature it depends on the stream: on six quiet streams of 6,000 rows a row took 1.1 to 2.0 times as long, 31 to 84 µs. What it costs is below, in microseconds a row and bytes of state a group, on normal data with no break. It was measured on an Apple M4 Pro with one thread at a load average of 12, the best of five runs of 20,000 rows. One feature took three runs of 6,000 rows, and `"full"` runs of 2,400 to 8,000.
 
 | features | `covariance_type` | `inf` | `0.5` | `0.2` |
 |---:|---|---:|---:|---:|
@@ -368,21 +368,32 @@ This table counts the breaks found on 12 streams of normal data with one level s
 | 3 | `"full"` | 0 | 12 (3) | 12 (3) |
 | 8 | `"full"` | 0 | 12 (30) | 12 (8) |
 
-Where no value is left out, nothing changes. On normal data a value is left out by chance in 1 start of 700 for each feature, and on heavy-tailed data in 2 to 10 of 100, which makes the prior a little narrower. A column with one value in most of its rows, such as a count, an indicator or a spread in ticks, has nothing left out, so a wild value at its start still widens the prior. Give such a column a `covariance_prior`.
+Where no value is left out, nothing changes. On normal data a value is left out by chance in 1 start of 1,600 for each feature. On heavy-tailed data it is 2.5 starts of 100 for Student's t with 3 degrees of freedom and 13 of 100 for lognormal values, which makes the prior a little narrower. A column with one value in most of its rows, such as a count, an indicator or a spread in ticks, has nothing left out, so a wild value at its start still widens the prior. Give such a column a `covariance_prior`.
 
 While the prior waits for its rows, a group holds `8 (d + 4)` bytes a row, and at most twice the rows it would hold without the setting. At equal weights and 3, 10 and 30 features that is up to 1.0, 2.0 and 4.9 KB under `"diag"`, and 1.0, 2.7 and 17 KB under `"full"`.
 
-**How much the full covariance's prior weighs (`degrees_of_freedom_prior`).** A new run predicts from the prior until it has more rows than the prior counts as. Counted as one row whatever the number of features, the prior predicts a new run's first rows very loosely, so the run in progress stays ahead long after a break. This table compares that count with the default, `(d + 1)/2` rows, on 12 streams of normal data whose features have correlation 0.6, with a break at row 400, in the form of the table above:
+**How much the full covariance's prior weighs (`degrees_of_freedom_prior`).** A new run predicts from the prior until it has more rows than the prior counts as. Counted as one row whatever the number of features, the prior predicts a new run's first rows very loosely, so the run in progress stays ahead long after a break. Two things changed after 2.4.0: the prior counts as `(d + 1)/2` rows by default, and the correlations read from the first rows are shrunk toward 0. This table tells their parts apart, on 12 streams of normal data whose features have correlation 0.6, with a break at row 400, in the form of the table above. **A** is a count of 1 with the correlations as they are, **B** a count of 1 with them shrunk (`degrees_of_freedom_prior=d + 2`), and **C** the default:
 
-| features | every spread halves: 1, `(d + 1)/2` | one level moves by 2 standard deviations: 1, `(d + 1)/2` | the correlation goes: 1, `(d + 1)/2` |
+| features | every spread halves: A, B, C | one level moves by 2 standard deviations: A, B, C | the correlation goes: A, B, C |
 |---:|---:|---:|---:|
-| 3 | 12 (20), 12 (21) | 12 (4), 12 (4) | 12 (39), 12 (32) |
-| 5 | 12 (29), 12 (22) | 12 (9), 12 (5) | 12 (53), 12 (16) |
-| 8 | 12 (42), 12 (23) | 12 (46), 12 (9) | 11 (83), 12 (31) |
-| 16 | 12 (85), 12 (27) | 0, 12 (67) | 7 (7), 12 (68) |
-| 24 | 11 (141), 12 (29) | 0, 1 (359) | 3 (12), 12 (161) |
+| 3 | 12 (20), 12 (19), 12 (21) | 12 (4), 12 (4), 12 (4) | 12 (39), 12 (34), 12 (32) |
+| 5 | 12 (29), 12 (19), 12 (22) | 12 (9), 12 (5), 12 (5) | 12 (53), 12 (37), 12 (16) |
+| 8 | 12 (42), 12 (20), 12 (23) | 12 (46), 12 (10), 12 (9) | 11 (83), 12 (41), 12 (31) |
+| 16 | 12 (85), 12 (43), 12 (27) | 0, 1 (398), 12 (67) | 7 (7), 11 (5), 12 (68) |
+| 24 | 11 (141), 9 (72), 12 (29) | 0, 0, 1 (359) | 3 (12), 11 (7), 12 (161) |
 
-The first column of each pair has the first rows' correlations as they are, the second has them shrunk. At 16 and 24 features a quick find under a count of 1 is by chance, as most of those streams never date the break. Past about 50 features the default count is too small, and the likeliest run starts over on rows with no break. Set `degrees_of_freedom_prior` nearer `2 (d + 1)` there. On heavy-tailed data `"full"` starts runs where there is no break at any count, so use `"diag"` with `robust_beta` there.
+Up to 8 features the shrinkage brings most of the gain in finding a level or a spread, and from 16 features the count does. At 16 and 24 features a quick find of a lost correlation under A or B mostly does not last. At 24 features B ends with a start 127 to 161 rows before the break on all 12 streams. Past about 50 features the default count is too small, and the likeliest run starts over on rows with no break. Set `degrees_of_freedom_prior` nearer `2 (d + 1)` there. On heavy-tailed data `"full"` starts runs where there is no break at any count, so use `"diag"` with `robust_beta` there.
+
+**The heavier count costs breaks where the stream is much quieter than its first rows.** The first rows set the prior's spread for good, and a prior of more rows takes more rows to outweigh. This table has 8 streams of uncorrelated normal data whose spread falls to a tenth after row 100, with a level shift of 3 of the new standard deviations at row 600. It counts the shifts found within 250 rows, with the median delay in brackets, and gives the mean `loglik` a row from row 100 on:
+
+| features | 2.4.0 | default | `degrees_of_freedom_prior=d + 2` |
+|---:|---:|---:|---:|
+| 2 | 8 (6), 1.57 | 8 (8), 1.49 | 8 (6), 1.57 |
+| 3 | 6 (16), 2.22 | 8 (60), 2.03 | 8 (18), 2.30 |
+| 5 | 0, 3.57 | 2 (148), 3.23 | 8 (35), 3.87 |
+| 8 | 0, 2.28 | 0, 5.09 | 8 (118), 6.29 |
+
+So where a stream opens in a loud stretch, set `degrees_of_freedom_prior=d + 2`. It keeps the shrunk correlations. Where the spread falls to three tenths, every shift was found at 5, 8 and 12 features under both counts, 2 to 64 rows later under the default. Dividing each feature by a trailing standard deviation first also removes the cause.
 
 With `covariance_prior` given, `degrees_of_freedom_prior=d + 2` is the model of 2.4.0 and earlier exactly.
 
