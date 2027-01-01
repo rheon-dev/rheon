@@ -172,10 +172,11 @@ BOUNDS = {
     # mean 1.2e-16, sd 5.8e-16 at every checkpoint: flat, as a decayed
     # mean forgets its own rounding.
     "decayed": [(1, 4 * EPS, 0.0), (2, 32 * EPS, 0.0)],
-    # mean 2.3e-16; sd 2.0e-12 (at 2,000 rows) and no larger at 1e8: the
-    # window is a subtraction, and at a level of 1e6 over a spread of 1 the
-    # discarded snapshot's moments cancel about six digits of the level.
-    "windowed": [(1, 4 * EPS, 0.0), (2, 1e-11, 0.0)],
+    # mean 2.3e-16, sd 6.0e-16, and no larger at 2e7: the window is pooled
+    # from sums of its own rows, each mean kept with what its double leaves
+    # out, so a level of 1e6 over a spread of 1 costs no digit. Until 2.4 the
+    # window was one running sum less another, and its sd 2.0e-12 off.
+    "windowed": [(1, 4 * EPS, 0.0), (2, 32 * EPS, 0.0)],
     # 8.2e-13 at 2e7 rows, 1.6 sqrt(n) roundings; the recomputation itself
     # is a chunked fsum and a solve, good to about 1e-14.
     "no_decay": [(1, 1e-13, 4.0)],
@@ -222,9 +223,9 @@ def test_a_million_rows_do_not_drift(name):
 
 @pytest.mark.oracle_grid(reason="a window over a million rows, a second or more")
 def test_the_window_discards_what_it_should():
-    """Evidence the windowed case exercises the subtraction: its weight is the
-    window's, well under the unwindowed steady state ``h / ln 2`` of about 72
-    rows at a half-life of 50, three half-lives of window keeping 7/8 of it."""
+    """Evidence the windowed case reads a window: its weight is the window's,
+    well under the unwindowed steady state ``h / ln 2`` of about 72 rows at a
+    half-life of 50, three half-lives of window keeping 7/8 of it."""
     spec = rp.spec.ew_cov(
         "c",
         features=["x0"],

@@ -224,29 +224,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **A row under a hard window costs from 14% less to 50% more** (PLAN 1205), the
-  price of a window that subtracts nothing: a row pools the sums of the
-  window's older rows with those of its newer ones. Rows without a window cost
-  what they did. The time a row against 2.4.0, one model stepped on arm64 with
-  a window of 200 rows and the window's default cadence, a block of sums at
-  every row, at 2, 8 and 32 features: `ewridge` 1.28, 1.09 and 0.98 times,
-  `lasso` 1.12, 1.11 and 1.06, `ar` 0.90, 0.86 and 0.90, `vector_ar` 1.10, 1.02
-  and 0.98, `marginal` 1.46, 1.47 and 1.43, `ew_cov` of means alone 1.44, 1.38
-  and 1.29 and with variances 1.28, 1.01 and 0.90, `ew_class` 1.00, 0.94 and
-  0.96; `ewridge` with `emit_sigma=True` in a bank 1.31, 1.26 and 1.02. Solving
+- **A row under a hard window costs from 12% less to 61% more** (PLAN 1205,
+  1227), the price of a window that subtracts nothing and keeps its accuracy
+  far from 0: a row pools the sums of the window's older rows with those of its
+  newer ones, each mean with what its double leaves out. Rows without a window
+  cost what they did. The time a row against 2.4.0, one model stepped on arm64
+  with a window of 200 rows and the window's default cadence, a block of sums
+  at every row, at 2, 8 and 32 features: `ewridge` 1.35, 1.14 and 0.94 times,
+  `lasso` 1.14, 1.10 and 1.00, `ar` 0.92, 0.91 and 0.88, `vector_ar` 1.20, 1.09
+  and 0.95, `marginal` 1.61, 1.59 and 1.55, `ew_cov` of means alone 1.61, 1.45
+  and 1.30 and with variances 1.35, 1.08 and 0.89, `ew_class` 1.05, 0.94 and
+  0.96; `ewridge` with `emit_sigma=True` in a bank 1.40, 1.27 and 1.00. Solving
   every 50 rows instead, where the window is more of the row, `ewridge` takes
-  1.42, 1.42 and 1.21 times and `lasso` 1.30, 1.33 and 1.25.
+  1.55, 1.53 and 1.25 times and `lasso` 1.34, 1.36 and 1.26.
   - *With a coarse cadence* (`max_rows_between_snapshots=10`) the rows are
     cheaper, as before, but by less, since a row pools a third set of sums:
-    `marginal` takes 1.73, 1.71 and 1.45 times what it did there, `ew_cov` of
-    means alone 1.40, 1.41 and 1.33, `ewridge` 1.47, 1.18 and 0.98. The
+    `marginal` takes 1.88, 1.77 and 1.51 times what it did there, `ew_cov` of
+    means alone 1.47, 1.49 and 1.39, `ewridge` 1.49, 1.20 and 0.97. The
     window's own part of such a row is up to 2.3 times what it was.
   - *One row a window is slow*: the one that pools the newer rows into the older
-    half. At 200 rows it takes 6 to 25 microseconds at 2 and 8 features and 15 to
-    66 at 32; at 2,000 rows and 32 features, 0.1 to 0.6 milliseconds.
+    half. At 200 rows it takes 7 to 31 microseconds at 2 and 8 features and 18 to
+    71 at 32; at 2,000 rows and 32 features, 0.15 to 0.65 milliseconds.
   - *A saved window is smaller*: at 8 features and 200 rows `ewridge`'s state
-    went from 272 to 168 kB, `ew_class`'s from 301 to 173 kB and `marginal`'s
-    from 73 to 56 kB.
+    went from 272 to 186 kB, `ew_class`'s from 301 to 189 kB and `marginal`'s
+    from 73 to 65 kB.
 
 - **`tobit` reads two tests a learned row**, and forms a row about its
   references where it holds them. By the instructions retired on arm64, for a
