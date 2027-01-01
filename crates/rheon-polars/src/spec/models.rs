@@ -200,6 +200,7 @@ impl Spec {
                 l2,
                 strict_binary,
                 invariant,
+                start_outlier_threshold,
                 eps_outlier_threshold,
                 ..
             } => {
@@ -271,6 +272,15 @@ impl Spec {
                         num_label(d.0)
                     ));
                 }
+                if let Some(d) = start_outlier_threshold.filter(|d| !positive(d.0)) {
+                    no.refuse(format!(
+                        "spec {:?}: start_outlier_threshold must be above 0, but it is {}. Set \
+                     start_outlier_threshold to a positive number of scales, such as 4, or to \
+                     inf to start the intercept at the mean of the first rows.",
+                        self.name,
+                        num_label(d.0)
+                    ));
+                }
                 if let Some(t) = eps_outlier_threshold.filter(|t| !positive(t.0)) {
                     no.refuse(eps_threshold_refusal(&self.name, t));
                 }
@@ -319,6 +329,25 @@ impl Spec {
                              schedule=\"adagrad\", whose per-coordinate rates have no scalar \
                              step size. Leave invariant out, or set schedule to \"constant\", \
                              \"inv_scaling\" or \"optimal\".",
+                            self.name
+                        ));
+                    }
+                }
+                // Two losses read it, so it is not in the list below.
+                if start_outlier_threshold.is_some() {
+                    if loss_known && !matches!(loss, "quantile" | "epsilon_insensitive") {
+                        no.refuse(format!(
+                            "spec {:?}: start_outlier_threshold applies only under \
+                             loss=\"quantile\" or loss=\"epsilon_insensitive\", but loss is \
+                             {loss:?}, which does not use it. Leave start_outlier_threshold out, \
+                             or set one of those losses.",
+                            self.name
+                        ));
+                    } else if !self.fit_intercept {
+                        no.refuse(format!(
+                            "spec {:?}: start_outlier_threshold sets where the intercept starts, \
+                             but fit_intercept is False. Leave start_outlier_threshold out, or \
+                             set fit_intercept=True.",
                             self.name
                         ));
                     }

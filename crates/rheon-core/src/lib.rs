@@ -498,7 +498,7 @@ pub use scores::{
     SlotIntervalScores, SlotScores, binary_log_loss, interval_width_winkler, pinball_loss,
 };
 pub use seqtest::{SLOTS as SEQTEST_SLOTS, SeqTest, SeqTestCfg};
-pub use sgd::{LearningRate, Sgd, SgdCfg, SgdLoss};
+pub use sgd::{LearningRate, SGD_START_OUTLIER_THRESHOLD, Sgd, SgdCfg, SgdLoss};
 pub use sgt::{
     GradHessStats, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, sgt_obs_reserve,
     sgt_tree_struct_bytes,
@@ -1542,12 +1542,17 @@ pub use window::{
 ///   `bank_outliers`; 76's fixtures are kept (`tests/state_fixtures/v76/`).
 /// - 78 (2026-12-31, PLAN 985): `sgd` under a sign-valued loss (`quantile`,
 ///   `epsilon_insensitive`) keeps the rows a target's young level is the
-///   median of (`start`: pairs of an offset and a weight, at most 24 a
+///   centre of (`start`: pairs of an offset and a weight, at most 24 a
 ///   target), written only while a target holds one. A state of 77 or
 ///   earlier has none: a target part way through its mean goes on taking the
 ///   mean, to the bit, since the rows it was of are gone, and one before its
-///   first row takes the median. The forms are `sgd_start`, `sgd_start_tube`
-///   and `sgd_start_merged`, and `sgd_start_awaited` before a first row;
+///   first row likewise. The forms are `sgd_start`, `sgd_start_tube` and
+///   `sgd_start_merged`, and `sgd_start_awaited` before a first row. The
+///   configuration says the centre's cut (`start_outlier_threshold`) where it
+///   is not the default, 2, or where a later field is written: the forms
+///   `sgd_start_cut`, and `sgd_start_mean` at `inf`, which holds no rows. A
+///   state of 77 or earlier goes on at `inf`, whose mean is the one it took,
+///   and a bank pins that for the groups its file has not met.
 ///   77's fixtures are kept (`tests/state_fixtures/v77/`). And within 78:
 ///   `sgd` under `epsilon_insensitive` and `pa` keep the first rows of the
 ///   spread their tube is drawn in until it is known, or until 24 are held

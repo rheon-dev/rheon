@@ -43,6 +43,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import warnings
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -539,13 +540,13 @@ DECLARED: dict[tuple[str, str], str] = {
     ("full_expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
     "their refit buffers in O(1) via one running decay factor (3.3e-13 here)",
     # PLAN 985 (the next release's Fixed): under the sign-valued losses the
-    # intercept starts at the median of its first rows, which a release's
+    # intercept starts at a robust centre of its first rows, which a release's
     # file holds none of. It goes on from its own fit, as its release did,
     # where this build's own bank started elsewhere (1.6e-1 here). 2.4.0
     # is the last to start at the mean.
     **{
         (name, "2.4.0"): "the next release, Fixed: `sgd` under a sign-valued loss starts "
-        "at the median of its first rows"
+        "at a robust centre of its first rows"
         for name in ("sgd_quantile", "sgd_epsilon_insensitive")
     },
 }
@@ -3015,7 +3016,10 @@ def test_every_declared_move_names_a_spec_and_a_release():
     names = {name for name, *_ in probe.WORKLOAD}
     for (name, since), why in DECLARED.items():
         # Offline the 1.x releases are not listed; a declared move is of one.
+        # A move made after this tree's own version was cut, and before PyPI
+        # has it, is since that version.
         listed = since in RELEASES if PUBLISHED is not None else _major(since) >= 1
+        listed = listed or since == metadata.version("rheon")
         assert name in names and listed and why, (name, since, why)
     # A tolerance excuses only a declared move, of the same releases' files,
     # and only within rounding (1e-9), but rule 5's twenty-third exception's:

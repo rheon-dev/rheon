@@ -4002,7 +4002,7 @@ class TestSgdIsScikitLearnsSgd:
     in place of its gradient's while that gain is the larger, ``lr * W < 1``,
     or the target's spread is not yet known, ``(n - 1) * 0.3**2 < 2``, ``n`` Kish's count
     of the rows (the latter alone for the sign-valued loss, whose step is the
-    weighted median of the rows learned, PLAN 985), and the
+    centre of the rows learned, PLAN 985), and the
     gradient's for good from the first row neither holds (review 584,
     M6-3, M6-5); on the first row that step alone. The rate's cap (M6-1)
     never binds on these rows, whose gain ``lr * w * |z|^2`` stays below 1.

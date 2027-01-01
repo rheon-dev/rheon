@@ -2,12 +2,13 @@
 //! `epsilon_insensitive`, alone and as a wrapper's members, as 2.4.0 or a
 //! release before it saved them. Those held no far target in the spread
 //! `eps` is a multiple of, and judged by `outlier_threshold` the features of
-//! such an `sgd` alone; the pins `eps_outlier_threshold` and `outlier_parts`
-//! keep both (PLAN 985). Schema 77's file is 2.4.0's own, written by its
+//! such an `sgd` alone, whose intercept they started at the mean of its first
+//! rows. The pins `eps_outlier_threshold`, `outlier_parts` and
+//! `start_outlier_threshold` keep all three (PLAN 985). Schema 77's file is 2.4.0's own, written by its
 //! released wheel; the current file is what this build saves of it. Two
 //! groups are saved past their first rows, and a third is met after the save:
-//! each then has a far target, after which the truth turns. No `sgd` here has
-//! an intercept, whose start in a new group schema 78 moved.
+//! each then has a far target, after which the truth turns, and the third one
+//! a far value of its other target among its first rows, which the mean takes.
 
 use super::*;
 
@@ -15,26 +16,26 @@ const NAME: &str = "bank_tube";
 
 /// The specs as their caller gives them, as in the released file.
 fn specs() -> Vec<Spec> {
-    specs_with("")
+    specs_with("", "")
 }
 
-/// [`specs`] with `given` in each table of a model that draws a tube.
-fn specs_with(given: &str) -> Vec<Spec> {
+/// [`specs`] with `tube` in each table of a model that draws one, and `start`
+/// in each `sgd`'s.
+fn specs_with(tube: &str, start: &str) -> Vec<Spec> {
     let common = r#""targets": ["y", "z"], "features": ["x0", "x1"], "half_life": 20.0, "group": "g", "weight": "w""#;
     let eps = format!(
-        r#"{{"type": "sgd", "loss": "epsilon_insensitive", "eps": 0.1, "learning_rate": 0.05, "schedule": "constant"{given}}}"#
+        r#"{{"type": "sgd", "loss": "epsilon_insensitive", "eps": 0.1, "learning_rate": 0.05, "schedule": "constant"{tube}{start}}}"#
     );
-    let pa = format!(r#"{{"type": "pa", "eps": 0.1{given}}}"#);
+    let pa = format!(r#"{{"type": "pa", "eps": 0.1{tube}}}"#);
     let bag = |base: &str| {
         format!(
             r#"{{"type": "online_bagging_regressor", "n_models": 2, "seed": 3, "base": {base}}}"#
         )
     };
-    let free = r#", "fit_intercept": false"#;
-    let judged = r#", "fit_intercept": false, "outlier_threshold": 5.0"#;
+    let judged = r#", "outlier_threshold": 5.0"#;
     [
         ("pa", pa.clone(), ""),
-        ("eps", eps.clone(), free),
+        ("eps", eps.clone(), ""),
         ("judged", eps.clone(), judged),
         ("bag", bag(&pa), ""),
         ("bag_eps", bag(&eps), judged),
@@ -77,29 +78,39 @@ fn under(bytes: &[u8], key: &str) -> Vec<(String, rmpv::Value)> {
         .collect()
 }
 
-/// 2.4.0 wrote no word of either rule. The load pins both, under the caller's
+/// 2.4.0 wrote no word of these rules. The load pins them, under the caller's
 /// specs and under none, and says so; the bytes saved are the current file's.
 /// The bank then gives 2.4.0's own rows, the group it first met after the
 /// load among them, and no model of it holds a first row or a repeat. Where
-/// the caller gives the file's `inf` itself, the rows are the same.
+/// the caller gives the file's two `inf`s itself, the rows are the same.
 #[test]
 fn a_released_banks_tubes_go_on_with_no_far_target_held() {
     if regenerating() {
         return;
     }
     let bytes = unhex(released().state);
-    for key in ["eps_outlier_threshold", "outlier_parts"] {
+    for key in [
+        "eps_outlier_threshold",
+        "start_outlier_threshold",
+        "outlier_parts",
+    ] {
         assert!(under(&bytes, key).is_empty(), "{key}");
     }
     let current = frozen::ALL.iter().find(|c| c.name == NAME).unwrap();
     let want = from_ipc(released().output[0].1);
-    let told = specs_with(r#", "eps_outlier_threshold": "inf""#);
+    let told = specs_with(
+        r#", "eps_outlier_threshold": "inf""#,
+        r#", "start_outlier_threshold": "inf""#,
+    );
     for (i, given) in [Some(specs()), None, Some(told)].into_iter().enumerate() {
         let mut bank = Bank::load_bytes(&bytes, given.as_deref()).unwrap();
         let said = bank.take_notices();
         let of = |word: &str| said.iter().filter(|n| n.contains(word)).count();
         let pinned = if i < 2 { 5 } else { 0 };
         let goes_on = of(r#"eps_outlier_threshold goes on at "inf""#);
+        assert_eq!(goes_on, pinned, "{said:#?}");
+        let pinned = if i < 2 { 3 } else { 0 };
+        let goes_on = of(r#"start_outlier_threshold goes on at "inf""#);
         assert_eq!(goes_on, pinned, "{said:#?}");
         assert_eq!(of("judging the features alone"), 2, "{said:#?}");
         if i < 2 {
@@ -112,7 +123,7 @@ fn a_released_banks_tubes_go_on_with_no_far_target_held() {
             assert!(got.equals_missing(&want), "{i}");
         }
         let after = bank.save_bytes().unwrap();
-        for key in ["young_spread", "repeats"] {
+        for key in ["young_spread", "repeats", "start"] {
             assert!(under(&after, key).is_empty(), "{i}: {key}");
         }
     }
@@ -131,6 +142,13 @@ fn a_new_banks_tubes_hold_a_far_target() {
     for (path, v) in says {
         assert!(path.contains(".pinned."), "{path}");
         let usual = rheon_polars::rheon_core::EPS_OUTLIER_THRESHOLD;
+        assert_eq!(v.as_f64(), Some(usual), "{path}");
+    }
+    let says = under(&bytes, "start_outlier_threshold");
+    assert_eq!(says.len(), 3, "{says:?}");
+    for (path, v) in says {
+        assert!(path.contains(".pinned."), "{path}");
+        let usual = rheon_polars::rheon_core::SGD_START_OUTLIER_THRESHOLD;
         assert_eq!(v.as_f64(), Some(usual), "{path}");
     }
     assert!(under(&bytes, "outlier_parts").is_empty());

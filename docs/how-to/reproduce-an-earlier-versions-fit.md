@@ -21,7 +21,8 @@ Only changes that the CHANGELOG explicitly pairs with a restoration setting can 
 
    | target release | model / feature | setting to pass | what it restores |
    |---|---|---|---|
-   | 2.4.0 | `pa`, and `sgd` under `loss="epsilon_insensitive"` | `eps_outlier_threshold=float("inf")` | 2.4.0's spread behind `eps`, where a far target counts whole. `sgd` with an intercept also starts it from a median now, so its first rows still differ |
+   | 2.4.0 | `pa`, and `sgd` under `loss="epsilon_insensitive"` | `eps_outlier_threshold=float("inf")` | 2.4.0's spread behind `eps`, where a far target counts whole |
+   | 2.4.0 | `sgd` under `loss="quantile"` or `loss="epsilon_insensitive"`, with an intercept | `start_outlier_threshold=float("inf")` | 2.4.0's start at the mean of the first rows, which one wild target can move for good |
    | 2.1.0 | `ewridge`, `huber`, `quantile` (`standardize=False`, `ridge_scale="mean"`) | `ridge=1e-6` | 2.1.0's absolute `1e-6` ridge instead of variance-relative `ridge_factor=1e-6` |
    | 2.1.0 | `ftrl` | `standardize=False`, `l2=1.0` | 2.1.0's unstandardized features and `l2=1.0` defaults (2.2.0 defaults to `standardize=True`, `l2=0.0`) |
    | 2.1.0 | `sgd` with finite decay (`half_life` or `lam < 1`) | `schedule="constant"`, `learning_rate=0.01` | 2.1.0's constant step rate instead of decay-matched `inv_scaling` (`learning_rate=1.0`, `power=1.0`) |
@@ -60,7 +61,7 @@ Only changes that the CHANGELOG explicitly pairs with a restoration setting can 
 
 **Saved states automatically pin the defaults they were created under (schema 75).** Starting in 2.2.0, `ModelBank.save` writes every resolved default into the saved spec so future default changes affect only new banks. Loading a state saved by 1.0.0 through 2.1.0 (schemas 61–72) automatically pins 2.1.0's defaults, including settings with no keyword on new specs (`bandit`'s `"absolute"` scale and `hoeffding_tree_classifier`'s 2.1.0 split rules). If your caller spec omits a setting whose current default differs from the file's pinned value, `ModelBank.load` continues with the file's pinned value and notes the difference.
 
-A file saved by 2.4.0 or earlier also keeps its tube. Its `pa` models, and `sgd` under `loss="epsilon_insensitive"`, go on at `eps_outlier_threshold=float("inf")`, where no far target is held. Groups it first meets after the load do the same, but an `sgd` with an intercept starts them from a median. If such an `sgd` has `outlier_threshold` set, it goes on judging features alone. To get the new behavior, fit a new bank.
+A file saved by 2.4.0 or earlier also keeps its start and its tube. Its `sgd` models under `loss="quantile"` and `loss="epsilon_insensitive"` go on at `start_outlier_threshold=float("inf")`, where a group starts at the mean of its first rows. Its `pa` models, and `sgd` under `loss="epsilon_insensitive"`, go on at `eps_outlier_threshold=float("inf")`, where no far target is held. Groups it first meets after the load do the same. If such an `sgd` has `outlier_threshold` set, it goes on judging features alone. To get the new behavior, fit a new bank.
 
 **Each parameter reverts only one release's change, and subsequent fixes can still move outputs.** For instance, under `huber_scale="rms"` with default `min_weight` and unit weights, `huber_refit_rows=0` reproduced 1.3.0 to the bit on the test stream, whereas custom weights or `min_weight` still differ on early rows. Likewise, `sgd(loss="huber")` cannot reproduce releases before 1.4.0 because `sgd`'s step rule changed independently. Passing `huber_refit_rows=0` yields the current one-pass step rule.
 

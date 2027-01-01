@@ -256,6 +256,7 @@ fn pa_and_sgd_averaging_zero_weight_and_save_restore() {
             l1,
             average,
             invariant,
+            start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
             eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
         };
         save_restore_identical(

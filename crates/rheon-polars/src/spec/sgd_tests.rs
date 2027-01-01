@@ -122,3 +122,52 @@ fn the_tubes_threshold_is_above_0() {
         );
     }
 }
+
+/// `start_outlier_threshold` is read by two losses, so its refusal beside any
+/// other names both; it is refused without the intercept it starts, and where
+/// it is not above 0. A null is refused as no number, where it might be read
+/// as "off", which is `inf`.
+#[test]
+fn the_start_cut_is_taken_only_where_an_intercept_starts_from_it() {
+    for model in [
+        r#", "loss": "quantile", "quantile": 0.3, "start_outlier_threshold": 4"#,
+        r#", "loss": "epsilon_insensitive", "start_outlier_threshold": 0.5"#,
+        r#", "loss": "quantile", "quantile": 0.3, "start_outlier_threshold": "inf""#,
+        r#", "loss": "quantile", "quantile": 0.3"#,
+    ] {
+        sgd(model).check().unwrap();
+    }
+    for loss in ["squared", "huber", "poisson", "logistic"] {
+        let model = format!(r#", "loss": "{loss}", "start_outlier_threshold": 4"#);
+        let err = sgd(&model).check().unwrap_err();
+        let want = format!(
+            r#"start_outlier_threshold applies only under loss="quantile" or loss="epsilon_insensitive", but loss is "{loss}", which does not use it"#
+        );
+        assert!(err.contains(&want), "{err}");
+    }
+    // An unknown loss is named as unknown alone.
+    let err = sgd(r#", "loss": "nope", "start_outlier_threshold": 4"#)
+        .check()
+        .unwrap_err();
+    assert!(!err.contains("applies only"), "{err}");
+    let mut flat = sgd(r#", "loss": "epsilon_insensitive", "start_outlier_threshold": 4"#);
+    flat.fit_intercept = false;
+    let err = flat.check().unwrap_err();
+    assert!(err.contains("but fit_intercept is False"), "{err}");
+    for (bad, said) in [("0", "0"), ("-1.5", "-1.5"), (r#""nan""#, "NaN")] {
+        let model = format!(r#", "loss": "epsilon_insensitive", "start_outlier_threshold": {bad}"#);
+        let err = sgd(&model).check().unwrap_err();
+        let want = format!("start_outlier_threshold must be above 0, but it is {said}");
+        assert!(err.contains(&want), "{err}");
+    }
+    let null = serde_json::from_str::<Spec>(
+        r#"{"name": "m", "model": {"type": "sgd", "loss": "epsilon_insensitive",
+            "start_outlier_threshold": null}, "targets": ["y"], "features": ["x"],
+            "half_life": 10}"#,
+    );
+    let err = null.unwrap_err().to_string();
+    assert!(
+        err.contains("invalid type: null, expected a number"),
+        "{err}"
+    );
+}

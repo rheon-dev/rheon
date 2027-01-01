@@ -500,6 +500,7 @@ fn sgd_predicts_the_same_at_every_level() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
         eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     };
     holds(
@@ -850,6 +851,7 @@ fn without_decay_a_stopped_feature_keeps_its_slope() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
         eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     };
     let (base, _) = run_on(
@@ -1021,6 +1023,7 @@ fn a_state_saved_mid_hold_resumes_to_the_bit() {
             average: false,
             invariant: false,
             l1: 0.0,
+            start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
             eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
         })
         .unwrap()
@@ -1267,6 +1270,7 @@ fn a_row_of_no_weight_moves_no_mean() {
             average: false,
             invariant: false,
             l1: 0.0,
+            start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
             eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
         })
         .unwrap()

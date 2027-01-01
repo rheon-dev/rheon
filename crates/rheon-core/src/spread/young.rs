@@ -75,7 +75,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::EwDiag;
-use crate::sgd::start::median;
 use crate::warmup::level_unsettled;
 
 /// The most pairs a target holds: the rows its spread is young over at
@@ -254,6 +253,28 @@ impl Young {
             left: 0.5,
         }
     }
+}
+
+/// The weighted median of `rows`, given in order (the module docs): with
+/// `S_i` the weight of the rows before row `i` and half its own, the value
+/// at half the weight on the straight lines through `(S_i, e_i)`. The first
+/// row's value where that is at or before it, the last's at or after it.
+fn median(rows: &[(f64, f64)]) -> f64 {
+    let half = rows.iter().map(|r| r.1).sum::<f64>() * 0.5;
+    let mut before = 0.0;
+    let mut last: Option<(f64, f64)> = None;
+    for &(e, w) in rows {
+        let mid = before + 0.5 * w;
+        if mid >= half {
+            return match last {
+                Some((e0, mid0)) if mid > half => e0 + (half - mid0) / (mid - mid0) * (e - e0),
+                _ => e,
+            };
+        }
+        last = Some((e, mid));
+        before += w;
+    }
+    last.map_or(f64::NAN, |(e, _)| e)
 }
 
 #[cfg(test)]

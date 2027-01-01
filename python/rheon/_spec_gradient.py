@@ -17,6 +17,8 @@ from rheon._spec_words import quoted, refusal
 
 #: The default of ``sgd`` and ``pa``, from its one definition, the Rust side's.
 EPS_OUTLIER_THRESHOLD: float = _native.EPS_OUTLIER_THRESHOLD
+#: The ``sgd`` builder's default, from its one definition, the Rust side's.
+SGD_START_OUTLIER_THRESHOLD: float = _native.SGD_START_OUTLIER_THRESHOLD
 
 
 @_checked
@@ -37,6 +39,7 @@ def sgd(
     quantile: float | None = None,
     eps: float | None = None,
     eps_outlier_threshold: float = EPS_OUTLIER_THRESHOLD,
+    start_outlier_threshold: float = SGD_START_OUTLIER_THRESHOLD,
     learning_rate: float | None = None,
     schedule: Literal["constant", "inv_scaling", "adagrad", "optimal"] | None = None,
     power: float | None = None,
@@ -148,6 +151,17 @@ def sgd(
         exactly: the default takes such a target's tube toward 0. A far target
         then widens the tube for longer. Refused outside
         ``loss = "epsilon_insensitive"``.
+    ``start_outlier_threshold``
+        Under ``"quantile"`` and ``"epsilon_insensitive"``, how far from the
+        median of a target's first rows a row may lie and still count in full
+        in the start of the intercept, in robust standard deviations. Above 0;
+        default ``2.0``. Past it a row counts for less, and past four times it
+        not at all, so a wild target among the first rows does not set the
+        level. ``inf`` starts at the rows' weighted mean, which one wild
+        target can move for good. Try 4 to 8 for a quantile in the long tail of
+        a skewed target, which learns more slowly from a lower setting
+        (*Target level initialization* below). Refused under any other loss and
+        with ``fit_intercept = False``.
     ``learning_rate``
         Base step size per gradient coordinate, finite and above 0. In
         standardized coordinates (when ``standardize = True``), units are
@@ -259,7 +273,8 @@ def sgd(
     - ``learning_rate`` not finite or ``<= 0``, or supplied beside
       ``schedule = "optimal"``;
     - ``clip_gradient <= 0``, ``l1`` not finite or ``< 0``, ``l2 < 0``,
-      ``eps < 0``, ``eps_outlier_threshold <= 0``, ``power < 0``, or
+      ``eps < 0``, ``eps_outlier_threshold <= 0``, ``power < 0``,
+      ``start_outlier_threshold <= 0``, or
       ``schedule = "optimal"`` with ``l1 + l2 == 0``;
     - ``invariant = True`` outside ``loss = "squared"`` or beside
       ``schedule = "adagrad"``;
@@ -445,18 +460,46 @@ def sgd(
     slopes do not move.
 
     Under ``"quantile"`` and ``"epsilon_insensitive"`` the intercept steps to
-    the weighted median of those first rows instead of their mean, each row
+    a mean of those first rows that leaves out the far ones, each row ``e``
     read as its target less the slopes' part of its prediction. Every later
     step of these losses is at most the learning rate, so a wild target in a
-    mean would stay in the fit: one 1e6 off among 23 rows leaves a mean about
-    43,000 off. The median holds while less than half of the weight is wild,
-    11 of the 23 rows at equal weights. It is the start at every ``quantile``,
-    since the 0.99 quantile of 23 rows is their largest, which one wild row
-    is. The state keeps the rows while the level is young, at most 24 pairs of
-    numbers a target. Past 24 the lightest row's weight goes to the nearer of
-    its neighbors. They are dropped once the learning rate takes over. A
-    group whose weights never bring ``n_kish`` to about 23, because it is short
-    or because its weights keep growing, keeps them.
+    plain mean would stay in the fit: one 1e6 off among 23 rows leaves the
+    mean about 43,000 off. With ``m`` the rows' weighted median and ``s`` their
+    median absolute deviation from it over 0.6745, the intercept is::
+
+        sum(w * h * e) / sum(w * h)    h = Hampel's weight of |e - m| / s
+
+    With ``u`` that distance and ``d`` the ``start_outlier_threshold``, ``h``
+    is 1 up to ``d``, ``d / u`` up to ``2 * d``, ``(4 * d - u) / (2 * u)`` up
+    to ``4 * d``, and 0 past it. Where ``s`` is 0 the intercept is ``m``. The
+    weighted median is the mean of the rows' quantile function over the
+    middle ``sum(w**2) / sum(w)**2`` of the weight, the usual median at equal
+    weights. Rows far out are left out while their share of the weight is
+    under ``(1 - sum(w**2) / sum(w)**2) / 2``: 11 of 23 rows at equal weights.
+
+    It is the start at every ``quantile``, since the 0.99 quantile of 23 rows
+    is their largest, which one wild row is.
+
+    The protection has a cost on a skewed target. Its start lies nearer the
+    bulk of the rows than their mean does, because 23 rows cannot tell a long
+    tail from a few wild values. So a quantile in the long tail learns more
+    slowly at first, and the other quantiles faster. The long tail is the upper
+    one of a right-skewed or mostly zero target, and the lower one of a
+    left-skewed target. On counts of doctor visits the 0.9 quantile's excess
+    loss at row 1,000 is 29% higher than from the mean, and the 0.1 quantile's
+    44% lower. Raise ``start_outlier_threshold`` to 4 to keep about half of
+    that cost, or to 8 to keep about a fifth. Either still leaves out targets
+    many times farther off. Set ``inf`` only where no wild target can come
+    among the first rows. To choose, fit the candidates side by side on many short stretches of your
+    data, and compare their loss over the early rows, as `the model guide
+    <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#sgd--stochastic-gradient-descent>`_
+    shows.
+
+    The state keeps the rows while the level is young, at most 24
+    pairs of numbers a target. Past 24 the lightest row's weight goes to the
+    nearer of its neighbors. They are dropped once the learning rate takes
+    over. A group whose weights never bring ``n_kish`` to about 23, because it
+    is short or because its weights keep growing, keeps them.
 
     **Residual scale and dead-zone tube.** ``s`` updates after each row that
     has a target, positive weight, and prediction, and ages on every row;
@@ -599,6 +642,9 @@ def sgd(
         "eps_outlier_threshold": None
         if eps_outlier_threshold == EPS_OUTLIER_THRESHOLD
         else eps_outlier_threshold,
+        "start_outlier_threshold": None
+        if start_outlier_threshold == SGD_START_OUTLIER_THRESHOLD
+        else start_outlier_threshold,
         "learning_rate": learning_rate,
         "schedule": schedule,
         "power": power,

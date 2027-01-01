@@ -216,6 +216,21 @@ fn the_tubes_threshold_is_the_root_of_a_known_variances_count() {
     }
 }
 
+/// `sgd`'s `start_outlier_threshold` defaults to 2 robust scales, as its docs
+/// state, and the model's configuration says so only where it is another. A
+/// given one is taken.
+#[test]
+fn the_start_cut_is_two_scales() {
+    assert_eq!(rheon_core::SGD_START_OUTLIER_THRESHOLD, 2.0);
+    let model = "type = \"sgd\"\nloss = \"epsilon_insensitive\"";
+    let r = resolved_with("", model);
+    assert_eq!(r["model"]["start_outlier_threshold"], Value::Null);
+    let r = resolved_with("", &format!("{model}\nstart_outlier_threshold = 4.5"));
+    assert_eq!(r["model"]["start_outlier_threshold"], 4.5);
+    let r = resolved_with("", &format!("{model}\nstart_outlier_threshold = inf"));
+    assert_eq!(r["model"]["start_outlier_threshold"], "inf");
+}
+
 /// `pa`'s `c` defaults to 1, in the target's units under PA-I, as its docs
 /// state (review round 5, G5). A given `c` is taken.
 #[test]

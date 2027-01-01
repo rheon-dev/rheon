@@ -29,7 +29,7 @@ fn spec(top: &str, model: &str) -> Spec {
 
 /// Where `inf` is a limit with a name: least squares, the whole history, no
 /// forgetting, the argmin.
-const MEANS_SOMETHING: [(&str, &str); 11] = [
+const MEANS_SOMETHING: [(&str, &str); 12] = [
     // The noise gate at `inf` is off: no ratio is ever above it.
     ("max_error_inflation = inf", "type = \"ewridge\""),
     ("", "type = \"huber\"\nhuber_delta = inf"),
@@ -49,6 +49,11 @@ const MEANS_SOMETHING: [(&str, &str); 11] = [
     (
         "",
         "type = \"sgd\"\nloss = \"epsilon_insensitive\"\neps_outlier_threshold = inf",
+    ),
+    // No row of the start is far: their mean.
+    (
+        "",
+        "type = \"sgd\"\nloss = \"epsilon_insensitive\"\nstart_outlier_threshold = inf",
     ),
     (
         "emit_averaged = true\naverage_eta = inf",
@@ -158,7 +163,7 @@ fn inf_is_refused_by_name_where_it_means_nothing() {
 /// layer leaves the check to the core: the fields whose core `validate`
 /// tested `v <= 0.0` / `v < 0.0`, which a NaN passes (review 2026-09-18,
 /// B4). Each is refused, by the spec or by the bank, with its name.
-const NAN_IS_NO_SETTING: [(&str, &str, &str); 11] = [
+const NAN_IS_NO_SETTING: [(&str, &str, &str); 12] = [
     ("", "type = \"sgd\"\nclip_gradient = nan", "clip_gradient"),
     ("", "type = \"sgd\"\nl2 = nan", "l2"),
     (
@@ -175,6 +180,11 @@ const NAN_IS_NO_SETTING: [(&str, &str, &str); 11] = [
         "",
         "type = \"pa\"\neps_outlier_threshold = nan",
         "eps_outlier_threshold",
+    ),
+    (
+        "",
+        "type = \"sgd\"\nloss = \"epsilon_insensitive\"\nstart_outlier_threshold = nan",
+        "start_outlier_threshold",
     ),
     (
         "",

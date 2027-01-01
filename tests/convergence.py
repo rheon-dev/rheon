@@ -625,7 +625,7 @@ def _registrations() -> list[Registration]:
             oracle=quantreg(0.5),
             classes=frozenset({1, 2, 5}),
             limit="QuantReg's fit, at 1/sqrt(n) under inv_scaling with power 1; the first 22 "
-            "rows' intercept is their residuals' running mean, so it starts at the level (2.87 "
+            "rows' intercept is their residuals' robust mean, so it starts at the level (2.87 "
             "off a level of 10 at 8,000 rows before, where the rates' sum lr ln(n) / 2 is 9), "
             "and a step then moves it by at most half the rate a row: class 2 adds a level of 3",
             other={**OTHER_LINEAR, "level": 5.0},
@@ -648,7 +648,7 @@ def _registrations() -> list[Registration]:
             classes=frozenset({1, 2, 5}),
             limit="the batch epsilon-insensitive fit (scipy's HiGHS on its linear programme), "
             "at 1/sqrt(n) under inv_scaling with power 1; the first 22 rows' intercept is their "
-            "residuals' running mean, so it starts at the level, and a step then moves it by at "
+            "residuals' robust mean, so it starts at the level, and a step then moves it by at "
             "most the rate a row: class 2 adds 3",
             other={**OTHER_LINEAR, "level": 5.0},
             level=3.0,

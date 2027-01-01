@@ -241,6 +241,8 @@ _INF_OK: dict[str, frozenset[str]] = {
             "refit_budget",
             # No target is far enough to be held.
             "eps_outlier_threshold",
+            # No row of the start is far: it is their mean.
+            "start_outlier_threshold",
         }
     ),
     "quantile": frozenset({"refit_budget"}),
@@ -449,6 +451,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "average",
             "invariant",
             "eps_outlier_threshold",
+            "start_outlier_threshold",
         }
     ),
     "quantile": frozenset(

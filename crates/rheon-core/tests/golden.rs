@@ -471,6 +471,7 @@ fn sgd_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
         eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
@@ -505,6 +506,7 @@ fn sgd_squared_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
         eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
@@ -857,6 +859,7 @@ fn sgd_simplex_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
         eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();

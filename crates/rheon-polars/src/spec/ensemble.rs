@@ -86,6 +86,21 @@ impl BaseTable {
             self.table.insert("eps_outlier_threshold".into(), written);
         }
     }
+
+    /// `sgd`'s `start_outlier_threshold` given in the table, likewise.
+    pub(super) fn put_start_outlier_threshold(&mut self, v: Num) {
+        if let Ok(m) = &mut self.model
+            && let ModelKind::Sgd {
+                start_outlier_threshold,
+                ..
+            } = &mut **m
+            && let Ok(written) = serde_json::to_value(v)
+        {
+            *start_outlier_threshold = Some(v);
+            self.table
+                .insert("start_outlier_threshold".into(), written);
+        }
+    }
 }
 
 impl std::ops::Deref for BaseTable {

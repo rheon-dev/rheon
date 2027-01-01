@@ -243,11 +243,12 @@
 //! the normal law, `(n − 1) · 0.3² < 2` with `n = W² / Σw²` Kish's count of
 //! the rows, about 23 rows ([`crate::WARMUP_PRECISION`]). Under the
 //! sign-valued losses, whose gradient is not in the target's units, the
-//! intercept takes the weighted median of those rows in place of their
-//! mean, while the spread is not known: a wild target among them stayed in
-//! the mean for good, since every step after it is at most the rate's
-//! (PLAN 985; `sgd/start.rs`). On the target's first learned row either is its
-//! whole residual and nothing else moves. Once neither holds the level is
+//! intercept takes a mean of those rows that leaves out the far ones,
+//! Hampel's M-estimate from their median, while the spread is not known: a
+//! wild target among them stayed in the plain mean for good, since every step
+//! after it is at most the rate's (PLAN 985; `sgd/start.rs`). On the
+//! target's first learned row either is its whole residual and nothing else
+//! moves. Once neither holds the level is
 //! settled for good, and the rate's step tracks it. AdaGrad's sum learns
 //! the intercept's gradient either way. The larger of the two gains is the
 //! rule `holt` keeps too; a level now costs rounding (0.0077 at either
@@ -303,8 +304,27 @@ use crate::warmup::level_unsettled;
 use crate::{Constraint, Decay, EwDiag, Warmup};
 use start::{Start, StartRow};
 
-pub(crate) mod start;
+mod start;
 pub(crate) mod variants;
+
+/// [`SgdCfg::start_outlier_threshold`]'s default, its one definition: the
+/// builder's is read from it. It is the cut of Hampel's norm at its published
+/// constants (2, 4, 8).
+///
+/// A saved state leaves the cut out where it is this. So once a release has
+/// written states of schema 78, a default that moves needs a second constant:
+/// such a state without the field goes on at the value it was written under,
+/// 2, as one saved earlier goes on at `inf` ([`STARTS_ROBUST_FROM_SCHEMA`]).
+pub const SGD_START_OUTLIER_THRESHOLD: f64 = 2.0;
+
+/// The schema from which a sign-valued loss's level starts at the centre of its
+/// first rows. A state saved before it took their mean, which is the cut `inf`.
+const STARTS_ROBUST_FROM_SCHEMA: u32 = 78;
+const _: () = assert!(crate::SCHEMA_VERSION >= STARTS_ROBUST_FROM_SCHEMA);
+
+fn start_outlier_threshold_default() -> f64 {
+    SGD_START_OUTLIER_THRESHOLD
+}
 
 /// Loss function, and with it the link (see the module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -542,6 +562,19 @@ pub struct SgdCfg {
     /// invariant squared-loss step. Squared loss with a shared rate only.
     #[serde(default)]
     pub invariant: bool,
+    /// Under the losses whose gradient is a sign, the distance `d` from the
+    /// median of a target's first rows, in robust scales, past which a row
+    /// counts for less in the start of its level (`sgd/start.rs`): in full up
+    /// to `d`, not at all past `4 d`. Above 0; `inf` is their weighted mean,
+    /// and holds no rows. Every other loss keeps the default, which it does
+    /// not read. Written where it is not the default, or a later field is. A
+    /// state of schema 78 without it is at the default; one saved earlier
+    /// took the mean and goes on at `inf` ([`Sgd::restore`]).
+    #[serde(
+        default = "start_outlier_threshold_default",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub start_outlier_threshold: f64,
     /// The least distance from its running mean, in the target's running
     /// standard deviations, at which a far target is held in the spread `eps`
     /// is a multiple of: `max(√(W'/w), t)` of them, `W'/w` the memory's
@@ -568,13 +601,15 @@ impl Serialize for SgdCfg {
             }
         }
         let has_held = !crate::spread::is_threshold_default(&self.eps_outlier_threshold);
-        let has_new = has_held || self.l1 != 0.0 || self.average || self.invariant;
+        let has_cut = has_held || self.start_outlier_threshold != SGD_START_OUTLIER_THRESHOLD;
+        let has_new = has_cut || self.l1 != 0.0 || self.average || self.invariant;
         let has_cap = has_new || self.max_state_bytes.is_some();
         let has_clock = has_cap || self.refit_clock.is_some();
         let len = 19
             + usize::from(has_clock)
             + usize::from(has_cap)
             + 3 * usize::from(has_new)
+            + usize::from(has_cut)
             + usize::from(has_held);
         let mut st = serializer.serialize_struct("SgdCfg", len)?;
         st.serialize_field("n_features", &self.n_features)?;
@@ -606,6 +641,12 @@ impl Serialize for SgdCfg {
             st.serialize_field("l1", &self.l1)?;
             st.serialize_field("average", &self.average)?;
             st.serialize_field("invariant", &self.invariant)?;
+        }
+        if has_cut {
+            st.serialize_field(
+                "start_outlier_threshold",
+                &HumanF64(self.start_outlier_threshold),
+            )?;
         }
         if has_held {
             st.serialize_field(
@@ -1032,6 +1073,20 @@ impl SgdCfg {
                  \"{loss}\". Set loss=\"logistic\", or leave strict_binary out."
             ));
         }
+        let cut = self.start_outlier_threshold;
+        if cut.is_nan() || cut <= 0.0 {
+            no.refuse(format!(
+                "sgd: start_outlier_threshold must be above 0, but it is {cut}. Set \
+                 start_outlier_threshold to a positive number of scales, or to inf to start at \
+                 the mean of the first rows."
+            ));
+        } else if cut != SGD_START_OUTLIER_THRESHOLD && !sign_valued(self.loss) {
+            no.refuse(format!(
+                "sgd: start_outlier_threshold applies only under loss=\"quantile\" or \
+                 loss=\"epsilon_insensitive\", but loss is \"{loss}\". Set one of them, or leave \
+                 start_outlier_threshold out."
+            ));
+        }
         let t = self.eps_outlier_threshold;
         if let Err(e) = crate::spread::check_threshold("sgd", t) {
             no.refuse(e);
@@ -1202,8 +1257,8 @@ pub struct Sgd {
     /// ([`keeps_level`]; the module docs). None otherwise, and in a state
     /// written before schema 64.
     level: Vec<Level>,
-    /// Per target, the rows its level is the median of while it is young
-    /// ([`Start`]; [`starts_at_median`]): none once it settles, before its
+    /// Per target, the rows its level is the centre of while it is young
+    /// ([`Start`]; [`holds_start`]): none once it settles, before its
     /// first row, and in a state saved by a build that took their mean,
     /// which a target part way through goes on taking. Empty where no loss
     /// reads it, and written only while a target holds a row (schema 78).
@@ -1465,7 +1520,7 @@ impl TryFrom<SgdV3> for Sgd {
         };
         let level = v.level;
         // A state that holds none has one empty start a target, as `new`'s.
-        let start = if v.start.is_empty() && starts_at_median(&cfg) {
+        let start = if v.start.is_empty() && holds_start(&cfg) {
             vec![Start::default(); cfg.n_targets]
         } else {
             v.start
@@ -1700,7 +1755,7 @@ impl Sgd {
         }
         let (residual, own) = scales_kept(&cfg);
         let level = vec![Level::default(); if keeps_level(&cfg) { m } else { 0 }];
-        let start = vec![Start::default(); if starts_at_median(&cfg) { m } else { 0 }];
+        let start = vec![Start::default(); if holds_start(&cfg) { m } else { 0 }];
         let mad = if residual {
             crate::robust::mad_sketches(cfg.huber_scale, cfg.mad_anchor, m)
         } else {
@@ -2022,7 +2077,7 @@ impl Sgd {
         // that has a weight, is not settled, and takes this build's rules.
         let young = |l: &Level| l.w > 0.0 && !l.done && !self.legacy;
         if !(self.start.len()
-            == if starts_at_median(&self.cfg) {
+            == if holds_start(&self.cfg) {
                 self.level.len()
             } else {
                 0
@@ -2697,15 +2752,20 @@ fn keeps_level(cfg: &SgdCfg) -> bool {
         && !matches!(cfg.loss, SgdLoss::Poisson | SgdLoss::Logistic)
 }
 
-/// Whether `cfg`'s young levels are the median of their rows ([`Start`])
+/// Whether a loss's gradient is a sign, a step at most the rate's.
+fn sign_valued(loss: SgdLoss) -> bool {
+    matches!(
+        loss,
+        SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. }
+    )
+}
+
+/// Whether `cfg`'s young levels are the centre of their rows ([`Start`])
 /// and not their running mean: under the losses whose gradient is a sign,
-/// whose later steps cannot bring back what a wild target put in a mean.
-fn starts_at_median(cfg: &SgdCfg) -> bool {
-    keeps_level(cfg)
-        && matches!(
-            cfg.loss,
-            SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. }
-        )
+/// whose later steps cannot bring back what a wild target put in a mean,
+/// unless the cut is `inf`, which asks for the mean.
+fn holds_start(cfg: &SgdCfg) -> bool {
+    keeps_level(cfg) && sign_valued(cfg.loss) && cfg.start_outlier_threshold.is_finite()
 }
 
 /// Whether `cfg` draws a tube in a spread that holds far targets, and so
@@ -4786,7 +4846,7 @@ impl OnlineModel for Sgd {
             // The intercept's step while the level is young: the running
             // mean's, `−a·d` with `a = w / W` (the module docs), and its gain
             // `a` on the row's residual, which the rate's cap leaves room for;
-            // under a sign-valued loss the median's ([`Start`]).
+            // under a sign-valued loss its rows' centre's ([`Start`]).
             let mut level_step = None;
             let mut level_next = None;
             let mut level_gain = 0.0;
@@ -4811,11 +4871,12 @@ impl OnlineModel for Sgd {
                 // them compares `w / W` with `lr` and keeps the mean's step
                 // over 22 rows of Kish's count ([`Sgd::legacy`]).
                 //
-                // A sign-valued loss keeps that count for its median. It is
+                // A sign-valued loss keeps that count for its centre. It is
                 // the rows a spread is known from under the normal law, no
-                // property of a median; but it serves one: under any law
-                // the true median lies between the 7th and the 17th of 23
-                // rows with probability 0.965, however far out the rest are.
+                // property of a centre; but it serves the median the centre
+                // is read from: under any law the true median lies between
+                // the 7th and the 17th of 23 rows with probability 0.965,
+                // however far out the rest are.
                 let warm = if self.legacy {
                     lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| own / lv.w > lr))
                 } else {
@@ -4826,10 +4887,11 @@ impl OnlineModel for Sgd {
                     let gain = own / lv.w;
                     // A level part way through its mean, saved by a build
                     // that took one, holds a weight and no rows: the rows are
-                    // gone, and it goes on under the mean.
+                    // gone, and it goes on under the mean. A cut of `inf` has
+                    // no `start` at all, and is that mean from its first row.
                     let row = match self.start.get(j) {
                         Some(s) if !self.legacy && (first || !s.is_empty()) => {
-                            Some(s.offer(yj - p, own))
+                            Some(s.offer(yj - p, own, self.cfg.start_outlier_threshold))
                         }
                         _ => None,
                     };
@@ -5136,6 +5198,19 @@ impl OnlineModel for Sgd {
         match &s.model {
             ModelState::Sgd(m) => {
                 let mut m = (**m).clone();
+                // A level started at its rows' mean before, a group's first
+                // row still to come among them.
+                if s.schema_version < STARTS_ROBUST_FROM_SCHEMA
+                    && sign_valued(m.cfg.loss)
+                    && m.cfg.fit_intercept
+                {
+                    m.cfg.start_outlier_threshold = f64::INFINITY;
+                    // `inf` holds no start. Rows in one are refused below: no
+                    // such state wrote any.
+                    if m.start.iter().all(Start::is_empty) {
+                        m.start.clear();
+                    }
+                }
                 // The loss that draws a tube held no far target before.
                 if s.schema_version < crate::spread::HELD_FROM_SCHEMA
                     && matches!(m.cfg.loss, SgdLoss::EpsilonInsensitive { .. })

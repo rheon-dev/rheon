@@ -1081,7 +1081,7 @@ def test_schema_version_is_current():
     weights, which a state of 75 has none of and goes on without (PLAN
     763), and 77 for the ranges ``outlier_threshold`` judges a row by, which a
     state of 76 has none of (PLAN 976), and 78 for the rows a young level of
-    ``sgd`` is the median of, which a state of 77 has none of (PLAN 985)."""
+    ``sgd`` is the centre of, which a state of 77 has none of (PLAN 985)."""
     assert rp.schema_version() == 78
 
 

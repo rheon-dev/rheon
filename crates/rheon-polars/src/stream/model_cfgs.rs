@@ -2316,6 +2316,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         l1,
         average,
         invariant,
+        start_outlier_threshold: _,
         eps_outlier_threshold: _,
     } = &spec.model
     else {
@@ -2453,6 +2454,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         l1: l1.unwrap_or(0.0),
         average: *average,
         invariant: *invariant,
+        start_outlier_threshold: spec.start_outlier_threshold_or_default(),
         eps_outlier_threshold: spec.eps_outlier_threshold_or_default(),
     };
     let mut m = Sgd::new(cfg)?;

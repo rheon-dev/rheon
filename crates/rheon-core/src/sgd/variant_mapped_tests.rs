@@ -56,6 +56,7 @@ fn the_held_l1_step_is_the_definitions() {
             average: false,
             invariant: false,
             l1,
+            start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
             eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
         })
         .unwrap();

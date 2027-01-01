@@ -879,6 +879,19 @@ pub enum ModelKind {
         /// Importance-weight-invariant step under squared loss.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         invariant: bool,
+        /// The distance from the median of a target's first rows, in robust
+        /// scales, past which a row counts for less in the intercept's start
+        /// (default [`rheon_core::SGD_START_OUTLIER_THRESHOLD`]); `"inf"`
+        /// starts at their weighted mean. Above 0. Refused under a loss other
+        /// than `"quantile"` and `"epsilon_insensitive"`, and without an
+        /// intercept. A null is refused, where it might be read as "off".
+        /// Skipped when absent.
+        #[serde(
+            default,
+            deserialize_with = "values::a_number",
+            skip_serializing_if = "Option::is_none"
+        )]
+        start_outlier_threshold: Option<Num>,
         /// The least distance from its running mean, in the target's running
         /// standard deviations, at which a far target is held in the spread
         /// `eps` is a multiple of (default

@@ -1276,6 +1276,7 @@ fn sgd_cfg(loss: SgdLoss, n_targets: usize) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
         eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
@@ -3022,7 +3023,8 @@ pub fn all() -> Vec<Case> {
             "Sgd",
             Sgd,
             Sgd::new(SgdCfg {
-                // As `pa_cfg`'s.
+                // As `pa_cfg`'s, and the start at the first rows' mean likewise.
+                start_outlier_threshold: f64::INFINITY,
                 eps_outlier_threshold: f64::INFINITY,
                 ..sgd_cfg(SgdLoss::EpsilonInsensitive { eps: 0.5 }, 2)
             })

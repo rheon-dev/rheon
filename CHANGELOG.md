@@ -32,6 +32,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`sgd` takes `start_outlier_threshold`** (PLAN 985), under
+  `loss="quantile"` and `loss="epsilon_insensitive"`: how many robust standard
+  deviations from the median of a target's first rows a row may lie and still
+  count in full in the start of the intercept, the start described under *Fixed*
+  below. The default is 2. `inf` is 2.4.0's start, the rows' weighted mean, to
+  the bit. Raise it to 4 to 8 for a quantile in the long tail of a skewed
+  target. It is refused at 0 or below, as a null, under any other loss and
+  without an intercept. A saved state says it only where it is not 2, and a
+  state from before it goes on as it did.
+
 ### Changed
 
 - **State files are schema 78**, which holds the first rows of `sgd`'s level
@@ -43,34 +55,62 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **`sgd` under `loss="quantile"` and `loss="epsilon_insensitive"` starts at the
-  median of its first rows** (PLAN 985). The intercept took their running mean,
-  over about 23 rows of equal weight, and every step after that is at most the
-  learning rate. So one wild target among them stayed in the fit for good. The
-  intercept is now the weighted median of the same rows, at every `quantile`, and
-  up to 11 wild rows of the 23 leave it in place.
-  - *Measured* with three features, the fifth target `1e6` off, the root mean
-    square error over rows 3,000 to 4,000, 4 streams: about 43,440 before, and
-    now 0.16 to 0.24 at `half_life=30` and 0.08 to 0.17 without a half-life
-    under `quantile=0.5`. With no wild target it is 0.16 to 0.23 and 0.08 to
-    0.16. Under `"epsilon_insensitive"` at `half_life=30` it is 0.23 to 0.29,
-    as with no wild target.
-  - *On streams with no wild target* the fit starts elsewhere and converges to
-    the same place. Over 4,000 paired streams of three features, at five
-    settings of loss, rate and noise, the mean error is 1% to 3% larger at row
-    100, and from row 500 on the two starts err alike (within 0.4%). Single
-    streams move both ways, and the largest of 50 can rise by more: the oracle
-    ledger's worst excess loss at 1,000 rows of the 0.9 quantile goes from
-    0.039 to 0.063, and its 95th percentile from 0.028 to 0.023.
+- **`sgd` under `loss="quantile"` and `loss="epsilon_insensitive"` leaves far
+  targets out of its start** (PLAN 985). The intercept took the running mean of
+  the first rows, about 23 of equal weight, and every step after that is at
+  most the learning rate. So one wild target among them stayed in the fit for
+  good. The intercept is now one step of Hampel's M-estimate from the weighted
+  median of the same rows, at every `quantile`: rows within 2 robust standard
+  deviations of the median (the median absolute deviation over 0.6745) count
+  in full, and rows past 8 not at all. The cuts 2, 4 and 8 are Hampel's
+  published ones, those `huber_norm="hampel"` uses, and
+  `start_outlier_threshold` moves them together. Up to 11 wild rows of the
+  23 leave the start in place.
+  - *With a wild target*, on synthetic streams of three features and normal
+    noise, the fifth target `1e6` off, the root mean square error over rows
+    3,000 to 4,000 on 4 streams: about 43,440 before, and now 0.16 to 0.23 at
+    `half_life=30` and 0.08 to 0.17 without a half-life under `quantile=0.5`.
+    With no wild target it is 0.16 to 0.24 and 0.08 to 0.16. Under
+    `"epsilon_insensitive"` at `half_life=30` it is 0.23 to 0.29, as with no
+    wild target.
+  - *With no wild target and symmetric noise* the start costs little. On 20,000
+    paired streams of five features, normal noise,
+    `learning_rate=0.5` and `schedule="inv_scaling"`, the excess loss against the
+    mean start's at row 1,000 is 1.5% and 1.2% higher (standard error 0.2%) at
+    quantiles 0.1 and 0.9, at most 1.0% higher at rows 100, 500 and 2,000, and the
+    same at the median from row 500. The plain median as the start costs 20% there.
+    Student t noise and autocorrelated noise cost no more, within 2%. On five
+    of the oracle ledger's convergence cases, over 2,000 fresh seeds each, the
+    mean error is at most 1.1% higher (standard error 0.3%) and the 95th
+    percentile at most 1.7% (1.3%).
+  - *On a skewed target* the start lies nearer the bulk of the rows than the
+    mean does. A quantile in the long tail starts farther off and learns more
+    slowly at first, and the others faster. That is an upper quantile of a
+    right-skewed or mostly zero target, and a lower one of a left-skewed
+    target. At the default rate without a half-life, on counts of doctor
+    visits (statsmodels' `randhie`, shuffled), the 0.9 quantile's excess loss
+    is 47%, 36%, 29% and 22% higher at rows 100, 500, 1,000 and 2,000, the 0.1
+    quantile's 44%, 53%, 44% and 15% lower, and the median's 54%, 59%, 54% and
+    19% lower. With 60% zeros among lognormal values the 0.9 quantile's is
+    37%, 30%, 25% and 16% higher. With lognormal noise that outweighs the
+    features it is 19%, 11% and 5% higher at the first three, and the 0.1
+    quantile's of the same noise mirrored 21%, 16% and 12%. On abalone ages the
+    0.9 quantile's is 10% to 2% higher, on the diabetes data 3% to 4%, and on
+    one-minute returns and ranges of a traded price at most 3.3%.
+    `start_outlier_threshold=4` takes these costs to about a half or less, and
+    `8` to about a fifth or less: 15% and 6% on the doctor visits at row 1,000,
+    12% and 4% on the zeros, 1% and 0% on the abalone ages.
   - *State*: at most 24 pairs of numbers a target, held until the level
     settles: under 460 bytes a target in a saved file, where such a group is 1.7
     KB at one feature and 4.4 KB at 20. A group that never learns about 23 rows
     of equal weight keeps them.
-  - *Time*: a row among those first rows takes 60 to 75 ns longer, and a row
-    after them the same.
-  - *A saved group part way through its first rows* holds their mean and not the
-    rows, so it goes on under the mean, to the bit. One that has learned no row
-    takes the median, and one past its first rows goes on to the bit. Moves: `sgd.*`, under these two losses alone.
+  - *Time*: a row among those first rows takes 150 to 175 ns longer (365 to
+    515 ns at one feature, one thread of an M-series Mac), about 4 µs a target
+    in all, and a row after them the same.
+  - *A file saved by 2.4.0 or earlier goes on exactly as before*, groups first met
+    after the load included: it loads with `start_outlier_threshold=inf` and says
+    so, and a spec that asks for another value is refused. To get the new start,
+    fit a new bank. Moves: `sgd.*`, under these two losses alone.
 
 - **One far target no longer stops `pa`, or `sgd` under
   `loss="epsilon_insensitive"`** (PLAN 985, the tube). Both learn nothing from a
@@ -209,7 +249,8 @@ functions or window operators, outside the `Moves:` grammar.
     weight of its rows that repeat where there are any. That value is written
     whether or not the stream repeats, since whether the next row does turns on
     it. A state whose `eps_outlier_threshold` is not the default says so in 31
-    bytes more, and at `inf` that is all it adds. A bank's file records the
+    bytes more, and 33 for `sgd`'s `start_outlier_threshold` beside it. At `inf`
+    that is all it adds. A bank's file records the
     setting once a spec besides, as it does its other defaults.
     Bytes of a group in a saved file, at one feature and one target:
 
@@ -235,9 +276,8 @@ functions or window operators, outside the `Moves:` grammar.
     first met after the load too, and a wrapper's members. It held no far target,
     so it loads with `eps_outlier_threshold=inf` and says so, and it keeps that
     when it is saved again. A spec that asks for another value is refused at the
-    load. To get the fix, fit a new bank. Only the start of an `sgd` group that
-    has learned no row is new, by the entry above. Moves: `pa.*`, `sgd.*`, the
-    second under this loss alone.
+    load. To get the fix, fit a new bank. Moves: `pa.*`, `sgd.*`, the second under
+    this loss alone.
 
 - **`outlier_threshold` judges the targets of `sgd` under
   `loss="epsilon_insensitive"`**, as it does `pa`'s. It judged only their
@@ -245,8 +285,7 @@ functions or window operators, outside the `Moves:` grammar.
   bounds a far target. It bounds the step and not the tube, which a far target
   widens until nothing is learned. A bank saved by 2.4.0 with the option set on
   such a spec goes on judging the features alone, and says so at the load.
-  Moves: `sgd.*`, under this loss
-  with the option set.
+  Moves: `sgd.*`, under this loss with the option set.
 
 ### Performance
 

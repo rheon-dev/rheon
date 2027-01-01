@@ -431,6 +431,7 @@ fn sgd_cfg(schedule: LearningRate) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
         eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
