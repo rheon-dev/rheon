@@ -1488,7 +1488,9 @@ def _row_update(
     band to draw and takes a least-squares row, as in its warm-up (task 177).
 
     Returns ``(kind, value, target)``: ``("fit", weight, target)`` or
-    ``("nudge", nudge, None)``.
+    ``("nudge", nudge, (curvature, zero))``: the row's secant curvature
+    ``w s psi(r) / (r - t0)`` and the target its smoothed score is 0 at,
+    ``y - t0``, with ``t0 = -2h(tau_h - 1/2)``.
     """
     if loss == "huber":
         if np.isnan(pred) or scale is None:
@@ -1507,7 +1509,9 @@ def _row_update(
     r = y - pred
     if abs(r) < h:
         return "fit", weight / (2.0 * width), y + 2.0 * h * (tau - 0.5)
-    return "nudge", weight * scale * (tau if r > 0.0 else tau - 1.0), None
+    nudge = weight * scale * (tau if r > 0.0 else tau - 1.0)
+    t0 = -2.0 * h * (tau - 0.5)
+    return "nudge", nudge, (nudge / (r - t0), y - t0)
 
 
 #: ``Φ⁻¹(3/4)``: ``median|e| / NORMAL_Q3`` is the normal's standard deviation.
@@ -2025,12 +2029,23 @@ def robust_ref(
     - a quantile row outside the band decays the accumulators and adds its
       nudge to the cross-moment, which is a mean, so the nudge enters divided
       by the target's decayed weight (review 2026-09-12, N9).
+
+    Under the default ridge (``ridge=None`` without ``standardize``; PLAN 1088
+    and 1089) the features' scales take each learned row at the curvature it
+    brings the fit, a least-squares row's weight, huber's reweighted one, and
+    outside the quantile band the secant of the smoothed score, ``w s psi(r) /
+    (r - t0)``. A row outside the band whose own step would pass the place its
+    score is 0, curvature times leverage over the band's weight above 1,
+    enters the Gram at that curvature with that place as its target, and not
+    the band's weight. The solve is ``b + ridge A^-1 b``, ``b`` the ridge's
+    own solution.
     """
     n, k = X.shape
     m = Y.shape[1]
     off = 1 if fit_intercept else 0
     kt = k + off
     scaled = standardize or ridge is None
+    curved = ridge is None and not standardize
     ridge_val = 1e-6 if ridge is None else float(ridge)
     eps_val = 1e-6 if quantile_eps is None else float(quantile_eps)
     is_quantile = loss == "quantile"
@@ -2180,8 +2195,6 @@ def robust_ref(
                     spread_update(j, X[i], lam, 0.0)
                 continue
             st["wobs"][j] = present + (w[i] if w[i] > 0.0 else 0.0)
-            if scaled or is_quantile:
-                spread_update(j, X[i], lam, w[i] if w[i] > 0.0 else 0.0)
             st["nobs"][j] = rows + (1.0 if w[i] > 0.0 else 0.0)
             squares = lam * st["wsq"][j]
             st["wsq"][j] = squares + (w[i] * w[i] if w[i] > 0.0 else 0.0)
@@ -2218,6 +2231,23 @@ def robust_ref(
                 fit_intercept,
                 kish,
             )
+            if scaled or is_quantile:
+                held = value if kind == "fit" else target[0]
+                held = held if curved else w[i]
+                spread_update(j, X[i], lam, held if w[i] > 0.0 and held > 0.0 else 0.0)
+            in_band = w[i]
+            if kind == "nudge" and curved and w[i] > 0.0 and aged_wj > 0.0:
+                move = _band_movement(
+                    st["mean"][j],
+                    st["C"][j],
+                    z,
+                    ridge_val,
+                    fit_intercept,
+                    scaled,
+                    st["over"][j],
+                )
+                if np.isfinite(move) and target[0] * move / aged_wj > 1.0:
+                    kind, (value, target), in_band = "fit", target, 0.0
             # The rows the refit's buffer learns: a nudge or a fit of
             # positive weight, at the row's raw weight.
             learns = w[i] > 0.0 and (kind == "nudge" or value > 0.0)
@@ -2281,7 +2311,7 @@ def robust_ref(
                 st["ybar"][j] += b * dy
                 st["W"][j] = W_new
                 st["wj"][j] = aged_wj + ww
-                st["wband"][j] = aged_band + w[i]
+                st["wband"][j] = aged_band + in_band
                 # The scales move with the band, at the rows that move it.
                 if scaled:
                     st["over"][j] = spread_scales(j)
@@ -2311,6 +2341,7 @@ def robust_ref(
                     fit_intercept,
                     scaled,
                     st["over"][j],
+                    refined=curved,
                 )
         if is_quantile and st["beta"] is not None:
             for j in range(m):
@@ -2381,6 +2412,7 @@ def _solve_centred(
     fit_intercept: bool,
     standardize: bool,
     over: np.ndarray | None = None,
+    refined: bool = False,
 ) -> np.ndarray:
     """`Robust::solve` on centred moments (review 2026-09-18, S2).
 
@@ -2389,8 +2421,14 @@ def _solve_centred(
     standardized and 1 otherwise, then `beta_0 = ȳ − m_f · beta_f`. Through
     the origin nothing can absorb a level, so the raw system is the fit
     asked for: `E[z z'] = C + m m'` and `E[z·y] = c + m·ȳ`, scaled by the
-    raw second-moment diagonals when standardized."""
+    raw second-moment diagonals when standardized. ``refined`` gives back the
+    first order of what the ridge took, ``b + ridge A^-1 b``."""
     kt = len(mean)
+
+    def solved(A, rhs):
+        b = np.linalg.solve(A, rhs)
+        return b + ridge * np.linalg.solve(A, b) if refined else b
+
     if fit_intercept:
         Cf, cf, mf = C[1:, 1:], c[1:], mean[1:]
         s = _scales(np.diag(Cf), over, standardize)
@@ -2398,7 +2436,7 @@ def _solve_centred(
         beta = np.zeros(kt)
         if keep.any():
             A = Cf[np.ix_(keep, keep)] / np.outer(s[keep], s[keep]) + ridge * np.eye(keep.sum())
-            beta[1:][keep] = np.linalg.solve(A, cf[keep] / s[keep]) / s[keep]
+            beta[1:][keep] = solved(A, cf[keep] / s[keep]) / s[keep]
         beta[0] = ybar - mf @ beta[1:]
         return beta
     raw = C + np.outer(mean, mean)
@@ -2408,7 +2446,7 @@ def _solve_centred(
     beta = np.zeros(kt)
     if keep.any():
         A = raw[np.ix_(keep, keep)] / np.outer(s[keep], s[keep]) + ridge * np.eye(keep.sum())
-        beta[keep] = np.linalg.solve(A, r[keep] / s[keep]) / s[keep]
+        beta[keep] = solved(A, r[keep] / s[keep]) / s[keep]
     return beta
 
 

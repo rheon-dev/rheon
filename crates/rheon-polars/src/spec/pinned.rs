@@ -94,12 +94,27 @@ impl Era {
 }
 
 /// A pinned `ridge` default: an absolute penalty (a number or list, as
-/// 2.1.0 wrote it) or a variance-relative factor `{"relative": f}` (the
-/// default on unstandardized mean-scale `ewridge`, `huber`, and `quantile`).
+/// 2.1.0 wrote it), a variance-relative factor `{"relative": f}` (the
+/// default on unstandardized mean-scale `ewridge`, and on `huber` and
+/// `quantile` in a state saved before schema 78), or one relative to the
+/// variance the rows' own curvature weighs, `{"curvature": f}` (the default
+/// on those two since: [`rheon_core::Robust::set_ridge_by_curvature`]), which
+/// no spec keyword gives.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RidgePin {
     Absolute(FloatOrList),
     Relative(Num),
+    Curvature(Num),
+}
+
+impl RidgePin {
+    /// The ridge values, and whether they are relative to a variance.
+    fn values(&self) -> (Vec<f64>, bool) {
+        match self {
+            Self::Absolute(v) => (v.to_vec(), false),
+            Self::Relative(n) | Self::Curvature(n) => (vec![n.0], true),
+        }
+    }
 }
 
 impl Serialize for RidgePin {
@@ -112,6 +127,11 @@ impl Serialize for RidgePin {
                 m.serialize_entry("relative", n)?;
                 m.end()
             }
+            Self::Curvature(n) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("curvature", n)?;
+                m.end()
+            }
         }
     }
 }
@@ -122,7 +142,10 @@ impl<'de> Deserialize<'de> for RidgePin {
         impl<'de> serde::de::Visitor<'de> for V {
             type Value = RidgePin;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a ridge number, list of numbers, or {\"relative\": number}")
+                f.write_str(
+                    "a ridge number, list of numbers, {\"relative\": number} or \
+                     {\"curvature\": number}",
+                )
             }
             fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<RidgePin, E> {
                 Ok(RidgePin::Absolute(FloatOrList::Float(Num(v))))
@@ -152,19 +175,24 @@ impl<'de> Deserialize<'de> for RidgePin {
                 self,
                 mut map: A,
             ) -> Result<RidgePin, A::Error> {
-                let mut rel: Option<Num> = None;
+                let mut pin: Option<RidgePin> = None;
                 while let Some(key) = map.next_key::<String>()? {
-                    if key == "relative" {
-                        if rel.is_some() {
-                            return Err(serde::de::Error::duplicate_field("relative"));
+                    let form = match key.as_str() {
+                        "relative" => RidgePin::Relative,
+                        "curvature" => RidgePin::Curvature,
+                        _ => {
+                            return Err(serde::de::Error::unknown_field(
+                                &key,
+                                &["relative", "curvature"],
+                            ));
                         }
-                        rel = Some(map.next_value()?);
-                    } else {
-                        return Err(serde::de::Error::unknown_field(&key, &["relative"]));
+                    };
+                    if pin.is_some() {
+                        return Err(serde::de::Error::custom("more than one form of ridge"));
                     }
+                    pin = Some(form(map.next_value()?));
                 }
-                rel.map(RidgePin::Relative)
-                    .ok_or_else(|| serde::de::Error::missing_field("relative"))
+                pin.ok_or_else(|| serde::de::Error::missing_field("relative"))
             }
         }
         d.deserialize_any(V)
@@ -916,6 +944,13 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
                 s.pin_rls_delta(Era::Released);
             }
         }
+        // Nor the ridge of a wrapper's members, whose default on `huber` and
+        // `quantile` was relative to the variance over every row.
+        if schema < RIDGE_BY_CURVATURE_FROM_SCHEMA {
+            for s in specs.iter_mut() {
+                s.pin_base_ridge();
+            }
+        }
         return;
     }
     for s in specs {
@@ -978,6 +1013,15 @@ const _: () = assert!(rheon_core::SCHEMA_VERSION >= WINDOW_LAGS_ORIGIN_PINNED_FR
 pub(crate) const RLS_DELTA_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= RLS_DELTA_PINNED_FROM_SCHEMA);
+
+/// The schema from which `huber`'s and `quantile`'s default ridge is relative
+/// to the variance the rows' own curvature weighs, and a wrapper over either
+/// holds its members' `ridge` pin. Such a wrapper is new in schema 76 (2.3.0),
+/// and one of 76 or 77 built its members with the ridge relative to the
+/// variance over every row.
+pub(crate) const RIDGE_BY_CURVATURE_FROM_SCHEMA: u32 = 78;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= RIDGE_BY_CURVATURE_FROM_SCHEMA);
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
@@ -1049,6 +1093,25 @@ impl Spec {
             self.pinned.get_or_insert_default().rls_delta = Some(v);
         }
     }
+
+    /// Pin the ridge a wrapper's `huber` or `quantile` members were built with
+    /// before schema 78, where the base gives none.
+    fn pin_base_ridge(&mut self) {
+        let Some(base) = self.ridge_base() else {
+            return;
+        };
+        if base.ex_ridge().is_none()
+            && self.pins().is_none_or(|p| p.ridge.is_none())
+            && let Some(v) = base.d_ridge(Era::Current)
+        {
+            let v = match v {
+                RidgePin::Curvature(n) => RidgePin::Relative(n),
+                v => v,
+            };
+            self.pinned.get_or_insert_default().ridge = Some(v);
+        }
+    }
+
     /// Whether the spec's default refit of the first rows is the fixed
     /// count the releases before 2.2.0 resolved (its `refit_rule` pin), not the
     /// adaptive rule.
@@ -1207,6 +1270,10 @@ impl Spec {
             "bandit_scale" => Some("the bandit's prior and width scaling"),
             "refit_rule" => Some("the initial refit rule"),
             "window_lags_origin" => Some("the windowed-lags state-cap accounting"),
+            // No keyword gives a new bank's, so none is named.
+            "ridge" if current.get("curvature").is_some() => {
+                Some("the variance the default ridge is relative to")
+            }
             _ => None,
         };
         if let Some(what) = internal {
@@ -1366,8 +1433,20 @@ impl Spec {
             ModelKind::Expectile { ridge, .. } => {
                 ridge.map(|r| RidgePin::Absolute(FloatOrList::Float(Num(r))))
             }
-            _ => None,
+            _ => self.ridge_base()?.ex_ridge(),
         }
+    }
+
+    /// The members' spec of a wrapper over `huber` or `quantile`, whose ridge
+    /// the wrapper pins: its members are built with its pins
+    /// ([`Spec::base_spec`]), and those two bases' default moved at schema 78.
+    fn ridge_base(&self) -> Option<Spec> {
+        let base = self.base_spec()?.ok()?;
+        matches!(
+            base.model,
+            ModelKind::Huber { .. } | ModelKind::Quantile { .. }
+        )
+        .then_some(base)
     }
 
     fn put_ridge(&mut self, v: RidgePin) {
@@ -1386,6 +1465,12 @@ impl Spec {
                 ModelKind::Huber { ridge_factor, .. } | ModelKind::Quantile { ridge_factor, .. },
                 RidgePin::Relative(n),
             ) => *ridge_factor = Some(n.0),
+            (ModelKind::OnlineBaggingRegressor(w), RidgePin::Absolute(FloatOrList::Float(r))) => {
+                w.base.put_ridge("ridge", r.0)
+            }
+            (ModelKind::OnlineBaggingRegressor(w), RidgePin::Relative(n)) => {
+                w.base.put_ridge("ridge_factor", n.0);
+            }
             _ => {}
         }
     }
@@ -1838,6 +1923,9 @@ impl Spec {
     fn d_ridge(&self, era: Era) -> Option<RidgePin> {
         let abs = || RidgePin::Absolute(FloatOrList::Float(Num(era.num("ridge", 1e-6))));
         let rel = || RidgePin::Relative(Num(era.num("ridge", 1e-6)));
+        // Since schema 78 (PLAN 1089): the saved pin of a state before it is
+        // `Relative`, which it goes on with.
+        let curvature = || RidgePin::Curvature(Num(era.num("ridge", 1e-6)));
         let use_rel = |standardize: bool, sum_scale: bool| {
             matches!(era, Era::Current) && !standardize && !sum_scale
         };
@@ -1860,18 +1948,18 @@ impl Spec {
                 ..
             } => Some(
                 if use_rel(*standardize, *ridge_scale == super::RidgeScale::Sum) {
-                    rel()
+                    curvature()
                 } else {
                     abs()
                 },
             ),
             ModelKind::Quantile { standardize, .. } => Some(if use_rel(*standardize, false) {
-                rel()
+                curvature()
             } else {
                 abs()
             }),
             ModelKind::Expectile { .. } => Some(abs()),
-            _ => None,
+            _ => self.ridge_base()?.d_ridge(era),
         }
     }
 
@@ -2265,23 +2353,21 @@ impl Spec {
     /// The resolved ridge values and whether they are variance-relative
     /// (`ridge_factor * c_ii` per slope).
     pub(crate) fn resolved_ridge(&self) -> (Vec<f64>, bool) {
-        if let Some(given) = self.ex_ridge() {
-            return match given {
-                RidgePin::Absolute(v) => (v.to_vec(), false),
-                RidgePin::Relative(n) => (vec![n.0], true),
-            };
-        }
-        if let Some(pin) = self.pins().and_then(|p| p.ridge.as_ref()) {
-            return match pin {
-                RidgePin::Absolute(v) => (v.to_vec(), false),
-                RidgePin::Relative(n) => (vec![n.0], true),
-            };
-        }
-        match self.d_ridge(Era::Current) {
-            Some(RidgePin::Relative(n)) => (vec![n.0], true),
-            Some(RidgePin::Absolute(v)) => (v.to_vec(), false),
-            None => (vec![code("ridge", 1e-6)], false),
-        }
+        self.ridge_in_force()
+            .map_or_else(|| (vec![code("ridge", 1e-6)], false), |r| r.values())
+    }
+
+    /// The spec's own ridge, else the one it is pinned to, else the code's.
+    fn ridge_in_force(&self) -> Option<RidgePin> {
+        self.ex_ridge()
+            .or_else(|| self.pins().and_then(|p| p.ridge.clone()))
+            .or_else(|| self.d_ridge(Era::Current))
+    }
+
+    /// Whether the ridge is relative to the variance each row's own curvature
+    /// weighs ([`RidgePin::Curvature`]).
+    pub(crate) fn ridge_by_curvature(&self) -> bool {
+        matches!(self.ridge_in_force(), Some(RidgePin::Curvature(_)))
     }
 
     /// The ridge of a model whose default is `1e-6`, as a grid.
@@ -2748,6 +2834,56 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
             s.pin(Era::Released);
             assert_eq!(pin(&s), None, "{base}");
         }
+    }
+
+    /// A wrapper pins its `huber` or `quantile` base's ridge: a new one's by
+    /// the rows' curvature, one of a file of 76 or 77, which holds no such pin,
+    /// by every row; a base that gives its own, or that is another kind, is
+    /// pinned to none.
+    #[test]
+    fn a_wrapper_keeps_its_bases_ridge() {
+        let wrapper = |base: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "bag", "model": {{"type": "online_bagging_regressor",
+                "base": {base}}}, "targets": ["y"], "features": ["x"], "half_life": 9.0}}"#
+            ))
+            .unwrap()
+        };
+        let pin = |s: &Spec| s.pins().and_then(|p| p.ridge.clone());
+        for (kind, rest) in [("quantile", r#", "quantile": 0.5"#), ("huber", "")] {
+            let text = format!(r#"{{"type": "{kind}"{rest}}}"#);
+            let mut new = wrapper(&text);
+            new.pin(Era::Current);
+            assert_eq!(pin(&new), Some(RidgePin::Curvature(Num(1e-6))));
+            assert!(new.base_spec().unwrap().unwrap().ridge_by_curvature());
+            for schema in [76, 77] {
+                let mut old = [wrapper(&text)];
+                pin_released(&mut old, schema);
+                assert_eq!(pin(&old[0]), Some(RidgePin::Relative(Num(1e-6))));
+                let base = old[0].base_spec().unwrap().unwrap();
+                assert!(!base.ridge_by_curvature());
+                assert_eq!(base.resolved_ridge(), (vec![1e-6], true));
+                // The caller's spec goes on with the file's, and compares as
+                // the setting it stands for.
+                assert_eq!(pin(&wrapper(&text).aligned(&old[0])), pin(&old[0]));
+                let given = format!(r#"{{"type": "{kind}"{rest}, "ridge_factor": 1e-6}}"#);
+                let [old] = old;
+                assert_eq!(canonical(old).model, canonical(wrapper(&given)).model);
+            }
+            let mut kept = [new.clone()];
+            pin_released(&mut kept, RIDGE_BY_CURVATURE_FROM_SCHEMA);
+            assert_eq!(pin(&kept[0]), pin(&new));
+            let mut given = [wrapper(&format!(
+                r#"{{"type": "{kind}"{rest}, "ridge": 0.5}}"#
+            ))];
+            pin_released(&mut given, 77);
+            given[0].pin(Era::Current);
+            assert_eq!(pin(&given[0]), None, "{kind}");
+        }
+        let mut other = [wrapper(r#"{"type": "ewridge"}"#)];
+        pin_released(&mut other, 77);
+        other[0].pin(Era::Current);
+        assert_eq!(pin(&other[0]), None);
     }
 
     #[test]

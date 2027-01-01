@@ -1539,7 +1539,22 @@ pub use window::{
 ///   state moved. A state of 76 or earlier has none, its spec being one
 ///   without the option, and goes on to the bit. The forms are the bank case
 ///   `bank_outliers`; 76's fixtures are kept (`tests/state_fixtures/v76/`).
-pub const SCHEMA_VERSION: u32 = 77;
+/// - 78 (2027-01-01, PLAN 1088 and 1089): `huber` and `quantile` under the
+///   default ridge take each feature's variance at the curvature its rows
+///   bring the fit, refine their solves against the ridge, and keep in their
+///   sums the rows outside the band whose curvature the ridge would outweigh
+///   ([`Robust::set_ridge_by_curvature`]). One flag says so
+///   (`ridge_by_curvature`), written last and only where it is on: the other
+///   sums keep their places and their meaning but for `spread`, which holds
+///   the rows at another weight under it. With it on, `huber`'s MAD sketches
+///   place their band by weight while the median is 0 (`band_by_weight`,
+///   written only where it is on; [`EwQuantile`]). A bank pins the ridge of a spec that
+///   leaves it out as `{"curvature": f}`. A state of 77 or earlier has neither
+///   and goes on under the variance of the rows at their own weights, to the
+///   bit, its groups met after the load among them. The forms are the cases
+///   `quantile_curvature*` and `huber_curvature*`; 77's fixtures are kept
+///   (`tests/state_fixtures/v77/`).
+pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

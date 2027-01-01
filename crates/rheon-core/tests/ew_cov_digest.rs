@@ -264,7 +264,9 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // 63d2ff88eebed921.
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
         // alone; was c6df250b6f0b9c49.
-        "1c6fdeca2c15f5ed",
+        // Then by schema 78 (PLAN 1088 and 1089, the scales of a robust fit's
+        // default ridge), the version alone; was 1c6fdeca2c15f5ed.
+        "73c86d1616e3fa2d",
         "ew_cov without shrinkage moved"
     );
 }
@@ -368,7 +370,9 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
         // 6feb9c5689499aac.
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
         // alone; was f150721a1b318882.
-        "5f9cca26399371fc",
+        // Then by schema 78 (PLAN 1088 and 1089, the scales of a robust fit's
+        // default ridge), the version alone; was 5f9cca26399371fc.
+        "0d96fd75f6213486",
         "ew_class without shrinkage moved"
     );
 }

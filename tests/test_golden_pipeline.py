@@ -1361,6 +1361,11 @@ def switched_signature() -> dict[str, float | str | None]:
 #: fit, and whose band has a new width (the largest 4.6e-2 of ``1 + |v|``).
 #: ``tests/test_second_opinion_quantile_warmup.py`` holds the held rows' level to
 #: numpy's weighted quantiles and the served line to exact quantile fits.
+#: PLAN 1088 and 1089 (2027-01-01) moved 12: ``huber``'s and ``quantile``'s
+#: ``pred`` and ``resid`` at all three rows, whose default ridge is counted in
+#: the rows' curvature and refined against (the largest 1.7e-6 of ``1 + |v|``:
+#: the ridge is a millionth). ``robust_ref`` takes the same rule and holds both
+#: to every row (``tests/test_oracles.py``).
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1467,12 +1472,12 @@ GOLDEN: dict[str, float | str | None] = {
     "lasso.penalty_selected_y0@25": 0.0,
     "lasso.penalty_selected_y0@60": 0.0,
     "lasso.penalty_selected_y0@119": 0.0,
-    "huber.pred_y0@25": -4.684371132566456,
-    "huber.pred_y0@60": -0.26024754452865007,
-    "huber.pred_y0@119": -0.1605309376532431,
-    "huber.resid_y0@25": -0.1672346916682601,
-    "huber.resid_y0@60": -0.21179358428842787,
-    "huber.resid_y0@119": 0.10983216669501428,
+    "huber.pred_y0@25": -4.684375611441221,
+    "huber.pred_y0@60": -0.2602469918292072,
+    "huber.pred_y0@119": -0.16052914836205506,
+    "huber.resid_y0@25": -0.16723021279349481,
+    "huber.resid_y0@60": -0.21179413698787075,
+    "huber.resid_y0@119": 0.10983037740382623,
     "huber.weight_sum@25": 7.999488060097996,
     "huber.weight_sum@60": 12.473100285951407,
     "huber.weight_sum@119": 15.110060335371337,
@@ -1482,12 +1487,12 @@ GOLDEN: dict[str, float | str | None] = {
     "huber.withheld_reason@25": None,
     "huber.withheld_reason@60": None,
     "huber.withheld_reason@119": None,
-    "quantile.pred_y0@25": -4.639927250439245,
-    "quantile.pred_y0@60": -0.20151581309473265,
-    "quantile.pred_y0@119": -0.11088730993468607,
-    "quantile.resid_y0@25": -0.21167857379547161,
-    "quantile.resid_y0@60": -0.2705253157223453,
-    "quantile.resid_y0@119": 0.060188538976457234,
+    "quantile.pred_y0@25": -4.639929952952006,
+    "quantile.pred_y0@60": -0.20151379911738562,
+    "quantile.pred_y0@119": -0.11088623829812351,
+    "quantile.resid_y0@25": -0.21167587128271048,
+    "quantile.resid_y0@60": -0.2705273296996923,
+    "quantile.resid_y0@119": 0.060187467339894676,
     "quantile.weight_sum@25": 7.999488060097996,
     "quantile.weight_sum@60": 12.473100285951407,
     "quantile.weight_sum@119": 15.110060335371337,

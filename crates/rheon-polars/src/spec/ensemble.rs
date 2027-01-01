@@ -67,6 +67,26 @@ impl BaseTable {
             self.table.insert("delta".into(), v.into());
         }
     }
+
+    /// `huber`'s or `quantile`'s `key`, `ridge` or `ridge_factor`, given in
+    /// the table; any other base is left as it is.
+    pub(super) fn put_ridge(&mut self, key: &str, v: f64) {
+        if let Ok(m) = &mut self.model
+            && let ModelKind::Huber {
+                ridge,
+                ridge_factor,
+                ..
+            }
+            | ModelKind::Quantile {
+                ridge,
+                ridge_factor,
+                ..
+            } = &mut **m
+        {
+            *(if key == "ridge" { ridge } else { ridge_factor }) = Some(v);
+            self.table.insert(key.into(), v.into());
+        }
+    }
 }
 
 impl std::ops::Deref for BaseTable {

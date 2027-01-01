@@ -2107,7 +2107,9 @@ pub fn huber_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         norm,
     };
     let mut m = Robust::new(cfg)?;
-    if ridge_relative {
+    if spec.ridge_by_curvature() {
+        m.set_ridge_by_curvature(true)?;
+    } else if ridge_relative {
         m.set_ridge_relative(true)?;
     }
     if spec.min_weight.is_none() {
@@ -2279,7 +2281,9 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         norm: rheon_core::HuberNorm::Huber,
     };
     let mut m = Robust::new(cfg)?;
-    if ridge_relative {
+    if spec.ridge_by_curvature() {
+        m.set_ridge_by_curvature(true)?;
+    } else if ridge_relative {
         m.set_ridge_relative(true)?;
     }
     if spec.min_weight.is_none() {

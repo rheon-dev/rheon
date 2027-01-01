@@ -116,6 +116,21 @@ pub(crate) const LAST_FIRST_VALUE_ANCHOR_SCHEMA: u32 = 64;
 /// the weight or more is on values of exactly 0 -- counts at the lowest
 /// bucket holding weight, the one it steps to when it leaves 0, so the band
 /// reaches up from the lowest value.
+///
+/// That band is the wrong one where the lowest values are few: residuals of
+/// `1e-287`, left by a fit that passes through more than half its targets to
+/// rounding, held it there, every later residual folded into its top, and
+/// once the median left 0 it read `1e-287` and rose by `band` octaves a
+/// half-life. So a sketch told to ([`Self::hold_the_heavier`]) places it by
+/// weight while every level is at the zero bucket: a value that arrives
+/// past an end of the band moves the band to it where the weight past that
+/// end, the value's included, is more than the weight the move folds into
+/// the other, and counts in the end bucket on its side where it is not. The
+/// band moves to have `band` octaves either side of the value, as it has of a
+/// level's bucket, since the values it moves to lie on both. So
+/// the lighter side folds, and the median steps from 0 into the band that
+/// holds the more weight.
+///
 /// Nothing folds while the values span less than the
 /// band's width, and a fold keeps the weight, so the total and the weight
 /// below each level do not move. A level reads the bucket the unbounded
@@ -223,6 +238,12 @@ pub struct EwQuantile {
     /// is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     anchor_by_first_value: bool,
+    /// Whether the band goes with the heavier side while every level is at
+    /// the zero bucket ([`EwQuantile`]'s "The band"), where it would reach
+    /// up from the lowest value: only in a bounded sketch. Present only
+    /// where it is `true`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    band_by_weight: bool,
 }
 
 impl EwQuantile {
@@ -251,6 +272,7 @@ impl EwQuantile {
             band: None,
             anchor: None,
             anchor_by_first_value: false,
+            band_by_weight: false,
         }
     }
 
@@ -331,7 +353,21 @@ impl EwQuantile {
         q.band = self.band;
         q.anchor = self.anchor.map(|_| self.awaited());
         q.anchor_by_first_value = self.anchor_by_first_value;
+        q.band_by_weight = self.band_by_weight;
         q
+    }
+
+    /// Keep the band with the heavier side while every level is at the zero
+    /// bucket, or (`false`) reaching up from the lowest value
+    /// ([`EwQuantile`]'s "The band"). An unbounded sketch has no band to
+    /// place and is left as it is.
+    pub(crate) fn hold_the_heavier(&mut self, on: bool) {
+        self.band_by_weight = on && self.band.is_some();
+    }
+
+    /// Whether the band is placed by weight ([`Self::hold_the_heavier`]).
+    pub(crate) fn holds_the_heavier(&self) -> bool {
+        self.band_by_weight
     }
 
     /// The anchor an anchored sketch takes when it is cleared: awaiting its
@@ -383,6 +419,7 @@ impl EwQuantile {
             })
             // The first-value rule marks an anchored sketch alone.
             && (!self.anchor_by_first_value || self.anchor.is_some())
+            && (!self.band_by_weight || self.band.is_some())
     }
 
     /// The levels this sketch reports, in the order [`EwQuantile::get`]
@@ -559,9 +596,11 @@ impl EwQuantile {
     /// into bucket `hi`, their weight kept; `lo..=hi` holds every level's
     /// bucket, so no pointer, no weight below one and no total changes.
     ///
-    /// `lo` is never past the last bucket: the band reaches down from a
-    /// level's bucket, inside the buckets, or from the lowest bucket
-    /// holding weight. `hi` can be below the first, where every level is at
+    /// `lo` is past the last bucket only where the band moves up to a value
+    /// more than its width above them ([`Self::beside_the_heavier`]), and
+    /// every bucket then folds into bucket `lo`: otherwise the band reaches
+    /// down from a level's bucket, inside the buckets, or from the lowest
+    /// bucket holding weight. `hi` can be below the first, where every level is at
     /// the zero bucket and a value arrives more than the band below the
     /// buckets: the band then reaches up from that value, and every bucket
     /// folds into bucket `hi`, which the buckets do not reach yet. Read as
@@ -570,8 +609,13 @@ impl EwQuantile {
     fn fold_to(&mut self, lo: i32, hi: i32) {
         if self.lo < lo {
             let cut = (lo - self.lo) as usize;
-            let moved: f64 = self.buckets.drain(..cut).sum();
-            self.buckets[0] += moved;
+            if cut < self.buckets.len() {
+                let moved: f64 = self.buckets.drain(..cut).sum();
+                self.buckets[0] += moved;
+            } else {
+                let moved: f64 = self.buckets.drain(..).sum();
+                self.buckets.push(moved);
+            }
             self.lo = lo;
         }
         if hi < self.lo {
@@ -583,6 +627,41 @@ impl EwQuantile {
             let moved: f64 = self.buckets.drain(keep..).sum();
             self.buckets[keep - 1] += moved;
         }
+    }
+
+    /// The bucket a value at index `k` and stored weight `s` counts in where
+    /// every level is at the zero bucket and the band goes with the heavier
+    /// side ([`EwQuantile`]'s "The band"): `k` where it lies within the band's
+    /// width of the buckets or the band moves to it, the band moved up first,
+    /// and the end of the band on its side otherwise. An end bucket of a band
+    /// that is full holds what arrived past it, and is on the value's side of
+    /// the scale; the other side is what the move would fold.
+    fn beside_the_heavier(&mut self, k: i32, s: f64) -> i32 {
+        let Some(octaves) = self.band else { return k };
+        let arm = i64::from(octaves) * BINS as i64;
+        let span = 2 * arm;
+        let (k64, lo, end) = (i64::from(k), i64::from(self.lo), i64::from(self.end()));
+        let full = i64::from(end >= lo + span);
+        // The stored weight of the buckets `from..to`.
+        let weight = |from: i64, to: i64| -> f64 {
+            let at = |i: i64| (i - lo).clamp(0, self.buckets.len() as i64) as usize;
+            let (from, to) = (at(from), at(to));
+            self.buckets[from..to.max(from)].iter().sum()
+        };
+        if k64 > lo + span {
+            let past = end + 1 - full;
+            if weight(past, end + 1) + s > weight(lo, (k64 - arm).min(past)) {
+                let to = (k64 - arm) as i32;
+                self.fold_to(to, self.end().max(to));
+            }
+        } else if k64 < end - span {
+            let past = lo + full;
+            if weight(lo, past) + s <= weight((k64 + arm + 1).max(past), end + 1) {
+                return (end - span) as i32;
+            }
+            self.fold_to(self.lo, (k64 + arm) as i32);
+        }
+        k
     }
 
     /// Every pointer and the total from the buckets, by a walk.
@@ -649,6 +728,12 @@ impl EwQuantile {
             None
         } else {
             let mut k = Self::index(v);
+            if self.band_by_weight
+                && !self.buckets.is_empty()
+                && self.at.iter().all(Option::is_none)
+            {
+                k = self.beside_the_heavier(k, s);
+            }
             // A value past a bounded sketch's buckets may take it past what
             // it keeps: the far buckets fold, and the value counts in the
             // end bucket on its side, below every level's bucket or above,
@@ -2743,3 +2828,6 @@ mod metric_tests {
         assert_eq!(q.held_bytes(), want as u64);
     }
 }
+
+#[cfg(test)]
+mod zero_band_tests;

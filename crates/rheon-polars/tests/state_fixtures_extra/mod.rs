@@ -1,4 +1,5 @@
 pub(crate) mod close_ops;
+mod curvature;
 pub(crate) mod ftrl_sgd_defaults;
 pub(crate) mod kalman_discount;
 mod rcov_spot;
@@ -55,6 +56,16 @@ pub(super) fn kinds() -> Vec<Kind> {
             name: "bank_outliers",
             first: super::outliers::first,
             run: super::outliers::run,
+        },
+        Kind {
+            name: "bank_curvature",
+            first: curvature::first,
+            run: curvature::run,
+        },
+        Kind {
+            name: "bank_curvature_bag",
+            first: curvature::first_bag,
+            run: curvature::run_bag,
         },
         Kind {
             name: "bank_naive_bayes",

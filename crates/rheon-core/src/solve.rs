@@ -2505,6 +2505,39 @@ impl SpdFactor {
         x.col_as_slice(0)
     }
 
+    /// `x = x₁ + λA⁻¹x₁` with `x₁ = A⁻¹b`, for one right-hand side `b_i =
+    /// rhs(i)` and a ridge `λ` in `A`'s diagonal: one step of iterative
+    /// refinement toward the solution without the ridge. The ridge's own
+    /// shrinkage of `b`'s solution is `λA⁻¹`, and this one's its square,
+    ///
+    /// ```text
+    /// x = (I − (λA⁻¹)²) (A − λI)⁻¹ b
+    /// ```
+    ///
+    /// so a direction the rows determine loses nothing that shows, and one
+    /// they do not (`A = λ` there) is still 0. Two solves from one factor,
+    /// [`Self::solve_one`]'s both, `first` kept between calls as `work` is.
+    pub(crate) fn solve_refined<'w>(
+        &self,
+        work: &'w mut QuadWork,
+        first: &mut Vec<f64>,
+        ridge: f64,
+        rhs: impl FnMut(usize) -> f64,
+    ) -> &'w [f64] {
+        first.clear();
+        first.extend_from_slice(self.solve_one(work, rhs));
+        let x = work.column(self.l.nrows());
+        for (x, &v) in x.col_as_slice_mut(0).iter_mut().zip(first.iter()) {
+            *x = ridge * v;
+        }
+        solve_in_place(&self.l, x.as_mut());
+        let x = x.col_as_slice_mut(0);
+        for (x, &v) in x.iter_mut().zip(first.iter()) {
+            *x += v;
+        }
+        x
+    }
+
     /// The diagonal of `A⁻¹`: `k` solves against the identity, `O(k³)` --
     /// the order of the factorization itself, so on a solve schedule and
     /// never per row. What a coefficient's data share, `1 − λ (A⁻¹)_jj`,

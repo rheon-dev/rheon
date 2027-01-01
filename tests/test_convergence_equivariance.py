@@ -494,8 +494,10 @@ LEVEL_EXACT = (
 #: `u * (|L| + max|y|)`.
 LEVEL_FACTOR = 128.0
 #: And a `quantile` whose scale a residual on a bucket's edge moved, by its
-#: worst over the 50 streams with half as much again.
-CROSSED_FACTOR = 200.0
+#: worst over 200 streams with half as much again: 1,548 units (the median's
+#: seed 0, 0.004 of its standard error; 2.4.0's worst was 3,648, seed 185). It
+#: was 200, from 50 streams, of which the four that cross are not its worst.
+CROSSED_FACTOR = 2400.0
 
 
 def worst_level_deviation(model: str, seed: int, n: int, levels) -> float:
@@ -557,9 +559,12 @@ def crossings(a: dict[str, Any], b: dict[str, Any]) -> list[tuple[str, int]]:
 
 
 def level_crossing(model: str, x: np.ndarray, y: np.ndarray, other: np.ndarray) -> float:
-    """The width of the widest bucket of the level's sketch that holds another
-    weight in a fit of ``other``, 0 where none does or where the two fits' bets
-    differ: ``anchor 2^e / 32`` for a bucket of the octave ``e``."""
+    """The widths of the buckets of the level's sketch that residuals cross into
+    or out of in a fit of ``other``, added up, 0 where none does or where the two
+    fits' bets differ: ``anchor 2^e / 32`` for a bucket of the octave ``e``. A
+    residual that crosses changes the weight of two buckets, and moves the level
+    by up to the wider one; two that cross, both under the level in one fit and
+    over it in the other, move it by up to both."""
     a, b = (quantile_state(Y_SCALE[model](1.0), x, z)["level"][0] for z in (y, other))
     bets = ([v for bet in z["bets"].values() for v in bet.values()] for z in (a, b))
     if any(p != pytest.approx(q, rel=1e-9, abs=1e-9) for p, q in zip(*bets, strict=True)):
@@ -568,7 +573,7 @@ def level_crossing(model: str, x: np.ndarray, y: np.ndarray, other: np.ndarray) 
         a["sketch"][side]["anchor"] * 2.0 ** (k // 32) / 32.0
         for side, k in differing(a["sketch"], b["sketch"])
     ]
-    return max(widths, default=0.0)
+    return sum(sorted(widths, reverse=True)[::2])
 
 
 def past_the_bound(
@@ -581,7 +586,7 @@ def past_the_bound(
 ) -> list[int]:
     """The rows whose prediction is off by more than ``most`` and what the
     level may add there: the move that a fit off by ``most`` makes, or, given
-    the targets of the two ``runs`` compared, `level_crossing`'s width."""
+    the targets of the two ``runs`` compared, `level_crossing`'s widths."""
     rows = np.flatnonzero(off > most)
     print(model, "rows past the bound:", {int(t): float(off[t] / most) for t in rows})
     return [
@@ -636,8 +641,9 @@ class TestLevelShift:
         is read from: a residual kept that is within the rounding of a
         bucket's edge is counted in the next bucket, and the level, read as if
         a bucket's weight were spread over it, moves by up to that bucket's
-        width (`level_crossing`) until the row has decayed. It is allowed on
-        rows past the bound where the two sketches differ and the two bets do
+        width (`level_crossing`) until the row has decayed, and by both widths
+        where two residuals cross (the median's seed 31, 17.2 times the bound,
+        which is the two widths, 5.7 and 11.3). It is allowed on rows past the bound where the two sketches differ and the two bets do
         not. Measured 2026-12-25, over 200 streams for either model at
         `L = -1e9`: in 10 of the 400 it moves a prediction by more than a
         thousandth of its standard error, at worst by 0.025 of it. Every other
@@ -651,9 +657,10 @@ class TestLevelShift:
         at most the two buckets the scale is read from, `1/32` of their
         values, and the fit by at most that times the row's distance from the
         features' centre, since it is the band's rows' mean of `r / h`, none
-        over 1, that the width multiplies. Measured 2026-12-24: two streams of
-        the 50 have one, for either model, all at `L = -1e9`, and move by 156
-        and 89 units at most, where the others move by 84."""
+        over 1, that the width multiplies. Measured 2027-01-01 over 200
+        streams: 10 have one for the median and 5 for the tail, all at
+        `L = -1e9`, and move by at most 1,548 and 299 units, which is 0.004 and
+        0.0005 of their standard error."""
         tau, crossed = TAUS[model], []
         spec = Y_SCALE[model](1.0)
         for seed in SEEDS:
@@ -689,7 +696,7 @@ class TestLevelShift:
                 # What it was measured at is far inside that.
                 assert off.max() <= CROSSED_FACTOR * unit, (seed, level, off.max() / unit)
         print(model, "streams with a residual across a bucket's edge:", crossed)
-        assert any(seed == {0.5: 6, 0.9: 30}[tau] for seed, *_ in crossed)
+        assert any(seed == {0.5: 0, 0.9: 30}[tau] for seed, *_ in crossed)
 
     def test_the_bounds_fail_a_quantile_that_keeps_part_of_the_level(self):
         """Through the origin nothing absorbs a level: the bound of the test

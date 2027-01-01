@@ -317,7 +317,11 @@ def test_explicit_ridge_keeps_absolute_units(kind: str):
 
 @pytest.mark.parametrize("kind", ["ewridge", "huber", "quantile"])
 def test_ridge_factor_moves_both_sides_of_default(kind: str):
-    """``ridge_factor`` moves shrinkage smoothly below and above default 1e-6."""
+    """``ridge_factor`` moves shrinkage smoothly below and above default 1e-6.
+
+    The default is the factor given for ``ewridge``. ``huber`` and ``quantile``
+    refine their default's solve once against the ridge, so their default is
+    the slopes without one where ``1e-6`` given is a millionth of them short."""
     df = _linear_frame(160, 2, seed=707, x_scales=[1e-3, 1e3])
     builder = getattr(rp.spec, kind)
 
@@ -344,7 +348,13 @@ def test_ridge_factor_moves_both_sides_of_default(kind: str):
     c_explicit_def = coef_for(1e-6)
     c_large = coef_for(0.5)
 
-    np.testing.assert_array_equal(c_def, c_explicit_def)
+    if kind == "ewridge":
+        np.testing.assert_array_equal(c_def, c_explicit_def)
+    else:
+        unpenalized = coef_for(1e-15)
+        short = np.abs(c_explicit_def / unpenalized - 1.0)[1:]
+        assert np.all((short > 1e-7) & (short < 1e-5)), short
+        assert np.all(np.abs(c_def / unpenalized - 1.0)[1:] < 1e-3 * short), c_def
     # Larger ridge_factor shrinks slopes strictly more toward 0 than default,
     # and smaller ridge_factor shrinks strictly less.
     assert np.linalg.norm(c_large[1:]) < 0.85 * np.linalg.norm(c_def[1:])

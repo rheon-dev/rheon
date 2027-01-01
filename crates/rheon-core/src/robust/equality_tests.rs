@@ -148,6 +148,10 @@ fn changes() -> Vec<Change> {
             m.ridge_relative = !m.ridge_relative;
             true
         }),
+        ("ridge_by_curvature", |m| {
+            m.ridge_by_curvature = !m.ridge_by_curvature;
+            true
+        }),
         ("iqr", |m| drop_last(&mut m.iqr)),
         ("vsq", |m| drop_last(&mut m.vsq)),
         ("wband", |m| drop_last(&mut m.wband)),

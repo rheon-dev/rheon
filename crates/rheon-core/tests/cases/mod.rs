@@ -7181,6 +7181,7 @@ pub fn all() -> Vec<Case> {
     .chain(window_flat::cases())
     .chain([prior_units::window()])
     .chain(quantile_level::cases())
+    .chain(robust_curvature::cases())
     .chain(spectral_owed::cases())
     .chain(hat::cases())
     .chain(sgt::cases())
@@ -7791,6 +7792,7 @@ mod ordinal;
 mod prior_units;
 mod quantile_level;
 mod rcov_auto;
+mod robust_curvature;
 mod rv_bocpd_gmm;
 mod sarima;
 mod sgt;

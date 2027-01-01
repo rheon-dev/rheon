@@ -538,6 +538,24 @@ DECLARED: dict[tuple[str, str], str] = {
     "their refit buffers in O(1) via one running decay factor (1.8e-16 here)",
     ("full_expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
     "their refit buffers in O(1) via one running decay factor (3.3e-13 here)",
+    # PLAN 1088 and 1089 (the next release's Fixed): under the default ridge
+    # the features' variances count each row at its curvature and the solve is
+    # refined. A file of 2.4.0 or before pins the ridge over every row's
+    # variance and goes on as its release did, to the bit.
+    **{
+        (name, "2.4.0"): "the next release, Fixed: `quantile` and `huber` keep their slopes "
+        "after a wild feature value"
+        for name in (
+            "huber",
+            "huber_mad",
+            "huber_rms",
+            "huber_refit",
+            "huber_refit_span",
+            "full_huber",
+            "quantile",
+            "full_quantile",
+        )
+    },
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's
@@ -2175,26 +2193,41 @@ def _differences(
     return out
 
 
+#: A 2.2.0 `huber` spec that names no refit count is saved with its refit to
+#: come, and 2.3.0 commits one only on a stricter plateau (`REPLAYED`'s entry,
+#: PLAN 829): 2.3.0 and 2.4.0 go on from such a file by up to 0.15 of
+#: ``1 + |v|`` off 2.2.0's own rows, and to the bit as each other. So it is
+#: held to the last release before the curvature's ridge, run from that file.
+TAKEN_ON_BY: dict[tuple[str, str], str] = {
+    (name, "2.2.0"): "2.4.0" for name, kind, _, _ in probe.WORKLOAD if kind == "huber"
+}
+
+
 @pytest.fixture(scope="module", params=RESUMED)
 def resumed(request, tmp_path_factory):
     """A release's moved specs: its files, and what the release reports on
-    the second half of the stream from each, run under its own wheel."""
+    the second half of the stream from each, run under its own wheel (or the
+    later release `TAKEN_ON_BY` names)."""
     version = request.param
     manifest, states = _saved(version, tmp_path_factory)
     names = sorted(_moved(version) & set(manifest["saved"]))
     out = tmp_path_factory.mktemp(f"resumed-{version}")
-    subprocess.run(
-        [
-            str(compare.released_python(version)),
-            "-I",
-            str(REPO / "scripts" / "release_probe.py"),
-            "--resume",
-            str(states),
-            str(out),
-            *names,
-        ],
-        check=True,
-    )
+    runs: dict[str, list[str]] = {}
+    for name in names:
+        runs.setdefault(TAKEN_ON_BY.get((name, version), version), []).append(name)
+    for release, group in runs.items():
+        subprocess.run(
+            [
+                str(compare.released_python(release)),
+                "-I",
+                str(REPO / "scripts" / "release_probe.py"),
+                "--resume",
+                str(states),
+                str(out),
+                *group,
+            ],
+            check=True,
+        )
     return version, names, states, out
 
 
@@ -2226,7 +2259,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     release's file and goes on as the release itself goes on from it, every
     field of every row and of the tables `probe.tables` reads, to the bit,
     run under the release's own wheel (`WITHIN`, `ROUNDED`, `UPPER_READ`,
-    `YOUNG` and `RESETS` name the declared exceptions). `withheld_reason`
+    `YOUNG`, `RESETS` and `TAKEN_ON_BY` name the declared exceptions). `withheld_reason`
     compares by value, since this build's Enum has categories the release's
     has not."""
     version, names, states, out = resumed

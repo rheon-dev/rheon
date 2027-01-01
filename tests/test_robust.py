@@ -49,6 +49,8 @@ def test_huber_beats_least_squares_under_outliers():
 
 
 def test_huge_delta_reduces_to_least_squares():
+    """To the least squares without a penalty: the default ridge's solve is
+    refined once against it, which leaves the square of a millionth."""
     df, _ = synthetic(seed=61, n_groups=1, n_rows=300, k=2, null_frac=0.0)
     common = dict(
         targets=["y0"],
@@ -58,10 +60,10 @@ def test_huge_delta_reduces_to_least_squares():
         max_rows_between_solves=1,
     )
     a = rp.ModelBank([rp.spec.huber("m", huber_delta=1e9, **common)]).fit_predict(df)
-    b = rp.ModelBank([rp.spec.ewridge("m", **common)]).fit_predict(df)
+    b = rp.ModelBank([rp.spec.ewridge("m", ridge=0.0, **common)]).fit_predict(df)
     pa, pb = _pred(a), _pred(b)
     m = np.isfinite(pa) & np.isfinite(pb)
-    assert np.max(np.abs(pa[m] - pb[m])) < 1e-6
+    assert np.max(np.abs(pa[m] - pb[m])) < 1e-10
 
 
 @pytest.mark.parametrize("standardize", [False, True], ids=["plain", "standardized"])
@@ -1037,7 +1039,12 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
     on the default weight-share schedule before it -- every row at this
     half-life (task 278, "Default cadence first"; until then the cadence
     counted from the first solve, the floor of a row per coefficient, row
-    2)."""
+    2).
+
+    ``quantile`` also solves a target on a row outside the band whose own step
+    would pass its target, which its default ridge lets into the Gram (PLAN
+    1089): those solves come on top of the schedule's, and a ``ridge_factor``
+    given has none."""
     rng = np.random.default_rng(0)
     n = 60
     x = rng.standard_normal(n)
@@ -1061,12 +1068,20 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
             warnings.simplefilter("ignore", rp.ReadinessWarning)
             return rp.ModelBank([spec]).fit_predict(df).unnest("m")
 
-    clock = run(solve_every=7.0)
-    assert clock.equals(run(solve_every=1e9, max_rows_between_solves=7), null_equal=True)
-    # The slopes: `quantile`'s intercept takes in the level it is served with
-    # while it warms up, which moves with each residual and not with a solve.
-    c = [c and c[1:] for c in clock["coef"].to_list()]
-    assert [i for i in range(1, n) if c[i] != c[i - 1]] == [1, 2, 3, 4, 5, *range(6, n, 7)]
+    def solved(**kw):
+        clock = run(solve_every=7.0, **kw)
+        cap = run(solve_every=1e9, max_rows_between_solves=7, **kw)
+        assert clock.equals(cap, null_equal=True)
+        # The slopes: `quantile`'s intercept takes in the level it is served with
+        # while it warms up, which moves with each residual and not with a solve.
+        c = [c and c[1:] for c in clock["coef"].to_list()]
+        return [i for i in range(1, n) if c[i] != c[i - 1]]
+
+    schedule = [1, 2, 3, 4, 5, *range(6, n, 7)]
+    assert solved(ridge_factor=1e-6) == schedule
+    default = solved()
+    assert set(default) >= set(schedule)
+    assert (default != schedule) == (loss == "quantile"), default
 
 
 @pytest.mark.parametrize("tau", [0.5, 0.9])

@@ -1462,6 +1462,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 321),
     (75, 394),
     (76, 518),
+    (77, 528),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -2788,6 +2789,8 @@ mod quantile_conquer;
 mod refit_decay;
 #[path = "state_fixtures_parts/ridge_binding.rs"]
 mod ridge_binding;
+#[path = "state_fixtures_parts/robust_curvature.rs"]
+mod robust_curvature;
 #[path = "state_fixtures_parts/sequential_level.rs"]
 mod sequential_level;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
@@ -4558,9 +4561,14 @@ fn the_scales_from_every_row_are_written() {
             .find(|(k, _)| k.as_str() == Some("standardize"))
             .and_then(|(_, v)| v.as_bool())
             .unwrap();
+        // So does the relative ridge, whose scales they are.
+        let scaled = standardize
+            || at(&v, &["model", "Robust", "ridge_relative"])
+                .and_then(rmpv::Value::as_bool)
+                .unwrap_or(false);
         let (spread, scales) = (get("spread"), get("spread_scale"));
         let (spread, scales) = (spread.as_array().unwrap(), scales.as_array().unwrap());
-        if standardize {
+        if scaled {
             assert!(
                 !spread.is_empty() && spread.len() == scales.len(),
                 "{}",
@@ -4582,7 +4590,7 @@ fn the_scales_from_every_row_are_written() {
             assert!(spread.is_empty() && scales.is_empty(), "{}", f.name);
         }
     }
-    assert!(kept >= 10, "{kept} standardized cases");
+    assert!(kept >= 10, "{kept} scaled cases");
 }
 
 /// A windowed `marginal`'s lag moments keep, beside the lagged sides about

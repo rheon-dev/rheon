@@ -3,7 +3,9 @@
 //! alone, the target alone, ranges that age by the row, and the scores of a
 //! grid's slots; groups of which one has a single row; a feature that is an indicator, one that never
 //! moves, and one that is wild now and then; a wild target; a null target;
-//! and labels that come late and out of order.
+//! and labels that come late and out of order. Its `huber` is pinned to the
+//! default ridge of schema 77, which a kept file goes on with; the default
+//! since is `bank_curvature`'s.
 
 use super::*;
 use rmpv::Value;
@@ -15,7 +17,7 @@ const FIRST: usize = 121;
 const SPECS: [&str; 6] = [
     r#"{"name": "both", "model": {"type": "ewridge"}, "targets": ["y", "z"], "features": ["x", "flag", "same"], "half_life": [20.0, 60.0], "group": "g", "weight": "w", "outlier_threshold": 5.0}"#,
     r#"{"name": "late", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x"], "clock": "t", "label_clock": "known", "half_life": 40.0, "gap_cap": 9.0, "group": "g", "weight": "w", "outlier_threshold": 3.0}"#,
-    r#"{"name": "bounded", "model": {"type": "huber"}, "targets": ["y"], "features": ["x"], "half_life": 40.0, "group": "g", "weight": "w", "outlier_threshold": 5.0}"#,
+    r#"{"name": "bounded", "model": {"type": "huber"}, "targets": ["y"], "features": ["x"], "half_life": 40.0, "group": "g", "weight": "w", "outlier_threshold": 5.0, "pinned": {"ridge": {"relative": 1e-6}}}"#,
     r#"{"name": "level", "model": {"type": "holt"}, "targets": ["y"], "features": [], "half_life": 40.0, "group": "g", "weight": "w", "outlier_threshold": 4.0}"#,
     r#"{"name": "rows", "model": {"type": "expectile", "expectile": 0.6, "window_rows": 40}, "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 9.0, "half_life": "inf", "group": "g", "weight": "w", "outlier_threshold": 5.0, "outlier_features": false}"#,
     r#"{"name": "grid", "model": {"type": "ewridge", "ridge": [0.001, 1000.0]}, "targets": ["y", "z"], "features": ["x"], "half_life": 40.0, "group": "g", "weight": "w", "outlier_threshold": 5.0}"#,

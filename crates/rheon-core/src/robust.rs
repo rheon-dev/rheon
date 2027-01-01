@@ -211,6 +211,16 @@
 //! Because the weights are per target, the `S` accumulator is per target here
 //! (one [`EwCov`] each) — unlike [`crate::EwRidge`], which shares one.
 //!
+//! **What the default ridge is relative to.** Left to its default the ridge is
+//! `λ` of each feature's variance, over the rows at the curvature each brings
+//! the fit: the weight it has in the Gram for `huber`, and for `quantile` the
+//! secant of its score, where a row outside the band has one and no place in
+//! the Gram. A row whose step would pass its own target enters the Gram with
+//! that curvature, and the solve takes one step of refinement against the
+//! ridge. Counted at its full weight instead, one wild value of a feature
+//! raised the variance, and with it the ridge, until the slope was gone for as
+//! long as the row was held ([`row_curvature`]).
+//!
 //! **Each coefficient's data share** (`support_coef`; docs/PLAN.md task 116,
 //! docs/WARMUP-AND-CONVERGENCE.md §2.2). The ridge is mean-form: each solve
 //! inverts `A = G + λI`, `G` the band Gram -- the rows as the loss weighs
@@ -241,7 +251,7 @@ use crate::huber_refit::{
 use crate::model::{Fit, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::since::Since;
 use crate::solve::{FactorWork, QuadWork, dot_aug_inline};
-use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFactor};
+use crate::{Decay, EwCov, EwQuantile, SignedEwQuantile, SpdFactor};
 
 mod bread_penalty;
 mod huber_step;
@@ -254,10 +264,15 @@ mod quantile_bet;
 mod quantile_centre;
 mod quantile_level;
 mod raised;
+mod sketches;
 pub use norms::HuberNorm;
 pub(crate) use quantile_band::{Drawn, QuantileBand};
 use quantile_level::{HeldResiduals, LevelStore, held_level};
 use raised::{Solved, SolvedSystem};
+pub use sketches::MAD_BAND_OCTAVES;
+pub(crate) use sketches::{
+    iqr_sketches, iqr_sketches_fit, mad_scale, mad_sketches, mad_sketches_fit,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -313,21 +328,6 @@ impl HuberScale {
     }
 }
 
-/// A target's MAD scale from its sketch of `|e|`: the median over
-/// [`NORMAL_Q3`], once it is finite and above 0. `None` before any
-/// residual, or while at least half the weight is on residuals of exactly
-/// 0: no scale to judge an outlier against (the module docs).
-pub(crate) fn mad_scale(q: &EwQuantile) -> Option<f64> {
-    let s = q.get(0)? / NORMAL_Q3;
-    (s > 0.0 && s.is_finite()).then_some(s)
-}
-
-/// The octaves a MAD sketch keeps either side of its median's bucket
-/// ([`EwQuantile::bounded`]): 16 octaves in all, so a median that falls
-/// from the start-up residuals to the noise's by up to a factor of 2^16
-/// folds nothing it later reads (docs/PLAN.md task 271 (b)).
-pub const MAD_BAND_OCTAVES: u32 = 8;
-
 /// Default numerical floor under `quantile`'s vanishing *conquer* bandwidth
 /// `((k + ln max(n, 1)) / n)^0.4` when no explicit `quantile_eps` is given.
 pub const QUANTILE_EPS_FLOOR: f64 = 1e-6;
@@ -345,20 +345,21 @@ pub(crate) fn quantile_width(eps: f64, k: usize, n: f64) -> f64 {
 }
 
 /// A row `x` that target `j` learned at weight `w`, the rows before it aged by
-/// `lam`, in the features' moments the fit keeps for its scales and in those its
-/// level is read at. The Gram's, `gram` before the row with its first `off`
-/// places the intercept's, are neither: it holds a Newton fit's band alone.
+/// `lam`, in the features' moments the fit keeps for its scales, where it has
+/// the weight `c` ([`Robust::scale_weight`]), and in those its level is read
+/// at. The Gram's, `gram` before the row with its first `off` places the
+/// intercept's, are neither: it holds a Newton fit's band alone.
 /// What comes back is the share of the row's weight its level takes it at.
 #[inline]
 fn features_learn(
     spread: &mut [crate::EwDiag],
     level: &mut [LevelStore],
     j: usize,
-    (x, lam, w): (&[f64], f64, f64),
+    (x, lam, w, c): (&[f64], f64, f64, f64),
     (gram, off): (&crate::EwCov, usize),
 ) -> f64 {
     if let Some(d) = spread.get_mut(j) {
-        d.update(x, lam, w);
+        d.update(x, lam, c);
     }
     match level.get_mut(j) {
         Some(q) => level_features(q, (x, lam, w), (gram, off)),
@@ -376,80 +377,6 @@ fn level_features(
 ) -> f64 {
     let centre = level.centre_mut();
     centre.update(x, lam, w, |i| gram.var(i + off))
-}
-
-/// One signed residual sketch per target for `quantile` under [`HuberScale::Mad`],
-/// none under [`HuberScale::Rms`].
-pub(crate) fn iqr_sketches(scale: HuberScale, anchored: bool, n: usize) -> Vec<SignedEwQuantile> {
-    match scale {
-        HuberScale::Mad => vec![
-            if anchored {
-                SignedEwQuantile::anchored(IQR_BAND_OCTAVES)
-            } else {
-                SignedEwQuantile::bounded(IQR_BAND_OCTAVES)
-            }
-            .expect("IQR band in range");
-            n
-        ],
-        HuberScale::Rms => Vec::new(),
-    }
-}
-
-/// Whether a restored `quantile` state's signed residual sketches match its scale
-/// and anchoring setting.
-pub(crate) fn iqr_sketches_fit(
-    scale: HuberScale,
-    anchored: bool,
-    n: usize,
-    q: &[SignedEwQuantile],
-) -> bool {
-    match scale {
-        HuberScale::Mad => {
-            q.len() == n
-                && q.iter()
-                    .all(|s| s.has_shape() && s.is_anchored() == anchored)
-        }
-        HuberScale::Rms => q.is_empty(),
-    }
-}
-
-/// One sketch of `|e|` per target under the MAD, none under the RMS;
-/// anchored ([`EwQuantile::anchored`], the grid fixed at 1 until a refit
-/// anchors it) where the cfg says so ([`RobustCfg::mad_anchor`]).
-pub(crate) fn mad_sketches(scale: HuberScale, anchored: bool, n: usize) -> Vec<EwQuantile> {
-    match scale {
-        HuberScale::Mad => vec![
-            if anchored {
-                EwQuantile::anchored(&[0.5], MAD_BAND_OCTAVES)
-            } else {
-                EwQuantile::bounded(&[0.5], MAD_BAND_OCTAVES)
-            }
-            .expect("0.5 is in (0, 1) and the band in range");
-            n
-        ],
-        HuberScale::Rms => Vec::new(),
-    }
-}
-
-/// Whether a restored state's sketches are the ones its scale keeps: `n`
-/// sketches at the level 0.5 under the MAD, each one a sketch that can be
-/// read and added to and anchored exactly when the cfg says so, and none
-/// under the RMS.
-pub(crate) fn mad_sketches_fit(
-    scale: HuberScale,
-    anchored: bool,
-    n: usize,
-    q: &[EwQuantile],
-) -> bool {
-    match scale {
-        HuberScale::Mad => {
-            q.len() == n
-                && q.iter().all(|s| {
-                    s.levels() == [0.5] && s.has_shape() && s.anchor().is_some() == anchored
-                })
-        }
-        HuberScale::Rms => q.is_empty(),
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1208,6 +1135,12 @@ pub struct Robust {
     /// ([`quantile_level`]). Empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     level: Vec<LevelStore>,
+    /// Whether the features' scales under the relative ridge count each row at
+    /// the curvature it brings the fit, and the solve and the refits go with
+    /// them ([`row_curvature`]). Absent, `false`, in a state saved before
+    /// schema 78, which goes on as it was saved.
+    #[serde(default, skip_serializing_if = "is_false")]
+    ridge_by_curvature: bool,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1321,6 +1254,7 @@ impl Serialize for Robust {
             vsq,
             wband,
             level,
+            ridge_by_curvature,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1334,7 +1268,8 @@ impl Serialize for Robust {
             level_cache: _,
         } = self;
         // Positional msgpack: skip trailing optional fields strictly from the back.
-        let has_level = !level.is_empty();
+        let has_curvature = *ridge_by_curvature;
+        let has_level = has_curvature || !level.is_empty();
         let has_wband = has_level || !wband.is_empty();
         let has_vsq = has_wband || !vsq.is_empty();
         let has_iqr = has_vsq || !iqr.is_empty();
@@ -1350,7 +1285,8 @@ impl Serialize for Robust {
             + usize::from(has_iqr)
             + usize::from(has_vsq)
             + usize::from(has_wband)
-            + usize::from(has_level);
+            + usize::from(has_level)
+            + usize::from(has_curvature);
         let eff_spread_scale = self.effective_spread_scale();
         let mut st = serializer.serialize_struct("Robust", len)?;
         st.serialize_field("cfg", cfg)?;
@@ -1404,6 +1340,9 @@ impl Serialize for Robust {
         if has_level {
             st.serialize_field("level", level)?;
         }
+        if has_curvature {
+            st.serialize_field("ridge_by_curvature", ridge_by_curvature)?;
+        }
         st.end()
     }
 }
@@ -1445,6 +1384,7 @@ impl PartialEq for Robust {
             && self.vsq == other.vsq
             && self.wband == other.wband
             && self.level == other.level
+            && self.ridge_by_curvature == other.ridge_by_curvature
     }
 }
 
@@ -1493,6 +1433,7 @@ impl std::fmt::Debug for Robust {
             vsq,
             wband,
             level,
+            ridge_by_curvature,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1542,6 +1483,7 @@ impl std::fmt::Debug for Robust {
             .field("vsq", vsq)
             .field("wband", wband)
             .field("level", level)
+            .field("ridge_by_curvature", ridge_by_curvature)
             .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
@@ -1586,6 +1528,8 @@ struct SolveScratch {
     /// system is solved as given.
     raised: Vec<f64>,
     cols: Vec<QuadWork>,
+    /// A refined solve's first solution ([`SpdFactor::solve_refined`]).
+    first: Vec<f64>,
     beta: Vec<Vec<f64>>,
     band: Option<BandSystem>,
     held: HeldSteps,
@@ -1869,6 +1813,7 @@ impl Robust {
             over: None,
             warned: false,
             ridge_relative: false,
+            ridge_by_curvature: false,
             warning: None,
             cap_for_test: None,
             spread_scale_dirty: Vec::new(),
@@ -1966,6 +1911,8 @@ impl Robust {
             self.spread_scale_dirty.clear();
         }
         self.ridge_relative = on;
+        self.ridge_by_curvature = false;
+        self.mad.iter_mut().for_each(|q| q.hold_the_heavier(false));
         Ok(())
     }
 
@@ -3452,12 +3399,18 @@ impl Robust {
     /// -- the replay is the sums the stream built, to the bit, unless a run
     /// of ageings was that long. It is that only when every row the stream
     /// learned had a Huber weight of 1; otherwise it is the sums at the
-    /// refit's weights, which is what it is for.
+    /// refit's weights, which is what it is for. The features' scales go with
+    /// them where they count a row at its weight in the Gram
+    /// ([`Self::rescale`]).
     fn replay(&mut self, j: usize, rows: &Rows<'_>, u: &[f64], z: &mut [f64]) {
         self.replay_rows(j, rows, z, |i| RowUpdate::Fit {
             w: rows.w(i) * u[i],
             target: rows.y(i),
         });
+        if self.ridge_by_curvature {
+            let v = rows.decayed_weights();
+            self.rescale(j, rows, |i| v[i] * u[i]);
+        }
     }
 
     /// Target `j`'s sums rebuilt from the buffered rows, each row doing what
@@ -3743,7 +3696,8 @@ impl Robust {
             out.fill(0.0);
             let (keep, s, cross) = (&sc.keep, &sc.s, &self.cross[j]);
             let rhs = |i2: usize| cross[keep[i2] + 1] / s[keep[i2]];
-            let sol = f.solve_one(col_of(&mut sc.cols, kk), rhs);
+            let work = (col_of(&mut sc.cols, kk), &mut sc.first);
+            let sol = self.solution(&f, judged.raise, work, rhs);
             for (i2, &i) in keep.iter().enumerate() {
                 out[i + 1] = sol[i2] / s[i];
             }
@@ -4607,7 +4561,8 @@ impl Robust {
                 let i = keep[i2];
                 (cross[i] + cov.mean(i) * ybar) / s[i]
             };
-            let sol = f.solve_one(col_of(&mut sc.cols, kk), rhs);
+            let work = (col_of(&mut sc.cols, kk), &mut sc.first);
+            let sol = self.solution(&f, judged.raise, work, rhs);
             for (i2, &i) in keep.iter().enumerate() {
                 out[i] = sol[i2] / s[i];
             }
@@ -4995,7 +4950,13 @@ impl OnlineModel for Robust {
                 }
                 self.cov[j].decay(lam);
                 let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
-                features_learn(&mut self.spread, &mut self.level, j, (x, lam, 0.0), gram);
+                features_learn(
+                    &mut self.spread,
+                    &mut self.level,
+                    j,
+                    (x, lam, 0.0, 0.0),
+                    gram,
+                );
                 self.wj[j] *= lam;
                 self.wobs[j] = present;
                 self.nobs[j] = rows;
@@ -5097,6 +5058,16 @@ impl OnlineModel for Robust {
                             if !due {
                                 firsts.push(j);
                             }
+                        } else if let Some(secant) = self.enters_by_step(
+                            (nudge, movement, aged),
+                            (yj, yj - pj),
+                            (band, scale),
+                        ) {
+                            update = secant.row();
+                            in_band = 0.0;
+                            if !due {
+                                firsts.push(j);
+                            }
                         }
                     }
                     RowUpdate::Fit { w, .. }
@@ -5116,7 +5087,7 @@ impl OnlineModel for Robust {
                     // Snapshot any pending `spread_scale` from the last band row
                     // before this rejected row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
-                    let row = (x, lam_t, spread_w);
+                    let row = (x, lam_t, spread_w, self.scale_weight(spread_w, 0.0));
                     let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
                     taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     self.cov[j].decay(lam_t);
@@ -5141,8 +5112,9 @@ impl OnlineModel for Robust {
                 }
                 RowUpdate::Fit { w, target } => {
                     // The features' moments over every row the target is learned on,
-                    // at the row's weight, decayed as `wobs` is (REG-18).
-                    let row = (x, lam_t, spread_w);
+                    // at the row's weight, decayed as `wobs` is (REG-18), or at
+                    // the weight it enters the Gram at ([`row_curvature`]).
+                    let row = (x, lam_t, spread_w, self.scale_weight(spread_w, w));
                     let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
                     taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // The same `a`/`b` as `EwCov::update` forms from the same
@@ -5190,7 +5162,13 @@ impl OnlineModel for Robust {
                     // Snapshot any pending `spread_scale` from the last band row
                     // before this outside-band row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
-                    let row = (x, lam_t, spread_w);
+                    let curvature = match (band, scale) {
+                        (Some(d), Some(s)) if self.ridge_by_curvature => {
+                            Secant::of(nudge, (yj, yj - pj), s * d.width, d.tau).weight
+                        }
+                        _ => 0.0,
+                    };
+                    let row = (x, lam_t, spread_w, self.scale_weight(spread_w, curvature));
                     let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
                     taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // Outside the band a row is one term of the score and none
@@ -5379,6 +5357,8 @@ impl OnlineModel for Robust {
                 if m.ridge_relative {
                     crate::model::check_cfg(kind, m.validate_ridge_relative())?;
                 }
+                m.validate_ridge_by_curvature()
+                    .map_err(StateError::Invalid)?;
                 let (n, k) = (m.cfg.n_targets, m.cfg.k_total());
                 // One fit per target and feature set (`RobustCfg::feature_sets`).
                 let slots = n * m.cfg.n_sets();
@@ -5687,6 +5667,9 @@ impl OnlineModel for Robust {
 
 #[path = "robust/quantile_refit.rs"]
 mod quantile_refit;
+#[path = "robust/row_curvature.rs"]
+mod row_curvature;
+use row_curvature::Secant;
 
 #[cfg(test)]
 #[path = "robust/tests.rs"]
@@ -5823,6 +5806,9 @@ mod older_level_tests;
 #[cfg(test)]
 #[path = "robust/raised_tests.rs"]
 mod raised_tests;
+#[cfg(test)]
+#[path = "robust/row_curvature_tests.rs"]
+mod row_curvature_tests;
 #[cfg(test)]
 #[path = "robust/still_feature_tests.rs"]
 mod still_feature_tests;

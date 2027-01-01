@@ -32,6 +32,79 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Changed
+
+- **State files are schema 78**, which holds two flags for the fixes below. Files
+  of every released schema load. A `quantile` or `huber` saved by 2.4.0 or
+  before goes on with the rule it was saved under, to the bit, and so does a
+  group its bank meets after the load: to take the fix, build the bank new and
+  feed it the rows again. An earlier version refuses a schema 78 file by its
+  number.
+
+### Fixed
+
+- **`quantile` and `huber` keep their slopes after a wild feature value.** One
+  row with a feature at `1e6`, in a stream whose features are of size 1, sent
+  that feature's slope to near 0 for as long as the row was remembered: for
+  good without a half-life. The default penalty on a slope is a millionth of
+  its feature's variance, and the variance took every row at its full weight,
+  where a row with a large residual brings the fit almost nothing. Four changes,
+  on the default ridge alone:
+  - the variance takes each row at the curvature it brings the fit, its Huber
+    weight on `huber` and the secant of its smoothed score on `quantile`;
+  - a `quantile` row outside the band whose own step would carry the fit past
+    its target enters the Gram at that curvature, and its target is solved on
+    it at once, whatever `solve_every` says;
+  - the solve takes one step of iterative refinement against the penalty;
+  - `quantile`'s refit of the first rows holds such rows too, judges its steps
+    by the loss without the penalty, and leaves sums that solve to the fit its
+    passes came to. Where the passes stopped short, on a target that repeats
+    one value, a wild row could leave predictions of 1,000 for targets of
+    size 1.
+
+  A `ridge`, a `ridge_factor` (`1e-6` included) or `standardize=True` that the
+  spec gives keeps the variance over every row, and nothing changes there.
+  Moves: `quantile.*`, `huber.*`, `online_bagging_regressor.*`.
+- **`huber`'s MAD scale keeps to the heavier residuals while its median is 0.**
+  Where more than half the targets repeat one value, the fit can hold that value
+  and leave those residuals at 0 and a few near `1e-287`. The scale's histogram
+  spans 16 octaves, and reached up from the smallest of them, so every later
+  residual fell past its top. Once the fit moved off the value, the scale read
+  that end and took thousands of rows to climb back, and no row had weight
+  while it did. Of 288 fits at half-lives of 60 and 300 on 6,000 trades each,
+  whose targets are 0 on 7 or 8 rows of 10, 5 ended that way in 2.4.0, and none
+  do now. On the default ridge alone, as above. Moves: `huber.*`,
+  `online_bagging_regressor.*`.
+- **Two things a wild feature value still does to `quantile`.** A row whose
+  feature is wild and whose target does not follow it pulls on the slope as it
+  does in a batch quantile regression. Under a half-life the fit now feels it,
+  at about twice the error 2.4.0 had while the row is remembered, where 2.4.0
+  had let that slope go. `outlier_threshold` learns such a row at a fraction of
+  its weight. And where a feature's unit changes for good with no half-life, the
+  first 30 rows or so after the change are off by more than they were.
+- **`quantile` on a target that repeats one value on most rows can sit on that
+  value longer.** With 85% of the rows at one value, a level of 0.9 and no
+  half-life, the check loss is above the batch fit's by 0.31% on average over 24
+  streams, where 2.4.0's was by 0.19%. The penalty's shrinkage had kept the fit
+  a little off the value. 2.4.0 with `ridge=0` has the same loss. With 60% of the
+  rows at the value, the loss is no higher than it was.
+
+### Performance
+
+- **`quantile` and `huber` take one more pair of triangular solves at each
+  solve**, the refinement in *Fixed*. The time a row takes, in microseconds,
+  by 2.4.0 and by this release, on an Apple M-series core over streams of
+  100,000 and 200,000 rows:
+
+  | | 5 features | 20 features |
+  | :-- | :-- | :-- |
+  | `quantile`, no half-life | 0.62; 0.69 (+12%) | 1.67; 1.89 (+13%) |
+  | `quantile`, half-life 300 | 0.55; 0.57 (+3%) | 1.00; 1.03 (+3%) |
+  | `quantile`, half-life 15 | 1.04; 1.10 (+6%) | 1.92; 2.17 (+13%) |
+  | `huber`, no half-life | 0.41; 0.48 (+17%) | 1.27; 1.53 (+20%) |
+  | `huber`, half-life 300 | 0.23; 0.24 (+6%) | 0.46; 0.50 (+8%) |
+  | `huber`, half-life 15 | 0.44; 0.50 (+16%) | 1.28; 1.54 (+20%) |
+
 ## [2.4.0] — 2027-01-01
 
 ### Added

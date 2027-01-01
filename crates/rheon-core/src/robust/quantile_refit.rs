@@ -31,7 +31,9 @@
 //! `ρ_h` is the check loss at `τ'` convolved with a uniform kernel of half-width
 //! `h`, the loss whose Newton step each row of the stream takes, and the
 //! penalty is the one the model's solve puts on the band system (`W_h` the
-//! band's weight, `D` the scales under `standardize`). A pass is that
+//! band's weight, `D` the scales under `standardize`). Under the curvature's
+//! scales ([`super::row_curvature`]) the solve is refined against its ridge,
+//! and its step is one on the loss alone: `F` has no penalty then. A pass is that
 //! Newton step, solved by the model's own solve on the sums the rows
 //! rebuild at the pass's fit (`replay_rows`): a row inside the band a
 //! least-squares row at target `y + 2h(τ' − ½)`, a row outside a nudge
@@ -56,7 +58,10 @@
 //! the stream takes it, scored by that fit at its band, or, where the band
 //! holds fewer than one row a coefficient, as the majorizer's step takes it,
 //! every row at its weight, so the sums keep a weight and solve to that fit
-//! -- and the scale from its residuals, and the stream goes on online. A buffer the stream
+//! -- and the scale from its residuals, and the stream goes on online. The
+//! curvature's scales are rebuilt with them, the rows whose step would pass
+//! their target enter the band's sums as they would on the stream, and the
+//! sums are set to solve to the fit (`Robust::rebuild_sums`). A buffer the stream
 //! still learns as least squares, its rows too few by Kish's size for a band
 //! to be drawn, is left as the stream built it.
 
@@ -212,7 +217,7 @@ fn smoothed_check(r: f64, h: f64, tau: f64) -> f64 {
 }
 
 /// `ψ(r) = τ − 1{r ≤ 0}`, as the stream reads a row outside its band.
-fn psi(r: f64, tau: f64) -> f64 {
+pub(super) fn psi(r: f64, tau: f64) -> f64 {
     if r > 0.0 { tau } else { tau - 1.0 }
 }
 
@@ -547,20 +552,21 @@ impl Robust {
         match rebuild_h {
             Some(h) => {
                 let inside = kish_of_weights_where(&v, |i| r[i].abs() < h);
-                if inside < kf {
-                    self.replay_rows(j, &rows, &mut z, |i| {
-                        majorizer_row_scaled(&rows, &r, i, h, width, tau)
-                    });
-                } else {
-                    self.replay_rows(j, &rows, &mut z, |i| {
-                        stream_row_scaled(&rows, &r, i, h, width, tau)
-                    });
-                }
+                self.rebuild_sums(
+                    j,
+                    (&rows, &v),
+                    (&b, &r),
+                    (h, width, tau),
+                    (inside < kf, &mut z),
+                );
             }
-            None => self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
-                w: rows.w(i),
-                target: rows.y(i),
-            }),
+            None => {
+                self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
+                    w: rows.w(i),
+                    target: rows.y(i),
+                });
+                self.rescale(j, &rows, |i| v[i]);
+            }
         }
         let scale = rebuild_quantile_scale(&rows, self.iqr.get(j), |i| r[i]);
         self.sig2[j] = scale.sig2;
@@ -734,7 +740,13 @@ impl Robust {
     ) -> Option<(Vec<f64>, bool)> {
         let intercept = self.cfg.fit_intercept;
         self.band_scales_into(j, s, keep);
-        let pen_weight = self.wj[j] * self.cfg.ridge / (4.0 * h);
+        // A refined solve steps toward the loss's own minimum, so the loss
+        // alone judges its step.
+        let pen_weight = if self.ridge_by_curvature {
+            0.0
+        } else {
+            self.wj[j] * self.cfg.ridge / (4.0 * h)
+        };
         let off = usize::from(intercept);
         step.resize(b.len(), 0.0);
         // `ΔF` from `b` to `c`, and the size of its terms (its slack's unit).
@@ -873,7 +885,7 @@ fn stream_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpda
 /// sums after the refit converges: divides in-band weight and out-of-band nudge
 /// by `2 * width` so refitted rows share the exact objective weighting of
 /// subsequent online rows whose bandwidth continues to shrink.
-fn stream_row_scaled(
+pub(super) fn stream_row_scaled(
     rows: &Rows<'_>,
     r: &[f64],
     i: usize,
@@ -895,7 +907,7 @@ fn stream_row_scaled(
 
 /// Unit-score scaled counterpart to [`majorizer_row`] for rebuilding the online
 /// sums when the refitted band holds fewer than `k` rows.
-fn majorizer_row_scaled(
+pub(super) fn majorizer_row_scaled(
     rows: &Rows<'_>,
     r: &[f64],
     i: usize,

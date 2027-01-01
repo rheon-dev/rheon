@@ -1433,8 +1433,10 @@ fn a_windows_state_version_moves_the_banks_schema_with_it() {
     // a version-15 state loads as a 16 unchanged. 76 for PLAN 763's noise
     // gate on `rls` and `kalman`, the model states alone: the windows
     // state unchanged. 77 for PLAN 976's outlier ranges, a stream's alone:
-    // the windows state unchanged.
-    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (16, 77));
+    // the windows state unchanged. 78 for PLAN 1089's scales of `huber`'s
+    // and `quantile`'s default ridge, the model states alone: the windows
+    // state unchanged.
+    assert_eq!((WINDOWS_VERSION, rheon_core::SCHEMA_VERSION), (16, 78));
     assert_eq!(MIN_WINDOWS_VERSION, 9);
 }
 

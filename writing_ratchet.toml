@@ -784,6 +784,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/realized.rs"]
 
+[messages."crates/rheon-core/src/robust/row_curvature.rs"]
+
 [messages."crates/rheon-core/src/root.rs"]
 "digits" = 1
 "remedy" = 2
@@ -1236,6 +1238,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/rcov/spot.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/realized.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/robust/row_curvature.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/root.rs#messages"]
 

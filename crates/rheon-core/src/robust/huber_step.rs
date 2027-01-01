@@ -150,7 +150,13 @@ impl Robust {
                 }
                 self.cov[j].decay(lam);
                 let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
-                features_learn(&mut self.spread, &mut self.level, j, (x, lam, 0.0), gram);
+                features_learn(
+                    &mut self.spread,
+                    &mut self.level,
+                    j,
+                    (x, lam, 0.0, 0.0),
+                    gram,
+                );
                 self.wj[j] *= lam;
                 self.wobs[j] = present;
                 self.nobs[j] = rows;
@@ -187,7 +193,7 @@ impl Robust {
             let w = self.huber_row_weight(yj, pj, scale, weight, delta);
             if !w.is_finite() || w <= 0.0 {
                 self.flush_spread_scale_target(j);
-                let row = (x, lam_t, spread_w);
+                let row = (x, lam_t, spread_w, self.scale_weight(spread_w, 0.0));
                 let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
                 let _ = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                 self.cov[j].decay(lam_t);
@@ -203,7 +209,7 @@ impl Robust {
                     continue;
                 }
             } else {
-                let row = (x, lam_t, spread_w);
+                let row = (x, lam_t, spread_w, self.scale_weight(spread_w, w));
                 let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
                 let _ = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                 let wj_new = aged + w;

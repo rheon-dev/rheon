@@ -79,12 +79,16 @@ def huber(
         ``standardize=True``). When omitted with ``standardize=False`` and
         ``ridge_scale="mean"``, each slope ``i`` receives variance-relative
         penalty ``ridge_factor * c_ii`` (default ``1e-6 * c_ii``) and constant
-        columns receive coefficient ``0``.
+        columns receive coefficient ``0``. With ``ridge_factor`` omitted too,
+        ``c_ii`` is the feature's variance over the rows at their Huber
+        weights, so one wild feature value cannot raise the penalty, and the
+        solution is refined once against it (Update equation below).
     ``ridge_factor``
         Dimensionless variance-relative penalty multiplier when ``ridge`` is
-        omitted (finite and positive; default ``1e-6``). Smaller values weaken
-        collinearity protection; larger values shrink slopes further toward
-        ``0``. Refused beside ``ridge``, ``standardize=True``, or
+        omitted (finite and positive; default ``1e-6``). A value given,
+        ``1e-6`` included, takes ``c_ii`` over every row at its full weight.
+        Smaller values weaken collinearity protection; larger values shrink
+        slopes further toward ``0``. Refused beside ``ridge``, ``standardize=True``, or
         ``ridge_scale="sum"``.
     ``standardize``
         Scale ridge penalties by each feature's variance as in :func:`ewridge`.
@@ -203,6 +207,17 @@ def huber(
     (``u <= pi * d``), three-part Huber-to-zero for ``"hampel"`` (cuts ``d``,
     ``2d``, ``4d``), and ``exp(-d * u)`` for ``"ramsay"``. Until ``s > 0``, no
     row is down-weighted.
+
+    With both ``ridge`` and ``ridge_factor`` omitted and
+    ``standardize=False``, a solve takes one step of iterative refinement
+    against the penalty. ``C`` is the centered Gram in units of each feature's
+    spread over the rows at weight ``w * w_robust``, ``r`` its cross-moment
+    and ``f = 1e-6``:
+
+    .. code-block:: text
+
+        b1   = (C + f * I)^(-1) * r
+        beta = b1 + f * (C + f * I)^(-1) * b1
 
     .. rubric:: Examples
 
@@ -361,12 +376,16 @@ def quantile(
         ``standardize=True``). When omitted with ``standardize=False``, each
         slope ``i`` receives variance-relative penalty ``ridge_factor * c_ii``
         (default ``1e-6 * c_ii``) and constant columns receive coefficient
-        ``0``.
+        ``0``. With ``ridge_factor`` omitted too, ``c_ii`` is the feature's
+        variance over the rows at the curvature each brings the fit, so one
+        wild feature value cannot raise the penalty, and the solution is
+        refined once against it (Update equation below).
     ``ridge_factor``
         Dimensionless variance-relative penalty multiplier when ``ridge`` is
-        omitted (finite and positive; default ``1e-6``). Smaller values weaken
-        collinearity protection; larger values shrink slopes further toward
-        ``0``. Refused beside ``ridge`` or ``standardize=True``.
+        omitted (finite and positive; default ``1e-6``). A value given,
+        ``1e-6`` included, takes ``c_ii`` over every row at its full weight.
+        Smaller values weaken collinearity protection; larger values shrink
+        slopes further toward ``0``. Refused beside ``ridge`` or ``standardize=True``.
     ``standardize``
         Scale ridge penalties by each feature's variance as in :func:`ewridge`.
         Defaults to ``False``.
@@ -464,6 +483,26 @@ def quantile(
     If a row outside the band moves a feature with no spread in the band, it
     enters the band Gram at weight ``w * s * |psi(e)| / |e|`` and target ``y``,
     and that target is solved immediately.
+
+    With both ``ridge`` and ``ridge_factor`` omitted and
+    ``standardize=False``, each row also has a curvature ``c``, the secant of
+    its score from ``t0 = -2h * (tau_h - 0.5)``, where the smoothed score is
+    0. ``W`` is the band Gram's weight:
+
+    .. code-block:: text
+
+        c = w / (2 * w_h)                |e| <  h
+          = w * s * psi(e) / (e - t0)    |e| >= h
+
+        the penalty's c_ii: each feature's variance over the rows at weight c
+        c * (1 + u' * A^(-1) * u) / W > 1 with |e| >= h:  the row's own step
+            would pass its target, so it enters the band Gram at weight c with
+            target y - t0, and its target is solved immediately
+        b1   = A^(-1) * r,  r the cross-moment in A's units,  f = 1e-6
+        beta = b1 + f * A^(-1) * b1
+
+    So a wild feature value enters the penalty only as far as the band Gram
+    holds it, and the refinement leaves the square of the penalty's shrinkage.
 
     With ``k`` coefficients, ``n = (sum v)^2 / sum v^2`` Kish's size of the
     rows' decayed weights ``v``, ``Phi`` and ``phi`` the standard normal's

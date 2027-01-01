@@ -184,11 +184,17 @@ def test_the_grams_target_count_reads_rows_at_the_floor() -> None:
 def test_huber_keeps_rows_at_the_floor_through_its_rescales() -> None:
     """THY-22 (2): the held median's weights, rescaled by 2^-512 every 512
     half-lives (600 half-lives here), stay normal from a raw weight of
-    1e-100; the fit is the unit stream's."""
-    (tiny, _, _), (one, _, _) = at_floor_and_one("huber")
+    1e-100; the fit is that of 2^332 times the weight, near 1, to the bit.
+
+    A power of two, and not the weight 1: at a half-life of 0.4 rows the last
+    row is most of the weight and the fit passes through it, so the scale is a
+    residual at the rounding, and any other factor rounds it anew. Three times
+    the weight moves a prediction mid-stream by more than 1."""
+    tiny, _, _ = fit("huber", frame(w=FLOOR))
+    one, _, _ = fit("huber", frame(w=math.ldexp(FLOOR, 332)))
     coef = last_list(tiny, "coef")
     assert coef.len() == 3 and coef.null_count() == 0
-    close(coef, last_list(one, "coef"), 1e-9)
+    close(coef, last_list(one, "coef"), 0.0)
 
 
 # --- the window operators that read a weight --------------------------------
