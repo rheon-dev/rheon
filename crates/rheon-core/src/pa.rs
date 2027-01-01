@@ -1455,7 +1455,9 @@ mod tests {
         // With a wide tube and a target already inside it, nothing moves
         // after the first two rows, which have no spread to draw a tube in
         // and so teach; their two values, 0.4 and 0.6, give the target a
-        // spread every later row is well inside.
+        // spread every later row is well inside. The later rows are as spread
+        // out as those two: among rows far closer together both would be wild,
+        // and the tube narrows once it is drawn without them.
         let mut c = cfg(1, PaMode::Pa1);
         c.eps = 10.0;
         c.min_weight = 0.0;
@@ -1467,7 +1469,7 @@ mod tests {
         let second = m.coefficients()[0].clone();
         assert_ne!(second, first, "and so does the second");
         for i in 0..100 {
-            m.step(&[1.0], &[Some(0.5 + 0.01 * f64::from(i % 3))], 1.0, 1.0);
+            m.step(&[1.0], &[Some(0.45 + 0.05 * f64::from(i % 3))], 1.0, 1.0);
         }
         assert_eq!(m.coefficients()[0], second);
     }

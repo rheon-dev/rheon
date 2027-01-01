@@ -29,8 +29,9 @@
 //! **Bounded, and settled by the bound where the count cannot settle it.**
 //! The pairs are capped at [`HELD_ROWS`]: past it the lightest gives its
 //! weight to the nearer of its neighbours, whose value stays. The count
-//! settles on the 24th row at weights all equal without decay and on the
-//! 33rd at a half-life of 10 rows, and at 8 rows or less it never does. With
+//! settles on the 24th row held at weights all equal without decay, the
+//! stream's 25th, and on the 33rd at a half-life of 10 rows, and at 8 rows
+//! or less it never does. With
 //! `Λ` the decay over the rows since the first, a count under a steady decay
 //! has come `(1 − Λ) / (1 + Λ)` of the way to where it ends, so it ends at
 //!
@@ -45,15 +46,31 @@
 //! well than the count asks, 14 rows' worth at a half-life of 5 where 23 are
 //! asked for, and it is known no better ever after. The same rule then holds
 //! at every half-life, for a stream from its first row and for a saved state
-//! that kept no rows. Weights that grow without end at no decay are the one
-//! case left young for good.
+//! that kept no rows. What stays young for good, or for very long, is what
+//! no number of rows tells more of: weights that grow without end at no decay,
+//! or that are as uneven as a log-normal draw of spread 3 (some 190,000 rows),
+//! and streams where a row outweighs all before it again and again, as every
+//! row does at a half-life of a row or less.
 //!
-//! A row that outweighs all the pairs starts them over, as it starts a
-//! settled spread over: after a gap the pairs from before it are no evidence
-//! of what the count comes to, and would fill places with no weight. The
-//! second row is excepted, which outweighs the first under any decay. So at a
-//! half-life under 1.44 rows, where the third row outweighs the two before it
-//! too, the pairs never fill and the spread is the plain one for good.
+//! `n∞` is exact for a steady decay. A gap among the first rows leaves `Λ`
+//! short of it, and the pairs can be read at a count of 8 to 15 that had more
+//! to come: with gaps of 1 and 3 half-lives before row 13 or 23, the error of
+//! a clean stream moved by 0.4% at most.
+//!
+//! **Not read while one pair has half the weight.** A median stands on half,
+//! so the reading would start from that pair, and where it is a wild row
+//! heavy enough to be believed whole, would take it for the stream. Its share
+//! falls with each row, and the pairs are read on the first where it is under
+//! half. A count that settles has no such pair: with half the weight in one
+//! it is under 4.
+//!
+//! **Started over** by a row that outweighs the memory (the module docs of
+//! [`super`]), as a known spread is made young by one: after a gap the pairs
+//! from before it are no evidence of what the count comes to, and would fill
+//! places with no weight. The memory and not the pairs is what the row is
+//! compared with. Pairs started over by one heavy row are a small part of the
+//! memory, and each heavy row after it would outweigh them again: at weights
+//! of 100 and 1 in turn they would never fill.
 
 use serde::{Deserialize, Serialize};
 
@@ -106,18 +123,22 @@ impl Young {
     }
 
     /// The row `y` at weight `w`, after `lam` of decay, which `spread` has
-    /// learned. On the row that settles the count, the rows read again take
+    /// learned; `over` where it outweighs the memory and the rows start over
+    /// from it. On the row that settles the count, the rows read again take
     /// the spread's place where it is over twice their variance, and are
     /// dropped.
     #[cold]
     #[inline(never)]
-    pub(super) fn learn(&mut self, y: f64, lam: f64, w: f64, spread: &mut EwDiag) {
-        self.age(lam);
-        if self.rows.len() > 1 && self.weight() < w {
-            *self = Self::default();
+    pub(super) fn learn(&mut self, y: f64, lam: f64, w: f64, over: bool, spread: &mut EwDiag) {
+        if over {
+            (self.q, self.q_scale) = (0.0, 0);
+            self.rows.clear();
+        } else {
+            self.age(lam);
         }
         if self.rows.is_empty() {
-            // One allocation a start, of the most it holds with a row more.
+            // One allocation, of the most it holds with a row more: a start
+            // over keeps the one it has.
             self.rows.reserve_exact(HELD_ROWS + 1);
             self.left = 1.0;
         }
@@ -126,7 +147,7 @@ impl Young {
         crate::sqsum::add(&mut self.q, &mut self.q_scale, 1.0, w);
         let held = self.weight();
         let count = crate::sqsum::count(held, self.q, self.q_scale);
-        if count.is_none_or(|n| level_unsettled(n) && !self.is_all_there_is(n, lam)) {
+        if count.is_none_or(|n| level_unsettled(n) && !self.is_all_there_is(n, held, lam)) {
             if self.rows.len() > HELD_ROWS {
                 self.merge_lightest();
             }
@@ -145,13 +166,15 @@ impl Young {
     }
 
     /// Whether the pairs are full and the count, `n` now, ends short of the
-    /// condition (the module docs): `lam` is the last row's decay, which
-    /// stands for the one `left` lacks of `Λ`'s as many as there are rows.
-    fn is_all_there_is(&self, n: f64, lam: f64) -> bool {
+    /// condition (the module docs), with no pair of half of `held`, their
+    /// weight: `lam` is the last row's decay, which stands for the one `left`
+    /// lacks of `Λ`'s as many as there are rows.
+    fn is_all_there_is(&self, n: f64, held: f64, lam: f64) -> bool {
         let left = self.left * lam;
         self.rows.len() >= HELD_ROWS
             && left < 1.0
             && level_unsettled(n * (1.0 + left) / (1.0 - left))
+            && self.rows.iter().all(|r| r.1 < 0.5 * held)
     }
 
     /// The rows read from their median outward, the nearer first and the

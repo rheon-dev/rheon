@@ -58,13 +58,18 @@
 //! `b·d²` is the row's part of the new sum of squares and `v` is theirs,
 //! each over `W'`, so a row at most doubles the sum, `v' ≤ 2a·v`, however
 //! far out it is. The clamp binds only where `|d| > √(W'/w)` standard
-//! deviations, 4.9 on the 24th row at equal weights, and 38 at a half-life
+//! deviations, 5 on the 25th row at equal weights, and 38 at a half-life
 //! of 1,000 rows and 3.9 at one of 10 once the memory is full. So at a short
 //! half-life it holds the tail of an ordinary target too; over paired
 //! streams without wild rows, normal, `t` at 3 degrees of freedom and
-//! lognormal both ways, the fit's error stayed within 1% of what it was at
-//! every half-life from 5 rows up, and at 3 rows rose by 1.8% at most (`pa`
-//! at `eps` of 0.1, lognormal; 1.2% for `sgd`). A real
+//! lognormal both ways, the fit's error stayed within 1.1% of what it was at
+//! every half-life from 5 rows up, and at 3 rows rose by 2.2% at most (`pa`
+//! at `eps` of 0.1, lognormal; 1.3% for `sgd`). Under about 2 rows the
+//! spread reads low, since a row takes `v` to at most `2λ` times itself: in
+//! the median 0.56 of the plain one at 1.5 rows under normal noise, 0.17 at
+//! 1.1 and 0.02 at 1.01. A narrow tube stops no fit, but it passes over less
+//! noise: `sgd` at `eps` of 1 erred up to 1.10 times as much at 1.5 rows and
+//! 1.38 times at 1.02. A real
 //! change of scale or level is believed as fast as it doubles the sum, a
 //! factor of `1e6` in the spread in some 40 rows. While `v` is 0 nothing is
 //! held: the first row to differ from a target that held one value is
@@ -91,16 +96,29 @@
 //! half-life, and a band it did not hold stood wide for some 60 half-lives
 //! after one target `1e6` off.
 //!
-//! A spread is young from a row that outweighs all the memory before it,
-//! `w > lam·W`: the first row, and the first after a gap that left the
-//! memory lighter than one row. Held to such a memory, a target that moved
-//! in the gap would have to double its way back. A state saved before
-//! schema 78 holds no young rows and has a memory, so its spread is known
-//! by the same rule, and its next row is held to it.
+//! A spread is young from a row as heavy as all the memory before it,
+//! `w ≥ lam·W`: the first row, and the first after a gap that left the
+//! memory no heavier than one row. Held to such a memory, a target that
+//! moved in the gap would have to double its way back. Half the weight is
+//! also where a median breaks down: such a row is the median of the memory
+//! and itself, so nothing held can call it wild. A spread already young
+//! starts its rows over there, by the same comparison, so a state saved
+//! before schema 78, which holds no young rows and has a memory, goes on by
+//! the rule of a new stream.
+//!
+//! A tie counts as outweighing, which is what a half-life of one row comes
+//! to: the memory of equal rows is then `1 − 2⁻ⁿ` of the next, short of it on
+//! every row and equal to it, rounded, from the 53rd on. So every spread is
+//! young for good at a half-life of a row or less and is known, sooner or
+//! later, at any longer one.
 //!
 //! **Not covered: a target that held one value.** While `v` is 0 the first
 //! row to differ is believed whole, and a wild one is held for good without
 //! decay; nor does `outlier_threshold` judge it, whose scale is 0 there too.
+//!
+//! **Nor a wild row that outweighs the memory**, believed whole as above. The
+//! rows after it are young, and read again without it once they outweigh it
+//! and there are enough.
 //!
 //! The unit of the squared and Huber losses' clip is the plain recursion
 //! ([`TargetSpread::update`]): a gradient outside a clip still teaches.
@@ -112,6 +130,13 @@ use crate::EwDiag;
 mod young;
 
 use young::Young;
+
+/// Whether a row of weight `w` is as heavy as all the memory before it, which
+/// makes a spread young and starts its young rows over (the module docs).
+#[inline]
+fn outweighs(w: f64, lam: f64, memory: &EwDiag) -> bool {
+    lam * memory.n_eff() <= w
+}
 
 /// Per target, the young rows of a tube's spread (the module docs): empty
 /// while no target holds one, as before a first row and once every spread is
@@ -221,7 +246,7 @@ impl TargetSpread {
         if young.is_empty() {
             match y {
                 None => return self.0[j].update_one(0.0, lam, 0.0),
-                Some(v) if lam * self.0[j].n_eff() >= weight => {
+                Some(v) if !outweighs(weight, lam, &self.0[j]) => {
                     return self.0[j].update_one_capped(v, lam, weight);
                 }
                 Some(_) => {}
@@ -249,12 +274,14 @@ impl TargetSpread {
                 spread.update_one(0.0, lam, 0.0);
                 rows.age(lam);
             }
-            Some(v) if rows.is_empty() && lam * spread.n_eff() >= weight => {
-                spread.update_one_capped(v, lam, weight);
-            }
             Some(v) => {
-                spread.update_one(v, lam, weight);
-                rows.learn(v, lam, weight, spread);
+                let over = outweighs(weight, lam, spread);
+                if rows.is_empty() && !over {
+                    spread.update_one_capped(v, lam, weight);
+                } else {
+                    spread.update_one(v, lam, weight);
+                    rows.learn(v, lam, weight, over, spread);
+                }
             }
         }
         if young.0.iter().all(Young::is_empty) {

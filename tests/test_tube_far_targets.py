@@ -93,12 +93,12 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
         rows, squares, left = [(a, c * lam) for a, c in rows], squares * lam * lam, left * lam
         if np.isnan(yi):
             continue
-        heavy = wi > total  # one row outweighs the memory
+        heavy = wi >= total  # one row outweighs the memory: the rows start over
         young = bool(rows) or heavy
         m, v, total = step(m, v, total, yi, wi, clamp=not young)
         if not young:
             continue
-        if len(rows) > 1 and sum(r[1] for r in rows) < wi:  # they start over
+        if heavy:
             rows, squares = [], 0.0
         if not rows:
             left = 1.0
@@ -107,7 +107,8 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
         count, ends = c.sum() ** 2 / squares, left * lam
         ends = np.inf if ends == 1 else (1 + ends) / (1 - ends) * count
         known = (count - 1) * 0.09 >= 2
-        if known or (len(rows) >= 24 and (ends - 1) * 0.09 < 2):
+        full = len(rows) >= 24 and max(c) < c.sum() / 2
+        if known or (full and (ends - 1) * 0.09 < 2):
             mid = np.interp(c.sum() / 2, np.cumsum(c) - c / 2, [r[0] for r in rows])
             m2 = v2 = t2 = 0.0
             for a, ww in sorted(rows, key=lambda r: abs(r[0] - mid)):
@@ -122,21 +123,43 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
     return np.array(out)
 
 
+WEIGHTS = {
+    "equal": lambda z: np.ones(len(z)),
+    "spread 1": lambda z: np.exp(z),
+    "spread 3": lambda z: np.exp(3 * z),
+    "100 and 1 in turn": lambda z: np.where(np.arange(len(z)) % 2 == 1, 100.0, 1.0),
+    "60 every tenth": lambda z: np.where(np.arange(len(z)) % 10 == 3, 60.0, 1.0),
+    # The others grow by a thousandth a row, so that they are again as heavy as
+    # their mean, and take whole steps, some 140 rows after the heavy one.
+    "one of 40, wild": lambda z: np.where(np.arange(len(z)) == 9, 40.0, 1.001 ** np.arange(len(z))),
+}
+
+
 @pytest.mark.parametrize(
-    ("half_life", "spread_of_weights"), [(200.0, 0.0), (200.0, 1.0), (200.0, 3.0), (5.0, 0.0)]
+    ("half_life", "weights"),
+    [
+        (200.0, "equal"),
+        (200.0, "spread 1"),
+        (200.0, "spread 3"),
+        (30.0, "100 and 1 in turn"),
+        (30.0, "60 every tenth"),
+        (30.0, "one of 40, wild"),
+        (5.0, "equal"),
+        (1.2, "equal"),
+    ],
 )
-def test_the_tube_is_the_docstrings_equations(half_life, spread_of_weights):
+def test_the_tube_is_the_docstrings_equations(half_life, weights):
     """``pa`` through the origin with one feature of 1 and no cap steps a row
     outside the tube onto its edge, so ``|y - p|`` after the step is the tube's
     half-width: ``eps`` of the standard deviation the equations give. Over
     decay, null targets, uneven weights, rows of weight 0 and far targets,
     young and not."""
     rng = np.random.default_rng(4)
-    n, lam = 400, 0.5 ** (1 / half_life)
+    n, lam = 800, 0.5 ** (1 / half_life)
     y = 5 + rng.standard_normal(n)
     y[[3, 9, 60, 200]] = [1e5, -1e4, 1e6, -1e6]
     y[::17] = np.nan
-    w = np.exp(spread_of_weights * rng.standard_normal(n))
+    w = WEIGHTS[weights](rng.standard_normal(n))
     w = np.where(np.arange(n) % 13 == 6, 0.0, w)
     df = pl.DataFrame({"x": np.ones(n), "y": y, "w": w}).with_columns(pl.col("y").fill_nan(None))
     spec = rp.spec.pa(

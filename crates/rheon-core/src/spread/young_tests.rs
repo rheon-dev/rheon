@@ -89,7 +89,7 @@ fn a_clean_stream_keeps_the_plain_spread_to_the_bit() {
 #[test]
 fn a_wild_row_at_most_doubles_a_known_spread() {
     for (at, far, lam) in [
-        (24, 1e6, 1.0),
+        (25, 1e6, 1.0),
         (100, -1e6, 1.0),
         (1_500, 1e6, 1.0),
         (1_500, 1e200, 1.0),
@@ -148,21 +148,25 @@ fn wild_rows_among_the_young_are_read_again_last() {
         &[4],
         &[15],
         &[23],
+        &[24],
         &[2, 9],
         &[3, 4, 5, 20],
     ] {
         let (mut b, mut s) = (Both::new(), 3);
         let mut ys = Vec::new();
-        for i in 0..24 {
+        for i in 0..25 {
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
             let y = if wild.contains(&i) {
                 side * 1e6
             } else {
                 normal(&mut s)
             };
-            ys.push(y);
+            // The second row, as heavy as the first, starts the rows over.
+            if i > 0 {
+                ys.push(y);
+            }
             b.row(Some(y), 1.0, 1.0);
-            assert_eq!(b.young.is_empty(), i == 23, "{wild:?}, row {i}");
+            assert_eq!(b.young.is_empty(), i == 24, "{wild:?}, row {i}");
         }
         let mut sorted = ys.clone();
         sorted.sort_by(f64::total_cmp);
@@ -176,7 +180,7 @@ fn wild_rows_among_the_young_are_read_again_last() {
         );
         assert!(b.plain.band(0, 1.0) > 1e5);
         // The memory's weight is its own: only the moments were replaced.
-        assert_eq!(b.tube.0[0].n_eff(), 24.0);
+        assert_eq!(b.tube.0[0].n_eff(), 25.0);
     }
 }
 
@@ -189,9 +193,11 @@ fn a_reading_within_a_factor_of_two_moves_nothing() {
     for _ in 0..200 {
         let mut b = Both::new();
         let mut rows = Vec::new();
-        for _ in 0..24 {
+        for i in 0..25 {
             let y = normal(&mut s).exp();
-            rows.push(y);
+            if i > 0 {
+                rows.push(y);
+            }
             b.row(Some(y), 1.0, 1.0);
         }
         rows.sort_by(f64::total_cmp);
@@ -269,13 +275,13 @@ fn a_gap_that_empties_the_memory_makes_it_young_again() {
     }
 }
 
-/// The rule's edge: a row as heavy as the memory is held to it, and one
-/// heavier starts the spread's young rows.
+/// The rule's edge: a row lighter than the memory is held to it, and one as
+/// heavy starts the spread's young rows.
 #[test]
 fn a_row_that_outweighs_the_memory_starts_the_young_rows() {
-    for (w, starts) in [(24.0, false), (24.0f64.next_up(), true)] {
+    for (w, starts) in [(25.0f64.next_down(), false), (25.0, true)] {
         let (mut b, mut s) = (Both::new(), 41);
-        for _ in 0..24 {
+        for _ in 0..25 {
             b.row(Some(normal(&mut s)), 1.0, 1.0);
         }
         assert!(b.young.is_empty());
@@ -286,12 +292,12 @@ fn a_row_that_outweighs_the_memory_starts_the_young_rows() {
 }
 
 /// Null targets and rows of weight 0 age the young rows and are not among
-/// them: the spread settles on the 24th row that teaches, whatever is
+/// them: the spread settles on the 25th row that teaches, whatever is
 /// between, and a row of weight 0 at no decay changes nothing at all.
 #[test]
 fn rows_that_teach_nothing_are_not_young_rows() {
     let (mut b, mut s, mut taught) = (Both::new(), 51, 0);
-    while taught < 24 {
+    while taught < 25 {
         let before = (b.tube.clone(), b.young.clone());
         b.row(Some(1e6), 1.0, 0.0);
         b.row(NONE, 1.0, 1.0);
@@ -299,7 +305,7 @@ fn rows_that_teach_nothing_are_not_young_rows() {
         assert_eq!((b.tube.clone(), b.young.clone()), before);
         b.row(Some(normal(&mut s)), 1.0, 1.0);
         taught += 1;
-        assert_eq!(b.young.is_empty(), taught == 24);
+        assert_eq!(b.young.is_empty(), taught == 25);
     }
     // Decay reaches the rows held through a null as through a row.
     let (mut a, mut c) = (Both::new(), Both::new());
@@ -324,27 +330,43 @@ fn young_rows_aged_to_nothing_are_dropped() {
     assert!(b.young.is_empty());
     b.row(Some(4.0), 1.0, 1.0);
     b.row(Some(6.0), 1.0, 1.0);
-    assert_eq!((b.tube.var(0), b.young.0[0].rows.len()), (1.0, 2));
+    b.row(Some(5.0), 1.0, 1.0);
+    // 6 weighs as much as 4, all the memory, and starts the rows over.
+    assert_eq!(b.young.0[0].rows, [(5.0, 1.0), (6.0, 1.0)]);
 }
 
 /// Under a half-life whose count ends short of the condition the spread
-/// settles on the row that fills the pairs, the 24th, as it does without
-/// decay; on the 45th at 8.5 rows, where the count ends just past it. The
-/// band a wild row among them stood wide of is the clean rows' from there.
+/// settles on the row that fills the pairs, the 25th, as it does without
+/// decay; on the 46th at 8.5 rows, where the count ends just past it; and a
+/// few rows later near a half-life of one, where the memory takes that many
+/// rows to outweigh the next: from `n` with `λⁿ < (2λ − 1)/λ`. The band a
+/// wild row among them stood wide of is the clean rows' from there.
 #[test]
 fn a_count_that_ends_short_settles_when_the_pairs_are_full() {
-    for (half_life, last) in [(1.5, 24), (3.0, 24), (5.0, 24), (8.0, 24), (8.5, 45)] {
+    for (half_life, last) in [
+        (1.01, 30),
+        (1.1, 27),
+        (1.2, 26),
+        (1.44, 26),
+        (1.45, 25),
+        (3.0, 25),
+        (5.0, 25),
+        (8.0, 25),
+        (8.5, 46),
+    ] {
         let lam = 0.5f64.powf(1.0 / half_life);
         for wild in [None, Some(2), Some(15), Some(20)] {
             let (mut b, mut s) = (Both::new(), 61);
-            for i in 1..=100 {
+            // The rows before the one the pairs last started over from.
+            let before = if half_life < 8.5 { last - 24 } else { 1 };
+            for i in 1..=100usize {
                 let y = if wild == Some(i) { 1e6 } else { normal(&mut s) };
                 b.row(Some(y), lam, 1.0);
                 assert_eq!(b.young.is_empty(), i >= last, "{half_life}, {i}");
                 if let Some(held) = b.young.0.first() {
-                    assert!(held.is_valid() && held.rows.len() == HELD_ROWS.min(i));
-                    let w = held.weight();
-                    assert!((w - b.tube.0[0].n_eff()).abs() <= 1e-12 * w);
+                    let n = i.saturating_sub(before).max(1);
+                    assert!(held.is_valid(), "{half_life}, {i}");
+                    assert_eq!(held.rows.len(), HELD_ROWS.min(n), "{half_life}, {i}");
                     assert_eq!(b.tube, b.plain, "{half_life}, {i}");
                 }
             }
@@ -358,10 +380,10 @@ fn a_count_that_ends_short_settles_when_the_pairs_are_full() {
 /// sum of squares in both, and both forget it alike.
 #[test]
 fn a_short_half_life_holds_a_wild_row_on_a_new_stream_as_on_an_old_state() {
-    for half_life in [3.0, 5.0, 8.0] {
+    for half_life in [1.1, 1.4, 1.5, 3.0, 5.0, 8.0] {
         let lam = 0.5f64.powf(1.0 / half_life);
         let (mut new, mut old, mut s) = (Both::new(), Both::new(), 62);
-        for i in 0..400 {
+        for i in 0..1_000 {
             if i == 200 {
                 // What a state of an earlier schema holds: the memory alone.
                 old.tube = old.plain.clone();
@@ -380,7 +402,9 @@ fn a_short_half_life_holds_a_wild_row_on_a_new_stream_as_on_an_old_state() {
             }
             // The clamp holds a clean row now and then over so few, so the
             // plain memory differs from the held one until it is forgotten.
-            if i >= 200 + 30 * half_life as usize {
+            // Near a half-life of a row the sum can barely grow, so the smaller
+            // of two takes longer to come back.
+            if i >= 200 + (30 * half_life as usize).max(600) {
                 let gap = (after[0] - after[1]).abs();
                 assert!(gap <= 1e-6 * after[0], "{half_life}, row {i}: {after:?}");
             }
@@ -397,20 +421,28 @@ fn weights_that_keep_growing_stay_young_and_bounded() {
         b.row(Some(normal(&mut s)), 1.0, w);
         w *= 1.5;
         let held = &b.young.0[0];
-        assert!(held.is_valid() && held.rows.len() == HELD_ROWS.min(i + 1));
+        // The second row outweighs the first, and no later one the memory.
+        assert!(held.is_valid() && held.rows.len() == HELD_ROWS.min(i.max(1)));
         assert_eq!(b.tube, b.plain, "row {i}");
     }
 }
 
-/// A row that outweighs the pairs starts them over: after a gap the 24 rows
-/// are counted from it, at a short half-life as without decay, and the rows
-/// before the gap hold no place among them.
+/// A row that outweighs the memory starts the pairs over: after a gap the 24
+/// rows are counted from it, at a short half-life as without decay, and the
+/// rows before the gap hold no place among them.
 #[test]
 fn a_gap_among_the_young_starts_them_over() {
     for half_life in [f64::INFINITY, 1_000.0, 5.0] {
         for gap in [1e-6, 1e-300, 0.0] {
             let (mut b, mut s) = (Both::new(), 64);
-            for i in 0..60 {
+            // The row after the gap's outweighs it too, but for what the gap
+            // left of the memory.
+            let from = if half_life.is_infinite() && gap == 1e-6 {
+                15
+            } else {
+                16
+            };
+            for i in 0..60usize {
                 let lam = if i == 15 {
                     gap
                 } else {
@@ -418,26 +450,137 @@ fn a_gap_among_the_young_starts_them_over() {
                 };
                 b.row(Some(normal(&mut s)), lam, 1.0);
                 if let Some(held) = b.young.0.first() {
-                    let want = if i < 15 { i + 1 } else { i - 14 };
-                    assert_eq!(held.rows.len(), want, "{half_life} {gap} {i}");
+                    let n = if i < 15 {
+                        i
+                    } else {
+                        (i + 1).saturating_sub(from)
+                    };
+                    assert_eq!(held.rows.len(), n.max(1), "{half_life} {gap} {i}");
                 }
-                // The 24th of the rows after the gap.
-                assert_eq!(b.young.is_empty(), i >= 38, "{half_life} {gap} {i}");
+                assert_eq!(b.young.is_empty(), i >= from + 23, "{half_life} {gap} {i}");
             }
         }
     }
 }
 
-/// Under a half-life of 1.44 rows the third row outweighs the two before it,
-/// so the pairs start over without end: three at most are held, and the
-/// spread is the plain one.
+/// At a half-life of a row or less every row outweighs all before it, so the
+/// pairs start over on each and the spread is the plain one for good. At one
+/// row exactly the memory comes to the next row's weight, rounded, from the
+/// 53rd row on, and no row is held then either, at any weight; at one a
+/// little longer the rows fill and settle.
 #[test]
 fn a_half_life_of_a_row_never_fills_the_pairs() {
-    let (mut b, mut s) = (Both::new(), 65);
-    for i in 0..200 {
-        b.row(Some(normal(&mut s)), 0.5, 1.0);
-        assert!(b.young.0[0].rows.len() <= 3, "{i}");
-        assert_eq!(b.tube, b.plain, "{i}");
+    for (half_life, held) in [(0.5, true), (1.0, true), (1.001, false), (1.1, false)] {
+        for w in [1.0, 0.1, 3.0, 1e-90, 7e50] {
+            let (mut b, mut s) = (Both::new(), 65);
+            for i in 0..400 {
+                b.row(Some(normal(&mut s)), 0.5f64.powf(1.0 / half_life), w);
+                if held {
+                    assert_eq!(b.young.0[0].rows.len(), 1, "{half_life} {w} {i}");
+                    assert_eq!(b.tube, b.plain, "{half_life} {w} {i}");
+                }
+            }
+            assert_eq!(!b.young.is_empty(), held, "{half_life} {w}");
+        }
+    }
+}
+
+/// Heavy rows that recur do not keep the spread young: each outweighs the
+/// rows since the last, and not the memory. The spread settles whichever
+/// comes first, and a wild light row then at most doubles the sum of squares.
+#[test]
+fn recurring_heavy_rows_settle_the_spread() {
+    for (half_life, every, heavy) in [
+        (30.0, 2, 100.0),
+        (30.0, 5, 60.0),
+        (30.0, 10, 60.0),
+        (30.0, 20, 60.0),
+        (5.0, 2, 10.0),
+    ] {
+        let lam = 0.5f64.powf(1.0 / half_life);
+        for first in 0..every {
+            let (mut b, mut s, mut settled) = (Both::new(), 66, None);
+            for i in 0..400 {
+                let w = if i % every == first { heavy } else { 1.0 };
+                let wild = i >= 300 && i % every == (first + 1) % every && b.plain.var(0) < 1e3;
+                let before = b.tube.var(0);
+                b.row(Some(if wild { 1e6 } else { normal(&mut s) }), lam, w);
+                if b.young.is_empty() {
+                    settled.get_or_insert(i);
+                }
+                if wild {
+                    assert!(b.tube.var(0) <= 2.0 * before, "{half_life} {every} {first}");
+                    assert!(b.plain.var(0) > 1e6);
+                }
+            }
+            assert!(
+                settled.is_some_and(|i| i < 80),
+                "{half_life} {every} {first}: {settled:?}"
+            );
+            assert!(
+                b.young.is_empty() && b.sd() < 3.0,
+                "{half_life} {every} {first}"
+            );
+        }
+    }
+}
+
+/// A wild row heavy enough to be believed whole stands wide until the rows
+/// after it outweigh it, and no longer: full as the pairs are, they are not
+/// read from a median it is itself.
+#[test]
+fn a_wild_row_that_outweighs_the_memory_is_read_again_once_it_is_outweighed() {
+    for (half_life, at, heavy, within) in [
+        (30.0, 10, 40.0, 80),
+        (30.0, 300, 100.0, 120),
+        (100.0, 300, 150.0, 250),
+        (5.0, 300, 40.0, 40),
+    ] {
+        let lam = 0.5f64.powf(1.0 / half_life);
+        let (mut b, mut s) = (Both::new(), 67);
+        for i in 0..at + within {
+            let (y, w) = if i == at {
+                (1e6, heavy)
+            } else {
+                (normal(&mut s), 1.0)
+            };
+            b.row(Some(y), lam, w);
+            if i == at {
+                assert!(b.sd() > 1e4, "{half_life} {at}");
+            }
+            if let Some(held) = b.young.0.first() {
+                assert!(held.is_valid());
+            }
+        }
+        assert!(b.young.is_empty(), "{half_life} {at}");
+        assert!(b.sd() < 4.0, "{half_life} {at}: {}", b.sd());
+    }
+}
+
+/// The edge of that: pairs full at a count that has ended are read where
+/// every one is under half their weight, and not where one is half of it.
+#[test]
+fn full_pairs_are_read_once_none_has_half_the_weight() {
+    for (w, reads) in [(23.0f64.next_down(), true), (23.0, false), (24.0, false)] {
+        let mut y = Young {
+            rows: (0..23).map(|i| (f64::from(i), 1.0)).collect(),
+            left: 1e-3,
+            ..Young::default()
+        };
+        y.rows.push((1e6, w));
+        let held = y.weight();
+        y.q = 23.0 + w * w;
+        assert_eq!(
+            y.is_all_there_is(held * held / y.q, held, 1.0),
+            reads,
+            "{w}"
+        );
+        // Nor with a place free, nor with no decay yet to end the count.
+        y.left = 1.0;
+        assert!(!y.is_all_there_is(4.0, held, 1.0));
+        y.left = 1e-3;
+        y.rows.remove(0);
+        assert!(!y.is_all_there_is(4.0, held, 1.0));
     }
 }
 
@@ -474,8 +617,9 @@ fn the_lightest_pair_goes_to_its_nearer_neighbour() {
             break;
         }
     }
-    // `(1 − λⁿ)(1 + λ) / ((1 + λⁿ)(1 − λ))` first passes 23.2 at `n = 33`.
-    assert_eq!(rows, 33);
+    // `(1 − λⁿ)(1 + λ) / ((1 + λⁿ)(1 − λ))` first passes 23.2 at `n = 33`,
+    // and the second row started the rows over.
+    assert_eq!(rows, 34);
     assert!(b.sd() < 3.0, "{}", b.sd());
 }
 
@@ -518,7 +662,7 @@ fn the_capped_spread_is_equivariant() {
 /// lets a fit learn from more rows; it is a wide one that stops it. Measured
 /// over 400 paired streams, normal and lognormal noise at weights of spread
 /// 1, 2 and 3: the error of `pa` and `sgd` at rows 100, 500 and 1,000 was
-/// 0.994 to 1.015 times that of the plain spread.
+/// 0.996 to 1.008 times that of the plain spread.
 #[test]
 fn uneven_weights_keep_a_usable_spread() {
     let lam = 0.5f64.powf(1.0 / 30.0);
@@ -575,14 +719,14 @@ fn values_at_the_ends_of_the_doubles_draw_a_finite_band() {
 #[test]
 fn weights_whose_squares_underflow_settle_as_others_do() {
     let (mut b, mut s) = (Both::new(), 111);
-    for i in 0..24 {
+    for i in 0..25 {
         b.row(
             Some(if i == 3 { 1e6 } else { normal(&mut s) }),
             1.0,
             1e-100 * 1e-90,
         );
-        assert_eq!(b.young.is_empty(), i == 23);
-        if i < 23 {
+        assert_eq!(b.young.is_empty(), i == 24);
+        if i < 24 {
             assert!(b.young.0[0].q_scale != 0 && b.young.fits(1));
         }
     }
@@ -601,7 +745,7 @@ fn each_target_is_young_on_its_own() {
         let early = if i == 50 { 1e6 } else { normal(&mut s) };
         tube.learn(0, Some(early), 1.0, 1.0, &mut young);
         tube.learn(1, late, 1.0, 1.0, &mut young);
-        let held = i < 23 || (40..63).contains(&i);
+        let held = i < 24 || (40..64).contains(&i);
         assert_eq!(!young.is_empty(), held, "row {i}");
         assert!(young.fits(2) && (young.is_empty() || !young.fits(1)));
     }
@@ -661,11 +805,11 @@ fn the_young_rows_bytes_are_counted_ahead() {
     let most = ahead - name;
     assert!(most >= (HELD_ROWS * 2 * 9) as u64, "{ahead}");
     assert_eq!(b.young.held_bytes(), 0);
-    for i in 0..24 {
+    for i in 0..25 {
         b.row(Some(normal(&mut s)), 1.0, 1.0);
         let due = b.tube.unheld_young_bytes(&b.young, "young_spread");
         let held = b.young.held_bytes();
-        if i < 23 {
+        if i < 24 {
             assert_eq!(due + held, most, "row {i}");
             assert!(held > 0);
         } else {

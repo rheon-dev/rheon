@@ -231,6 +231,47 @@ fn a_short_half_life_absorbs_a_far_target_too() {
     }
 }
 
+/// So it is where heavy rows recur, each of which outweighs the rows since
+/// the last: weights of 100 and 1 in turn, and a row of 60 every tenth, a far
+/// target on a light row ten rows before the truth turns.
+#[test]
+fn recurring_heavy_rows_leave_a_far_target_absorbed() {
+    fn error<M: OnlineModel>(m: M, every: usize, heavy: f64, far: f64) -> f64 {
+        let (mut m, mut s, mut sum) = (m, 7, 0.0);
+        for i in 0..1_400 {
+            let x = [normal(&mut s), normal(&mut s)];
+            let line = if i < 1_000 {
+                2.0 + 2.0 * x[0] - x[1]
+            } else {
+                -2.0 - 2.0 * x[0] + x[1]
+            };
+            let noise = normal(&mut s);
+            let y = line + if i == 990 { far } else { noise };
+            let w = if i % every == 1 { heavy } else { 1.0 };
+            let p = m.step(&x, &[Some(y)], 1.0, w).pred[0];
+            if i >= 1_000 {
+                sum += (p - line).powi(2);
+            }
+        }
+        (sum / 400.0).sqrt()
+    }
+    for (half_life, every, heavy) in [(30.0, 2, 100.0), (30.0, 10, 60.0), (5.0, 2, 10.0)] {
+        let run = |far| {
+            [
+                error(sgd_at(half_life, 0.1), every, heavy, far),
+                error(pa_at(half_life, 0.1), every, heavy, far),
+            ]
+        };
+        let (clean, got) = (run(0.0), run(1e6));
+        for (g, c) in got.iter().zip(clean) {
+            assert!(
+                *g < 1.2 * c,
+                "{half_life} {every}: {got:?}, {clean:?} clean"
+            );
+        }
+    }
+}
+
 /// What the clamp does not cover: a target at one value has a spread of 0,
 /// which holds no row to anything, and the first far one stops the fit.
 #[test]

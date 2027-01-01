@@ -464,29 +464,34 @@ def sgd(
         v <- (1 - b) * v + b * (1 - b) * d^2,    m <- m + b * d
 
     So one row at most doubles the sum of squares, however far out it is. The
-    clamp stands ``sqrt(W / w)`` standard deviations out: 4.9 on the 24th row,
+    clamp stands ``sqrt(W / w)`` standard deviations out: 5 on the 25th row,
     farther with each later one, and with a half-life up to 38 at 1,000 rows
     and 3.9 at 10. So at a short half-life it also holds the far tail of an
     ordinary target. On streams without far targets that left the fit's error
-    the same to within 1% at a half-life of 5 or more, and raised ``pa``'s by
-    up to 2% at 3, where the noise was skewed. A real change of scale or level
-    doubles its way in, a millionfold one in some 40 rows. It starts once
-    about 23 rows of equal weight say what the target's spread is. Until then
-    rows count as they come, at most 24 are kept, and at the end they are read
-    again from their median outward, so a far target among them widens the
-    tube only that long. A gap that leaves less than one row of memory starts
-    this over. Under a half-life of 8 rows or less, or at very uneven weights,
-    there are never enough rows: the 24 kept are then read again as soon as
-    there are 24. That is the limit of what is stored, not a sign that the
-    spread is known.
+    the same to within about 1% at a half-life of 5 or more, and raised it by
+    up to 2% at 3. Under a half-life of about 2 rows the tube reads narrow: a
+    row can take ``v`` to at most ``2 * lam`` times itself, which at 1 row is
+    no growth at all. At ``eps = 1`` the error was up to 1.1 times as large at
+    1.5 rows and 1.4 times just above 1. A real change of scale or level
+    doubles its way in, a millionfold one in some 40 rows. It starts once about
+    23 rows of equal weight say what the target's spread is. Until then rows
+    count as they come, at most 24 are kept, and at the end they are read again
+    from their median outward, so a far target among them widens the tube only
+    that long. A row that weighs as much as all the rows before it starts this
+    over and is itself believed whole: the first after a long gap, one far
+    heavier than the rest, and every row at a half-life of 1 or less. Under a
+    half-life of 8 rows or less, or at very uneven weights, there are never
+    enough rows: the 24 kept are then read again as soon as there are 24, with
+    no one of them half their weight. That is the limit of what is stored, not
+    a sign that the spread is known.
 
     This covers a number of far targets, not a stream of them. Without decay
     each doubles the sum for good: at ``eps = 0.1`` the fit still learns after
-    6 and has stopped by 14, or by 10 where the noise is strongly skewed. With
-    a half-life, far targets more than one half-life apart are absorbed, and
-    closer ones add up. Set ``outlier_threshold`` where they keep coming: it
-    judges each target by the model's own prediction, and a far one is learned
-    at almost no weight.
+    6 and has stopped by 14. Where the noise is strongly skewed, 10 leave it
+    with five to eight times the error. With a half-life, far targets more than
+    one half-life apart are absorbed, and closer ones add up. Set
+    ``outlier_threshold`` where they keep coming: it judges each target by the
+    model's own prediction, and a far one is learned at almost no weight.
 
     Neither covers a target that has held one value so far. Its spread is 0,
     which gives nothing to judge a row by, so the first row to differ is
@@ -1075,7 +1080,7 @@ def pa(
     ``"epsilon_insensitive"`` (its Notes, *Far targets and the tube*, give the
     equations). One row at most doubles the sum of squares. That covers a
     number of far targets, not a stream of them: without decay the fit still
-    learns after 7 at ``eps = 0.1`` and has all but stopped by 14, and with a
+    learns after 6 at ``eps = 0.1`` and has all but stopped by 14, and with a
     half-life they are absorbed where they come more than one half-life apart.
     ``outlier_threshold`` is for the rest. It also keeps a far target from
     moving the coefficients, which the margin does not.
