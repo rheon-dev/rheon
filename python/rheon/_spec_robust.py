@@ -246,6 +246,10 @@ def huber(
 
     .. rubric:: Notes
 
+    **A wild feature value.** The Huber weight bounds a far target and not a far
+    feature that the target does not follow. If a feature can hold a wild value,
+    set ``outlier_threshold=5``.
+
     **MAD vs. RMS scale and level shifts.** Under default ``huber_scale="mad"``,
     ``s`` is tracked by a bounded DDSketch per target (at most 16 octaves
     around the median, ~9 KB per target, within 0.78% of the exact weighted
@@ -550,6 +554,18 @@ def quantile(
     - :func:`sgd` with ``loss="quantile"`` for O(k) per-row updates.
 
     .. rubric:: Notes
+
+    **Data that needs a setting.** If the target mostly repeats one value and a
+    feature takes few values, name that feature in ``group`` and leave it out of
+    ``features``. In one fit the model can lose the rows of one value of the
+    feature, and ``support_coef`` of the feature is then near 0. On simulated
+    targets with 95% of rows exactly on a line that a flag moves, 649 of 1,800
+    fits lost a group, and 2 did when grouped. If a feature can hold a wild
+    value, set ``outlier_threshold=5``. Setting ``ridge=0`` or
+    ``ridge_factor=1e-12`` for either is unsafe: on real trades a few such fits
+    ran away to coefficients of ``1e11``. `The regression guide
+    <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#a-target-that-mostly-repeats-one-value>`_
+    has an example and the cost of grouping.
 
     **Smoothed Newton step and scale.** Reweighting by check-loss secants
     ``psi(e) / e`` stalls near zero residuals, whereas the uniform-kernel

@@ -614,6 +614,8 @@ Related models and guides:
 
 See [The robust scale and the refit of the first rows](../explanation/robust-scale.md) for why residual scaling must be robust, 40-seed refit benchmarks, and the trade-off during abrupt level shifts.
 
+**If a feature can hold a wild value, set `outlier_threshold=5`.** The Huber weight bounds a far target and not a far feature that the target does not follow. On 40 simulated streams with noise of standard deviation 1, one feature value a million standard deviations out left the median distance from the true line at 1.00, and at 0.03 with the option. Where the target did follow the value, the two were alike. See [Wild values and `outlier_threshold`](../explanation/outlier-threshold.md).
+
 **Initial refit sizing and iteration cap.** By default, `huber` buffers opening rows up to `max_state_bytes` (`256 KiB` default, `8 (k + 26)` bytes per row under the MAD) and tries IRLS at `max(2k, 16)` rows and each doubling. It commits once row leverages settle (`<= 1/16`, Kish count `>= 16` per degree of freedom) and the split-half chi-square agreement test passes. When `max_state_bytes` holds fewer than two rows per coefficient (from 116 features at the default cap), the default leaves the refit off and warns; an explicit `huber_refit_rows` works at any width up to `2^20` rows. Once committed, subsequent per-row throughput stays within `2%` of normal speed. Passing a count smaller than the number of coefficients (such as `200` rows at `1,000` features) leaves the problem ridge-dominated and hits the `200`-pass iteration cap (~`9 s` once, logged in `solve_failures`). Although a `50`-pass cap would take ~`2 s` there, `200` passes is needed for heavy one-sided contamination. Across `3,000` streams (`50`–`500` rows, up to `45%` one-sided shifts), `50` passes hit the cap on `127` streams for `huber` versus `8` at `200` passes (slowest: `428` passes). For `sgd(loss="huber")`, those counts were `149` and `9` (all nine above `39%` contamination).
 
 **Reference parity.** One-pass `huber` matches a NumPy reference of its exact recursion within `1e-12` of `1 + |pred|` (max observed `1.9e-15`), and its initial refit matches statsmodels' `RLM` within `1e-5`. With `huber_delta=inf`, `ridge_scale="sum"`, and solving every row, it matches `rls` (`delta=ridge`) within `1e-9` at weights all equal. Against a full-stream offline objective such as scikit-learn's `HuberRegressor`, online `huber` lands close rather than exact for two structural reasons:
@@ -638,6 +640,8 @@ Exponentially weighted quantile regression targeting the conditional `quantile` 
 | **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); withholds `not_identified` until about two rows a coefficient by Kish's size of the decayed weights, and takes least-squares rows, served at the level of their residuals, until the rows carry a band (more of them at a tail level); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features); `ill_conditioned` withholds nearly dependent features as [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) does, and exact duplicates are fitted as one. |
 
 Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
+
+Two kinds of data need a setting that is not the default: a target that [mostly repeats one value](#a-target-that-mostly-repeats-one-value) beside a feature of a few values, and a feature with [a value far out](#a-feature-value-far-out).
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.quantile), and output fields in [OUTPUTS.md](../OUTPUTS.md#quantile). `quantile` accepts a scalar `ridge=` (refusing lists) and refuses `feature_sets` because out-of-band rows step through one per-target system. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 
@@ -786,6 +790,73 @@ found: intercept 2.29, slope 1.98
 ```
 
 Beyond its narrow band, median regression reads only the sign of each residual, so outliers exert no extra pull. In [`huber`'s example](#huber--robust-regression), `quantile(quantile=0.5)` estimates slope `2.03` against a true `2` where `ewridge` is pulled to `2.89`.
+
+#### A target that mostly repeats one value
+
+**If your target mostly repeats one value and a feature takes few values, fit each value of that feature apart.** Name the feature in `group` and leave it out of `features`. With both in one fit, the model can lose the rows of one value of the feature, and predict them as if they had another. In this simulated example the fee is 5 for a standard order and 8 for an express one, and 5% of the orders pay a surcharge:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# 6,000 orders. The fee is 5 for a standard order and 8 for an express one, plus a surcharge on 5%.
+rng = np.random.default_rng(14)
+n = 6_000
+express = (rng.random(n) < 0.3).astype(int)
+distance = rng.standard_normal(n)
+surcharge = np.where(rng.random(n) < 0.95, 0.0, rng.exponential(3.0, n))
+pl.DataFrame(
+    {"express": express, "distance": distance, "fee": 5.0 + 3.0 * express + surcharge}
+).write_parquet("orders.parquet")
+
+# The same quantile with the flag as a feature, and with one fit for each value of the flag.
+common = dict(targets=["fee"], quantile=0.25, half_life=float("inf"))
+specs = [
+    rp.spec.quantile("together", features=["distance", "express"], coef_every=1, **common),
+    rp.spec.quantile("apart", features=["distance"], group="express", **common),
+]
+out = pl.scan_parquet("orders.parquet").rheon.fit_predict(specs).collect()
+
+# How far the usual prediction is from the fee in each group, over the last 3,000 orders.
+off = out.tail(3_000).group_by("express").agg(
+    pl.col(name).struct.field("resid_fee").abs().median().alias(name)
+    for name in ["together", "apart"]
+)
+for r in off.sort("express").iter_rows(named=True):
+    print(f"express={r['express']}: off by {r['together']:.0f} together, {r['apart']:.0f} apart")
+
+# The share of the flag's coefficient that comes from the rows, and not from the ridge.
+support = out["together"].struct.field("support_coef")[-1]   # intercept, distance, express
+print(f"support of the flag: {support[2]:.2f}")
+```
+
+```text
+express=0: off by 0 together, 0 apart
+express=1: off by 3 together, 0 apart
+support of the flag: 0.00
+```
+
+The fit `together` predicts the express orders at the standard fee, 3 too low. Once most residuals are 0, the band of rows that set the slopes is almost zero wide. It then holds the rows of one fee alone, where the flag hardly varies, so the ridge outweighs the rows and holds the flag's coefficient near 0.
+
+**To see whether a fit has lost a group, read two things.** The first is [`support_coef`](../explanation/warm-up-and-readiness.md#identification-a-report-with-no-gate), the share of each coefficient that comes from the rows. The second is the usual size of `resid_<t>` at each value of the feature. The figures here are for 1,800 fits of simulated data: 200 streams of 3,000 rows, each at the levels 0.25, 0.5 and 0.75 with half-lives of 100 rows, 1,000 rows and none. A flag is on for 30% of the rows, one more feature is normal, and 95% of the targets lie exactly on a line that the flag moves by 1. A fit counts as lost where its check loss over the last 1,000 rows is more than 50% above the true line's.
+
+| sign | 649 lost fits | 1,151 others |
+|---|---|---|
+| `support_coef` of the flag under 0.5 at the last row | 640 | 7 |
+| median absolute residual of one group over 0.05, over the last 1,000 rows | 609 | 0 |
+
+The bank also gives one [`ReadinessWarning`](../explanation/warm-up-and-readiness.md) when a `support_coef` is under 0.5. It says that predictions are unaffected where the column duplicates another or is constant. A flag that the target depends on is neither, and its rows are predicted wrongly.
+
+**Grouped by the flag, 2 of the 1,800 fits were lost instead of 649.** Of the 649, 648 were at the levels 0.25 and 0.5 and one at 0.75. Which fits are lost can turn on the last digits of the data, so a fit that is right on one sample says little about the next.
+
+**The cost is that each group learns every slope from its own rows.** On 800 simulated fits where nothing was lost, with a count of mean 1.5 as the feature, the mean check loss was 1.45% above the true line's when grouped by the count and 0.06% in one fit. So group by a feature of few values that each have plenty of rows. Grouping by several flags at once, and groups of few rows, were not measured. `quantile` takes at least one feature, so this is for a flag beside others.
+
+**Do not set `ridge=0` or `ridge_factor=1e-12` instead.** They left 12 and 255 of the 1,800 fits lost, but the ridge is also what bounds the coefficients where the features of the rows in the band are nearly dependent. On 2,632 fits of real trades and one-minute prices, 21 fits under `ridge=0` and 8 under `ridge_factor=1e-12` ended with over 1,000 times the check loss of the default ridge. In one, the intercept reached 7e11 on a target whose values are mostly 0.
+
+#### A feature value far out
+
+**If a feature can hold a wild value, set `outlier_threshold=5`.** The model bounds what a far target does to the fit, and not what a far feature does. One value a million standard deviations out takes that feature's slope to near 0 for thousands of rows. On 40 simulated streams with noise of standard deviation 1, one such value at row 2,000 left the median distance from the true line at 1.00 over rows 2,050 to 4,000, and at 0.04 with the option. It was the same whether the target followed the far value or not. On the same streams without the far value, every prediction was the same to the last digit with the option and without it. [Wild values and `outlier_threshold`](../explanation/outlier-threshold.md) covers what it costs on other data, such as a skewed feature.
 
 #### See also
 

@@ -495,6 +495,13 @@ functions or window operators, outside the `Moves:` grammar.
   such a spec goes on judging the features alone, and says so at the load.
   Moves: `sgd.*`, under this loss with the option set.
 
+### Documentation
+
+- **`quantile` and `huber` say which data needs a setting**: `group=` by a flag
+  where the target mostly repeats one value, `outlier_threshold=5` where a
+  feature can hold a wild value, and why `ridge=0` and `ridge_factor=1e-12` are
+  no answer to either, with the measurements.
+
 ## [2.4.0] — 2027-01-01
 
 ### Added
