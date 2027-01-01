@@ -18,11 +18,11 @@
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
 //! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
-//! `prior_level` and `max_break_date_error`, `ew_cov`'s and `ew_class`'s `shrinkage_target`,
+//! `prior_level`, `max_break_date_error` and `warm_outlier_threshold`, `ew_cov`'s and `ew_class`'s `shrinkage_target`,
 //! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, `rls`'s
 //! `delta` (`rls_delta`), and
 //! `hoeffding_tree_classifier`'s `split_test`),
-//! and internal defaults that have no spec keyword (`bandit_scale`,
+//! and internal defaults that have no spec keyword (`bandit_scale`, `bocpd_start`,
 //! `refit_rule`, `conformal_p_window_span`, `memory_multiples`,
 //! `window_lags_origin`). Left to the code, each for its reason: a setting of the run, not
 //! of the fit (`max_state_bytes`, the window and refit budgets, `shards`,
@@ -526,10 +526,21 @@ pub struct Pinned {
     /// every other pin and is given this one at its load ([`pin_released`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_break_date_error: Option<Num>,
+    /// How many standard deviations from the rest a value of `bocpd`'s first
+    /// rows may lie and still set the prior's spread: 4; every release to
+    /// 2.4.0 read `"inf"`, all of them. Held where the rows set the spread.
+    /// Schema 78's, as the key above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_outlier_threshold: Option<Num>,
+    /// How `bocpd`'s prior is made under `covariance_type="full"` where the
+    /// spec does not give it whole: `"shrunk"` ([`rheon_core::BocpdStart`]);
+    /// every release to 2.4.0 read `"sample"`. Schema 78's, as the key above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bocpd_start: Option<String>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 41] = [
+pub const PINNED_KEYS: [&str; 43] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -571,6 +582,8 @@ pub const PINNED_KEYS: [&str; 41] = [
     "window_lags_origin",
     "rls_delta",
     "max_break_date_error",
+    "warm_outlier_threshold",
+    "bocpd_start",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -703,6 +716,13 @@ macro_rules! plain_keys {
             put_max_break_date_error,
             d_max_break_date_error
         );
+        $m!(
+            warm_outlier_threshold,
+            ex_warm_outlier_threshold,
+            put_warm_outlier_threshold,
+            d_warm_outlier_threshold
+        );
+        $m!(bocpd_start, ex_none, put_none, d_bocpd_start);
     };
 }
 
@@ -930,9 +950,11 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
             }
         }
         // Nor `bocpd`'s runs kept too light for `prune_below`: it kept none.
+        // Nor the rules of its prior from the first rows.
         if schema < BREAK_DATE_PINNED_FROM_SCHEMA {
             for s in specs.iter_mut() {
                 s.pin_max_break_date_error(Era::Released);
+                s.pin_bocpd_prior(Era::Released);
             }
         }
         return;
@@ -998,8 +1020,10 @@ pub(crate) const RLS_DELTA_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= RLS_DELTA_PINNED_FROM_SCHEMA);
 
-/// The schema from which a saved `bocpd` spec holds its `max_break_date_error`
-/// pin: one of 74 to 77 (2.2.0 to 2.4.0) dropped runs by `prune_below` alone.
+/// The schema from which a saved `bocpd` spec holds its `max_break_date_error`,
+/// `warm_outlier_threshold` and `bocpd_start` pins: one of 74 to 77 (2.2.0 to
+/// 2.4.0) dropped runs by `prune_below` alone, and its prior was the first
+/// rows' own sample mean and covariance.
 pub(crate) const BREAK_DATE_PINNED_FROM_SCHEMA: u32 = 78;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= BREAK_DATE_PINNED_FROM_SCHEMA);
@@ -1072,6 +1096,24 @@ impl Spec {
             && let Some(v) = self.d_rls_delta(era)
         {
             self.pinned.get_or_insert_default().rls_delta = Some(v);
+        }
+    }
+
+    /// Pin `warm_outlier_threshold` and `bocpd_start` at `era`'s values on a
+    /// `bocpd` spec that leaves them out, where they apply, and holds no pin.
+    fn pin_bocpd_prior(&mut self, era: Era) {
+        if self.ex_warm_outlier_threshold().is_none()
+            && self
+                .pins()
+                .is_none_or(|p| p.warm_outlier_threshold.is_none())
+            && let Some(v) = self.d_warm_outlier_threshold(era)
+        {
+            self.pinned.get_or_insert_default().warm_outlier_threshold = Some(v);
+        }
+        if self.pins().is_none_or(|p| p.bocpd_start.is_none())
+            && let Some(v) = self.d_bocpd_start(era)
+        {
+            self.pinned.get_or_insert_default().bocpd_start = Some(v);
         }
     }
 
@@ -1244,6 +1286,7 @@ impl Spec {
             "bandit_scale" => Some("the bandit's prior and width scaling"),
             "refit_rule" => Some("the initial refit rule"),
             "window_lags_origin" => Some("the windowed-lags state-cap accounting"),
+            "bocpd_start" => Some("the rule that makes the full covariance's prior"),
             _ => None,
         };
         if let Some(what) = internal {
@@ -1597,6 +1640,26 @@ impl Spec {
         } = &mut self.model
         {
             *mean_precision_prior = Some(v.0);
+        }
+    }
+
+    fn ex_warm_outlier_threshold(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Bocpd {
+                warm_outlier_threshold,
+                ..
+            } => *warm_outlier_threshold,
+            _ => None,
+        }
+    }
+
+    fn put_warm_outlier_threshold(&mut self, v: Num) {
+        if let ModelKind::Bocpd {
+            warm_outlier_threshold,
+            ..
+        } = &mut self.model
+        {
+            *warm_outlier_threshold = Some(v);
         }
     }
 
@@ -2163,6 +2226,53 @@ impl Spec {
         })
     }
 
+    fn d_warm_outlier_threshold(&self, era: Era) -> Option<Num> {
+        let by_the_rows = matches!(
+            &self.model,
+            ModelKind::Bocpd {
+                covariance_prior: None,
+                obs_var: None,
+                ..
+            }
+        );
+        by_the_rows.then(|| {
+            Num(match era {
+                Era::Current => code(
+                    "warm_outlier_threshold",
+                    crate::stream::BOCPD_WARM_OUTLIER_THRESHOLD,
+                ),
+                Era::Released => f64::INFINITY,
+            })
+        })
+    }
+
+    /// Whether a rule makes `bocpd`'s full prior: two features or more, and
+    /// its covariance or its degrees of freedom left out.
+    pub(crate) fn bocpd_start_applies(&self) -> bool {
+        let ModelKind::Bocpd {
+            covariance_type,
+            covariance_prior,
+            degrees_of_freedom_prior,
+            ..
+        } = &self.model
+        else {
+            return false;
+        };
+        covariance_type.as_deref() == Some("full")
+            && self.k() > 1
+            && (covariance_prior.is_none() || degrees_of_freedom_prior.is_none())
+    }
+
+    fn d_bocpd_start(&self, era: Era) -> Option<String> {
+        self.bocpd_start_applies().then(|| {
+            match era {
+                Era::Current => "shrunk",
+                Era::Released => "sample",
+            }
+            .into()
+        })
+    }
+
     fn d_max_break_date_error(&self, era: Era) -> Option<Num> {
         matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
             Num(match era {
@@ -2538,7 +2648,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 20] = [
+    const SPECS: [&str; 21] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -2559,6 +2669,7 @@ mod tests {
         r#"{"name": "r", "model": {"type": "rcov", "block_rows": 40}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
         r#"{"name": "s", "model": {"type": "huber"}, "targets": ["y"], "features": ["x0"], "half_life": 40.0}"#,
         r#"{"name": "t", "model": {"type": "marginal", "lags": [1], "window_size": 50.0, "window_lags": true}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": "inf", "max_state_bytes": 4096}"#,
+        r#"{"name": "u", "model": {"type": "bocpd", "covariance_type": "full"}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -2638,10 +2749,13 @@ mod tests {
     /// - `window_lags_origin`: `marginal`'s cap counts the origin of its windowed lags, and a new spec holds no key (PLAN 1062).
     /// - `rls_delta`: from a prior of one row to none (PLAN 906).
     /// - `max_break_date_error`: `bocpd` from `inf`, runs dropped by `prune_below` alone, to 0.5 (PLAN 987).
-    const MOVED: [&str; 30] = [
+    /// - `warm_outlier_threshold`: `bocpd`'s prior from every one of the first rows' values to those within 4 standard deviations of the rest.
+    /// - `bocpd_start`: `bocpd`'s full prior from the sample covariance counted as a row to a shrunk one counted as `(d + 1)/2`.
+    const MOVED: [&str; 32] = [
         "alpha",
         "average_eta",
         "bandit_scale",
+        "bocpd_start",
         "drift_options",
         "drift_threshold",
         "error_inflation_form",
@@ -2668,6 +2782,7 @@ mod tests {
         "shrinkage_target",
         "split_test",
         "standardize",
+        "warm_outlier_threshold",
         "window_lags_origin",
     ];
 
@@ -2682,7 +2797,7 @@ g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.
 h: {"drift_options":{"drift_sigmas":3.0,"warm_start":30},"max_error_inflation":"inf","min_settled_frac":0.0,"reg_covar":1e-6}
 i: {"alpha":1.0,"bandit_scale":"absolute","max_error_inflation":"inf","min_settled_frac":0.0}
 j: {"limits":{"x1":[0.0,1.0]},"max_error_inflation":"inf","min_settled_frac":0.0}
-k: {"max_break_date_error":"inf","max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed"}
+k: {"max_break_date_error":"inf","max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed","warm_outlier_threshold":"inf"}
 l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
 m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"identity"}
 n: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"schedule":"constant"}
@@ -2692,6 +2807,7 @@ q: {"leaf_prediction":"mean","max_error_inflation":"inf","min_settled_frac":0.0,
 r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
 s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","ridge":1e-6}
 t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"uncounted"}
+u: {"bocpd_start":"sample","max_break_date_error":"inf","max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed","warm_outlier_threshold":"inf"}
 "#;
 
     /// A state of schema 74 (a build before 2.2.0) holds every pin but `refit_rule`, and is
@@ -2789,6 +2905,69 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
             .unwrap();
             assert_eq!(canonical(pinned_spec).model, canonical(given).model);
         }
+    }
+
+    /// A `bocpd` of 2.4.0 goes on with a prior of its first rows' own sample
+    /// moments, where they set it; one of schema 78 holds its own pins; and
+    /// neither pin is taken where it says nothing.
+    #[test]
+    fn a_schema_77_bocpd_keeps_its_prior() {
+        let spec = |extra: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "k", "model": {{"type": "bocpd"{extra}}}, "features": ["a", "b"]}}"#
+            ))
+            .unwrap()
+        };
+        let pins = |s: &Spec| {
+            let p = s.pins().unwrap();
+            (p.warm_outlier_threshold.map(|n| n.0), p.bocpd_start.clone())
+        };
+        let (full, prior, nu) = (
+            r#", "covariance_type": "full""#,
+            r#", "covariance_prior": [1.0]"#,
+            r#", "degrees_of_freedom_prior": 4.0"#,
+        );
+        for (extra, far, start) in [
+            (String::new(), true, false),
+            (full.to_owned(), true, true),
+            (format!("{full}{nu}"), true, true),
+            (format!("{full}{prior}"), false, true),
+            (format!("{full}{prior}{nu}"), false, false),
+            (r#", "obs_var": 1.0"#.to_owned(), false, false),
+        ] {
+            let was = |on: bool, v: f64| on.then_some(v);
+            let rule = |on: bool, v: &str| on.then(|| v.to_owned());
+            let mut new = spec(&extra);
+            new.pin(Era::Current);
+            assert_eq!(
+                pins(&new),
+                (was(far, 4.0), rule(start, "shrunk")),
+                "{extra}"
+            );
+            let mut old = new.clone();
+            let p = old.pinned.as_mut().unwrap();
+            (p.warm_outlier_threshold, p.bocpd_start) = (None, None);
+            let mut specs = [old.clone(), new.clone()];
+            pin_released(&mut specs, BREAK_DATE_PINNED_FROM_SCHEMA - 1);
+            assert_eq!(
+                pins(&specs[0]),
+                (was(far, f64::INFINITY), rule(start, "sample")),
+                "{extra}"
+            );
+            assert_eq!(pins(&specs[1]), pins(&new), "a pin held stands: {extra}");
+            let core = |s: &Spec| {
+                let c = crate::stream::bocpd_cfg(s).unwrap();
+                (c.warm_outlier_threshold(), c.start().is_sample())
+            };
+            assert_eq!(core(&specs[0]), (None, true), "{extra}");
+            assert_eq!(core(&new), (was(far, 4.0), !start), "{extra}");
+            let mut specs = [old];
+            pin_released(&mut specs, BREAK_DATE_PINNED_FROM_SCHEMA);
+            assert_eq!(pins(&specs[0]), (None, None), "{extra}");
+        }
+        let mut given = spec(r#", "warm_outlier_threshold": 3.0"#);
+        given.pin(Era::Released);
+        assert_eq!(pins(&given), (None, None));
     }
 
     /// A state of 2.4.0 (schema 77) holds every pin but `max_break_date_error`
@@ -2906,6 +3085,8 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
             window_lags_origin: Some(String::new()),
             rls_delta: Some(Num(1.0)),
             max_break_date_error: Some(Num(0.5)),
+            warm_outlier_threshold: Some(Num(4.0)),
+            bocpd_start: Some(String::new()),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
@@ -2940,6 +3121,10 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
             (
                 "window_lags_origin",
                 "the windowed-lags state-cap accounting",
+            ),
+            (
+                "bocpd_start",
+                "the rule that makes the full covariance's prior",
             ),
         ];
         for (key, desc) in internal {

@@ -202,7 +202,7 @@ def test_the_defaults_task_195_decided_are_what_the_bank_resolves():
     for emission, nu in (
         ({"covariance_type": "diag"}, 3.0),
         ({"robust_beta": 0.1}, 3.0),
-        ({"covariance_type": "full"}, 5.0),
+        ({"covariance_type": "full"}, 6.0),
     ):
         derived = resolved(rp.spec.bocpd("m", **feats, **emission))["derived"]
         assert derived["degrees_of_freedom_prior"] == nu, emission

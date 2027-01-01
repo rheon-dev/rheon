@@ -191,6 +191,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `marginal`'s serial count | statsmodels' `acf` and `weights_bartlett` (`TestTheBartlettSerialFactor`) | 0.02 |
 | `bocpd` | the `bayesian_changepoint_detection` package, at levels up to 1e8 (`TestBocpdAtALevel`) | 1e-9, and `run_mode` exactly |
 | `bocpd`'s kept runs under `max_break_date_error` | the same package's posterior over every break: each run kept holds the sum of it over the breaks the run stands for, and `run_mode` is the package's on every row the dropped mass cannot decide (`tests/test_second_opinion_bocpd.py`, `TestDefaultPruningIsThePackagesPosteriorByCells`) | 2e-11 |
+| the prior `bocpd`'s first rows set | scikit-learn's Ledoit and Wolf intensity with scipy's `kurtosis`, numpy's weighted `quantile` and `cov`; then what the model predicts from that prior against `bayesian_changepoint_detection` at one feature and a recursion on scipy's `multivariate_t` at 3 and 8 (`tests/test_bocpd_start.py`) | 1e-11; `loglik` 1e-8 and `run_mode` exactly |
 | `audit`'s column statistics | scipy's `skew` and `kurtosis`, statsmodels' `adfuller` with no lags and a constant, numpy's lag-1 `corrcoef`, `median` and median absolute deviation (`TestAuditIsScipyAndStatsmodels`) | 1e-8; the median and MAD exact from exact counts, and within ranks 49% to 51% (48% to 52% for the MAD) from the digest |
 | `kmeans`, `micro` | `tests/reference_cluster.py`, a transcription of the Rust held bit for bit: a regression check, which can share a mistake with the code | bit for bit |
 | `kmeans`, `micro`, independently | `TestDefinitions` in `tests/test_kmeans.py` and `tests/test_micro.py`, from the module docs: at each check, the centers, weights and radii recomputed from the raw rows assigned to them at their decayed weights; `kmeans`' far, merge and dead decisions and `micro`'s admission, row by row against the exported state; scikit-learn's `KMeans` on 100,000 rows without decay | 1e-9; the partition at ARI 0.99995 and the centers to 5.4e-4 |
@@ -1930,8 +1931,8 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent/` does not list. Those files hold 2617
-entries (2026-12-30), each an equivalent mutant -- a few
+`scripts/mutants_equivalent/` does not list. Those files hold 2618
+entries (2027-01-01), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
 2026-10-03, reports its survivors without failing on them: every test

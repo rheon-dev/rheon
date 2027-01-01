@@ -2031,6 +2031,17 @@ def _in_sample(specs: list[dict]) -> list[dict]:
             # (PLAN 987, schema 78).
             if patched.get("max_break_date_error") is None:
                 patched["max_break_date_error"] = float("inf")
+            # Nor left a far value of the first rows out of the prior, and a
+            # full prior without its degrees of freedom had ``d + 2`` of them.
+            # The shrinkage under ``"full"`` with no covariance given has no
+            # setting that turns it off.
+            if patched.get("covariance_prior") is None and patched.get("obs_var") is None:
+                patched.setdefault("warm_outlier_threshold", float("inf"))
+            elif (
+                patched.get("covariance_type") == "full"
+                and patched.get("degrees_of_freedom_prior") is None
+            ):
+                patched["degrees_of_freedom_prior"] = len(s.get("features", [])) + 2.0
             if patched != model:
                 extra["model"] = patched
         if model.get("type") == "gmm" and model.get("reg_covar") is None:

@@ -29,7 +29,7 @@ fn spec(top: &str, model: &str) -> Spec {
 
 /// Where `inf` is a limit with a name: least squares, the whole history, no
 /// forgetting, the argmin.
-const MEANS_SOMETHING: [(&str, &str); 10] = [
+const MEANS_SOMETHING: [(&str, &str); 11] = [
     // The noise gate at `inf` is off: no ratio is ever above it.
     ("max_error_inflation = inf", "type = \"ewridge\""),
     ("", "type = \"huber\"\nhuber_delta = inf"),
@@ -54,6 +54,11 @@ const MEANS_SOMETHING: [(&str, &str); 10] = [
     (
         "features = [\"x0\"]\ntargets = []",
         "type = \"bocpd\"\nmax_break_date_error = inf",
+    ),
+    // No value of the first rows is far enough to leave out of the prior.
+    (
+        "features = [\"x0\"]\ntargets = []",
+        "type = \"bocpd\"\nwarm_outlier_threshold = inf",
     ),
 ];
 
@@ -157,7 +162,12 @@ fn inf_is_refused_by_name_where_it_means_nothing() {
 /// layer leaves the check to the core: the fields whose core `validate`
 /// tested `v <= 0.0` / `v < 0.0`, which a NaN passes (review 2026-09-18,
 /// B4). Each is refused, by the spec or by the bank, with its name.
-const NAN_IS_NO_SETTING: [(&str, &str, &str); 10] = [
+const NAN_IS_NO_SETTING: [(&str, &str, &str); 11] = [
+    (
+        "features = [\"x0\"]\ntargets = []",
+        "type = \"bocpd\"\nwarm_outlier_threshold = nan",
+        "warm_outlier_threshold",
+    ),
     (
         "features = [\"x0\"]\ntargets = []",
         "type = \"bocpd\"\nmax_break_date_error = nan",

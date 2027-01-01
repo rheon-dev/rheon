@@ -51,6 +51,27 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::None,
             42
         ),
+        // The full prior of `BocpdStart::Shrunk`, made from the first rows and
+        // saved with its degrees of freedom (schema 78), and the same model
+        // while it still holds them.
+        case!(
+            "bocpd_start",
+            "Bocpd",
+            Bocpd,
+            Bocpd::new(bocpd_start_cfg()).unwrap(),
+            K,
+            Targets::None,
+            40
+        ),
+        case!(
+            "bocpd_start_warming",
+            "Bocpd",
+            Bocpd,
+            Bocpd::new(bocpd_start_cfg()).unwrap(),
+            K,
+            Targets::None,
+            6
+        ),
         // A mixture of one full component, started within the rows: its
         // components' weight, means and co-moments.
         case!(
@@ -224,4 +245,24 @@ pub(super) fn cases() -> Vec<Case> {
             100
         ),
     ]
+}
+
+/// A full covariance whose prior the first rows set as the specs' defaults
+/// have it.
+fn bocpd_start_cfg() -> BocpdCfg {
+    BocpdCfg {
+        emission: BocpdEmission::Gaussian,
+        prior_kappa: 0.01,
+        prior_nu: None,
+        prior_scale: None,
+        hazard_on_clock: false,
+        extras: Some(Box::new(rheon_core::BocpdCfgExtras {
+            prior_level: rheon_core::BocpdPriorLevel::Birth,
+            max_break_date_error: Some(0.5),
+            warm_outlier_threshold: Some(4.0),
+            start: rheon_core::BocpdStart::Shrunk,
+            ..Default::default()
+        })),
+        ..bocpd_cfg()
+    }
 }

@@ -3245,7 +3245,13 @@ CASES: list[Case] = [
     Case(
         "bocpd_span",
         "bocpd",
-        {**NODECAY, "features": ["x1", "x2"], "covariance_type": "diag", "warm_span": 20.0},
+        {
+            **NODECAY,
+            "features": ["x1", "x2"],
+            "covariance_type": "diag",
+            "warm_span": 20.0,
+            "warm_outlier_threshold": 3.0,
+        },
     ),
     Case(
         "bocpd_nb_kv",

@@ -120,7 +120,7 @@ why = "reached only where `nu` is NaN, and the logarithm is NaN either way"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
-function = "scale_settled"
+function = "settles"
 mutation = "replace > with >="
 line_has = "let kish = if v2 > 0.0 { v1 / v2 * v1 } else { 0.0 };"
 why = """the two differ at `v2 = 0` alone, where no row is held or every weight is 0, \
@@ -198,10 +198,19 @@ why = """`reserve` sets spare capacity alone, and the pushes after it fill the t
 to the same length"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "scale_settled"
+file = "crates/rheon-core/src/bocpd/start.rs"
+function = "Bocpd::warm_ready"
+mutation = "replace += with -="
+line_has = "            v1 += r.weight;"
+why = """the sum is negated, and it is read in Kish's size alone, `v1 / v2 * v1`, the \
+same for `−v1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/start.rs"
+function = "Cells::settled"
 mutation = "replace + with -"
-line_has = "let (v1, v2) = weights.fold((0.0f64, 0.0f64), |(a, b), &w| (a + w, b + w * w));"
-columns = [67]
-why = """the first sum is negated, and Kish's size is `v1 / v2 * v1`, the same \
-for `−v1`"""
+line_has = "(a + r.weight, b + r.weight * r.weight)"
+columns = [24]
+why = """the first sum is negated, and it is read in Kish's size alone, \
+`v1 / v2 * v1`, the same for `−v1`"""
+

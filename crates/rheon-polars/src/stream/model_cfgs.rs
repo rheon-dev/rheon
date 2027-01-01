@@ -935,6 +935,11 @@ pub const BOCPD_HAZARD_ROWS: f64 = 250.0;
 /// out. It is a cost setting: the runs kept grow as its inverse.
 pub const BOCPD_MAX_BREAK_DATE_ERROR: f64 = 0.5;
 
+/// How many standard deviations from the rest a value of `bocpd`'s first rows
+/// may lie and still set the prior's spread, where a spec leaves
+/// `warm_outlier_threshold` out: `scipy.stats.sigmaclip`'s default.
+pub const BOCPD_WARM_OUTLIER_THRESHOLD: f64 = 4.0;
+
 /// A `bocpd` spec's [`BocpdCfg`]; every parameter check is the model's.
 pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
     let ModelKind::Bocpd {
@@ -958,6 +963,7 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
         obs_var,
         max_state_bytes: _,
         max_break_date_error,
+        warm_outlier_threshold,
     } = &spec.model
     else {
         return Err(not_a(spec, "bocpd_cfg", "bocpd"));
@@ -1136,6 +1142,23 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
             .or_else(|| spec.pinned_num(|p| p.max_break_date_error))
             .or(Some(BOCPD_MAX_BREAK_DATE_ERROR))
             .filter(|t| *t != f64::INFINITY),
+        // Given beside a spread, for the model to refuse.
+        warm_outlier_threshold: if covariance_prior.is_some() || obs_var.is_some() {
+            warm_outlier_threshold.map(|n| n.0)
+        } else {
+            warm_outlier_threshold
+                .map(|n| n.0)
+                .or_else(|| spec.pinned_num(|p| p.warm_outlier_threshold))
+                .or(Some(BOCPD_WARM_OUTLIER_THRESHOLD))
+                .filter(|c| *c != f64::INFINITY)
+        },
+        start: if spec.bocpd_start_applies()
+            && spec.pins().and_then(|p| p.bocpd_start.as_deref()) != Some("sample")
+        {
+            rheon_core::BocpdStart::Shrunk
+        } else {
+            rheon_core::BocpdStart::Sample
+        },
     };
     let extras = (!extras.is_empty()).then(|| Box::new(extras));
     Ok(BocpdCfg {

@@ -39,6 +39,11 @@ functions or window operators, outside the `Moves:` grammar.
   below 1. Its main use is not to miss breaks (see *Fixed*). The default is
   0.5. A smaller value is more exact and holds more runs, 0 holds every run up
   to `max_run` and `max_state_bytes`, and `inf` is 2.4.0's rule to the bit.
+- **`bocpd` takes `warm_outlier_threshold`**: how many standard deviations a
+  value of the first rows may lie from the rest and still count in the spread
+  they give the prior (see *Fixed*). The default is 4.0, it must be above 1,
+  and `inf` counts every value, as 2.4.0 did. It is refused beside
+  `covariance_prior` and `obs_var`, which give the spread.
 - **`summary()` has a column `n_recovered`** (PLAN 987): how often a `bocpd`'s
   likeliest run became one that `prune_below` alone would have dropped. It is
   null under `max_break_date_error=inf` and for every other model.
@@ -46,8 +51,32 @@ functions or window operators, outside the `Moves:` grammar.
 ### Changed
 
 - **State files are schema 78**, which holds `bocpd`'s `max_break_date_error`
-  and which of its runs are kept for it. Files of every released schema load.
-  An earlier version refuses a schema 78 file by its number.
+  and which of its runs are kept for it, its `warm_outlier_threshold`, and how
+  its full prior was made. Files of every released schema load. An earlier
+  version refuses a schema 78 file by its number.
+
+- **`bocpd`'s prior under `covariance_type="full"` counts as `(d + 1)/2` rows**
+  at two features or more, where it counted as one at any number of features.
+  `degrees_of_freedom_prior` is then `d + 1 + (d + 1)/2` by default, not
+  `d + 2`, and a `covariance_prior` given without it is the prior covariance's
+  mean, as it was. Two more things change where the first rows set the
+  covariance. Their correlations are shrunk toward 0 by Ledoit and Wolf's
+  intensity, since a dozen rows say little about them. And the covariance stays
+  the prior's mean at any `degrees_of_freedom_prior`, where a larger value used
+  to divide it.
+  - *Breaks*, on 12 streams of correlated normal data, median rows late before
+    and now: where every spread halves, 29 and 22 at 5 features, 42 and 23 at
+    8, 85 and 27 at 16, but 20 and 21 at 3; where one level moves by 2 standard
+    deviations, 9 and 5 at 5 features, 46 and 9 at 8, and at 16 none of 12 found
+    before and all 12 now.
+  - *To keep the old model* with a `covariance_prior`, write its old default
+    out, `degrees_of_freedom_prior=d + 2`: the numbers are then the same to the
+    bit. Without a `covariance_prior` that gives the old count, and the
+    correlations stay shrunk.
+  - *A bank saved by 2.4.0 or earlier* goes on under the old prior to the bit,
+    the groups it first meets after the load included.
+
+  Every output of a new bank under `"full"` moves. Moves: `bocpd.*`.
 
 ### Fixed
 
@@ -76,6 +105,27 @@ functions or window operators, outside the `Moves:` grammar.
     the groups it first meets after the load included. To take the new rule,
     fit a new bank on recent rows. Every output of a new bank moves, by the
     sizes above, since each is read over the runs kept. Moves: `bocpd.*`.
+
+- **One wild value in `bocpd`'s first rows no longer hides every later
+  break.** The first nine or so rows set the prior's spread for the life of the
+  stream, and a value far outside them made it so wide that each later change
+  looked small. Values more than `warm_outlier_threshold` standard deviations
+  from the rest of their feature are now left out of the prior. The rows are
+  still learned. After a value 1,000 standard deviations out in the third row, a
+  shift of 3 standard deviations at row 200 was missed on 12 streams of 12 at
+  1, 3 and 8 features, and is found on all 12 now.
+  - *Where no value is left out nothing moves*, to the bit. On normal data one
+    is left out by chance in about 1 start of 700 for each feature, and on
+    heavy-tailed data in 2 to 10 of 100.
+  - *The warm-up may run longer*: until each feature has the rows it needs from
+    the values that count, at most twice the rows it held before. A held row
+    takes `8 (d + 4)` bytes, so a group still warming up holds at most 1.0, 2.0
+    and 4.9 KB at 3, 10 and 30 features under `"diag"` at equal weights, where it
+    was half that, and 1.0, 2.7 and 17 KB under `"full"`.
+  - *Not covered*: a column with one value in most of its rows, such as a count
+    or an indicator, has nothing left out. Give it a `covariance_prior`.
+  - *A bank saved by 2.4.0 or earlier* goes on under the old rule to the bit,
+    the groups it first meets after the load included. Moves: `bocpd.*`.
 
 ### Performance
 

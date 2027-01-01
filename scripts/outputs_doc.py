@@ -758,6 +758,7 @@ BOCPD_WARM = (
     "while withheld, which includes the learned rows held to set a prior that `mean_prior` or "
     "`covariance_prior` leaves out: by default until Kish's effective size of their weights "
     'reaches 9 (and, under `covariance_type="full"`, more rows than the feature count plus 1), '
+    "for up to twice those rows where `warm_outlier_threshold` leaves values out, "
     "or the feature count plus 2 rows where they set only the mean; and on a row whose "
     "predictive cannot be evaluated (counted by `ModelBank.solve_failures()`)"
 )

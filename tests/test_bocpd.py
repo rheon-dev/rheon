@@ -1453,7 +1453,7 @@ def test_a_scalar_covariance_prior_is_that_multiple_of_the_identity():
 
 def test_at_one_feature_full_is_diag():
     """At ``d = 1`` the normal-inverse-Wishart is the normal-inverse-gamma,
-    with the same default ``degrees_of_freedom_prior`` (``d + 2 = 3``):
+    with the same default ``degrees_of_freedom_prior`` (``2 + 1 = 3``):
     ``"full"`` and ``"diag"`` are one model computed two ways, with the prior
     given and with it set by the warm-up. Measured 2026-10-25: 1.2e-14 in
     ``p_change``, 5.1e-14 in ``loglik``, 5.7e-12 in a ``run_mean`` of
@@ -1471,16 +1471,18 @@ def test_at_one_feature_full_is_diag():
             assert np.max(np.abs(got[ok] - want[ok]) / scale) < 1e-12, (col, kw)
 
 
-def test_the_default_degrees_of_freedom_are_the_smallest_with_a_mean():
+def test_the_default_degrees_of_freedom():
     """Left out, ``degrees_of_freedom_prior`` is 3 under ``"diag"`` whatever
-    ``d``, and ``d + 2`` under ``"full"``: the same run as the number written
-    out, to the bit, and not the run one above it."""
+    ``d``, and ``d + 1 + m`` under ``"full"``, ``m = (d + 1)/2``, with the
+    covariance given as the prior's mean, so ``m`` times it its scale: the
+    same run as the two written out, to the bit, and not the run one above."""
     x0 = np.concatenate([normals(150, 3), normals(150, 4, loc=3.0)])
     for d in (1, 2, 3):
         x = np.column_stack([x0] + [normals(300, 10 + i) for i in range(d - 1)])
         kw = dict(mean_prior=[0.0] * d, covariance_prior=[1.0], hazard_rows=100.0)
-        for emission, nu in (("diag", 3.0), ("full", d + 2.0)):
+        for emission, nu, m in (("diag", 3.0, 1.0), ("full", (3 * d + 3) / 2, (d + 1) / 2)):
             left_out = run(x, covariance_type=emission, **kw)
+            kw["covariance_prior"] = [m]
             written = run(x, covariance_type=emission, degrees_of_freedom_prior=nu, **kw)
             above = run(x, covariance_type=emission, degrees_of_freedom_prior=nu + 1.0, **kw)
             assert _differ(left_out, written) == [], (d, emission)
@@ -1543,13 +1545,14 @@ def _data_prior(bank):
 def test_the_prior_from_the_first_rows_is_numpys_weighted_covariance(emission):
     """Where a prior is left out, the first ``warm_rows`` learned rows set it:
     their weighted mean, ``numpy.average``, and ``numpy.cov(aweights=)``, its
-    diagonal under ``"diag"``. A row of weight 0 is not one of them. Two rows
-    of two features are rank one, not positive definite, so ``"full"`` takes
-    their diagonal. And the held rows are then read as rows of a model given
-    that prior from the start: from the first reported row on, every output
-    is the run given the state's prior, to the bit, with either prior or
-    both left out. Measured 2026-10-25: mean within 8.9e-16 at a level of 5,
-    covariance within 4.4e-16 relative."""
+    diagonal under ``"diag"``. A row of weight 0 is not one of them. Under
+    ``"full"`` the scale is that covariance times the rows the prior counts as,
+    1.5 at two features, its one correlation drawn toward 0
+    (``test_bocpd_start.py`` holds by how much), and to 0 on two rows. And the
+    held rows are then read as rows of a model given that prior from the start:
+    from the first reported row on, every output is the run given the state's
+    prior, to the bit, with either prior or both left out. Measured 2026-10-25:
+    mean within 8.9e-16 at a level of 5, covariance within 4.4e-16 relative."""
     rng = np.random.default_rng(3)
     n = 200
     x = rng.normal(size=(n, 2)) * [1.0, 3.0] + [5.0, -2.0]
@@ -1569,19 +1572,27 @@ def test_the_prior_from_the_first_rows_is_numpys_weighted_covariance(emission):
         held = np.flatnonzero(w > 0)[:k]
         mean = np.average(x[held], axis=0, weights=w[held])
         cov = np.cov(x[held].T, aweights=w[held])
-        if emission == "diag" or k == 2:
+        got = np.array(prior["scale"]).reshape(2, 2)
+        nu0 = prior.get("nu0")
+        assert nu0 == (4.5 if emission == "full" else None)
+        if emission == "diag":
             cov = np.diag(np.diag(cov))
+        else:
+            kept = got[0, 1] / (1.5 * cov[0, 1])
+            assert kept == 0 if k == 2 else 0 <= kept < 1, kept
+            cov = 1.5 * (np.diag(np.diag(cov)) + kept * cov * (1 - np.eye(2)))
         # Tolerance (task 252 (b)): numpy sums in another order.
         assert np.array(prior["mean"]) == pytest.approx(mean, rel=1e-14, abs=1e-14), k
-        got = np.array(prior["scale"]).reshape(2, 2)
         assert np.max(np.abs(got - cov)) < 1e-14 * np.max(np.abs(cov)), (k, got, cov)
         first = int(held[-1]) + 1
         assert out["p_change"].is_not_null().arg_max() == first, k
-        _, given = fit(mean_prior=prior["mean"], covariance_prior=prior["scale"])
+        whole = dict(covariance_prior=prior["scale"], degrees_of_freedom_prior=nu0)
+        _, given = fit(mean_prior=prior["mean"], **whole)
         assert _differ(out[first:], given[first:]) == [], k
         # One prior given: the warm-up still sets the other.
         mean_given, out = fit(warm_rows=k, mean_prior=[1.0, 2.0])
-        _, given = fit(mean_prior=[1.0, 2.0], covariance_prior=_data_prior(mean_given)["scale"])
+        whole["covariance_prior"] = _data_prior(mean_given)["scale"]
+        _, given = fit(mean_prior=[1.0, 2.0], **whole)
         assert _differ(out[first:], given[first:]) == [], k
         scale_given, out = fit(warm_rows=k, covariance_prior=[2.0], prior_level="fixed")
         _, given = fit(mean_prior=_data_prior(scale_given)["mean"], covariance_prior=[2.0])

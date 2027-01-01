@@ -338,7 +338,7 @@ fn a_window_runs_under_a_256_mib_refusing_budget_unless_told() {
 }
 
 /// The values a model derives from a field left unset, by its documented
-/// rule: `bocpd`'s `nu0` (3 under `diag`, `d + 2` under `gaussian`) and the
+/// rule: `bocpd`'s `nu0` (3 under `diag`, `d + 1` and `(d + 1)/2` rows more under `gaussian`) and the
 /// first rows' mean and scale (held until the scale's relative standard
 /// error is 1/2, or `warm_rows = d + 2` for the mean alone), which no build of a spec
 /// can show and read "data" (`BocpdCfg`; docs/PLAN.md task 195, U4 and U5);
@@ -364,7 +364,7 @@ fn the_models_derive_what_their_spec_leaves_unset() {
     );
     assert_eq!(
         bocpd("covariance_type = \"full\"\nwarm_rows = 9")["derived"],
-        json!({"mean_prior": "data", "degrees_of_freedom_prior": 4.0, "covariance_prior": "data", "warm_rows": 9})
+        json!({"mean_prior": "data", "degrees_of_freedom_prior": 4.5, "covariance_prior": "data", "warm_rows": 9})
     );
     let given =
         bocpd("degrees_of_freedom_prior = 7.0\ncovariance_prior = [2.0]\nmean_prior = [1.0, -1.0]");
@@ -656,6 +656,30 @@ fn bocpd_birth_and_gmm_scale_defaults_resolve_as_documented() {
     assert_eq!(finer["model"]["extras"]["max_break_date_error"], 0.1);
     let off = bocpd("max_break_date_error = inf");
     assert!(off["model"]["extras"].get("max_break_date_error").is_none());
+    // The threshold on the first rows, where they set the spread, and the
+    // full covariance's start, where the prior is not given whole.
+    let of = |extra: &str| {
+        let e = bocpd(extra)["model"]["extras"].clone();
+        (
+            e["warm_outlier_threshold"].as_f64(),
+            e["start"].as_str().map(str::to_owned),
+        )
+    };
+    let (full, prior, nu) = (
+        "covariance_type = \"full\"\n",
+        "covariance_prior = [1.0]\n",
+        "degrees_of_freedom_prior = 4.0\n",
+    );
+    let shrunk = || Some("shrunk".to_owned());
+    assert_eq!(of(""), (Some(4.0), None));
+    assert_eq!(of("warm_outlier_threshold = 3.0"), (Some(3.0), None));
+    assert_eq!(of("warm_outlier_threshold = inf"), (None, None));
+    assert_eq!(of(prior), (None, None));
+    assert_eq!(of("obs_var = 1.0"), (None, None));
+    assert_eq!(of(full), (Some(4.0), shrunk()));
+    assert_eq!(of(&format!("{full}{nu}")), (Some(4.0), shrunk()));
+    assert_eq!(of(&format!("{full}{prior}")), (None, shrunk()));
+    assert_eq!(of(&format!("{full}{prior}{nu}")), (None, None));
     let given_mean = bocpd("mean_prior = [0.0, 0.0]");
     assert_eq!(given_mean["model"]["prior_kappa"], 0.01);
     assert!(

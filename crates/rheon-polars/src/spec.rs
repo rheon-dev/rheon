@@ -1791,6 +1791,17 @@ pub enum ModelKind {
             skip_serializing_if = "Option::is_none"
         )]
         max_break_date_error: Option<Num>,
+        /// How many standard deviations a value of the first rows may lie
+        /// from the rest and still count in the spread they give the prior
+        /// (default [`crate::stream::BOCPD_WARM_OUTLIER_THRESHOLD`]): above 1,
+        /// or `"inf"` to leave none out. Refused beside `covariance_prior` and
+        /// `obs_var`; a null is refused. Skipped when absent.
+        #[serde(
+            default,
+            deserialize_with = "values::a_number",
+            skip_serializing_if = "Option::is_none"
+        )]
+        warm_outlier_threshold: Option<Num>,
     },
     /// What a stream's columns hold, read in one pass (docs/PLAN.md task
     /// 223 (b)): per column the nulls, NaNs, infinities and values past

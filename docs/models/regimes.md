@@ -235,7 +235,15 @@ Setting `hazard_kind="neg_binomial"` models run length as negative binomial on `
 
 **Birth-level prior (`prior_level`, `mean_precision_prior`).** When `mean_prior` is omitted, `prior_level` defaults to `"birth"`. Each newborn run ($r = 0$) centers on the stream's posterior predictive mean at birth, $\mathcal{N}(\text{level}_{\text{now}}, \sigma^2 / \kappa_0)$, so a traveling level never blinds future breaks. Supplying `mean_prior` implies `prior_level="fixed"`, which shares one global prior mean across every run (Adams and MacKay 2007). Passing `prior_level="birth"` beside `mean_prior` is refused. `mean_precision_prior` ($\kappa_0$) defaults to `0.01` rows of prior weight, letting newborn runs accept larger level shifts while tightening around the prior mean as $\kappa_0$ grows.
 
-**Known variance (`obs_var`) and warm-up.** Supplying `obs_var` (scalar or per-feature known variance) selects a per-feature normal-normal conjugate model using `mean_prior` and `covariance_prior` as the unknown mean's prior. When priors are omitted, `warm_rows` defaults to `2` regardless of dimension `d`. Without `obs_var`, unknown-covariance warm-up defaults to Kish count `9` (variance relative standard error `1/2`), plus more than `d + 1` rows under `covariance_type="full"` for positive definiteness. Mean-only warm-up defaults to `d + 2` rows.
+**Known variance (`obs_var`) and warm-up.** Supplying `obs_var` (scalar or per-feature known variance) selects a per-feature normal-normal conjugate model using `mean_prior` and `covariance_prior` as the unknown mean's prior. When priors are omitted, `warm_rows` defaults to `2` regardless of dimension `d`. Without `obs_var`, unknown-covariance warm-up defaults to Kish count `9` (variance relative standard error `1/2`), plus more than `d + 1` rows under `covariance_type="full"` for positive definiteness. Each feature needs that count from the values that are not left out as far from the rest, for which at most twice the rows are held. Mean-only warm-up defaults to `d + 2` rows.
+
+**The prior from the first rows (`warm_outlier_threshold`).** Each feature's prior mean and variance are those of its held values, without the ones more than `warm_outlier_threshold` standard deviations from the rest ([Notes](#notes-2)). Under `covariance_type="full"` the prior covariance also has the correlations of the rows with no value left out, and counts as `m` rows:
+
+```math
+\Psi_0 = m\, S,\qquad \nu_0 = d + 1 + m,\qquad S_{ii} = v_i,\qquad S_{ij} = (1 - a)\, R_{ij} \sqrt{v_i v_j}
+```
+
+`v` are the variances, `R` the correlations, and `a` in $[0, 1]$ Ledoit and Wolf's shrinkage for a diagonal target, which is larger the less the rows say about the correlations. A few rows give correlations far from the true ones, and a prior that believes them predicts badly in some direction. `m` is `(d + 1)/2` by default: a covariance has $d(d + 1)/2$ free values and a row brings $d$. Set it with `degrees_of_freedom_prior`, which is `d + 1 + m`. `S` is the prior covariance's mean at any `m`. A `covariance_prior` given without `degrees_of_freedom_prior` takes the place of `S`. Given with it, `covariance_prior` is $\Psi_0$.
 
 **Memory cap (`max_state_bytes`).** Active runs are bounded by `max_state_bytes` (default `256 KiB`, at most `max_total_bytes`) per group, sizing runs at `8 (3 + 4d)` bytes under `"diag"` with `prior_level="birth"` and `8 (3 + 3d)` under `"fixed"`. Whenever pruning and folding leave more runs than the cap allows, runs are dropped until they fit, preserving run `0` and the heaviest of the others. The cap comes before `max_break_date_error`: first go the runs whose neighbors are within the tolerance, lightest first, and then those that leave the smallest gap for their age, so a cap too small for the tolerance makes break dates coarser. Under `max_break_date_error=float("inf")` the lowest-mass runs go.
 
@@ -325,6 +333,36 @@ What it costs is below, in microseconds a row and bytes of state a group, on nor
 `0` holds every run up to `max_run` and `max_state_bytes`, which at 8 features allows about 900 runs under `"diag"`, so it is for checking a sample, not for long streams.
 
 A bank saved by 2.4.0 or earlier goes on without the limit, as it was fitted. A saved bank's settings do not change, so to take the limit, fit a new bank on recent rows.
+
+**A wild value in the first rows does not hide later breaks (`warm_outlier_threshold`).** The prior's spread decides, for the life of the stream, what counts as a break. Set by nine rows of which one is a thousand times too large, it makes every later change look small. So a value more than `warm_outlier_threshold` standard deviations from the rest of its feature is left out of the prior. The row itself is still learned. The limit is widened for how few rows there are to judge by: at nine rows, `4` leaves out half of the values 8.5 standard deviations away, and nearly all of those 15 away.
+
+This table counts the breaks found on 12 streams of normal data with one level shift of 3 standard deviations at row 200, after a value 1,000 standard deviations out in the third row. In brackets is the median number of rows after the break at which `run_mode` first dates it to within 20 rows:
+
+| features | `covariance_type` | `inf` | `4` | with no wild value |
+|---:|---|---:|---:|---:|
+| 1 | `"diag"` | 0 | 12 (3) | 12 (3) |
+| 3 | `"diag"` | 0 | 12 (3) | 12 (3) |
+| 8 | `"diag"` | 0 | 12 (11) | 12 (10) |
+| 3 | `"full"` | 0 | 12 (3) | 12 (3) |
+| 8 | `"full"` | 0 | 12 (30) | 12 (8) |
+
+Where no value is left out, nothing changes. On normal data a value is left out by chance in 1 start of 700 for each feature, and on heavy-tailed data in 2 to 10 of 100, which makes the prior a little narrower. A column with one value in most of its rows, such as a count, an indicator or a spread in ticks, has nothing left out, so a wild value at its start still widens the prior. Give such a column a `covariance_prior`.
+
+While the prior waits for its rows, a group holds `8 (d + 4)` bytes a row, and at most twice the rows it would hold without the setting. At equal weights and 3, 10 and 30 features that is up to 1.0, 2.0 and 4.9 KB under `"diag"`, and 1.0, 2.7 and 17 KB under `"full"`.
+
+**How much the full covariance's prior weighs (`degrees_of_freedom_prior`).** A new run predicts from the prior until it has more rows than the prior counts as. Counted as one row whatever the number of features, the prior predicts a new run's first rows very loosely, so the run in progress stays ahead long after a break. This table compares that count with the default, `(d + 1)/2` rows, on 12 streams of normal data whose features have correlation 0.6, with a break at row 400, in the form of the table above:
+
+| features | every spread halves: 1, `(d + 1)/2` | one level moves by 2 standard deviations: 1, `(d + 1)/2` | the correlation goes: 1, `(d + 1)/2` |
+|---:|---:|---:|---:|
+| 3 | 12 (20), 12 (21) | 12 (4), 12 (4) | 12 (39), 12 (32) |
+| 5 | 12 (29), 12 (22) | 12 (9), 12 (5) | 12 (53), 12 (16) |
+| 8 | 12 (42), 12 (23) | 12 (46), 12 (9) | 11 (83), 12 (31) |
+| 16 | 12 (85), 12 (27) | 0, 12 (67) | 7 (7), 12 (68) |
+| 24 | 11 (141), 12 (29) | 0, 1 (359) | 3 (12), 12 (161) |
+
+The first column of each pair has the first rows' correlations as they are, the second has them shrunk. At 16 and 24 features a quick find under a count of 1 is by chance, as most of those streams never date the break. Past about 50 features the default count is too small, and the likeliest run starts over on rows with no break. Set `degrees_of_freedom_prior` nearer `2 (d + 1)` there. On heavy-tailed data `"full"` starts runs where there is no break at any count, so use `"diag"` with `robust_beta` there.
+
+With `covariance_prior` given, `degrees_of_freedom_prior=d + 2` is the model of 2.4.0 and earlier exactly.
 
 **Block-log optimization under `covariance_type="diag"`.** For two or more features, Student's t scale (`ln ψₙ`) and distance (`ln(1 + z²/νₙ)`) logarithms group into `8`-feature products, falling back per feature near overflow while caching `ln(π(κₙ+1)/κₙ)`. Output differs from elementwise sums only by floating-point rounding, within `8·2⁻⁵²·(1 + Σ|terms|)` of the log density. Single-feature and `"full"` specs are unaffected.
 

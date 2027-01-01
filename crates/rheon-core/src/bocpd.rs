@@ -254,6 +254,9 @@ mod spaced;
 #[cfg(test)]
 mod spaced_tests;
 mod span;
+mod start;
+#[cfg(test)]
+mod start_tests;
 #[cfg(test)]
 mod tests_523;
 #[cfg(test)]
@@ -269,6 +272,7 @@ use hazard::NbHazardTable;
 pub use hazard::neg_binomial_hazard;
 use held::{GaussWork, HeldBranches, HeldPrior, HeldZ, LengthTerms, prune_band, prune_keeps};
 use ln_prod::{PARTIAL_FLOOR, ln_sum_prod, ln_sum_prod_from_floor};
+pub use start::BocpdStart;
 
 /// **Why the reported changepoint probability is `P(r ≤ 1)` and not
 /// `P(r = 0)`.**
@@ -409,27 +413,29 @@ pub const WARM_BUDGET_MIB: f64 = 256.0;
 /// runs by a factor of hundreds; at this precision, 0.34 to 1.94 times.
 pub const SCALE_REL_SE: f64 = 0.5;
 
-/// Whether held rows of these weights set a scale to [`SCALE_REL_SE`]:
-/// `2 / (n_kish − 1) ≤ SCALE_REL_SE²`, `n_kish = (Σ w)² / Σ w²`; and, for a
-/// full covariance, more rows than features plus one, so it can be positive
-/// definite.
-fn scale_settled<'a>(
-    weights: impl Iterator<Item = &'a f64>,
-    rows: usize,
-    d: usize,
-    full: bool,
-) -> bool {
-    let (v1, v2) = weights.fold((0.0f64, 0.0f64), |(a, b), &w| (a + w, b + w * w));
+/// Whether `rows` held rows, of weights summing to `v1` and their squares to
+/// `v2`, set a scale to [`SCALE_REL_SE`]: `2 / (n_kish − 1) ≤ SCALE_REL_SE²`,
+/// `n_kish = (Σ w)² / Σ w²`; and, for a full covariance, more rows than
+/// features plus one, so it can be positive definite.
+fn settles(v1: f64, v2: f64, rows: usize, d: usize, full: bool) -> bool {
     let kish = if v2 > 0.0 { v1 / v2 * v1 } else { 0.0 };
     (kish - 1.0) * SCALE_REL_SE * SCALE_REL_SE >= 2.0 && (!full || rows > d + 1)
 }
 
 impl BocpdCfg {
     pub fn nu0(&self) -> f64 {
-        self.prior_nu.unwrap_or(match self.emission {
-            BocpdEmission::Gaussian => self.n_features as f64 + 2.0,
+        self.prior_nu.unwrap_or_else(|| self.default_nu0())
+    }
+
+    /// `ν₀` where it is left out: 3, and under the full covariance what the
+    /// prior counts as ([`BocpdStart`]).
+    fn default_nu0(&self) -> f64 {
+        let d = self.n_features as f64;
+        match self.emission {
+            BocpdEmission::Gaussian if self.start().is_sample() => d + 2.0,
+            BocpdEmission::Gaussian => d + 1.0 + (d + 1.0) / 2.0,
             BocpdEmission::Diag | BocpdEmission::Robust | BocpdEmission::KnownVariance => 3.0,
-        })
+        }
     }
 
     /// Whether the prior is set from the first rows: a `prior_mean` or a
@@ -463,7 +469,9 @@ impl BocpdCfg {
         })
     }
 
-    /// `Ψ₀` as a `d×d` matrix.
+    /// `Ψ₀` as a `d×d` matrix. Under [`BocpdStart::Shrunk`] a `prior_scale`
+    /// without a `prior_nu` is the prior's mean covariance, and `Ψ₀` that
+    /// times the rows the prior counts as.
     pub fn psi0(&self) -> Vec<f64> {
         let mut m = Vec::new();
         self.psi0_into(&mut m);
@@ -492,6 +500,10 @@ impl BocpdCfg {
                     m[i * d + i] = 1.0;
                 }
             }
+        }
+        if self.prior_scale.is_some() && self.prior_nu.is_none() {
+            let rows = self.prior_rows();
+            m.iter_mut().for_each(|v| *v *= rows);
         }
     }
 
@@ -560,7 +572,7 @@ impl BocpdCfg {
                      covariance_type=\"{kind}\", but it is {nu}: at or below it the predicted \
                      distribution has no finite {what}. Set degrees_of_freedom_prior above {floor}, \
                      or leave it out for {}.",
-                    if kind == "full" { d as f64 + 2.0 } else { 3.0 }
+                    self.default_nu0()
                 ));
             }
         }
@@ -735,6 +747,10 @@ impl BocpdCfg {
 struct DataPrior {
     mean: Vec<f64>,
     scale: Vec<f64>,
+    /// The `ν₀` the scale was made for, where its making depends on one, so
+    /// that no later default reads it under another; absent, the cfg's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nu0: Option<f64>,
 }
 
 impl DataPrior {
@@ -782,10 +798,7 @@ impl DataPrior {
             }
         }
         for i in 0..d {
-            let v = scale[i * d + i];
-            if !(v > 0.0 && v.is_finite()) {
-                scale[i * d + i] = 2f64.powi(-52) * (mean[i] * mean[i]).max(1.0);
-            }
+            scale[i * d + i] = floored(scale[i * d + i], mean[i]);
         }
         // `d` rows or fewer deviate from their mean in at most `d - 1`
         // directions, so their scatter is singular in exact arithmetic, and
@@ -807,7 +820,21 @@ impl DataPrior {
                 }
             }
         }
-        Self { mean, scale }
+        Self {
+            mean,
+            scale,
+            nu0: None,
+        }
+    }
+}
+
+/// A variance, or where it is not above 0 the floor [`DataPrior::of`] gives a
+/// feature that did not move.
+fn floored(v: f64, mean: f64) -> f64 {
+    if v > 0.0 && v.is_finite() {
+        v
+    } else {
+        2f64.powi(-52) * (mean * mean).max(1.0)
     }
 }
 
@@ -1561,7 +1588,7 @@ impl Bocpd {
             // so uneven that Kish's size does not grow start from what is
             // held rather than hold without bound.
             None if self.cfg.warms_by_condition() => {
-                self.warm_settled() || self.warm_bytes(self.warm.len() + 1) > self.warm_cap()
+                self.warm_ready() || self.warm_bytes(self.warm.len() + 1) > self.warm_cap()
             }
             None => self.warm.len() >= self.cfg.warm_rows_or_default(),
         };
@@ -1570,8 +1597,7 @@ impl Bocpd {
             self.held_cap().note(bytes, cap);
         }
         if due {
-            let full = self.full();
-            self.data_prior = Some(DataPrior::of(&self.warm, self.cfg.n_features, full));
+            self.data_prior = Some(DataPrior::set(&self.warm, &self.cfg));
             if self.cfg.is_birth() {
                 self.seed_birth_prior();
             }
@@ -1594,16 +1620,6 @@ impl Bocpd {
                 self.learn(&r.x, y, r.d_clock, r.weight, &mut replayed);
             }
         }
-    }
-
-    /// Whether the held rows set the prior's scale to [`SCALE_REL_SE`].
-    fn warm_settled(&self) -> bool {
-        scale_settled(
-            self.warm.iter().map(|r| &r.weight),
-            self.warm.len(),
-            self.cfg.n_features,
-            self.full(),
-        )
     }
 
     /// A row of weight `w > 0` against the mean weight of the rows learned
@@ -1700,7 +1716,7 @@ impl Bocpd {
         let pin = PageAligned([0]);
         std::hint::black_box(&pin);
         let d = self.cfg.n_features;
-        let (k0, nu0) = (self.cfg.prior_kappa, self.cfg.nu0());
+        let (k0, nu0) = (self.cfg.prior_kappa, self.nu0());
         let kn = k0 + run.n;
         let nun = nu0 + run.n;
         let RunWork {
@@ -1818,7 +1834,7 @@ impl Bocpd {
         work: &mut RunWork,
     ) -> Option<(f64, f64)> {
         let d = self.cfg.n_features;
-        let (k0, nu0) = (self.cfg.prior_kappa, self.cfg.nu0());
+        let (k0, nu0) = (self.cfg.prior_kappa, self.nu0());
         let kn = k0 + run.n;
         let nun = nu0 + run.n;
         if self.full() {
@@ -2582,10 +2598,10 @@ impl crate::OnlineModel for Bocpd {
                 let d = m.cfg.n_features;
                 let m2 = m2_len(d, m.cfg.emission);
                 let pm = if m.cfg.is_birth() { d } else { 0 };
-                let prior_ok = m
-                    .data_prior
-                    .as_ref()
-                    .is_none_or(|p| p.mean.len() == d && p.scale.len() == d * d);
+                let prior_ok = m.data_prior.as_ref().is_none_or(|p| {
+                    let nu_ok = p.nu0.is_none_or(|v| v.is_finite() && v > d as f64 + 1.0);
+                    p.mean.len() == d && p.scale.len() == d * d && nu_ok
+                });
                 if m.runs.is_empty()
                     || m.runs.len() != m.logjoint.len()
                     || m.runs.iter().any(|r| {
@@ -2599,7 +2615,7 @@ impl crate::OnlineModel for Bocpd {
                     || (m.data_prior.is_some() && !m.warm.is_empty())
                     || (m.cfg.warm_clock.is_none()
                         && if m.cfg.warms_by_condition() {
-                            !m.warm.is_empty() && m.warm_settled()
+                            !m.warm.is_empty() && m.warm_ready()
                         } else {
                             m.warm.len() >= m.cfg.warm_rows_or_default()
                         })

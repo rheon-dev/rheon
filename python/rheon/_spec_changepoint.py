@@ -37,6 +37,7 @@ def bocpd(
     max_run: int | None = None,
     warm_rows: int | None = None,
     warm_span: float | Duration | None = None,
+    warm_outlier_threshold: float | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Track a posterior distribution over how many rows the current regime has lasted.
@@ -110,15 +111,25 @@ def bocpd(
         beside ``mean_prior``.
     ``degrees_of_freedom_prior``
         Prior degrees of freedom in rows of mean stream weight. Defaults to ``3``
-        under ``"diag"`` (must exceed ``1``) and ``d + 2`` under ``"full"`` (must
-        exceed ``d + 1``), the smallest integers giving the prior variance a
-        finite mean. Refused beside ``obs_var``.
+        under ``"diag"`` (must exceed ``1``). Under ``"full"`` it must exceed
+        ``d + 1``, and what it exceeds that by is how many rows the prior counts
+        as. The default there is ``d + 1 + (d + 1) / 2``: a covariance has
+        ``d * (d + 1) / 2`` free values and a row brings ``d``, so
+        ``(d + 1) / 2`` rows are as many values as it has. Past about 50
+        features raise it toward ``2 * (d + 1)``, or the likeliest run starts
+        over on rows with no break. 2.4.0 counted one row, ``d + 2``. Refused
+        beside ``obs_var``.
     ``covariance_prior``
         Optional prior variance scale list in feature squared units: either
         ``[s]`` for ``s * I`` or ``d * d`` row-major entries of a symmetric
-        positive-definite matrix. Defaults to the warm-up covariance (diagonal
-        under ``"diag"``). When ``obs_var`` is set, gives the regime mean's prior
-        variance directly and is refused beside ``mean_precision_prior``.
+        positive-definite matrix. Defaults to the warm-up's covariance (diagonal
+        under ``"diag"``, its correlations shrunk under ``"full"``; *The prior
+        from the first rows* below). Under ``"full"``, given without
+        ``degrees_of_freedom_prior``, it is the prior's mean. Given with it, it
+        is the scale matrix ``Psi_0``, whose mean is
+        ``Psi_0 / (degrees_of_freedom_prior - d - 1)``. When ``obs_var`` is set,
+        gives the regime mean's prior variance directly and is refused beside
+        ``mean_precision_prior``.
     ``obs_var``
         Optional known observation variance per feature (one positive number or a
         list of length ``d``). Selects the exact per-feature normal-normal
@@ -158,7 +169,9 @@ def bocpd(
         when both ``mean_prior`` and ``covariance_prior`` are given, or beside
         ``warm_span``). Defaults to holding rows until Kish's effective count
         reaches ``9`` (plus at least ``d + 2`` rows under ``"full"``) when
-        estimating covariance, or ``d + 2`` rows (``2`` under ``obs_var``) when
+        estimating covariance, with each feature's values past
+        ``warm_outlier_threshold`` not counted and at most twice as many rows
+        held for them, or ``d + 2`` rows (``2`` under ``obs_var``) when
         estimating only the mean.
     ``warm_span``
         Clock-based warm-up span in clock units (rows without a clock, or a
@@ -167,6 +180,18 @@ def bocpd(
         the first row at least ``warm_span`` later (requiring at least two
         learned rows), bounded by ``max_state_bytes``. Refused beside
         ``warm_rows`` or when both priors are supplied.
+    ``warm_outlier_threshold``
+        How many standard deviations a value of the first rows may lie from the
+        rest and still count in the spread they give the prior (default ``4.0``,
+        above ``1``, or ``inf`` to count them all, as 2.4.0 did). Without it one
+        wild value at the start makes every later break look small, for the
+        stream's life. The limit is widened for how few rows there are to judge
+        by: at the nine rows of the default warm-up, ``4`` leaves out half of
+        the values ``8.5`` standard deviations away and nearly all at ``15``.
+        Under ``3`` it also leaves out ordinary values, in 5% of normal starts
+        at ``3`` and half of them at ``2.15``. A row with a value left out is
+        still learned. Refused beside ``covariance_prior`` and ``obs_var``,
+        which give the spread.
     ``max_state_bytes``
         Maximum bytes per group for live runs and any ``warm_span`` buffer
         (default ``262_144``, at most the bank's ``max_total_bytes``). Converted
@@ -235,7 +260,8 @@ def bocpd(
     - ``prune_below`` outside ``[0, 1)``, ``max_break_date_error`` outside
       ``[0, 1)`` and not ``inf``, ``max_run < 2``, ``warm_rows < 2``,
       ``warm_span <= 0``, both ``warm_rows`` and ``warm_span``, warm-up arguments
-      when both priors are supplied, or ``max_state_bytes`` too small for two
+      when both priors are supplied, ``warm_outlier_threshold <= 1`` or beside
+      ``covariance_prior`` or ``obs_var``, or ``max_state_bytes`` too small for two
       runs;
     - any residual diagnostic switch;
     - at fit or predict time, a finite ``hazard_col`` entry at or below ``1``.
@@ -277,6 +303,34 @@ def bocpd(
     Here ``y`` is the length of the last run kept and ``o`` that of the next
     older run. A kept run so stands for every break from its own first row back
     to the next older run's. The likeliest run and the oldest are always kept.
+
+    With ``c = warm_outlier_threshold``, a feature's warm-up values are ordered
+    by their distance from their weighted median. The nearest are kept until
+    they hold more than half the weight. Then, going outward, ``x`` and every
+    value beyond it is left out at the first
+
+    .. code-block:: text
+
+        (x - m)^2 > q(c, n - 1)^2 * v * (1 + 1 / n)
+        q(c, nu)^2 = nu * (exp(c^2 * ((8 nu + 3) / (8 nu + 1))^2 / nu) - 1)
+
+    where ``m``, ``v`` and ``n`` are the kept values' mean, variance and Kish's
+    count: the limit for one more value of the kept sample, ``q`` being the
+    Student's t quantile that a normal value passes ``c`` as often as. Nothing is
+    left out where one value, to ``2**-26`` of itself, holds over half the
+    weight.
+
+    Under ``"full"`` with two features or more, ``nu_0 =
+    degrees_of_freedom_prior`` and the warm-up's variances ``v`` and
+    correlations ``R`` give the prior
+
+    .. code-block:: text
+
+        Psi_0 = (nu_0 - d - 1) * S,   S_ii = v_i,   S_ij = (1 - a) * R_ij * sqrt(v_i * v_j)
+
+    with ``R`` from the rows none of whose values is left out and ``a`` in
+    ``[0, 1]`` Ledoit and Wolf's shrinkage for a diagonal target. The prior
+    covariance has the mean ``S`` at any ``nu_0``.
 
     .. rubric:: Examples
 
@@ -384,19 +438,34 @@ def bocpd(
     ``p_change`` by up to ``0.86``. Standardize features beforehand using
     ``lf.rheon.with_windows`` with ``rp.ops.ewm_mean`` and ``rp.ops.ewm_std``.
 
-    **Prior estimation and warm-up.** When ``mean_prior`` or ``covariance_prior``
+    **The prior from the first rows.** When ``mean_prior`` or ``covariance_prior``
     is omitted, held warm-up rows report null, initialize omitted priors from
-    their weighted mean and covariance (matching ``numpy.cov`` with ``aweights``),
-    and then replay in order. Constant warm-up features take variance floor
+    their weighted mean and variances (matching ``numpy.cov`` with ``aweights``),
+    and then replay in order. Values past ``warm_outlier_threshold`` are left out
+    of both. Constant warm-up features take variance floor
     ``2**-52 * max(mean**2, 1)``; singular ``"full"`` warm-up covariances fall
     back to their diagonal. Default warm-up waits until Kish's effective count
     hits ``9`` (variance relative standard error ``1/2``, 90% interval ``0.34x``
-    to ``1.94x`` truth, versus ``0.05x`` to ``3x`` on 3 rows). Avoid letting the
+    to ``1.94x`` truth, versus ``0.05x`` to ``3x`` on 3 rows). A column with
+    one value in most rows, such as a count, an indicator or a spread in ticks,
+    has nothing left out, so one wild value at its start still widens the prior:
+    give such a column a ``covariance_prior``. Avoid letting the
     warm-up straddle a break: a 10-sigma step inside warm-up inflated the prior
     variance to ``37`` versus ``0.53`` inside one regime. In Adams and MacKay's
     gamma parameterization ``(a, b)``, ``degrees_of_freedom_prior = 2 * a`` and
     ``covariance_prior = [2 * b]`` (their finance example ``a=1, b=1e-4`` maps to
     ``degrees_of_freedom_prior=2.0, covariance_prior=[2e-4]``).
+
+    **How much the full covariance's prior weighs.** A new run predicts from its
+    prior until it has more rows than the prior counts as. Counted as one row,
+    a new run's first rows were predicted so loosely from about 16 features up
+    that no new run overtook the run in progress. At ``(d + 1) / 2`` rows breaks
+    are found there, and sooner at 5 and 8 features, while a fall in spread at 3
+    strongly correlated features is dated about 7 rows later. To have 2.4.0's
+    model with a covariance you give, write its default out:
+    ``degrees_of_freedom_prior=d + 2`` beside ``covariance_prior``. On
+    heavy-tailed data ``"full"`` starts runs where there is no break. Use
+    ``"diag"`` with ``robust_beta`` there.
 
     **Runs kept for a break.** A new run predicts its first rows from the prior,
     which is wide, so after a break it first falls behind the run in progress,
@@ -464,6 +533,7 @@ def bocpd(
         ("hazard_p", hazard_p),
         ("obs_var", obs_var),
         ("max_break_date_error", max_break_date_error),
+        ("warm_outlier_threshold", warm_outlier_threshold),
     ):
         if val is not None:
             model[key] = val

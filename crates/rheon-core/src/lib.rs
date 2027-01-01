@@ -241,7 +241,8 @@ pub use bandit::{
     DEFAULT_BANDIT_CONFIDENCE as BANDIT_DEFAULT_CONFIDENCE,
 };
 pub use bocpd::{
-    Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, BocpdPriorLevel, neg_binomial_hazard,
+    Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, BocpdPriorLevel, BocpdStart,
+    neg_binomial_hazard,
 };
 pub use breaks::{
     Breaks, TwinFit, chi2_as_normal, cusum_null, cusum_null_at, cusum_null_smoothed,

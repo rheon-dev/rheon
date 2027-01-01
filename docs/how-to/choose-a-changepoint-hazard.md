@@ -260,9 +260,10 @@ Tune expected regime length, conjugate priors, and outlier resistance with these
 |---|---|---|
 | `hazard_rows` / `hazard` | `None` | Expected regime length in rows (`hazard_rows`) or clock units (`hazard`) under `hazard_kind="constant"`. |
 | `hazard_kind` | `"constant"` | Sets geometric run lengths (`"constant"`) or peaked durations (`"neg_binomial"` using `hazard_k` and `hazard_p`). |
-| `mean_prior` / `covariance_prior` | `None` | Conjugate prior mean and within-regime variance; omitted, both seed automatically from the first `warm_rows` rows. Giving `mean_prior` keeps `prior_level="fixed"`. |
+| `mean_prior` / `covariance_prior` | `None` | Conjugate prior mean and within-regime variance; omitted, both are set from the first `warm_rows` rows. Giving `mean_prior` keeps `prior_level="fixed"`. |
 | `prior_level` | `"birth"` | Sets each newborn run's prior mean to the current posterior predictive level (`"birth"`) or shares one global prior mean across all runs (`"fixed"`). |
-| `mean_precision_prior` / `degrees_of_freedom_prior` | `0.01` / `d + 2` | Prior strength on the regime mean (in rows) and variance degrees of freedom. |
+| `mean_precision_prior` / `degrees_of_freedom_prior` | `0.01` / `3`, or `d + 1 + (d + 1)/2` under `"full"` | How many rows the prior counts as: for the regime's mean, and through its degrees of freedom for the variance. |
+| `warm_outlier_threshold` | `4.0` | How many standard deviations a value of the first rows may lie from the rest and still count in the variance they give the prior. Without it, one wild value at the start hides later breaks. |
 | `obs_var` | `None` | Known observation noise variance per feature; switches to an exact normal-normal conjugate model and refuses `degrees_of_freedom_prior` and `robust_beta`. |
 | `robust_beta` | `None` | Tempering power on `"diag"` predictive densities (start near `0.1` on standardized features) so single spikes do not trigger false breaks. |
 | `max_break_date_error` | `0.5` | The most a break's date may be off by, as a share of how long ago the break was. Its main use is not to miss breaks: it keeps the runs a new regime needs, which `prune_below` alone would drop. Smaller is more exact and holds more runs. |

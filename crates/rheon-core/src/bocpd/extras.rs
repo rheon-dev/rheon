@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::birth::BocpdPriorLevel;
 use super::hazard::NbHazardTable;
+use super::start::BocpdStart;
 use super::{Bocpd, BocpdCfg, BocpdEmission, Run};
 use crate::clock_span::{DEFAULT_STATE_BYTES, check_max_state_bytes};
 
@@ -39,6 +40,15 @@ pub struct BocpdCfgExtras {
     /// alone. Skipped when `None` so pre-existing fixtures keep their bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_break_date_error: Option<f64>,
+    /// The scales from the rest at which a value of the first rows is left
+    /// out of the prior they set ([`super::start`]); `None` or `inf` for
+    /// none. Skipped when `None`, as the fields above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm_outlier_threshold: Option<f64>,
+    /// How the full covariance's prior is made. Skipped when it is every
+    /// release's to 2.4.0, which a configuration without it means.
+    #[serde(default, skip_serializing_if = "BocpdStart::is_sample")]
+    pub start: BocpdStart,
 }
 
 impl BocpdCfgExtras {
@@ -48,6 +58,8 @@ impl BocpdCfgExtras {
             && self.max_state_bytes.is_none()
             && self.prior_level.is_fixed()
             && self.max_break_date_error.is_none()
+            && self.warm_outlier_threshold.is_none()
+            && self.start.is_sample()
     }
 }
 
@@ -112,6 +124,7 @@ impl BocpdCfg {
         }
 
         self.check_max_break_date_error(no);
+        self.check_warm_outlier_threshold(no);
 
         if self.is_birth() && self.prior_mean.is_some() {
             no.refuse(

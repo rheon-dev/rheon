@@ -116,6 +116,16 @@ pub(crate) fn kept_bank(specs: Vec<Spec>) -> Result<Bank, String> {
                     pinned.insert("prior_level".into(), "fixed".into());
                 }
                 pinned.insert("max_break_date_error".into(), "inf".into());
+                let left_out = |key: &str| model.get(key).is_none_or(serde_json::Value::is_null);
+                if left_out("covariance_prior") && left_out("obs_var") {
+                    pinned.insert("warm_outlier_threshold".into(), "inf".into());
+                }
+                if model["covariance_type"] == "full"
+                    && v["features"].as_array().is_some_and(|f| f.len() > 1)
+                    && (left_out("covariance_prior") || left_out("degrees_of_freedom_prior"))
+                {
+                    pinned.insert("bocpd_start".into(), "sample".into());
+                }
                 if model
                     .get("mean_precision_prior")
                     .is_none_or(serde_json::Value::is_null)

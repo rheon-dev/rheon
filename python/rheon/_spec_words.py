@@ -260,8 +260,9 @@ _INF_OK: dict[str, frozenset[str]] = {
     "kmeans": frozenset({"update_every", "split_merge_every"}),
     "corrchange": frozenset({"permute_every"}),
     "krls": frozenset({"scale_drift_factor"}),
-    # No run is kept for its place: `prune_below` alone drops.
-    "bocpd": frozenset({"max_break_date_error"}),
+    # No run is kept for its place: `prune_below` alone drops. No value of the
+    # first rows is left out of the prior.
+    "bocpd": frozenset({"max_break_date_error", "warm_outlier_threshold"}),
 }
 
 
@@ -588,6 +589,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "obs_var",
             "max_state_bytes",
             "max_break_date_error",
+            "warm_outlier_threshold",
         }
     ),
     "corrchange": frozenset(
