@@ -368,7 +368,7 @@ This table counts the breaks found on 12 streams of normal data with one level s
 | 3 | `"full"` | 0 | 12 (3) | 12 (3) |
 | 8 | `"full"` | 0 | 12 (30) | 12 (8) |
 
-Where no value is left out, nothing changes. On normal data a value is left out by chance in 1 start of 1,600 for each feature. On heavy-tailed data it is 2.5 starts of 100 for Student's t with 3 degrees of freedom and 13 of 100 for lognormal values, which makes the prior a little narrower. A column with one value in most of its rows, such as a count, an indicator or a spread in ticks, has nothing left out, so a wild value at its start still widens the prior. Give such a column a `covariance_prior`.
+Where no value is left out, nothing changes. On normal data a value is left out by chance in 1 start of 1,600 for each feature. On heavy-tailed data it is 2.5 starts of 100 for Student's t with 3 degrees of freedom and 13 of 100 for lognormal values, which makes the prior a little narrower. A column with one value in most of its rows, such as a count, an indicator or a spread in ticks, has nothing left out, so a wild value at its start still widens the prior. Give such a column a `covariance_prior`. With a long `warm_rows` and one value in close to half of the first rows, the threshold can leave out ordinary values and report breaks that are not there, on 9 streams of 40 against 3 at 30 rows and 45%: give `warm_outlier_threshold=float("inf")` there.
 
 While the prior waits for its rows, a group holds `8 (d + 4)` bytes a row, and at most twice the rows it would hold without the setting. At equal weights and 3, 10 and 30 features that is up to 1.0, 2.0 and 4.9 KB under `"diag"`, and 1.0, 2.7 and 17 KB under `"full"`.
 

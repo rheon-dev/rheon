@@ -214,3 +214,64 @@ columns = [24]
 why = """the first sum is negated, and it is read in Kish's size alone, \
 `v1 / v2 * v1`, the same for `−v1`"""
 
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/spaced.rs"
+function = "keep_spaced"
+mutation = "replace > with >="
+line_has = "if younger > 0 && i != top && i < oldest {"
+why = """the two part where the next younger run kept is the empty one, of length 0: \
+the gap is then the length of a run older than run `i`, and lengths rise with the \
+index, so it is over `runs[i].len * tol` at any `tol` under 1, and the run is kept \
+and marked as it is without the test"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/spaced.rs"
+function = "likeliest"
+mutation = "replace + with *"
+line_has = "for (i, l) in joint.iter().enumerate().skip(from + 1) {"
+why = """the loop also compares `joint[from]` with itself, and `>` is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/start.rs"
+function = "nearest_kept"
+mutation = "replace > with >="
+line_has = "                && reliable > 0.0"
+why = """at a `reliable` of 0 the limit is `q^2 * (m2 / 0) * (1 + 1 / kish)` with \
+`m2 > 0`: infinite, or NaN where `q` is 0, and no square is over either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/start.rs"
+function = "median"
+mutation = "replace - with +"
+line_has = "x(sorted[sorted.len() - 1])"
+why = """never reached: the last sum is the whole weight, `2 half` to rounding, over \
+`half + tie` at any count of rows under 1e15, so the loop returns by its last row"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/start.rs"
+function = "median"
+mutation = "replace - with /"
+line_has = "x(sorted[sorted.len() - 1])"
+why = """never reached: the last sum is the whole weight, `2 half` to rounding, over \
+`half + tie` at any count of rows under 1e15, so the loop returns by its last row"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/start.rs"
+function = "Cells::moments"
+mutation = "replace > with >="
+line_has = "let denom = if reliable > 0.0 { reliable } else { v1 };"
+why = """`reliable` is never 0 here. It is read only where a value of some feature is \
+left out, which needs `q(c, kish - 1)` finite: `c^2 / (kish - 1) < 710`, so at \
+`c > 1` that feature's kept rows, over half the weight, have a Kish's size over \
+1.0014, and no row holds them all to rounding. The same holds of every row \
+together, and so of a feature's kept rows, whichever they are"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/start.rs"
+function = "correlations"
+mutation = "replace > with >="
+line_has = "if !sd.iter().all(|s| *s > 0.0) {"
+why = """a feature with an `sd` of 0 has the correlation 0/0 with every other, or \
+an infinite one where its squares underflowed, so `definite` refuses the matrix and \
+the caller keeps the diagonal, as it does for `None`"""

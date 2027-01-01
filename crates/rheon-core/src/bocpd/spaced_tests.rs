@@ -150,6 +150,34 @@ fn what_stays_whatever_the_gap() {
     assert!(!runs[2].was_light && runs[1].was_light);
 }
 
+/// The neighbour that covers a light run has mass: one of none, which goes,
+/// stands for no row. 10 is between 8 and 20, 12 apart, whatever 11 is.
+#[test]
+fn a_run_of_no_mass_covers_no_other() {
+    let mut runs = runs_at(&[0.0, 8.0, 10.0, 11.0, 20.0]);
+    let mut joint = [-3.0, 0.0, -40.0, f64::NEG_INFINITY, -1.0];
+    let want = joint;
+    let mut keep = [true, true, false, false, true];
+    keep_spaced(0.5, &mut runs, &mut joint, &mut keep);
+    assert_eq!(keep, [true, true, true, false, true]);
+    assert!(runs[2].was_light);
+    assert_eq!(joint, want);
+}
+
+/// Of runs of equal mass the youngest is the likeliest, as `run_mode` reads
+/// them: it stays as that and not for its place, and the next goes where it
+/// is covered.
+#[test]
+fn the_first_of_equal_runs_is_the_likeliest() {
+    let mut runs = runs_at(&[0.0, 98.0, 99.0, 100.0]);
+    let mut keep = [false; 4];
+    let mut joint = [-9.0, -1.0, -1.0, -1.0];
+    keep_spaced(0.5, &mut runs, &mut joint, &mut keep);
+    assert_eq!(keep, [false, true, false, true]);
+    assert!(!runs[1].was_light && runs[3].was_light);
+    assert_eq!(joint[1], log_sum_exp(&[-1.0, -1.0]));
+}
+
 /// The likeliest run is counted once each time it is one the rule kept.
 #[test]
 fn a_light_run_that_leads_is_counted_once() {
@@ -361,6 +389,49 @@ fn the_cap_drops_covered_runs_first() {
     );
     m.cap_spaced(3, 0.5);
     assert_eq!(lens(&m), [0.0, 1.0, 30.0]);
+}
+
+/// The oldest run goes by the cap as any other does, and the row it began on
+/// is then one without a run of its own: 10 rows back with the next run 4
+/// later is within less than half of its age, and with it 5 later is not, so
+/// that row is counted.
+#[test]
+fn the_cap_counts_the_row_the_oldest_run_began_on() {
+    for (next, past) in [(6.0, 0), (5.0, 1)] {
+        let mut m = Bocpd::new(with_tol(cfg(1), 0.5)).unwrap();
+        m.runs = runs_at(&[0.0, next, 10.0]);
+        m.logjoint = vec![-1.0, 0.0, -3.0];
+        m.cap_spaced(2, 0.5);
+        assert_eq!(m.runs[1].len, next);
+        assert_eq!((m.runs.len(), m.n_capped()), (2, Some(past)));
+        assert_eq!(m.logjoint[1], log_sum_exp(&[0.0, -3.0]));
+    }
+}
+
+/// Where no run is covered the one that goes leaves the shortest gap for its
+/// age, wherever it stands: the younger of the two first runs, 10, leaves 0.7
+/// of its age against 3.1 of 16's and 0.75 of the oldest's, and then the
+/// oldest, 60, leaves 0.52 against 1.05 and 1.33.
+#[test]
+fn the_cap_takes_the_shortest_gap_wherever_it_is() {
+    for (lens, left) in [
+        ([0.0, 9.0, 10.0, 16.0, 60.0], [0.0, 9.0, 16.0, 60.0]),
+        ([0.0, 9.0, 20.0, 30.0, 60.0], [0.0, 9.0, 20.0, 30.0]),
+    ] {
+        let mut m = Bocpd::new(with_tol(cfg(1), 0.1)).unwrap();
+        m.runs = runs_at(&lens);
+        m.logjoint = vec![-1.0, 0.0, -3.0, -3.0, -3.0];
+        // By hand, each run but the likeliest: the gap over the age.
+        let share = |i: usize| {
+            let older = lens.get(i + 1).copied().unwrap_or(lens[i] + 1.0);
+            (older - lens[i - 1]) / lens[i]
+        };
+        let goes = (2..5).find(|&i| !left.contains(&lens[i])).unwrap();
+        assert!((2..5).all(|i| i == goes || share(i) > share(goes)));
+        m.cap_spaced(4, 0.1);
+        let got: Vec<f64> = m.runs.iter().map(|r| r.len).collect();
+        assert_eq!((got.as_slice(), m.n_capped()), (&left[..], Some(1)));
+    }
 }
 
 /// At a byte cap the state holds to it, and the date still found is as near
