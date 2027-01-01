@@ -212,12 +212,17 @@ Nothing leaves your checkout before step 14.
        that is missing or refused is run again inside the release, which
        only takes longer.
     3. Start the mutation pass this push did not, with
-       `gh workflow run mutants.yml --ref main -f continue=true`, and read
+       `gh workflow run mutants.yml --ref main -f base=<sha>`, where
+       `<sha>` is the full commit of the last release's tag, from
+       `git rev-parse 'v<last version>^{commit}'`. The pass takes every line
+       changed since then. `continue=true` is another pass: the next part of
+       what is outstanding on `main`. Read
        its report. The release does not check for it. Kill each survivor
        with a test, or list it with its reason, before going on. A fix is a
        new commit, which goes through this step again.
     4. Start the benchmark, with `gh workflow run benchmark.yml --ref main`.
-       It reports, and holds nothing back.
+       It measures this commit alone, reports, and holds nothing back. The
+       comparison with the last release is step 2's.
 15. **Dispatch the release,** with
     `gh workflow run release.yml --ref main -f publish=true`. The summary of
     its job `a run that passed on this commit` names each run it accepted,

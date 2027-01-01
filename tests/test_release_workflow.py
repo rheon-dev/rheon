@@ -1126,7 +1126,7 @@ def test_the_push_is_answered_in_the_jobs_output_and_a_failure_is_no(tmp_path, m
         assert release_version.main(["--push"]) == 0
         assert out.read_text(encoding="utf-8") == f"release={want}\n"
         said = summary.read_text(encoding="utf-8")
-        assert ("mutants.yml --ref main -f continue=true" in said) is (want == "true")
+        assert ("mutants.yml --ref main -f base=<" in said) is (want == "true")
         assert ("::warning::" in capsys.readouterr().out) is (exists is broken)
 
 
