@@ -7,7 +7,8 @@
 //! block of its own: with both stacks holding some, before any row has left
 //! (no older stack), and with the older stack just drained, so that the next
 //! row turns the window over. Under both cadences some rows come late, into
-//! blocks the window already holds.
+//! blocks the window already holds. And a window whose history held a far
+//! value, which a state saved before the stacks keeps the rounding of.
 
 use super::*;
 
@@ -58,6 +59,47 @@ fn restore_late<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, Str
     let model = M::restore(s).map_err(|e| e.to_string())?;
     let clock = window_clock(s).ok_or("the state's window keeps no clock")?;
     Ok(Box::new(Late { model, clock }))
+}
+
+/// A model whose first feature was `1e8` on the row [`FAR_AT`], out of the
+/// window by the save. A state that kept its sums over every row holds that
+/// square's rounding, more than the window's own spread, and withholds the
+/// fit it cannot tell from it.
+struct Far {
+    model: EwRidge,
+    rows: usize,
+}
+
+const FAR_AT: usize = 25;
+
+impl Run for Far {
+    fn step(&mut self, r: &Row) -> Out {
+        let mut x = r.x.clone();
+        if self.rows == FAR_AT {
+            x[0] = 1e8;
+        }
+        self.rows += 1;
+        out_of(self.model.step(&x, &r.y, r.d, r.w))
+    }
+
+    fn state(&self) -> State {
+        self.model.state()
+    }
+}
+
+/// Solved on every row over more clock units than the continuation takes, so
+/// that the state's own rows are inside to its end.
+fn ewridge_far() -> EwRidge {
+    EwRidge::new(EwRidgeCfg {
+        decay: Decay::Halflife(f64::INFINITY),
+        feature_sets: Vec::new(),
+        window: Some(40.0),
+        window_every: None,
+        max_rows_between_snapshots: None,
+        max_rows_between_solves: 1,
+        ..ewridge_cfg()
+    })
+    .unwrap()
 }
 
 macro_rules! stacks {
@@ -174,6 +216,8 @@ const ROWS: usize = 34;
 const COARSE: usize = 53;
 const FILLING: usize = 8;
 const DUE: usize = 49;
+/// Just past a late row, and one of its class that it is older than.
+const LATE_LAST: usize = 16;
 
 pub(super) fn cases() -> Vec<Case> {
     vec![
@@ -304,6 +348,18 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Class(3),
             ROWS
         ),
+        // The last row its class learned is a late one, older than others of
+        // its class inside: the class's run of equal values, which a state
+        // that kept its sums over every row holds, is then not the window's.
+        stacks!(
+            "ew_class_window_rows_late_last",
+            "EwClass",
+            EwClass,
+            ew_class(None, Covariance::Diagonal),
+            K,
+            Targets::Class(3),
+            LATE_LAST
+        ),
         // The second target joins at row 30: the older blocks hold one Gram and
         // the newer ones a Gram a target.
         stacks!(
@@ -387,5 +443,25 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::JoiningFrom(2, 30),
             DUE
         ),
+        Case {
+            name: "ewridge_window_rows_far",
+            variant: "EwRidge",
+            build: || {
+                Box::new(Far {
+                    model: ewridge_far(),
+                    rows: 0,
+                })
+            },
+            restore: |s| {
+                let model = EwRidge::restore(s).map_err(|e| e.to_string())?;
+                Ok(Box::new(Far {
+                    model,
+                    rows: FAR_AT + 1,
+                }))
+            },
+            n_features: K,
+            targets: Targets::Linear(2),
+            before: 90,
+        },
     ]
 }

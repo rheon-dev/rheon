@@ -58,6 +58,7 @@
 //! the state forms the same sums in a copy ([`Stacks::cut_copy_at`]).
 
 use std::cmp::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use serde::{Deserialize, Serialize};
 
@@ -191,6 +192,50 @@ struct Open {
     bytes: usize,
 }
 
+/// What rounding can have left in the sums a state saved before the stacks
+/// brought ([`Stacks::convert`]): a bound per moment, times the weight, as of
+/// `decay`, which holds while the oldest block inside is no younger than
+/// `last`, the newest of that state's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Rounding {
+    decay: Products,
+    last: Stamp,
+    of: Vec<f64>,
+}
+
+/// The room of a window whose state was saved before the stacks and fitted
+/// its budget: a block counts more bytes than the snapshot it was made of did,
+/// so a window full to its budget is past it once converted. Its load refuses
+/// and thins nothing (rule 5: every state loads), and it may hold as many
+/// `bytes` as it was converted to. A block past that is refused, or has the
+/// window thinned to the budget itself, which holds from there.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Room {
+    /// The bytes of the budget it fitted. A smaller one given later is the
+    /// caller's, and holds.
+    under: f64,
+    bytes: usize,
+}
+
+/// A window, and how often its sums have changed. A copy is another window,
+/// which goes its own way: a reader's space may pass from one to the next, or
+/// between the fits of several targets, whose windows change on the same rows.
+#[derive(Debug)]
+struct Version([u64; 2]);
+
+impl Default for Version {
+    fn default() -> Self {
+        static WINDOWS: AtomicU64 = AtomicU64::new(0);
+        Self([WINDOWS.fetch_add(1, Relaxed), 0])
+    }
+}
+
+impl Clone for Version {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
 /// A window's rows as two stacks of sums (the module docs).
 #[derive(Clone)]
 pub struct Stacks<S: Aggregate> {
@@ -219,11 +264,17 @@ pub struct Stacks<S: Aggregate> {
     /// The ring of a state saved before the stacks, until the model it
     /// belongs to converts it ([`Self::take_prefixes`]).
     prefixes: Option<Box<Ring<S>>>,
+    /// Only while the window holds blocks of such a state.
+    rounding: Option<Box<Rounding>>,
+    /// The bytes of such a state's snapshots as it was saved, from
+    /// [`Self::convert`] until a budget is set. Not state.
+    was: Option<usize>,
+    room: Option<Room>,
     limit: Limit,
     next: Option<Stamp>,
     /// Moved whenever the front's top or `run` is: what a reader's kept
     /// pooling of the two is good for. Not state.
-    version: u64,
+    version: Version,
     closing: super::Kept<Closing<S>>,
 }
 
@@ -243,6 +294,8 @@ impl<S: Aggregate + PartialEq> PartialEq for Stacks<S> {
             && self.emptied == o.emptied
             && self.newest_learned == o.newest_learned
             && self.prefixes == o.prefixes
+            && self.rounding == o.rounding
+            && self.room == o.room
     }
 }
 
@@ -260,6 +313,8 @@ impl<S: Aggregate + std::fmt::Debug> std::fmt::Debug for Stacks<S> {
             .field("decay", &self.decay)
             .field("emptied", &self.emptied)
             .field("newest_learned", &self.newest_learned)
+            .field("rounding", &self.rounding)
+            .field("room", &self.room)
             .finish()
     }
 }
@@ -273,8 +328,12 @@ pub type Part<'a, S> = Option<(&'a S, [f64; 2])>;
 #[derive(Debug, Clone)]
 pub struct Closed<S> {
     /// The [`Stacks::version`] they are the pooling of.
-    of: Option<u64>,
+    of: Option<[u64; 2]>,
     sums: Option<S>,
+    /// The front's top, decoded whole where the front holds only its counts
+    /// so, and the version it is of.
+    top: Option<S>,
+    top_of: Option<[u64; 2]>,
 }
 
 impl<S> Default for Closed<S> {
@@ -282,15 +341,9 @@ impl<S> Default for Closed<S> {
         Self {
             of: None,
             sums: None,
+            top: None,
+            top_of: None,
         }
-    }
-}
-
-impl<S> Closed<S> {
-    /// Keep the room alone: for a reader handed another window, whose
-    /// versions are its own.
-    pub fn forget(&mut self) {
-        self.of = None;
     }
 }
 
@@ -313,9 +366,12 @@ impl<S: Aggregate> Stacks<S> {
             emptied: false,
             newest_learned: None,
             prefixes: None,
+            rounding: None,
+            was: None,
+            room: None,
             limit: Limit::default(),
             next: None,
-            version: 0,
+            version: Version::default(),
             closing: super::Kept::default(),
         })
     }
@@ -428,22 +484,45 @@ impl<S: Aggregate> Stacks<S> {
     pub fn closed<'a>(&'a self, kept: &'a mut Closed<S>) -> Option<([f64; 2], &'a S)> {
         match (self.front.top(), &self.run) {
             (None, None) => None,
-            (Some(e), None) => Some((self.decay.factors(e.decay).0, &e.snap)),
+            (Some(e), None) => {
+                let s = self.whole_top(&mut kept.top, &mut kept.top_of)?;
+                Some((self.decay.factors(e.decay).0, s))
+            }
             (None, Some((at, run))) => Some((self.decay.factors(*at).0, run)),
             (Some(e), Some((at, run))) => {
-                if kept.of != Some(self.version) || kept.sums.is_none() {
+                if kept.of != Some(self.version.0) || kept.sums.is_none() {
                     let (f, n) = at.factors(e.decay);
                     let s = kept.sums.get_or_insert_with(|| run.emptied());
-                    run.pool_into(&e.snap, &f[..n], s);
-                    kept.of = Some(self.version);
+                    let top = self.whole_top(&mut kept.top, &mut kept.top_of)?;
+                    run.pool_into(top, &f[..n], s);
+                    kept.of = Some(self.version.0);
                 }
                 (kept.sums.as_ref()).map(|s| (self.decay.factors(*at).0, s))
             }
         }
     }
 
+    /// The sums of the front's top, decoded into `kept` once a version where
+    /// the front holds only its counts so.
+    fn whole_top<'a>(
+        &'a self,
+        kept: &'a mut Option<S>,
+        of: &mut Option<[u64; 2]>,
+    ) -> Option<&'a S> {
+        self.front.read_whole();
+        if self.front.top_is_whole() {
+            return self.front.top().map(|e| &e.snap);
+        }
+        if *of != Some(self.version.0) || kept.is_none() {
+            self.front.top_into(kept);
+            *of = Some(self.version.0);
+        }
+        kept.as_ref()
+    }
+
     /// The parts [`Self::closed`] pools, oldest first, each with the factors
-    /// to the last learned row, for a reader that needs a weight alone; the
+    /// to the last learned row, for a reader that needs the counts alone
+    /// ([`super::Pack::refill_counts`]; the rest is not decoded); the
     /// weight of the two together is `f_run (f w_front + w_run)`, `f` the
     /// third number's.
     pub fn parts(&self) -> (Part<'_, S>, Part<'_, S>) {
@@ -574,7 +653,27 @@ impl<S: Aggregate> Stacks<S> {
         if let Some(bytes) = self.front.drop_top() {
             self.limit.held = self.limit.held.saturating_sub(bytes);
         }
-        self.version += 1;
+        if self.rounding.is_some() && self.rounding().is_none() {
+            self.rounding = None;
+        }
+        self.version.0[1] += 1;
+    }
+
+    /// The bounds of [`Self::convert`], and the factor that brings them to
+    /// the last learned row, as it does a weight: `None` in a window whose
+    /// sums are all of its own rows, which hold no such rounding.
+    #[inline]
+    pub fn rounding(&self) -> Option<(f64, &[f64])> {
+        let r = self.rounding.as_deref()?;
+        let top = self.front.top()?;
+        (top.stamp.cmp_span(r.last, 0.0) != Ordering::Greater)
+            .then(|| (self.decay.factors(r.decay).0[0], r.of.as_slice()))
+    }
+
+    /// Whether the bounds kept, if any, are `n` that can be read.
+    pub fn rounding_fits(&self, n: usize) -> bool {
+        (self.rounding.as_deref())
+            .is_none_or(|r| r.of.len() == n && r.of.iter().all(|b| b.is_finite() && *b >= 0.0))
     }
 
     /// Every closed block of the back pooled into a new front, the front
@@ -584,7 +683,7 @@ impl<S: Aggregate> Stacks<S> {
         if let Some((_, run)) = self.run.take() {
             self.closing.get().run = Some(run);
         }
-        self.version += 1;
+        self.version.0[1] += 1;
         if self.each_row() {
             live.clear();
         }
@@ -706,7 +805,7 @@ impl<S: Aggregate> Stacks<S> {
         } else {
             return;
         }
-        self.version += 1;
+        self.version.0[1] += 1;
         live.clear();
     }
 
@@ -721,12 +820,12 @@ impl<S: Aggregate> Stacks<S> {
             };
             out.push(e);
         }
-        let then = self.front.top().map(|e| e.snap.clone());
+        let then = self.front.nth_entry(0).map(|e| e.snap);
         for mut e in out.into_iter().rev() {
             edit(&mut e, then.as_ref());
             self.front.push(e);
         }
-        self.version += 1;
+        self.version.0[1] += 1;
     }
 
     /// Keep [`Self::newest_learned`] after a row stamped `stamp`.
@@ -823,14 +922,14 @@ impl<S: Aggregate> Stacks<S> {
         }
         if own {
             let row = live.row().into_snapshot();
-            self.version += 1;
+            self.version.0[1] += 1;
             let mut older = Vec::with_capacity(keep);
             for _ in 0..keep {
                 older.extend(self.front.pop());
             }
-            let then = self.front.top().map(|e| e.snap.clone());
-            if let Some(next) = self.front.top() {
-                let mut e = next.clone();
+            let next = self.front.nth_entry(0);
+            let then = next.as_ref().map(|e| e.snap.clone());
+            if let Some(mut e) = next {
                 let (f, n) = decay.factors(e.decay);
                 let mut snap = e.snap.emptied();
                 snap.pool_in(&e.snap, &f[..n], false);
@@ -876,7 +975,7 @@ impl<S: Aggregate> Stacks<S> {
         if let Some((then, run)) = self.run.as_mut() {
             let (f, n) = decay.factors(*then);
             absorb(run, &f[..n], first);
-            self.version += 1;
+            self.version.0[1] += 1;
         }
         self.recount(live, Late::Held)
     }
@@ -897,12 +996,12 @@ impl<S: Aggregate> Stacks<S> {
 
     #[inline]
     fn refuses(&self, held: usize) -> bool {
-        matches!(self.limit.budget, Some(b @ WindowBudget::Refuse(_)) if held as f64 > b.bytes())
+        matches!(self.limit.budget, Some(b @ WindowBudget::Refuse(_)) if held as f64 > self.limit.most(&b))
     }
 
     #[inline]
     fn thins(&self, held: usize) -> bool {
-        matches!(self.limit.budget, Some(b @ WindowBudget::Thin(_)) if held as f64 > b.bytes())
+        matches!(self.limit.budget, Some(b @ WindowBudget::Thin(_)) if held as f64 > self.limit.most(&b))
     }
 
     /// Thin the window until it fits its budget beside a block of `coming`
@@ -919,6 +1018,7 @@ impl<S: Aggregate> Stacks<S> {
         let Some(limit) = self.limit.budget.map(|b| b.bytes()) else {
             return;
         };
+        (self.room, self.limit.room) = (None, 0);
         loop {
             self.thin_once(limit, coming, live);
             let blocks = self.len() + usize::from(coming.is_some());
@@ -979,7 +1079,7 @@ impl<S: Aggregate> Stacks<S> {
             live.clear();
         }
         self.run = None;
-        self.version += 1;
+        self.version.0[1] += 1;
         self.limit.held = self.bytes();
     }
 
@@ -993,13 +1093,17 @@ impl<S: Aggregate> Stacks<S> {
             run: None,
             open: None,
             prefixes: None,
+            rounding: None,
+            was: None,
+            room: None,
             limit: Limit::default(),
             next: None,
             ..self.bare()
         };
         if !self.moves_at(now) {
-            if let Some(top) = self.front.top() {
-                copy.front.push(top.clone());
+            if let Some(top) = self.front.nth_entry(0) {
+                copy.front.push(top);
+                copy.rounding.clone_from(&self.rounding);
             } else if let Some(stamp) = self.oldest() {
                 copy.open = Some(Open {
                     clock: 0.0,
@@ -1024,6 +1128,7 @@ impl<S: Aggregate> Stacks<S> {
                 if let Some(e) = self.front.nth_entry(i) {
                     copy.front.push(e);
                 }
+                copy.rounding.clone_from(&self.rounding);
                 copy.run.clone_from(&self.run);
                 true
             }
@@ -1094,9 +1199,12 @@ impl<S: Aggregate> Stacks<S> {
             emptied: self.emptied,
             newest_learned: self.newest_learned,
             prefixes: None,
+            rounding: None,
+            was: None,
+            room: None,
             limit: Limit::default(),
             next: None,
-            version: 0,
+            version: Version::default(),
             closing: super::Kept::default(),
         }
     }
@@ -1132,10 +1240,19 @@ impl<S: Aggregate> Stacks<S> {
     /// Bound the window's memory ([`WindowBudget`]), `None` for no bound.
     pub fn set_budget(&mut self, budget: Option<WindowBudget>, live: &mut impl Live<S>) {
         let held = self.bytes();
+        if let Some(under) = budget.map(|b| b.bytes()) {
+            let fitted = self.was.take().is_some_and(|was| was as f64 <= under);
+            if fitted && held as f64 > under {
+                self.room = Some(Room { under, bytes: held });
+            }
+            // A larger budget is no smaller room.
+            self.room = self.room.filter(|r| under >= r.under);
+        }
         self.limit = Limit {
             budget,
             over: None,
             held,
+            room: self.room.map_or(0, |r| r.bytes),
         };
         if self.refuses(held) {
             self.limit.over = Some(held);
@@ -1239,7 +1356,18 @@ impl<S: Aggregate> Stacks<S> {
     /// its sums and the factors that bring them there (`None` in a state
     /// older than the products). The rows are then all the front's, and the
     /// model's live sums start again. `n` is the decays the model keeps.
-    pub fn convert(&mut self, n: usize, mut suffix: impl FnMut(At, Option<[f64; 2]>, S) -> S) {
+    ///
+    /// Each suffix is a difference of two sums over the whole stream, and
+    /// holds their rounding. `suffix` raises its last argument, `bounds`
+    /// numbers, to what that can come to in each moment it is asked of, times
+    /// the weight, and a reader judges the moments it pools by the largest
+    /// (`rounding`).
+    pub fn convert(
+        &mut self,
+        n: usize,
+        bounds: usize,
+        mut suffix: impl FnMut(At, Option<[f64; 2]>, S, &mut [f64]) -> S,
+    ) {
         let Some(mut ring) = self.prefixes.take() else {
             return;
         };
@@ -1250,6 +1378,9 @@ impl<S: Aggregate> Stacks<S> {
         if self.emptied {
             return;
         }
+        self.was = Some(ring.footprint());
+        let mut of = vec![0.0; bounds];
+        let last = ring.back_place().map(|(_, stamp)| stamp);
         while let Some(e) = ring.pop_back() {
             let f =
                 (n > 0 && then.len() == n && e.decay.len() == n).then(|| then.factors(e.decay).0);
@@ -1257,12 +1388,19 @@ impl<S: Aggregate> Stacks<S> {
                 clock: e.clock,
                 stamp: e.stamp,
             };
-            let snap = suffix(at, f, e.snap);
+            let snap = suffix(at, f, e.snap, &mut of);
             self.front.put(e.clock, e.stamp, self.decay, &snap);
         }
         self.front.raise();
+        self.rounding = last.filter(|_| of.iter().any(|b| *b > 0.0)).map(|last| {
+            Box::new(Rounding {
+                decay: self.decay,
+                last,
+                of,
+            })
+        });
         self.limit.held = self.bytes();
-        self.version += 1;
+        self.version.0[1] += 1;
     }
 
     /// Whether the window's parts are ones a stream makes.
@@ -1349,6 +1487,10 @@ impl<S: Aggregate + Serialize> Serialize for Stacks<S> {
             front: usize,
             run: Option<(Products, &'a S)>,
             open: Option<Open>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            rounding: Option<&'a Rounding>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            room: Option<Room>,
         }
         Wire {
             window: self.window,
@@ -1363,6 +1505,8 @@ impl<S: Aggregate + Serialize> Serialize for Stacks<S> {
             front: self.front.len(),
             run: self.run.as_ref().map(|(p, s)| (*p, s)),
             open: self.open,
+            rounding: self.rounding.as_deref(),
+            room: self.room,
         }
         .serialize(z)
     }
@@ -1392,6 +1536,10 @@ impl<'de, S: Aggregate + Deserialize<'de>> Deserialize<'de> for Stacks<S> {
             run: Option<(Products, S)>,
             #[serde(default)]
             open: Option<Open>,
+            #[serde(default)]
+            rounding: Option<Box<Rounding>>,
+            #[serde(default)]
+            room: Option<Room>,
         }
         let w = Wire::<S>::deserialize(d)?;
         let (mut front, mut back, mut prefixes) = (Stack::new(), Ring::new(), None);
@@ -1432,9 +1580,12 @@ impl<'de, S: Aggregate + Deserialize<'de>> Deserialize<'de> for Stacks<S> {
             emptied: w.emptied,
             newest_learned: w.newest_learned,
             prefixes,
+            rounding: w.rounding,
+            was: None,
+            room: w.room,
             limit: Limit::default(),
             next: None,
-            version: 0,
+            version: Version::default(),
             closing: super::Kept::default(),
         };
         out.limit.held = out.bytes();

@@ -3195,7 +3195,7 @@ def ew_cov(
     ``lag_corr`` reads ``0.0`` once ``min_weight`` is met.
 
     **Hard windows and threading.** A hard window keeps a snapshot a
-    row or a block of rows (up to ``k^2 + k + 3`` doubles each) and pools those
+    row or a block of rows (up to ``k^2 + 2k + 3`` doubles each) and pools those
     inside, giving an exact window in
     ``[window_size - snapshot_every, window_size]`` clock units measured on
     the decayed clock; a gap longer than ``window_size`` empties the window

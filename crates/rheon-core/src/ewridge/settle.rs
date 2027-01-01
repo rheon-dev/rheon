@@ -601,7 +601,6 @@ impl EwRidge {
             let live;
             dst.clock = src.clock;
             (dst.snaps, live) = src.snaps.cut_copy_at(now);
-            dst.view.get().forget();
             if !live {
                 into.clear_rows();
             }

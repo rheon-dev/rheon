@@ -32,13 +32,14 @@ pub(super) type Spread<'a> = (&'a [f64], &'a [f64], &'a [f64], &'a [bool]);
 #[inline]
 pub(super) fn lost_into(
     ring: Option<&ResidWindow>,
-    slots: usize,
+    (resid_w, resid_var): (&[f64], &[f64]),
     model: &AnyModel,
     lost: &mut Vec<bool>,
 ) {
     lost.clear();
     let Some(ring) = ring else { return };
-    let gone = |s: usize| ring.unresolved(s);
+    let slots = resid_w.len();
+    let gone = |s: usize| ring.unresolved(s, resid_w[s], resid_var[s]);
     if (0..slots).any(gone)
         && let Some(targets) = model.spreads_lost()
     {

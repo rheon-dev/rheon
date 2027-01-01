@@ -131,7 +131,7 @@ impl LagMoments {
     /// brings `then`'s weights to now, `wt` and `wt_then` the targets'
     /// weights of the two, and `held` whether the window holds rows of a
     /// target. What a state saved before the window's sums were its own was
-    /// read by.
+    /// read by, both sides [`Self::completed`].
     pub(crate) fn since(
         now: &Self,
         then: &Self,
@@ -152,49 +152,20 @@ impl LagMoments {
             })
             .collect();
         let mut out = now.clone();
-        let sides = now.matching() && then.matching();
-        if sides {
-            out.pool_in(then, &mix);
-        } else {
-            out.matched = Vec::new();
-            let bare = Self {
-                matched: Vec::new(),
-                ..then.clone()
-            };
-            out.pool_bare(&bare, &mix);
-        }
+        out.pool_in(then, &mix);
         out
-    }
-
-    /// [`Self::pool_in`] where the sides over the matched rows are not kept.
-    fn pool_bare(&mut self, other: &Self, mix: &[(f64, f64)]) {
-        let was = self.clone();
-        let to = [
-            &mut self.cyy,
-            &mut self.cxx,
-            &mut self.cxy,
-            &mut self.cyx,
-            &mut self.bx,
-            &mut self.by,
-        ];
-        let each = to.into_iter().flatten().zip(was.all()).zip(other.all());
-        for ((out, (newer, width)), (older, _)) in each {
-            for (t, &mix) in mix.iter().enumerate() {
-                let r = t * width..(t + 1) * width;
-                blend(&mut out[r.clone()], &newer[r.clone()], &older[r], mix);
-            }
-        }
     }
 
     /// The moments of a state saved before a part of them was kept, made
     /// whole so that they read as they did: `mx` and `my` are the pairs' and
     /// the targets' means over the same rows, `origin` the point the model
     /// takes them about. Moments about the running means are brought to the
-    /// origin as if both sides had the rows' own means there; the sides over
-    /// the matched rows are those of rows which all have their partner.
+    /// origin as if both sides had the rows' own means there (`about` where
+    /// they are about it); the sides over the matched rows, where they are
+    /// not `kept`, are those of rows which all have their partner.
     pub(crate) fn completed(
         mut self,
-        about: bool,
+        (about, kept): (bool, bool),
         mx: &[f64],
         my: &[f64],
         origin: &LagOrigin,
@@ -225,7 +196,7 @@ impl LagMoments {
                 }
             }
         }
-        if self.matched.is_empty() {
+        if !kept {
             let d = Matched { p, t, l };
             let mut m = vec![0.0; Matched::len(p, t, l, c)];
             for li in 0..l {
@@ -249,8 +220,8 @@ impl LagMoments {
 }
 
 impl MarginalLags {
-    /// `now`, the model's own moments, without the sides over the matched rows
-    /// where those began after the others did.
+    /// `now`, the model's own moments, without the sides over
+    /// the matched rows where those began after the others did.
     pub(crate) fn whole_moments(&self, mut now: LagMoments) -> LagMoments {
         if !self.origin.as_ref().is_some_and(LagOrigin::whole) {
             now.matched = Vec::new();
@@ -262,12 +233,12 @@ impl MarginalLags {
     pub(crate) fn complete(
         &self,
         sums: LagMoments,
-        about: bool,
+        (about, kept): (bool, bool),
         mx: &[f64],
         my: &[f64],
     ) -> LagMoments {
         match self.origin.as_ref() {
-            Some(o) => sums.completed(about, mx, my, o),
+            Some(o) => sums.completed((about, kept), mx, my, o),
             None => sums,
         }
     }

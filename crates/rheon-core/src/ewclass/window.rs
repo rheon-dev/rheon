@@ -609,7 +609,22 @@ impl EwClass {
         {
             out.set_pooled(live, older, f[0]);
         }
+        if let Some((f, bounds)) = win.snaps.rounding() {
+            let of = || bounds.chunks(self.moment_width().max(1));
+            classes
+                .iter_mut()
+                .zip(of())
+                .for_each(|(c, b)| c.judge(b, f));
+            diag.iter_mut().zip(of()).for_each(|(c, b)| c.judge(b, f));
+        }
         true
+    }
+
+    /// How many slots each class's moments are of.
+    pub(super) fn moment_width(&self) -> usize {
+        let full = self.classes.first().map(EwCov::k);
+        full.or_else(|| self.diag_classes.first().map(EwCovDiag::k))
+            .unwrap_or(0)
     }
 
     /// The window of a state saved before its sums were its own made one
@@ -629,7 +644,9 @@ impl EwClass {
         let prior = |c: usize, rows: Option<u64>| {
             firsts.as_ref().and_then(|v| v.get(c)?.prior(rows?, now?))
         };
-        win.snaps.convert(1, |at, f, old| {
+        let k = self.moment_width();
+        let all = k * self.classes.len().max(self.diag_classes.len());
+        win.snaps.convert(1, all, |at, f, old, bounds| {
             let f = f.map_or_else(|| decay.factor(clock - at.clock), |f| f[0]);
             let left = self.n_eff - f * old.n_eff;
             let whole = old.n_eff == 0.0;
@@ -645,7 +662,9 @@ impl EwClass {
                 let held = Moments::held(cov, 1.0);
                 let held = if whole {
                     held
-                } else if let Some(mut cut) = crate::truncated(cov, old, f) {
+                } else if let Some(mut cut) =
+                    crate::window::since(cov, old, f, &mut bounds[c * k..][..k])
+                {
                     if let Some(sum) = prior(c, old.rows) {
                         cut.set_window_prior(sum);
                     }
@@ -658,12 +677,15 @@ impl EwClass {
                     ..held
                 }
             });
+            let classes = classes.collect();
             let diag = self.diag_classes.iter().zip(&old.diag_classes).enumerate();
             let diag = diag.map(|(c, (cov, old))| {
                 let held = DiagMoments::held(cov, 1.0);
                 let held = if whole {
                     held
-                } else if let Some(mut cut) = crate::truncated_diag(cov, old, f) {
+                } else if let Some(mut cut) =
+                    crate::window::since_diag(cov, old, f, &mut bounds[c * k..][..k])
+                {
                     if let Some(sum) = prior(c, old.rows) {
                         cut.set_window_prior(sum);
                     }
@@ -678,7 +700,7 @@ impl EwClass {
             });
             ClassMoments {
                 n_eff,
-                classes: classes.collect(),
+                classes,
                 diag_classes: diag.collect(),
                 of: None,
             }

@@ -29,7 +29,7 @@
 
 use rheon_core::{
     Aggregate, Cadence, Decay, Footprint, Late, Live, Offer, Packer, Stacks, Stamp, WindowBudget,
-    WindowClosed, WindowShadow, truncated_scalar, truncated_scalar_resolved,
+    WindowClosed, WindowShadow, truncated_scalar, truncated_scalar_floor,
 };
 use serde::{Deserialize, Serialize};
 
@@ -41,15 +41,9 @@ struct Spread {
     var: Vec<f64>,
     #[serde(default)]
     n: Vec<u64>,
-    /// Per slot, 1 where `var` is only rounding, and empty where none is: a
-    /// file saved before the window kept its rows' own sums held each as a
-    /// difference, which a residual far off had left no digit
-    /// ([`ResidWindow::convert`]).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    lost: Vec<u64>,
 }
 
-rheon_core::pack_fields!(Spread { w, var, n, lost });
+rheon_core::pack_fields!(Spread { w, var, n });
 
 /// The weight and mean of two sets of rows together, the first's weight times
 /// `f`: the other's to the bit where one has no weight.
@@ -74,12 +68,6 @@ impl Aggregate for Spread {
                 pooled((other.w[s], other.var[s]), f, (self.w[s], self.var[s]));
             self.n[s] += other.n[s];
         }
-        if !other.lost.is_empty() {
-            self.lost.resize(self.w.len(), 0);
-            for (own, &theirs) in self.lost.iter_mut().zip(&other.lost) {
-                *own |= theirs;
-            }
-        }
     }
 
     fn emptied(&self) -> Self {
@@ -88,7 +76,6 @@ impl Aggregate for Spread {
             w: vec![0.0; n],
             var: vec![0.0; n],
             n: vec![0; n],
-            lost: Vec::new(),
         }
     }
 
@@ -98,8 +85,8 @@ impl Aggregate for Spread {
         (block, its): (&[f64], &[usize]),
         f: &[f64],
     ) -> bool {
-        let &[t, _, _, 0] = of else { return false };
-        if of != [t, t, t, 0] || its != of {
+        let &[t, _, _] = of else { return false };
+        if of != [t, t, t] || its != of {
             return false;
         }
         let f = f.first().copied().unwrap_or(1.0);
@@ -117,7 +104,6 @@ impl Footprint for Spread {
         std::mem::size_of_val(self.w.as_slice())
             + std::mem::size_of_val(self.var.as_slice())
             + std::mem::size_of_val(self.n.as_slice())
-            + std::mem::size_of_val(self.lost.as_slice())
     }
 }
 
@@ -155,7 +141,6 @@ impl Offer<Spread> for RowOf<'_> {
         self.slots().for_each(|s| out.f64(s.1));
         out.dim(t);
         self.slots().for_each(|s| out.word(s.2));
-        out.dim(0);
     }
 
     fn into_snapshot(self) -> Spread {
@@ -163,7 +148,6 @@ impl Offer<Spread> for RowOf<'_> {
             w: self.slots().map(|s| s.0).collect(),
             var: self.slots().map(|s| s.1).collect(),
             n: self.slots().map(|s| s.2).collect(),
-            lost: Vec::new(),
         }
     }
 }
@@ -188,7 +172,6 @@ impl Live<Spread> for LiveOf<'_> {
             w: self.w.iter().map(|w| w * self.lam).collect(),
             var: self.var.to_vec(),
             n: self.n.to_vec(),
-            lost: Vec::new(),
         }
     }
 
@@ -273,6 +256,12 @@ impl ResidWindow {
     /// stream's own weight and mean as they stand before the row; `None` when
     /// no residual of positive weight is inside.
     pub fn inside(&self, slot: usize, w: f64, var: f64) -> Option<f64> {
+        self.pooled_at(slot, w, var).map(|(_, var)| var)
+    }
+
+    /// [`Self::inside`] with the weight it is the mean over.
+    #[inline]
+    fn pooled_at(&self, slot: usize, w: f64, var: f64) -> Option<(f64, f64)> {
         let live = if self.past {
             (0.0, 0.0, 0)
         } else {
@@ -282,16 +271,19 @@ impl ResidWindow {
             let (w, var) = pooled((s.w[slot], s.var[slot]), f, (w, var));
             (w, var, n + s.n[slot])
         });
-        (n > 0 && w > 0.0).then_some(var)
+        (n > 0 && w > 0.0).then_some((w, var))
     }
 
-    /// Whether [`Self::inside`]'s value holds rows whose own is only rounding
-    /// ([`Spread::lost`]), so that it says nothing of the residuals inside.
-    /// The spread of residuals that are truly 0 is one such; the model's
-    /// window says which (`stream::pre_row_sigma::lost_into`).
-    pub fn unresolved(&self, slot: usize) -> bool {
-        self.older()
-            .any(|(s, _)| s.n[slot] > 0 && s.lost.get(slot) == Some(&1))
+    /// Whether [`Self::inside`]'s value is no larger than the rounding the
+    /// window's rows of an older file brought ([`Self::convert`]), so that it
+    /// says nothing of the residuals inside. The spread of residuals that are
+    /// truly 0 is one such; the model's window says which
+    /// (`stream::pre_row_sigma::lost_into`).
+    pub fn unresolved(&self, slot: usize, w: f64, var: f64) -> bool {
+        self.snaps.rounding().is_some_and(|(f, of)| {
+            self.pooled_at(slot, w, var)
+                .is_some_and(|(w, var)| w * var <= f * of[slot])
+        })
     }
 
     /// The window a read at `now` reads, where its oldest rows have left it
@@ -372,14 +364,12 @@ impl ResidWindow {
     /// written for another spec's slots is not restored into this one. Every
     /// sum it holds, not the oldest alone (review P7).
     pub fn fits(&self, n_slots: usize) -> bool {
-        let wide = |s: &Spread| {
-            [s.w.len(), s.var.len(), s.n.len()] == [n_slots; 3]
-                && (s.lost.is_empty() || s.lost.len() == n_slots)
-        };
+        let wide = |s: &Spread| [s.w.len(), s.var.len(), s.n.len()] == [n_slots; 3];
         (self.rows.is_empty() || self.rows.len() == n_slots)
             && self.snaps.prefixes().all(|s| wide(&s))
             && self.snaps.iter().all(|(s, _)| wide(&s))
             && (self.snaps.is_of_prefixes() || self.snaps.is_whole())
+            && self.snaps.rounding_fits(n_slots)
     }
 
     /// The window of a file saved before it kept its rows' own sums made one
@@ -387,29 +377,28 @@ impl ResidWindow {
     /// its rows, beside the stream's spread `(w, var)` of all of them, and
     /// becomes the sums from that row on, by the subtraction the file was
     /// read by, so the first read after the load is the one it would have
-    /// made. The stream's own spread then holds no row. Nothing to do for a
-    /// file saved since.
+    /// made. A mean square the subtraction leaves below 0 is kept so, since the
+    /// rows it is pooled with make up for it, and what its rounding can be is
+    /// kept beside ([`Self::unresolved`]). The stream's own spread then holds
+    /// no row. Nothing to do for a file saved since.
     pub fn convert(&mut self, decay: Decay, (w, var): (&mut [f64], &mut [f64])) {
         if !self.snaps.is_of_prefixes() {
             return;
         }
         let (clock, rows) = (self.clock, std::mem::take(&mut self.rows));
-        self.snaps.convert(1, |at, f, old| {
+        self.snaps.convert(1, w.len(), |at, f, old, bounds| {
             let f = f.map_or_else(|| decay.factor(clock - at.clock), |f| f[0]);
             let mut out = old.emptied();
-            let mut lost = vec![0; w.len()];
             for s in 0..w.len() {
                 let n = rows.get(s).map_or(0, |now| now.saturating_sub(old.n[s]));
                 let then = (old.w[s], old.var[s]);
                 if n > 0
                     && let Some((wr, v)) = truncated_scalar(w[s], var[s], then.0, then.1, f)
                 {
-                    (out.w[s], out.var[s], out.n[s]) = (wr, v.max(0.0), n);
-                    lost[s] = u64::from(!truncated_scalar_resolved((w[s], var[s]), then, f, n));
+                    (out.w[s], out.var[s], out.n[s]) = (wr, v, n);
+                    let floor = truncated_scalar_floor((w[s], var[s]), then, f, n);
+                    bounds[s] = bounds[s].max((wr * floor).min(f64::MAX));
                 }
-            }
-            if lost.contains(&1) {
-                out.lost = lost;
             }
             out
         });
@@ -470,7 +459,6 @@ mod tests {
             w: vec![1.0; 3],
             var: vec![2.0; 5],
             n: vec![4; 2],
-            lost: vec![1; 4],
         };
         let state = serde_json::to_value(&snap).unwrap();
         let values = state.as_object().unwrap().values();
@@ -487,13 +475,11 @@ mod tests {
                 w: vec![1.0; 2],
                 var: vec![1.0; 2],
                 n: vec![1; 2],
-                lost: Vec::new(),
             };
             match self.0 {
                 0 => s.w.clear(),
                 1 => drop(s.var.pop()),
-                2 => s.n.push(0),
-                _ => s.lost.push(1),
+                _ => s.n.push(0),
             }
             s
         }
@@ -533,7 +519,7 @@ mod tests {
             "the fixture: snapshots past the boundary"
         );
         assert!(ring.fits(2));
-        for which in 0..4 {
+        for which in 0..3 {
             let mut damaged = ring.clone();
             let row = Stamp::from(7.0);
             damaged.snaps.stamp_next(row);

@@ -2,38 +2,45 @@
 //! once, on its load ([`AccSnap::of_prefix`]): each entry of its ring held
 //! every row before one of the window's, and the window was the live sums
 //! less that, by the pooling identity backwards, with a floor under each
-//! number for the digits the difference had lost.
+//! number for the digits the difference had lost. The sums are kept as the
+//! difference leaves them and the floors beside them, for the reads
+//! ([`crate::window::since`] has the reason).
 
 use super::*;
-use crate::window::{EMPTY_FRACTION, TruncWork};
+use crate::window::{EMPTY_FRACTION, Side, covariance_floor, raise};
 
-/// The accumulators inside a window as the live ones less a snapshot.
-#[derive(Default)]
-pub(super) struct PrefixView {
-    pub(super) grams: Vec<EwCov>,
-    pub(super) wj: Vec<f64>,
-    pub(super) cross: Cross,
-    pub(super) tm: Option<TargetMoments>,
-    /// Each target's share of the window's weight, and the buffers the Grams
-    /// are truncated in.
-    per: Vec<Option<(f64, f64)>>,
-    work: TruncWork,
+/// Per target, the bounds kept of the rounding in its moments, in the units
+/// of a sum: its variance's, and each of `k` slots' variance's and
+/// covariance's with it.
+#[derive(Clone, Copy)]
+pub(crate) struct Bounds<'a> {
+    pub(crate) y: f64,
+    pub(crate) z: &'a [f64],
+    pub(crate) c: &'a [f64],
 }
 
-impl PrefixView {
-    /// Per target, whether its variance over the window is lost rather than
-    /// 0: the target moved there, and a value far off that has left the
-    /// window took every digit of its variance ([`Acc::target_moved`];
-    /// PLAN 981). Read off the view, whose covariances are 0 for a target
-    /// with no variance unless it moved.
-    pub(super) fn spreads_lost(&self) -> Vec<bool> {
-        (0..self.wj.len())
-            .map(|j| {
-                self.tm.as_ref().is_some_and(|tm| tm.vars()[j] == 0.0)
-                    && self.cross.c[j].iter().any(|&c| c != 0.0)
-            })
-            .collect()
+impl<'a> Bounds<'a> {
+    /// How many numbers the bounds of `t` targets are.
+    pub(crate) fn len(t: usize, k: usize) -> usize {
+        t * (1 + 2 * k)
     }
+
+    /// Target `j`'s.
+    pub(crate) fn of(all: &'a [f64], k: usize, j: usize) -> Self {
+        let own = &all[j * (1 + 2 * k)..][..1 + 2 * k];
+        let (z, c) = own[1..].split_at(k);
+        Self { y: own[0], z, c }
+    }
+}
+
+/// The accumulators inside a window as the live ones less a snapshot.
+pub(super) struct Since {
+    /// `None` for a Gram with no row inside.
+    pub(super) grams: Vec<Option<EwCov>>,
+    pub(super) wj: Vec<f64>,
+    pub(super) cross: Cross,
+    /// `None` where the state was saved before snapshots carried them.
+    pub(super) tm: Option<TargetMoments>,
 }
 
 impl Cross {
@@ -45,22 +52,14 @@ impl Cross {
     /// identity again, `c_R = g_j·c − ratio_j·c_u − ratio_j·g_j·(m_j,u −
     /// m_j)(ȳ_u − ȳ)`, and every mean by `x_R = x − ratio·(x_u − x)` at its
     /// own ratio. The snapshot's means are read as the doubles it holds.
-    /// Into `out`, written over in place once it has the shape
-    /// ([`Self::reset`]); `false`, and `out` not touched, where that is `None`.
-    fn truncated_into(
-        &self,
-        old: &Self,
-        f: f64,
-        per: &[Option<(f64, f64)>],
-        out: &mut Self,
-    ) -> bool {
+    pub(super) fn since(&self, old: &Self, f: f64, per: &[Option<(f64, f64)>]) -> Option<Self> {
         let w_old = f * old.w;
         let w = self.w - w_old;
         if w <= EMPTY_FRACTION * self.w || !w.is_finite() {
-            return false;
+            return None;
         }
         let ratio = w_old / w;
-        Self::reset(out, self.my.len(), self.m.len());
+        let mut out = Self::new(self.my.len(), self.m.len());
         out.w = w;
         for ((o, m), mu) in out.m.iter_mut().zip(&self.m).zip(&old.m) {
             *o = m - ratio * (mu - m);
@@ -78,7 +77,7 @@ impl Cross {
             }
             out.my[j] = self.my[j] - rj * dy;
         }
-        true
+        Some(out)
     }
 }
 
@@ -95,36 +94,6 @@ impl Grams {
         let j = self.of.iter().position(|&o| o == g)?;
         old.get(*old_of.get(j)?)
     }
-
-    /// Each Gram with everything before the row the snapshot `old` precedes
-    /// removed
-    /// (`crate::truncated`; `f` the decay since it), and an empty one where
-    /// nothing of it is left. A Gram made after the snapshot is truncated
-    /// against its ancestor's there ([`Grams::ancestor`]).
-    ///
-    /// Into `out`, one Gram a live one, each written over in place
-    /// ([`crate::window::truncated_into`]), so a view kept between solves
-    /// allocates nothing.
-    fn truncated_into(&self, old: &GramsSnap, f: f64, out: &mut Vec<EwCov>, work: &mut TruncWork) {
-        if out.len() != self.grams.len() {
-            out.clone_from(&self.grams);
-        }
-        for (g, (live, o)) in self.grams.iter().zip(out.iter_mut()).enumerate() {
-            let cut = self
-                .ancestor(g, &old.of, &old.grams)
-                .is_some_and(|then| crate::window::truncated_into(live, then, f, o, work));
-            if !cut {
-                empty_into(live, o, work);
-            }
-        }
-    }
-}
-
-/// `cov` with nothing in it -- no weight, zero moments -- written over `out`
-/// in place ([`crate::window::emptied_into`]): what a Gram with no row
-/// inside a window reads as.
-fn empty_into(cov: &EwCov, out: &mut EwCov, work: &mut TruncWork) {
-    crate::window::emptied_into(cov, cov.q_sum().map(|_| 0.0), out, work);
 }
 
 impl Acc {
@@ -137,37 +106,10 @@ impl Acc {
         self.cross.nj[j] > old.cross.nj[j]
     }
 
-    /// The rows of positive weight of target `j` learned since the snapshot
-    /// `old`: the live count less the snapshot's, exact, which a window's
-    /// Kish size reads where its sum of squares keeps no digit
-    /// (`crate::sqsum::window_rows`; PLAN 778).
-    pub(super) fn window_rows_of(&self, old: &AccSnap, j: usize) -> u64 {
-        self.cross.nj[j].saturating_sub(old.cross.nj[j])
-    }
-
-    /// Whether the window since the snapshot `old` holds a row of positive
-    /// weight at all ([`Self::holds_rows_of`] over every row).
-    pub(super) fn holds_rows(&self, old: &AccSnap) -> bool {
-        self.cross.n > old.cross.n
-    }
-
-    /// The targets' part of [`Self::window_into`]: each one's weight inside
-    /// the window, its shares of the live and the snapshot's sums, and the
-    /// target moments there.
-    fn window_targets_into(
-        &self,
-        old: &AccSnap,
-        f: f64,
-        wj: &mut Vec<f64>,
-        per: &mut Vec<Option<(f64, f64)>>,
-        tm: &mut Option<TargetMoments>,
-    ) {
-        let m = self.wj.len();
-        wj.clear();
-        wj.resize(m, 0.0);
-        per.clear();
-        per.resize(m, None);
-        for j in 0..m {
+    /// Each target's weight inside the window since the snapshot `old`, and
+    /// its shares `(W_u/W_R, W/W_R)` of the snapshot's and the live sums.
+    fn targets_since(&self, old: &AccSnap, f: f64) -> (Vec<f64>, Vec<Option<(f64, f64)>>) {
+        let of = |j: usize| {
             // The truncated weight is what makes a target's moments a mean
             // again; the test is `crate::truncated_mean`'s, and a window that
             // holds none of the target's rows is empty for it, whatever the
@@ -175,119 +117,105 @@ impl Acc {
             let wj_old = f * old.wj[j];
             let w = self.wj[j] - wj_old;
             if w > EMPTY_FRACTION * self.wj[j] && w.is_finite() && self.holds_rows_of(old, j) {
-                wj[j] = w;
-                per[j] = Some((wj_old / w, self.wj[j] / w));
+                (w, Some((wj_old / w, self.wj[j] / w)))
+            } else {
+                (0.0, None)
             }
-        }
-        // The target moments where the snapshot carries them (docs/PLAN.md
-        // task 136); a snapshot from before has none, and the Gram export
-        // then says `None` until the ring has rolled over.
-        match old.tm.as_ref() {
-            Some(t) => {
-                let into = tm.get_or_insert_with(|| TargetMoments::new(0));
-                // A target's Kish sum with no digit left reads the window's
-                // count of the target's rows (PLAN 778).
-                let wj = &*wj;
-                let counts = |j: usize| Some((wj[j], self.window_rows_of(old, j) as f64));
-                self.tm.truncated_into(t, f, per, counts, into);
-            }
-            None => *tm = None,
-        }
+        };
+        (0..self.wj.len()).map(of).unzip()
     }
 
-    /// The accumulators with everything before the row the snapshot `old`
-    /// precedes removed, `f` the decay since it, into `out`, written over in place once it has its
-    /// shape: `false`, and `out` not to be read, where that is `None`. A
-    /// solve under a window reads the view every time it runs, and formed
-    /// afresh its Grams, cross-moments and target moments were 18 of a
-    /// windowed `ewridge`'s 19 allocations a row at four features.
-    pub(super) fn window_into(&self, old: &AccSnap, f: f64, out: &mut PrefixView) -> bool {
+    /// The accumulators of the rows learned since the snapshot `old`, `f` the
+    /// decay since it; `None` where `old` holds no row, and these are all
+    /// they are. `bounds` ([`Bounds`]) are raised to the rounding in them.
+    pub(super) fn since(&self, old: &AccSnap, f: f64, bounds: &mut [f64]) -> Option<Since> {
         if old.cross.w == 0.0 {
-            return false;
+            return None;
         }
-        let (m, k) = (self.wj.len(), self.cross.m.len());
-        let PrefixView {
+        let (t, k) = (self.wj.len(), self.cross.m.len());
+        let (wj, per) = self.targets_since(old, f);
+        // A window that holds no learned row at all is empty, whatever the
+        // weights' difference leaves.
+        let cross = (self.cross.n > old.cross.n)
+            .then(|| self.cross.since(&old.cross, f, &per))
+            .flatten();
+        let Some(mut cross) = cross else {
+            let mut tm = TargetMoments::new(t);
+            tm.none_without_rows(&vec![0.0; t]);
+            return Some(Since {
+                grams: vec![None; self.grams.grams.len()],
+                wj: vec![0.0; t],
+                cross: Cross::new(t, k),
+                tm: old.tm.is_some().then_some(tm),
+            });
+        };
+        // The target moments where the snapshot carries them (docs/PLAN.md
+        // task 136).
+        let tm = old.tm.as_ref().map(|then| {
+            let mut out = TargetMoments::new(t);
+            // A target's Kish sum with no digit left reads the window's count
+            // of the target's rows (PLAN 778).
+            let rows = |j: usize| self.cross.nj[j].saturating_sub(old.cross.nj[j]);
+            let counts = |j: usize| Some((wj[j], rows(j) as f64));
+            self.tm.truncated_into(then, f, &per, counts, &mut out);
+            for (j, floor) in self.tm.floors(then, &per).into_iter().enumerate() {
+                raise(&mut bounds[j * (1 + 2 * k)], wj[j], floor);
+            }
+            out
+        });
+        // Each Gram less its ancestor's there. A Gram made after the snapshot
+        // is the difference of the two's rows too ([`Grams::ancestor`]).
+        let mut own = vec![0.0; k];
+        let grams: Vec<Option<EwCov>> = (self.grams.grams.iter().enumerate())
+            .map(|(g, live)| {
+                own.fill(0.0);
+                let then = self.grams.ancestor(g, &old.grams.of, &old.grams.grams)?;
+                let cut = crate::window::since(live, then, f, &mut own)?;
+                for j in (0..t).filter(|&j| self.grams.of[j] == g) {
+                    let of = &mut bounds[j * (1 + 2 * k)..][1..1 + k];
+                    of.iter_mut().zip(&own).for_each(|(b, o)| *b = b.max(*o));
+                }
+                Some(cut)
+            })
+            .collect();
+        for j in 0..t {
+            let (Some((_, g)), Some(gram)) = (per[j], &grams[self.grams.of[j]]) else {
+                continue;
+            };
+            // A slot that held one value over the window, as its run says,
+            // has no covariance with any target there.
+            for (i, c) in cross.c[j].iter_mut().enumerate() {
+                if gram.var(i) == 0.0 {
+                    *c = 0.0;
+                }
+            }
+            let of = &mut bounds[j * (1 + 2 * k)..][1 + k..][..k];
+            for (i, b) in of.iter_mut().enumerate() {
+                let floor = self.covariance_floor(old, (j, i), gram, (wj[j], g));
+                raise(b, wj[j], floor);
+            }
+        }
+        Some(Since {
             grams,
             wj,
             cross,
             tm,
-            per,
-            work,
-        } = out;
-        self.window_targets_into(old, f, wj, per, tm);
-        let cut = self.holds_rows(old) && self.cross.truncated_into(&old.cross, f, per, cross);
-        if cut {
-            self.grams.truncated_into(&old.grams, f, grams, work);
-            // A slot with no spread in the window of the Gram a target
-            // reads has none over the target's rows inside it either, so
-            // no covariance with the target there (Cauchy-Schwarz): zero
-            // exactly, where the subtraction left a remainder that a
-            // ridge divides by its penalty. The Gram's zero is exact for
-            // a feature that held one value over the window (PLAN task
-            // 94, `crate::truncated`).
-            for (j, p) in per.iter().enumerate() {
-                let (Some(_), Some(gram)) = (p, grams.get(self.grams.of[j])) else {
-                    continue;
-                };
-                for (i, c) in cross.c[j].iter_mut().enumerate() {
-                    if gram.var(i) == 0.0 {
-                        *c = 0.0;
-                    }
-                }
-            }
-            // And a target with no spread in the window has no
-            // covariance with any slot there, by the same inequality.
-            // Its variance is 0 where the subtraction cannot resolve it
-            // (`TargetMoments::truncated`, `crate::truncated`'s bound),
-            // and the cross-moments' remainder then is the target's mean
-            // rounded at its level: with two rows of weight 1e100 at one
-            // target value inside the window, slopes of 6.6e-4 at a
-            // level of 1e8 where the rows give 1e-95 (docs/PLAN.md task
-            // 217). The rows' slopes are at most the target's spread
-            // over the feature's, so 0 moves a prediction by less than
-            // the spread the window cannot resolve. A covariance above
-            // every rounding it can hold says that the target did move, and
-            // that its variance alone lost its digits, to a value far off
-            // that has left the window: the covariances are then kept
-            // ([`Self::target_moved`]; docs/PLAN.md task 981).
-            if let Some(tm) = tm.as_ref() {
-                for (j, p) in per.iter().enumerate() {
-                    if p.is_none() || tm.vars()[j] != 0.0 {
-                        continue;
-                    }
-                    let gram = grams.get(self.grams.of[j]);
-                    if !gram.is_some_and(|g| self.target_moved(old, j, g, wj[j], &cross.c[j])) {
-                        cross.c[j].iter_mut().for_each(|c| *c = 0.0);
-                    }
-                }
-            }
-        } else {
-            if grams.len() != self.grams.grams.len() {
-                grams.clone_from(&self.grams.grams);
-            }
-            for (live, o) in self.grams.grams.iter().zip(grams.iter_mut()) {
-                empty_into(live, o, work);
-            }
-            wj.fill(0.0);
-            Cross::reset(cross, m, k);
-            if let Some(t) = tm.as_mut() {
-                let n = t.means().len();
-                TargetMoments::empty_into(t, n);
-            }
-        }
-        true
+        })
     }
 
-    /// Whether target `j`, whose variance over the window cannot be
-    /// resolved, still moved inside it: whether its covariance `c` with any
-    /// slot is above every rounding it can hold
-    /// ([`crate::window::covariance_resolved`]; docs/PLAN.md task 981).
-    /// `held` is the window of the Gram the target reads and `wr` the
-    /// target's weight in it. Read only where the variance is 0, so an
-    /// ordinary window never asks.
-    #[cold]
-    fn target_moved(&self, old: &AccSnap, j: usize, held: &EwCov, wr: f64, c: &[f64]) -> bool {
-        use crate::window::{Side, covariance_resolved};
+    /// What rounding can leave in target `j`'s covariance with slot `i` over
+    /// the window ([`crate::window::covariance_floor`]): a target whose
+    /// variance has no digit left did move inside the window where a
+    /// covariance of its is above this (docs/PLAN.md task 981). `held` is the
+    /// window of the Gram the target reads, `wr` the target's weight in it
+    /// and `g` the live weight over that.
+    fn covariance_floor(
+        &self,
+        old: &AccSnap,
+        (j, i): (usize, usize),
+        held: &EwCov,
+        (wr, g): (f64, f64),
+    ) -> f64 {
         let live = &self.grams.grams[self.grams.of[j]];
         let (now, then) = (&self.cross, &old.cross);
         let y = Side {
@@ -300,19 +228,17 @@ impl Acc {
         // less than the slot's over the target's rows, under either
         // `target_gaps`.
         let (more, more_left) = (live.n_eff() / self.wj[j], held.n_eff() / wr);
+        let z = Side {
+            mean: now.mj[j][i],
+            then: then.mj[j][i],
+            live: more * live.var(i),
+            left: more_left * held.var(i).max(0.0),
+        };
         // Every row counts, the target's or not: one it is absent on rounds
         // its weight and the decay.
-        let rows = self.cross.n.saturating_sub(old.cross.n);
-        let g = self.wj[j] / wr;
-        c.iter().enumerate().any(|(i, &c)| {
-            let z = Side {
-                mean: now.mj[j][i],
-                then: then.mj[j][i],
-                live: more * live.var(i),
-                left: more_left * held.var(i),
-            };
-            covariance_resolved(c, g, z, y, rows)
-        })
+        let rows = now.n.saturating_sub(then.n);
+        let floor = covariance_floor(g, z, y, rows);
+        if floor.is_nan() { f64::INFINITY } else { floor }
     }
 }
 
@@ -332,17 +258,16 @@ impl Acc {
         old
     }
 
-    /// [`Self::window_into`] a view of its own.
-    pub(super) fn window(&self, old: &AccSnap, f: f64) -> Option<PrefixView> {
-        let mut view = PrefixView::default();
-        self.window_into(old, f, &mut view).then_some(view)
-    }
-}
-
-#[cfg(test)]
-impl Cross {
-    pub(super) fn truncated(&self, old: &Self, f: f64, per: &[Option<(f64, f64)>]) -> Option<Self> {
-        let mut out = Self::default();
-        self.truncated_into(old, f, per, &mut out).then_some(out)
+    /// The window since `old` as the first read after a load has it: `old`
+    /// made the window's sums ([`AccSnap::of_prefix`]), pooled with live sums
+    /// of no row.
+    pub(super) fn window(&self, old: &AccSnap, f: f64) -> AccView {
+        let mut bounds = vec![0.0; Bounds::len(self.wj.len(), self.cross.m.len())];
+        let older = AccSnap::of_prefix(self, old, f, &mut bounds);
+        let mut live = self.clone();
+        live.clear_rows();
+        let mut view = AccView::default();
+        view.set_pooled(&live, &older, 1.0, Some((1.0, &bounds)));
+        view
     }
 }

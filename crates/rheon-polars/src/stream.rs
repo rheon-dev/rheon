@@ -3932,7 +3932,7 @@ fn run_instance<const JUDGED: bool>(
                 resid_cut
                     .as_ref()
                     .or(inst.resid_win.as_ref().map(SpreadRef::get)),
-                inst.resid_w.len(),
+                (inst.resid_w, inst.resid_var),
                 inst.model.get(),
                 &mut sc.lost,
             );

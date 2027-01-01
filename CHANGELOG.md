@@ -47,7 +47,9 @@ functions or window operators, outside the `Moves:` grammar.
   of every windowed model that predicts a target, read their window as the
   difference of two running sums, and those hold the rounding of every row so
   far. They now keep the sums of the window's own rows, by block, and pool
-  them: nothing is subtracted. Which rows a window holds has not changed.
+  them: nothing is subtracted. Which rows a window holds has not changed,
+  but under a `window_budget` that thins it: a block counts more bytes, as the
+  entry on it says.
   - *After a far value.* A value `d` spreads from the rest left a rounding of
     about `1e-16 d^2` in its column's variance, all of it from about `1e8`
     spreads on: for good at `half_life=inf`, and until it faded under a
@@ -98,25 +100,77 @@ functions or window operators, outside the `Moves:` grammar.
   weight 1 is now fitted, as it always was after one of `1e6`. An empty
   window still withholds.
 
+- **`ew_class` under `window_size` and `label_clock` reads the window's own
+  rows** (PLAN 1205). Two things were read by the order the labels came in,
+  not by the rows' own times. With `covariance_type="diag"`, a class with few
+  rows inside took the mean of the last label that came, and a variance of 0,
+  where a late one came last. With a `precision_prior`, in every covariance
+  type, the prior stood at the weight of another row than the window's first
+  until the window had moved. Against an unwindowed fit given the rows inside
+  alone, on a stream of 300 rows with labels up to 11 clock units late under a
+  window of 16, `p_a` was off by up to 0.18 with `"diag"` and 0.03 with the
+  others, on 3 to 6 of 282 rows, and is within `1e-14`. Over 250
+  random streams the two releases' probabilities differ by up to 0.32. 2.3.0
+  and 2.4.0 had both faults. Without late labels nothing moves.
+  Moves: `ew_class.*`.
+
 - **A bank saved with a hard window goes on under the new sums** (PLAN 1205).
   Each entry of its window is made the sums of its own rows once, at the load,
-  by the subtraction the file was read by, so the first read is the one 2.4.0
-  would have made, and the fit, its weights and its rows go on. Nothing
-  restarts. What a far value had already cost the file stays while a row of
-  the file is inside, one window at most, and a variance lost to one is null
-  until then. On the frozen states of 1.0.0 to 2.4.0 no null, count or category
-  moves, and the outputs go on within `8e-12` of `1 + |value|`, at most `2e-12`
-  of their own standard errors: the last digits, which the subtraction had
-  rounded. One kind goes further: `ew_class` and `ew_cov` under a window with a
-  `precision_prior`, saved by 1.0.0 to 2.0.0. Those files do not hold the weight
-  of the window's first row, which the prior is read at, so 2.4.0 went on
-  reading it as 1. From the row where the last of the file's own rows leaves the
-  window the prior is now read as in a stream begun on this version, and every
-  output equals that stream's to the bit. The step there is up to `2.2e-3` of a
-  probability on the frozen states, 0.006 of a standard error. On streams of 600
-  rows with a prior of 0.05 and a window of 50 it was at most 0.012 of one where
-  the weights were all 5 or within a factor of 4, and 0.05 where they were
-  log-normal; at weights of 1 `ew_cov` does not move.
+  by the subtraction the file was read by. The fit, its weights and its rows
+  go on, and nothing restarts. On the frozen states of 1.0.0 to 2.4.0 no null,
+  count or category moves, and the outputs go on within `8e-12` of
+  `1 + |value|`, at most `2e-12` of their own standard errors: the last digits,
+  which the subtraction had rounded. Four kinds of file go further, each for
+  one window at most, until the last of the file's own rows leaves:
+  - *After a far value.* The file's sums hold its rounding, and its reads keep
+    it: what was withheld for it stays withheld, and what was served is served
+    as near, by the root mean square over 288 streams with a value of `1e4` to
+    `6e9` spreads at most 0.85 of 2.4.0's error in `ewridge`'s predictions and
+    no more than it in `lasso`'s, `ew_cov`'s and `ew_class`'s. `sigma` after a
+    far target is null where what it is read from is no larger than that
+    rounding, from about `3e7` spreads; 2.4.0 served it there, off by a median
+    of 27% to 500% by the value's size. The window's last row may be served
+    where 2.4.0 withheld it, and is then right.
+  - *After a row that outweighs the rest by `1e12` or more*, the last of the
+    file's rows is left out of the one read where it is the file's only one
+    inside.
+  - *`ew_class` and `ew_cov` with a `precision_prior`*, saved by 1.0.0 to
+    2.0.0. Those files do not hold the weight of the window's first row, which
+    the prior is read at, so 2.4.0 went on reading it as 1. From the row where
+    the file's own have left the prior is read as in a stream begun on this
+    version. The step there is up to `2.2e-3` of a probability on the frozen
+    states, 0.006 of a standard error. On streams of 600 rows with a prior of
+    0.05 and a window of 50 it was at most 0.020 of one where the weights were
+    all 5 or within a factor of 4, and 0.05 where they were log-normal; at
+    weights of 1 `ew_cov` does not move. A file of 2.3.0 or 2.4.0 steps so
+    only in `ew_class` under `label_clock`, by up to `3e-4` of a probability,
+    where the release read the prior at another row (the entry above).
+  - *`marginal(window_lags=True)`* saved by 1.0.0, or by 2.0.0 where a target
+    had nulls. Those files hold lag moments about the running means of their
+    rows and not where those stood. They are brought to the window's means by
+    each side's own: against a stream begun on this version, a lag correlation
+    is off by 0.004 to 0.024 (root mean square, a window of 40 rows) where
+    2.4.0 going on from the same file was off by 0.03 to 0.10, and the two
+    differ by up to 0.68 on one row (0.06 for a file of 2.0.0). One that comes
+    out past 1 in size, which 2.4.0 served, is null until the file's rows have
+    left.
+
+  Once the file's rows have left, every output is that of a stream begun on
+  this version, to rounding (`1e-15`).
+  Moves: `ewridge.*`, `lasso.*`, `ar.*`, `vector_ar.*`, `marginal.*`,
+  `ew_cov.*`, `ew_class.*`.
+
+- **A block of a hard window counts more against `window_budget`** (PLAN 1227).
+  It holds each mean with what the mean's double leaves out, and the budget
+  counts that: at one block a row, `ewridge` at 8 features 1,200 bytes for
+  1,072, `ew_cov` 664 for 608, `marginal` 312 for 248, `ew_class` 10% more and
+  `vector_ar` 17%. The default, `{"refuse": 256}`, holds 223,696 such rows of
+  `ewridge` at 8 features where it held 250,406, and 860,370 of `marginal`
+  where it held 1,082,401. A budget set within that margin of its window
+  refuses a new stream it took before, or thins it sooner. A bank saved by an
+  earlier version whose window fitted its budget loads and goes on: its window
+  may stay as large as it was loaded, and only a block past that is refused, or
+  has it thinned to the budget.
 
 - **`tobit` keeps its fit where the target or a feature lies many of its
   spreads from 0, and where the target follows its features closely**
@@ -224,30 +278,43 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **A row under a hard window costs from 12% less to 61% more** (PLAN 1205,
-  1227), the price of a window that subtracts nothing and keeps its accuracy
+- **A row under a hard window costs from 7% less to 61% more** (PLAN 1205,
+  1222, 1227), the price of a window that subtracts nothing and keeps its accuracy
   far from 0: a row pools the sums of the window's older rows with those of its
   newer ones, each mean with what its double leaves out. Rows without a window
   cost what they did. The time a row against 2.4.0, one model stepped on arm64
   with a window of 200 rows and the window's default cadence, a block of sums
-  at every row, at 2, 8 and 32 features: `ewridge` 1.35, 1.14 and 0.94 times,
-  `lasso` 1.14, 1.10 and 1.00, `ar` 0.92, 0.91 and 0.88, `vector_ar` 1.20, 1.09
-  and 0.95, `marginal` 1.61, 1.59 and 1.55, `ew_cov` of means alone 1.61, 1.45
-  and 1.30 and with variances 1.35, 1.08 and 0.89, `ew_class` 1.05, 0.94 and
-  0.96; `ewridge` with `emit_sigma=True` in a bank 1.40, 1.27 and 1.00. Solving
+  at every row, at 2, 8 and 32 features: `ewridge` 1.37, 1.24 and 1.03 times,
+  `lasso` 1.23, 1.10 and 1.02, `ar` 0.97, 0.94 and 0.97, `vector_ar` 1.24, 1.20
+  and 1.04, `marginal` 1.59, 1.61 and 1.49, `ew_cov` of means alone 1.54, 1.53
+  and 1.43 and with variances 1.36, 1.07 and 0.93, `ew_class` 1.01, 0.96 and
+  0.98; `ewridge` with `emit_sigma=True` in a bank 1.37, 1.30 and 1.07. Solving
   every 50 rows instead, where the window is more of the row, `ewridge` takes
-  1.55, 1.53 and 1.25 times and `lasso` 1.34, 1.36 and 1.26.
+  1.44, 1.48 and 1.09 times and `lasso` 1.31, 1.34 and 1.15: a row that solves
+  nothing decodes the weights of the older rows' sums and leaves the rest.
   - *With a coarse cadence* (`max_rows_between_snapshots=10`) the rows are
     cheaper, as before, but by less, since a row pools a third set of sums:
-    `marginal` takes 1.88, 1.77 and 1.51 times what it did there, `ew_cov` of
-    means alone 1.47, 1.49 and 1.39, `ewridge` 1.49, 1.20 and 0.97. The
-    window's own part of such a row is up to 2.3 times what it was.
+    `marginal` takes 1.84, 1.77 and 1.53 times what it did there, `ew_cov` of
+    means alone 1.48, 1.43 and 1.43, `ewridge` 1.48, 1.29 and 1.06, and 1.79,
+    1.70 and 1.21 solving every 50 rows. The window's own part of such a row is
+    up to 2.3 times what it was.
   - *One row a window is slow*: the one that pools the newer rows into the older
-    half. At 200 rows it takes 7 to 31 microseconds at 2 and 8 features and 18 to
-    71 at 32; at 2,000 rows and 32 features, 0.15 to 0.65 milliseconds.
-  - *A saved window is smaller*: at 8 features and 200 rows `ewridge`'s state
-    went from 272 to 186 kB, `ew_class`'s from 301 to 189 kB and `marginal`'s
-    from 73 to 65 kB.
+    half, in time that grows with the rows inside. 2.4.0 has no such row. At
+    200 rows it takes 7 to 32 microseconds at 2 and 8 features and 18 to 75 at
+    32; at 2,000 rows and 32 features, 0.15 to 0.65 milliseconds; at 20,000
+    rows, 2 milliseconds in `ewridge` at 8 features and 3 to 4 in `ew_cov` at
+    32.
+  - *A label that comes late costs 1.9 to 3.3 times what it did*, since its
+    row is pooled into every block after it. At a window of 2,000 rows, 8
+    features and labels up to 1,000 rows late, a row takes 253 microseconds in
+    `ewridge` for 125, 2.4 times as long in `ew_class` and `ew_cov` and 3.3
+    times in `marginal`. Rows whose labels come in order are not touched.
+  - *The memory is about the same.* At one block a row, 200 rows and 8 features
+    a saved window goes up and down as the older half empties: over a cycle it
+    averages 0.66 of 2.4.0's in `ewridge`, 0.60 in `ew_class` and 0.85 in
+    `marginal`, and its largest is 1.03 to 1.19 times 2.4.0's. With
+    `max_rows_between_snapshots` at 2 or 10 it is 1.02 to 1.24 times. The
+    process's memory moved by 16% less to 9% more.
 
 - **`tobit` reads two tests a learned row**, and forms a row about its
   references where it holds them. By the instructions retired on arm64, for a

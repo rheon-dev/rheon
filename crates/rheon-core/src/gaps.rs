@@ -33,6 +33,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ewcov::{Block, NoRider, Rider};
+use crate::window::pass;
 use crate::{EwCov, Moments, TargetMoments};
 
 /// Which rows a target's Gram is taken over, where the target is null on
@@ -643,7 +644,16 @@ pub(crate) struct GramsSnap {
 
 crate::clone_fields!(GramsSnap { grams, of });
 
-crate::pack_fields!(GramsSnap { grams, of });
+crate::pack_fields!(GramsSnap { grams, of }
+const COUNTS: bool = true;
+
+#[inline]
+fn refill_counts(&mut self, from: &mut crate::Unpacker<'_>) {
+    for g in &mut self.grams {
+        g.refill_counts(from);
+    }
+    crate::Pack::refill(&mut self.of, from);
+});
 
 crate::pack_fields!(Cross {
     w,
@@ -656,6 +666,24 @@ crate::pack_fields!(Cross {
     mj_lo,
     nj,
     n
+}
+const COUNTS: bool = true;
+
+#[inline]
+fn refill_counts(&mut self, from: &mut crate::Unpacker<'_>) {
+    let pass_all = |v: &mut Vec<Vec<f64>>, from: &mut crate::Unpacker<'_>| {
+        v.iter_mut().for_each(|v| pass(v, from));
+    };
+    self.w.refill(from);
+    pass(&mut self.m, from);
+    pass_all(&mut self.mj, from);
+    pass(&mut self.my, from);
+    pass_all(&mut self.c, from);
+    pass(&mut self.m_lo, from);
+    pass(&mut self.my_lo, from);
+    pass_all(&mut self.mj_lo, from);
+    self.nj.refill(from);
+    self.n.refill(from);
 });
 crate::pack_fields!(AccSnap {
     grams,
@@ -663,6 +691,19 @@ crate::pack_fields!(AccSnap {
     cross,
     tm,
     row
+}
+const COUNTS: bool = true;
+
+/// What [`window::Older`] reads.
+#[inline]
+fn refill_counts(&mut self, from: &mut crate::Unpacker<'_>) {
+    self.grams.refill_counts(from);
+    self.wj.refill(from);
+    self.cross.refill_counts(from);
+    if let Some(tm) = &mut self.tm {
+        tm.refill_counts(from);
+    }
+    self.row.refill(from);
 });
 
 impl crate::Footprint for GramsSnap {
@@ -1850,6 +1891,7 @@ pub(crate) fn gram_parts(
 
 mod prefix;
 mod window;
+pub(crate) use prefix::Bounds;
 pub(crate) use window::{AccRow, Older, pool_acc_words, sums_bytes};
 
 #[cfg(test)]
@@ -2037,75 +2079,6 @@ mod tests {
         assert_eq!(decay_into(0.5, 4.0 * above, 4.0), 0.5);
     }
 
-    /// A window written over a kept view ([`Acc::window_into`]) is the one
-    /// made afresh ([`Acc::window`]), every part of it by its bytes, row
-    /// after row, the kept view never made again: under both target rules,
-    /// through Grams that split as a target goes missing, a target with no
-    /// row inside the window, and windows that hold nothing at all (rows
-    /// of weight 0 after a long gap).
-    #[test]
-    fn a_window_written_in_place_is_the_one_made_afresh() {
-        let b = |v: &dyn erased::Ser| v.bytes();
-        let mut rows = stream(160, 5);
-        for (i, r) in rows.iter_mut().enumerate() {
-            if i % 50 >= 45 {
-                r.2 = 0.0;
-            }
-            if (60..75).contains(&i) {
-                r.1[1] = None;
-            }
-        }
-        for gaps in [TargetGaps::OwnRows, TargetGaps::Pairwise] {
-            let mut acc = Acc::new(2, 2, 0, true);
-            let mut snaps: Vec<AccSnap> = Vec::new();
-            let mut kept = super::prefix::PrefixView::default();
-            let (mut seen, mut empty) = (0, 0);
-            for (i, (z, y, w)) in rows.iter().enumerate() {
-                let lam = match i {
-                    0 => 1.0,
-                    _ if i % 50 == 45 => 1e-30,
-                    _ => 0.9,
-                };
-                snaps.push(acc.snapshot(lam));
-                if snaps.len() > 8 {
-                    snaps.remove(0);
-                }
-                acc.learn(z, y, lam, *w, gaps);
-                for (age, snap) in snaps.iter().enumerate() {
-                    let f = 0.9f64.powi((snaps.len() - age) as i32);
-                    let what = format!("{gaps:?}, row {i}, snapshot {age}");
-                    let fresh = acc.window(snap, f);
-                    let wrote = acc.window_into(snap, f, &mut kept);
-                    assert_eq!(wrote, fresh.is_some(), "{what}");
-                    let Some(fresh) = fresh else { continue };
-                    seen += 1;
-                    empty += usize::from(fresh.cross.w == 0.0);
-                    assert_eq!(kept.grams.len(), fresh.grams.len(), "{what}");
-                    for (a, f) in kept.grams.iter().zip(&fresh.grams) {
-                        assert_eq!(b(a), b(f), "{what}");
-                    }
-                    assert_eq!(b(&kept.wj), b(&fresh.wj), "{what}");
-                    assert_eq!(b(&kept.cross), b(&fresh.cross), "{what}");
-                    assert_eq!(b(&kept.tm), b(&fresh.tm), "{what}");
-                }
-            }
-            assert!(seen > 1000 && empty > 10, "{gaps:?}: {seen}, {empty}");
-        }
-    }
-
-    /// The bytes of anything a state file holds, to compare two by.
-    mod erased {
-        pub(super) trait Ser {
-            fn bytes(&self) -> Vec<u8>;
-        }
-
-        impl<T: serde::Serialize> Ser for T {
-            fn bytes(&self) -> Vec<u8> {
-                rmp_serde::to_vec_named(self).unwrap()
-            }
-        }
-    }
-
     /// PLAN §13 for the cross-moments: the accumulators with a snapshot
     /// subtracted are those of the rows after it, every one of them -- the
     /// weight and mean over every row, and each target's weight, means and
@@ -2122,7 +2095,7 @@ mod tests {
                 acc.learn(z, y, lam, *w, gaps);
             }
             let f = lam.powi((n - 1 - s) as i32);
-            let view = acc.window(&snap, f).expect("rows have aged out");
+            let view = acc.window(&snap, f);
             let want = pooled(&decayed(&rows[s..], lam));
             let tol = 1e-9;
             assert!(close(view.cross.w, want.w, tol), "{gaps:?} w");
@@ -2160,11 +2133,11 @@ mod tests {
         for scale in [1e-3, 1.0, 1e3] {
             let mut live = Cross::new(1, 1);
             live.w = scale;
-            assert!(live.truncated(&live, 1.0, &[None]).is_none(), "{scale}");
+            assert!(live.since(&live, 1.0, &[None]).is_none(), "{scale}");
             for (left, empty) in [(0.5, true), (2.0, false)] {
                 let mut old = live.clone();
                 old.w = scale * (1.0 - left * EMPTY_FRACTION);
-                let got = live.truncated(&old, 1.0, &[None]);
+                let got = live.since(&old, 1.0, &[None]);
                 assert_eq!(got.is_none(), empty, "{left} of the fraction at {scale}");
             }
         }
@@ -2431,17 +2404,17 @@ mod tests {
         };
         // Over every row.
         let (acc, snap) = windowed(&[both(1e3)], &[both(1e-10)]);
-        let view = acc.window(&snap, 1.0).unwrap();
+        let view = acc.window(&snap, 1.0);
         assert_eq!((view.cross.w, view.wj), (0.0, vec![0.0, 0.0]));
         // The second target alone.
         let (acc, snap) = windowed(&[both(1e3)], &[first(1.0), second(1e-10)]);
-        let view = acc.window(&snap, 1.0).unwrap();
+        let view = acc.window(&snap, 1.0);
         assert_eq!(view.wj[1], 0.0);
         assert!(close(view.cross.w, 1.0, 1e-9) && close(view.wj[0], 1.0, 1e-9));
         // At the fraction exactly.
         let (acc, snap) = windowed(&[both(999_999_999_999.0)], &[both(1.0), first(1e6)]);
         assert_eq!(acc.wj[1] - snap.wj[1], EMPTY_FRACTION * acc.wj[1]);
-        let view = acc.window(&snap, 1.0).unwrap();
+        let view = acc.window(&snap, 1.0);
         assert_eq!(view.wj[1], 0.0);
     }
 
@@ -2458,7 +2431,7 @@ mod tests {
         for (z, y, w) in &rows[6..] {
             acc.learn(z, y, 0.9, *w, TargetGaps::Pairwise);
         }
-        let view = acc.window(&snap, 0.9_f64.powi(5)).unwrap();
+        let view = acc.window(&snap, 0.9_f64.powi(5));
         assert!(view.cross.w > 0.0);
         assert_eq!(view.wj[1], 0.0);
         assert_eq!(view.cross.my[1], 0.0);

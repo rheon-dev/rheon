@@ -122,7 +122,7 @@ fn a_converted_windows_sizes_are_its_rows_or_their_count() {
         (0..1000).for_each(|i| learn(&mut acc, i, 1.0));
         let old = acc.snapshot(1.0);
         (0..11).for_each(|i| learn(&mut acc, i, light));
-        let s = AccSnap::of_prefix(&acc, &old, 1.0);
+        let s = AccSnap::of_prefix(&acc, &old, 1.0, &mut [0.0; 5]);
         let gram = &s.grams.grams[0];
         let (q, n) = (s.tm.as_ref().unwrap().q()[0], s.cross.nj[0]);
         for (what, size) in [

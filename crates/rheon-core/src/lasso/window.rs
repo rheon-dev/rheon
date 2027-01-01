@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::ewcov::pool::no_weight;
-use crate::gaps::{AccRow, Older, pool_acc_words, sums_bytes};
+use crate::gaps::{AccRow, Bounds, Older, pool_acc_words, sums_bytes};
 use crate::window::{Aggregate, Closed, Kept, Late, Live, Offer, Packer, floats};
 
 /// The window's clock and the sums of its older rows; the model's own are of
@@ -21,6 +21,10 @@ pub(super) struct Windowed {
     /// row: more than the window holds once one has aged out of it.
     #[serde(default)]
     pub(super) learned: Vec<u64>,
+    /// Per target, whether the selection has ever scored a row of it; empty,
+    /// and not written, while it has scored none ([`Lasso::unscored_choice`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) judged: Vec<bool>,
     /// The learned row's selection errors, lists kept between rows. Not
     /// state.
     #[serde(skip)]
@@ -46,6 +50,15 @@ crate::pack_fields!(LassoMoments {
     acc,
     sel_w,
     sel_err
+}
+const COUNTS: bool = true;
+
+/// What [`Lasso::older`] and [`Lasso::window_sel_err`] read.
+#[inline]
+fn refill_counts(&mut self, from: &mut crate::Unpacker<'_>) {
+    self.acc.refill_counts(from);
+    crate::Pack::refill(&mut self.sel_w, from);
+    crate::Pack::refill(&mut self.sel_err, from);
 });
 
 /// A row's selection errors: per target the weight the selection scored it
@@ -110,12 +123,14 @@ impl LassoMoments {
     /// the finest parted: a row alone only where `row` says one may stand.
     fn fits(&self, m: &Lasso, row: bool) -> bool {
         let (t, k, np) = (m.cfg.n_targets, m.cfg.k_total(), m.cfg.n_lambdas());
+        let brought = (m.win.as_ref()).is_some_and(|w| w.snaps.rounding().is_some());
         self.acc.fits(t, k, &m.acc.grams.of, row)
             && self.sel_w.len() == t
             && self.sel_w.iter().all(|w| w.is_finite() && *w >= 0.0)
             && self.sel_err.len() == t
             && self.sel_err.iter().all(|e| e.len() == np)
-            && self.sel_err.iter().flatten().all(|e| *e >= 0.0)
+            // Below 0 only by the rounding a state's sums brought.
+            && self.sel_err.iter().flatten().all(|e| *e >= 0.0 || brought && e.is_finite())
     }
 
     /// The same of a snapshot of a state saved before the window's sums were
@@ -408,6 +423,13 @@ impl Lasso {
         };
         let learned = self.window_row(row, d_clock, lams);
         self.zbuf = z;
+        if let Some(win) = self.win.as_mut()
+            && scored.w.iter().any(|&w| w > 0.0)
+        {
+            win.judged.resize(scored.w.len(), false);
+            let judged = win.judged.iter_mut().zip(&scored.w);
+            judged.for_each(|(seen, &w)| *seen |= w > 0.0);
+        }
         let np = self.cfg.n_lambdas();
         for (j, &w_sel) in scored.w.iter().enumerate() {
             let errs = &scored.err[j * np..(j + 1) * np];
@@ -501,7 +523,7 @@ impl Lasso {
         if no_weight(f[0] * older.acc.weight_of_all()) {
             return false;
         }
-        acc.set_pooled(&self.acc, &older.acc, f[0]);
+        acc.set_pooled(&self.acc, &older.acc, f[0], win.snaps.rounding());
         true
     }
 
@@ -536,9 +558,21 @@ impl Lasso {
         };
         let pooled = |li: usize| {
             let older = pooled_error((w_front, at(front, li)), (w_run, at(run, li)));
-            pooled_error((w_older, older), (live.0, live.1[li]))
+            // Below 0 only by the rounding a state's sums brought.
+            crate::solve::clamp_rounding(pooled_error((w_older, older), (live.0, live.1[li])))
         };
         Some(Cow::Owned((0..live.1.len()).map(pooled).collect()))
+    }
+
+    /// Whether target `j`'s penalty is the path's first: a row has left the
+    /// window, and the selection has scored none of the target's so far, as
+    /// where the window holds too few for a fit that could be scored. Every
+    /// error is then a mean over no row, and of penalties that tie the choice
+    /// is the heaviest, which a window too short to tell them apart serves
+    /// best.
+    pub(super) fn unscored_choice(&self, j: usize) -> bool {
+        let judged = |w: &Windowed| w.judged.get(j) == Some(&true);
+        self.win.as_ref().is_some_and(|w| !judged(w))
     }
 
     /// The weight [`Self::window_sel_err`]'s errors are means over.
@@ -601,6 +635,10 @@ impl Lasso {
                     win.snaps.prefixes().all(|s| s.fits_prefix(self))
                 } else {
                     (win.learned.is_empty() || win.learned.len() == t + 1)
+                        && (win.judged.is_empty() || win.judged.len() == t)
+                        && win
+                            .snaps
+                            .rounding_fits(Bounds::len(self.cfg.n_targets, self.cfg.k_total()))
                         && win.snaps.iter().all(|(s, row)| s.fits(self, row))
                 }
         })
@@ -620,13 +658,14 @@ impl Lasso {
         }
         let (decay, select, clock) = (self.cfg.decay, self.select_decay(), win.clock);
         let none = vec![0.0; self.cfg.n_lambdas()];
-        win.snaps.convert(2, |at, f, old| {
+        let all = Bounds::len(self.cfg.n_targets, self.cfg.k_total());
+        win.snaps.convert(2, all, |at, f, old, bounds| {
             let since = clock - at.clock;
             let (f, sel) = f.map_or_else(
                 || (decay.factor(since), select.factor(since)),
                 |f| (f[0], f[1]),
             );
-            let acc = AccSnap::of_prefix(&self.acc, &old.acc, f);
+            let acc = AccSnap::of_prefix(&self.acc, &old.acc, f, bounds);
             let of = |j: usize| {
                 let live = (self.sel_w[j], &self.sel_err[j]);
                 if old.sel_w[j] == 0.0 {
@@ -642,10 +681,7 @@ impl Lasso {
                         crate::truncated_mean(live.0, live.1, old.sel_w[j], &old.sel_err[j], sel)
                     })
                     .flatten()
-                    .map_or_else(
-                        || (0.0, none.clone()),
-                        |(w, e)| (w, e.into_iter().map(|v| v.max(0.0)).collect()),
-                    )
+                    .unwrap_or_else(|| (0.0, none.clone()))
             };
             let (sel_w, sel_err) = (0..self.cfg.n_targets).map(of).unzip();
             LassoMoments {
@@ -656,6 +692,9 @@ impl Lasso {
         });
         win.learned = self.acc.cross.nj.clone();
         win.learned.push(self.acc.cross.n);
+        if self.sel_w.iter().any(|&w| w > 0.0) {
+            win.judged = self.sel_w.iter().map(|&w| w > 0.0).collect();
+        }
         self.win = Some(win);
         self.clear_rows();
         self.acc.set_runs_off();
@@ -668,6 +707,7 @@ impl Windowed {
             clock: 0.0,
             snaps,
             learned: Vec::new(),
+            judged: Vec::new(),
             scored: Kept::default(),
         }
     }

@@ -1452,3 +1452,59 @@ fn cap01_cap05_oversized_lags_checked_before_alloc_and_names_total() {
     let err = Ar::new(huge_need).unwrap_err();
     assert!(err.contains("max_total_bytes"), "{err}");
 }
+
+/// Each target has its own fit over its own lags, so under a window several
+/// targets are each alone: the predictions, the order chosen and whether the
+/// fit is defined, to the bit, however the blocks fall and wherever one of
+/// them is null. The targets' windows turn over on the same rows, and the
+/// space their sums are pooled in is shared.
+#[test]
+fn under_a_window_each_target_reads_its_own_sums() {
+    let n = 400;
+    let (xs, y0) = series(n, 41);
+    // A first lag alone, and a target of no memory: each its own order.
+    let mut s = 43;
+    let mut y1 = vec![0.0; n];
+    for t in 1..n {
+        y1[t] = 0.9 * y1[t - 1] + normal(&mut s);
+    }
+    let y2: Vec<f64> = (0..n).map(|_| 1e3 * normal(&mut s)).collect();
+    let ys = [y0, y1, y2];
+    for (every, select, decay) in [
+        (None, Some(ArSelect::Aic), f64::INFINITY),
+        (Some(5.0), Some(ArSelect::Aic), f64::INFINITY),
+        (Some(5.0), None, 30.0),
+    ] {
+        let of = |n_targets: usize| {
+            Ar::new(ArCfg {
+                n_targets,
+                select,
+                window: Some(40.0),
+                window_every: every,
+                ..cfg(vec![1, 2, 3], 1, Decay::Halflife(decay))
+            })
+            .unwrap()
+        };
+        let (mut all, mut alone) = (of(3), [of(1), of(1), of(1)]);
+        let mut apart = 0;
+        for t in 0..n {
+            let y: Vec<Option<f64>> = (ys.iter().enumerate())
+                .map(|(j, y)| (t % 37 != 5 + j).then_some(y[t]))
+                .collect();
+            let d = if t == 0 { 0.0 } else { 1.0 };
+            let got = all.step(&[xs[t]], &y, d, 1.0);
+            for (j, m) in alone.iter_mut().enumerate() {
+                let want = m.step(&[xs[t]], &y[j..=j], d, 1.0);
+                assert_eq!(
+                    got.pred[j].to_bits(),
+                    want.pred[0].to_bits(),
+                    "{every:?} {select:?} row {t}, target {j}"
+                );
+                assert_eq!(all.defined[j], m.defined[0], "row {t}, target {j}");
+                assert_eq!(all.orders.get(j), m.orders.first(), "row {t}, target {j}");
+            }
+            apart += usize::from(all.orders.windows(2).any(|o| o[0] != o[1]));
+        }
+        assert!(select.is_none() || apart > 100, "{apart}");
+    }
+}

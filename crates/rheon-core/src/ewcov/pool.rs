@@ -789,6 +789,9 @@ impl PooledView {
         self.cov
             .get_or_insert_with(|| live.clone())
             .set_pooled(live, older, f[0]);
+        if let (Some(cov), Some((f, bounds))) = (self.cov.as_mut(), snaps.rounding()) {
+            cov.judge(bounds, f);
+        }
         true
     }
 
@@ -898,6 +901,18 @@ impl EwCov {
         self.runs = Runs::off();
         self.pending.clear_rows();
         self.pending.block_rows = live.pending.block_rows;
+    }
+
+    /// Read each variance that is inside the rounding a state's sums brought
+    /// ([`crate::window::since`]), `bounds` brought to now by `f`, as no
+    /// spread, and its co-moments with it.
+    #[cold]
+    pub(crate) fn judge(&mut self, bounds: &[f64], f: f64) {
+        for (i, &bound) in bounds.iter().enumerate().take(self.k) {
+            if crate::window::inside(self.var(i), self.w_sum, f * bound) {
+                crate::window::no_spread(self.c.packed_mut(), self.k, i);
+            }
+        }
     }
 
     /// The row just learned at weight `w` is the first of these rows by its

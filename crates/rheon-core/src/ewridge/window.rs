@@ -7,8 +7,8 @@
 
 use super::*;
 use crate::ewcov::pool::{no_weight, set};
-use crate::gaps::{AccRow, Older, pool_acc_words, sums_bytes};
-use crate::window::{Aggregate, Closed, Kept, Late, Live, Offer, Packer, floats};
+use crate::gaps::{AccRow, Bounds, Older, pool_acc_words, sums_bytes};
+use crate::window::{Aggregate, Closed, Kept, Late, Live, Offer, Packer, floats, pass};
 
 /// The window's clock and the sums of its older rows; the model's own are of
 /// its newest alone.
@@ -53,6 +53,16 @@ crate::pack_fields!(RidgeMoments {
     wsig,
     sig2,
     own_size
+}
+const COUNTS: bool = true;
+
+/// What [`EwRidge::older`] and [`EwRidge::window_unit`] read.
+#[inline]
+fn refill_counts(&mut self, from: &mut crate::Unpacker<'_>) {
+    self.acc.refill_counts(from);
+    pass(&mut self.wsig, from);
+    pass(&mut self.sig2, from);
+    crate::Pack::refill(&mut self.own_size, from);
 });
 
 /// The mean square of two sets of rows, `s1` and `s2` of weights `w1` and
@@ -364,13 +374,6 @@ pub(super) struct RidgeView {
     closed: Closed<RidgeMoments>,
 }
 
-impl RidgeView {
-    /// What was kept of the window's older sums is of another ring.
-    pub(super) fn forget(&mut self) {
-        self.closed.forget();
-    }
-}
-
 impl EwRidge {
     /// The window, and the model's side of a learned `row` beside it, at its
     /// step's decay `lam`.
@@ -513,7 +516,7 @@ impl EwRidge {
         if no_weight(f[0] * older.acc.weight_of_all()) {
             return false;
         }
-        acc.set_pooled(&self.acc, &older.acc, f[0]);
+        acc.set_pooled(&self.acc, &older.acc, f[0], win.snaps.rounding());
         sig2.clear();
         sig2.extend((0..self.cfg.n_targets).map(|j| {
             let (w1, w2) = (f[0] * older.wsig[j], self.wsig[j]);
@@ -523,7 +526,9 @@ impl EwRidge {
             } else if no_weight(w1) {
                 self.sig2[j]
             } else {
-                pooled_square_mean((w1, older.sig2[j]), (w2, self.sig2[j]))
+                // Below 0 only by the rounding a state's sums brought.
+                let s = pooled_square_mean((w1, older.sig2[j]), (w2, self.sig2[j]));
+                crate::solve::clamp_rounding(s)
             }
         }));
         true
@@ -573,7 +578,9 @@ impl EwRidge {
             if win.snaps.is_of_prefixes() {
                 win.snaps.prefixes().all(|s| s.fits_prefix(self))
             } else {
-                win.snaps.iter().all(|(s, row)| s.fits(self, row))
+                win.snaps
+                    .rounding_fits(Bounds::len(self.cfg.n_targets, self.cfg.k_total()))
+                    && win.snaps.iter().all(|(s, row)| s.fits(self, row))
             }
         })
     }
@@ -591,10 +598,11 @@ impl EwRidge {
             return;
         }
         let (decay, clock, t) = (self.cfg.decay, win.clock, self.cfg.n_targets);
-        win.snaps.convert(1, |at, f, old| {
+        let all = Bounds::len(t, self.cfg.k_total());
+        win.snaps.convert(1, all, |at, f, old, bounds| {
             let f = f.map_or_else(|| decay.factor(clock - at.clock), |f| f[0]);
             let whole = old.acc.is_empty();
-            let acc = AccSnap::of_prefix(&self.acc, &old.acc, f);
+            let acc = AccSnap::of_prefix(&self.acc, &old.acc, f, bounds);
             let (mut wsig, mut sig2) = (vec![0.0; t], vec![0.0; t]);
             for j in 0..t {
                 if whole {
@@ -608,7 +616,7 @@ impl EwRidge {
                         f,
                     )
                 {
-                    (wsig[j], sig2[j]) = (w, s.max(0.0));
+                    (wsig[j], sig2[j]) = (w, s);
                 }
             }
             let own_size = match self.own_sizes() {

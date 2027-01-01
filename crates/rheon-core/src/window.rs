@@ -81,6 +81,7 @@ mod flat;
 mod stacks;
 
 use flat::Ring;
+pub(crate) use flat::pass;
 #[cfg(test)]
 pub(crate) use flat::words_of;
 pub use flat::{Offer, Pack, Packer, Unpacker};
@@ -280,6 +281,7 @@ pub trait Footprint {
 
 /// A snapshot reduced to its bytes: what a ring's shadow holds.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(test, derive(Serialize, Deserialize))]
 pub struct Bytes(pub usize);
 
 impl Footprint for Bytes {
@@ -1005,16 +1007,24 @@ struct Limit {
     /// The bytes the ring holds, kept as snapshots come and go so a push
     /// costs no walk of the ring; counted afresh whenever a budget is set.
     held: usize,
+    /// The bytes a window may hold whatever its budget, 0 for none
+    /// ([`stacks::Room`]).
+    room: usize,
 }
 
 impl Limit {
+    /// The bytes that may be held under the budget `b`.
+    fn most(&self, b: &WindowBudget) -> f64 {
+        b.bytes().max(self.room as f64)
+    }
+
     /// Whether `rows` more snapshots of `snapshot` bytes each could take
     /// the ring past a refusing budget ([`WindowShadow::could_refuse`]).
     fn could_refuse(&self, rows: usize, snapshot: usize) -> bool {
         match self.budget {
             Some(b @ WindowBudget::Refuse(_)) => {
                 self.over.is_some()
-                    || (self.held + rows.saturating_mul(snapshot)) as f64 > b.bytes()
+                    || (self.held + rows.saturating_mul(snapshot)) as f64 > self.most(&b)
             }
             _ => false,
         }
@@ -1505,7 +1515,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             // the run, and until it looks, the memory stays bounded.
             let refuse = matches!(
                 self.limit.budget,
-                Some(b @ WindowBudget::Refuse(_)) if held as f64 > b.bytes()
+                Some(b @ WindowBudget::Refuse(_)) if held as f64 > self.limit.most(&b)
             );
             if refuse {
                 self.limit.over = Some(held);
@@ -1645,7 +1655,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         let bytes = |tail: &[Entry<S>]| tail.iter().map(|e| e.snap.footprint()).sum::<usize>();
         let before = bytes(&tail);
         let own_bytes = own.as_ref().map_or(0, |e| e.snap.footprint());
-        let refuses = |held: usize| matches!(self.limit.budget, Some(b @ WindowBudget::Refuse(_)) if held as f64 > b.bytes());
+        let refuses = |held: usize| matches!(self.limit.budget, Some(b @ WindowBudget::Refuse(_)) if held as f64 > self.limit.most(&b));
         // The snapshots as they were, kept only where the row could cross a
         // refusing budget: it at most doubles a snapshot, each Gram split in
         // two at the most.
@@ -1693,6 +1703,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             budget,
             over: None,
             held: self.bytes(),
+            room: 0,
         };
         self.enforce();
     }
@@ -1738,7 +1749,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         let Some(budget) = self.limit.budget else {
             return;
         };
-        let limit = budget.bytes();
+        let limit = self.limit.most(&budget);
         if self.limit.held as f64 <= limit {
             return;
         }
@@ -1924,6 +1935,19 @@ crate::pack_fields!(Moments {
     q,
     ql,
     prior
+}
+/// For what holds a Gram beside more. `COUNTS` stays false, since `ew_cov`
+/// and `ew_class` read the whole of their sums on every row.
+#[inline]
+fn refill_counts(&mut self, from: &mut Unpacker<'_>) {
+    self.w.refill(from);
+    pass(&mut self.m, from);
+    pass(&mut self.m_lo, from);
+    pass(self.c.packed_mut(), from);
+    self.rows.refill(from);
+    self.q.refill(from);
+    self.ql.refill(from);
+    self.prior.refill(from);
 });
 
 /// The bytes a snapshot's low part of its Kish sum takes, where it keeps
@@ -2073,29 +2097,86 @@ impl Footprint for Moments {
 pub fn truncated(cov: &EwCov, old: &Moments, f: f64) -> Option<EwCov> {
     let mut work = TruncWork::default();
     let (w, q) = truncated_parts(cov, old, f, &mut work)?;
+    work.resolve(cov.k());
+    Some(cut_of(cov, f, (w, q), &work))
+}
+
+/// `cov` with the window's moments that `work` holds.
+fn cut_of(cov: &EwCov, f: f64, (w, q): (f64, Option<f64>), work: &TruncWork) -> EwCov {
     let mut out = cov.clone();
     out.set_moments_packed(&work.mean, &work.cen, w, q);
     out.drop_square_lo();
     out.scale_prior_to_window_of(cov, Some(f));
-    Some(out)
+    out
 }
 
-/// The buffers [`truncated_into`] and [`truncated_diag`] form a
-/// window's moments in, kept by their owner between rows: the means'
-/// difference, the window's means and co-moments, and which variances the
-/// subtraction cannot resolve. Scratch, not state: each is written in full
+/// [`truncated`] for sums that others are to be pooled with: every number as
+/// the subtraction leaves it, a variance below zero too, and in `bounds` no
+/// less than what each variance's rounding can come to, times the window's
+/// weight.
+///
+/// The means hold the rounding of the whole stream's, magnified by its weight
+/// over the window's, and the variances hold what undoes it: with a mean off
+/// by `δ` its variance is off by `−δ²`, so that the sums of squares about any
+/// point, and the moments of these rows with others, come out as the
+/// subtraction over all of them would give. A variance set to 0 for being
+/// inside its rounding leaves the mean's error with nothing against it, and a
+/// pooling adds `w δ²`. So what the rounding can hold is carried beside the
+/// sums ([`crate::Stacks::rounding`]) and the moments are judged by it where
+/// they are read ([`inside`]), as [`truncated`] judges them.
+pub(crate) fn since(cov: &EwCov, old: &Moments, f: f64, bounds: &mut [f64]) -> Option<EwCov> {
+    let mut work = TruncWork::default();
+    let (w, q) = truncated_parts(cov, old, f, &mut work)?;
+    work.raise(w, bounds);
+    Some(cut_of(cov, f, (w, q), &work))
+}
+
+/// Raise `bound` to `w` times the `floor` under a mean-form moment.
+pub(crate) fn raise(bound: &mut f64, w: f64, floor: f64) {
+    *bound = bound.max((w * floor).min(f64::MAX));
+}
+
+/// Whether a moment `v` of weight `w` is inside the rounding `bound`
+/// ([`since`]) that sums a state brought can hold, so that it says nothing of
+/// the rows. A moment that is not a number is not.
+pub(crate) fn inside(v: f64, w: f64, bound: f64) -> bool {
+    v * w <= bound
+}
+
+/// What [`truncated`] and [`truncated_diag`] form a window's moments in: the
+/// means' difference, the window's means and co-moments, and the rounding of each
+/// variance. Scratch, not state: each is written in full
 /// before it is read.
-#[derive(Debug, Clone, Default)]
-pub struct TruncWork {
+#[derive(Default)]
+struct TruncWork {
     d: Vec<f64>,
     mean: Vec<f64>,
     cen: Vec<f64>,
-    unresolved: Vec<bool>,
+    /// The most that rounding can leave in each variance.
+    floor: Vec<f64>,
 }
 
-impl PartialEq for TruncWork {
-    fn eq(&self, _: &Self) -> bool {
-        true
+impl TruncWork {
+    /// Read each variance of `k` features that is no larger than its rounding
+    /// as none, and its co-moments with it.
+    fn resolve(&mut self, k: usize) {
+        for i in 0..k {
+            let ii = crate::ewcov::row_at(i) + i;
+            // What is left to lose is a difference of positives; a variance it
+            // takes a hair below zero is zero (review V3), and one that is not
+            // a number stays one: `max(0.0)` read a NaN as no spread (review
+            // round 4, CB7; task 182's rule).
+            if self.cen[ii] <= self.floor[i] {
+                no_spread(&mut self.cen, k, i);
+            }
+        }
+    }
+
+    /// Raise `bounds` to each variance's rounding at the weight `w`.
+    fn raise(&self, w: f64, bounds: &mut [f64]) {
+        for (b, &floor) in bounds.iter_mut().zip(&self.floor) {
+            raise(b, w, floor);
+        }
     }
 }
 
@@ -2107,30 +2188,6 @@ fn sized<T: Copy + Default>(buf: &mut Vec<T>, n: usize) -> &mut [T] {
         buf.resize(n, T::default());
     }
     buf
-}
-
-/// [`truncated`] into `out`, with nothing allocated once `out` and `work`
-/// have their sizes: `out` is left as `cov.clone()` with the window's
-/// moments set, to the bit and field for field, and `true` returned; or,
-/// where `truncated` is `None`, `out` is not touched and `false` returned.
-/// What a model that reads its window on every row keeps its view in: the
-/// clone and the four vectors made and dropped a row were 11 allocations of
-/// a windowed `ew_cov`'s 11, and 22 of a windowed two-class `ew_class`'s 23,
-/// at four features.
-pub fn truncated_into(
-    cov: &EwCov,
-    old: &Moments,
-    f: f64,
-    out: &mut EwCov,
-    work: &mut TruncWork,
-) -> bool {
-    match truncated_parts(cov, old, f, work) {
-        Some((w, q)) => {
-            out.set_window_of(cov, &work.mean, &work.cen, w, q, Some(f));
-            true
-        }
-        None => false,
-    }
 }
 
 /// A model's scratch kept between rows or solves, such as a window's view
@@ -2189,21 +2246,10 @@ impl<T> std::fmt::Debug for Kept<T> {
     }
 }
 
-/// `out` as `cov` holding nothing -- no weight, zero means and co-moments,
-/// `q` the Kish sum -- with nothing allocated once `out` has its size: what
-/// a reader whose window holds no row reads, `cov.clone()` with
-/// `set_moments` of zeros, field for field. `work` lends its buffers to the
-/// zeros.
-pub fn emptied_into(cov: &EwCov, q: Option<f64>, out: &mut EwCov, work: &mut TruncWork) {
-    let k = cov.k();
-    sized(&mut work.mean, k).fill(0.0);
-    sized(&mut work.cen, crate::ewcov::row_at(k)).fill(0.0);
-    out.set_window_of(cov, &work.mean, &work.cen, 0.0, q, None);
-}
-
 /// [`truncated`]'s arithmetic into `work.mean` and `work.cen` (the window's
-/// means and packed co-moments), returning its weight and Kish sum; `None`
-/// where the window holds no weight.
+/// means and packed co-moments, as the subtraction leaves them) and
+/// `work.floor` (what rounding can leave in each variance), returning its
+/// weight and Kish sum; `None` where the window holds no weight.
 fn truncated_parts(
     cov: &EwCov,
     old: &Moments,
@@ -2224,7 +2270,7 @@ fn truncated_parts(
         d,
         mean,
         cen,
-        unresolved,
+        floor,
     } = work;
     let d = sized(d, k);
     for (i, di) in d.iter_mut().enumerate() {
@@ -2239,22 +2285,16 @@ fn truncated_parts(
     // entry of `cen` is written below.
     let (c_now, c_old) = (cov.comoments().packed(), old.c.packed());
     let cen = sized(cen, c_now.len());
-    let unresolved = sized(unresolved, k);
+    let floor = sized(floor, k);
     for i in 0..k {
         let at = crate::ewcov::row_at(i);
         for j in 0..=i {
             let ij = at + j;
             cen[ij] = g * c_now[ij] - ratio * c_old[ij] - ratio * g * d[i] * d[j];
         }
-        // What is left to lose is a difference of positives; a variance it
-        // takes a hair below zero is zero (review V3), and one that is not a
-        // number stays one: `max(0.0)` read a NaN as no spread (review
-        // round 4, CB7; task 182's rule).
-        let ii = at + i;
-        cen[ii] = crate::solve::clamp_rounding(cen[ii]);
-        // And a variance no larger than the subtraction's rounding carries
-        // no digit of the window's spread (the doc comment has the bound and
-        // the measurements): read as no spread, as a held feature is below.
+        // A variance no larger than the subtraction's rounding carries no
+        // digit of the window's spread ([`truncated`] has the bound and the
+        // measurements): read as no spread, as a held feature is below.
         // On a window over ordinary rows the variance is many orders above
         // it. The third term's own rounding, `ε·ratio·g·d²`, needs no place:
         // the variance kept is `g·C − ratio·C_u − ratio·g·d² ≥ 0`, so that
@@ -2262,12 +2302,10 @@ fn truncated_parts(
         // factor of two at most, inside the 64 (and a bound no test could
         // hold that term to, the mutants of 2026-09-27 showed). Its
         // rounding through `d`, the means' at the level, does (task 217).
+        let ii = at + i;
         let terms = g * c_now[ii] + ratio * c_old[ii];
         let level = ratio * g * d[i].abs() * (cov.mean(i).abs() + old.m[i].abs());
-        unresolved[i] = cen[ii] <= rounding_floor(terms + level);
-    }
-    for i in (0..k).filter(|&i| unresolved[i]) {
-        no_spread(cen, k, i);
+        floor[i] = rounding_floor(terms + level);
     }
     // A feature that held one value over every row inside the window has no
     // spread there, and the subtraction cannot say so: it leaves a remainder
@@ -2362,7 +2400,7 @@ pub(crate) fn absorb_rank_one(c: &mut [f64], d: &[f64], a: f64, b: f64) {
 
 /// Feature `i`'s row and column of the packed lower triangle `c`, over `k`
 /// features, set to 0: no spread, and no co-moment with any other.
-fn no_spread(c: &mut [f64], k: usize, i: usize) {
+pub(crate) fn no_spread(c: &mut [f64], k: usize, i: usize) {
     for j in 0..k {
         c[crate::ewcov::row_at(i.max(j)) + i.min(j)] = 0.0;
     }
@@ -2577,11 +2615,34 @@ impl Footprint for DiagMoments {
 pub fn truncated_diag(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Option<EwCovDiag> {
     let mut work = TruncWork::default();
     let (w, q) = truncated_diag_parts(cov, old, f, &mut work)?;
+    for (c, &floor) in work.cen.iter_mut().zip(&work.floor) {
+        if *c <= floor {
+            *c = 0.0;
+        }
+    }
+    Some(cut_of_diag(cov, f, (w, q), &work))
+}
+
+/// [`cut_of`] for a diagonal accumulator.
+fn cut_of_diag(cov: &EwCovDiag, f: f64, (w, q): (f64, Option<f64>), work: &TruncWork) -> EwCovDiag {
     let mut out = cov.clone();
     out.set_moments(&work.mean, &work.cen, w, q);
     out.drop_square_lo();
     out.scale_prior_to_window_of(cov, Some(f));
-    Some(out)
+    out
+}
+
+/// [`since`] for a diagonal accumulator.
+pub(crate) fn since_diag(
+    cov: &EwCovDiag,
+    old: &DiagMoments,
+    f: f64,
+    bounds: &mut [f64],
+) -> Option<EwCovDiag> {
+    let mut work = TruncWork::default();
+    let (w, q) = truncated_diag_parts(cov, old, f, &mut work)?;
+    work.raise(w, bounds);
+    Some(cut_of_diag(cov, f, (w, q), &work))
 }
 
 /// [`truncated_diag`]'s arithmetic into `work.mean` and `work.cen` (the
@@ -2600,7 +2661,12 @@ fn truncated_diag_parts(
         return None;
     }
     let (ratio, g) = (w_old / w, w_now / w);
-    let TruncWork { d, mean, cen, .. } = work;
+    let TruncWork {
+        d,
+        mean,
+        cen,
+        floor,
+    } = work;
     let d = sized(d, k);
     for (i, di) in d.iter_mut().enumerate() {
         *di = old.m[i] - cov.mean(i);
@@ -2611,21 +2677,25 @@ fn truncated_diag_parts(
     }
     let (c_now, c_old) = (cov.comoments(), &old.v);
     // Every entry is written below.
-    let cen = sized(cen, k);
+    let (cen, floor) = (sized(cen, k), sized(floor, k));
     for i in 0..k {
-        let c = g * c_now[i] - ratio * c_old[i] - ratio * g * d[i] * d[i];
-        let c = crate::solve::clamp_rounding(c);
+        cen[i] = g * c_now[i] - ratio * c_old[i] - ratio * g * d[i] * d[i];
         let terms = g * c_now[i] + ratio * c_old[i];
         let level = ratio * g * d[i].abs() * (cov.mean(i).abs() + old.m[i].abs());
-        cen[i] = if c <= rounding_floor(terms + level) {
-            0.0
-        } else {
-            c
-        };
+        floor[i] = rounding_floor(terms + level);
     }
+    // A run is of the rows in the order they were learned, and these are the
+    // window's only where no label came late: a row learned after younger ones
+    // joins the sums before the snapshot, and the run then speaks for rows
+    // that are not the window's. The full accumulator of a state that could
+    // hold one forgets its runs there, and this one did not, so a run counts
+    // only where the subtraction's mean is the value it says.
     if let Some(rows) = old.rows {
         for i in 0..k {
-            if let Some(value) = cov.held_from(i, rows + 1) {
+            let level = (1.0 + ratio) * (cov.mean(i).abs() + old.m[i].abs());
+            if let Some(value) = cov.held_from(i, rows + 1)
+                && (mean[i] - value).abs() <= rounding_floor(level)
+            {
                 mean[i] = value;
                 cen[i] = 0.0;
             }
@@ -2726,7 +2796,13 @@ pub(crate) struct Side {
 /// A column held at one value over the window has a covariance of 0, so what
 /// is left of it is inside the bound and this is `false`; so it is for a
 /// NaN.
+#[cfg(test)]
 pub(crate) fn covariance_resolved(cov: f64, g: f64, a: Side, b: Side, rows: u64) -> bool {
+    cov.abs() > covariance_floor(g, a, b, rows)
+}
+
+/// The rounding of [`covariance_resolved`].
+pub(crate) fn covariance_floor(g: f64, a: Side, b: Side, rows: u64) -> f64 {
     let of = |s: Side| {
         let live = g * s.live;
         let level = s.mean.abs() + s.then.abs();
@@ -2738,7 +2814,7 @@ pub(crate) fn covariance_resolved(cov: f64, g: f64, a: Side, b: Side, rows: u64)
     let most = sa * sb;
     let floor = rounding_floor(2.0 * most + off_a * level_b + off_b * level_a);
     let steps = 5.0 * f64::EPSILON * rows as f64 * (most + g * shift_a * shift_b);
-    cov.abs() > floor + steps
+    floor + steps
 }
 
 /// One mean-form accumulator's worth of subtraction: `(w, mean)` truncated
@@ -2783,24 +2859,25 @@ pub fn truncated_scalar(
     Some((w, mean + (f * w_old / w) * (mean - mean_old)))
 }
 
-/// Whether [`truncated_scalar`]'s mean of a quantity no less than 0, a mean
-/// square, is above the rounding its subtraction can hold, from `rows` values
-/// since the snapshot: the terms' own ([`rounding_floor`]), the rows', and
-/// the window's weight's ([`covariance_resolved`], whose sums these are with
-/// one column). `false` where nothing is left inside.
-pub fn truncated_scalar_resolved(
+/// The most that rounding can leave in [`truncated_scalar`]'s mean of a
+/// quantity no less than 0, a mean square, from `rows` values since the
+/// snapshot: the terms' own ([`rounding_floor`]), the rows', and the window's
+/// weight's ([`covariance_resolved`], whose sums these are with one column).
+/// A mean no larger says nothing of the values. 0 where nothing is left
+/// inside.
+pub fn truncated_scalar_floor(
     (w_now, mean): (f64, f64),
     (w_old, mean_old): (f64, f64),
     f: f64,
     rows: u64,
-) -> bool {
-    let Some((w, left)) = truncated_scalar(w_now, mean, w_old, mean_old, f) else {
-        return false;
+) -> f64 {
+    let Some((w, _)) = truncated_scalar(w_now, mean, w_old, mean_old, f) else {
+        return 0.0;
     };
     let (g, r) = (w_now / w, f * w_old / w);
     let terms = g * mean + r * mean_old;
     let steps = 5.0 * f64::EPSILON * rows as f64;
-    left > rounding_floor(terms) + steps * (terms + g * r * (mean - mean_old).abs())
+    rounding_floor(terms) + steps * (terms + g * r * (mean - mean_old).abs())
 }
 
 #[cfg(test)]
@@ -2841,20 +2918,6 @@ mod tests {
         assert!(kept.clone().0.is_none(), "a copy holds none");
         assert!(kept == Kept::default(), "any two compare equal");
         assert_eq!(format!("{kept:?}"), "Kept");
-    }
-
-    /// The window's buffers are scratch: two compare equal whatever they
-    /// hold, so a model that keeps them compares by its state alone.
-    #[test]
-    fn trunc_work_compares_equal_whatever_it_holds() {
-        let mut work = TruncWork::default();
-        assert_eq!(work, TruncWork::default());
-        let cov = EwCov::new(2);
-        emptied_into(&cov, None, &mut cov.clone(), &mut work);
-        work.d.push(3.0);
-        work.unresolved.push(true);
-        assert_eq!(work, TruncWork::default());
-        assert_eq!(work.clone(), work);
     }
 
     /// Eight bytes a snapshot, for rings of counters.
@@ -4947,7 +5010,7 @@ mod tests {
             (2f64.powi(-44), true, Some(1)),
         ] {
             let mut old = Moments::of(&cov, 1.0);
-            old.w = 1.0;
+            (old.w, old.m, old.c) = (1.0, vec![1.0], vec![0.0].into());
             old.q = Some(2.0 - left);
             // The snapshot precedes the second row, which the window holds.
             old.rows = rows;
@@ -5144,7 +5207,7 @@ mod tests {
         let k = 4;
         let mut cov = EwCov::with_precision_prior(k, 0.5).unwrap();
         let mut diag = EwCovDiag::with_precision_prior(k, 0.5).unwrap();
-        let mut snaps: Vec<(Moments, DiagMoments)> = Vec::new();
+        let mut snaps: Vec<(Moments, DiagMoments, f64)> = Vec::new();
         let mut st = 11u64;
         let mut next = || {
             st = st
@@ -5155,7 +5218,8 @@ mod tests {
         let mut checked = (0, 0);
         for row in 0..120 {
             let lam = if row % 9 == 0 { 0.6 } else { 0.95 };
-            snaps.push((Moments::of(&cov, lam), DiagMoments::of(&diag, lam)));
+            snaps.iter_mut().for_each(|(_, _, f)| *f *= lam);
+            snaps.push((Moments::of(&cov, lam), DiagMoments::of(&diag, lam), 1.0));
             let x = [1e9 + next(), 3.25, next() - 0.5, 4.0 * next()];
             let w = match row % 5 {
                 0 => 0.0,
@@ -5164,9 +5228,8 @@ mod tests {
             };
             cov.update(&x, lam, w);
             diag.update(&x, lam, w);
-            for (age, (full, part)) in snaps.iter().enumerate() {
+            for (age, &(ref full, ref part, f)) in snaps.iter().enumerate() {
                 assert_eq!(&DiagMoments::of_full(full), part, "row {row}");
-                let f = 0.95f64.powi((snaps.len() - age) as i32);
                 let a = truncated(&cov, full, f);
                 let b = truncated_diag(&diag, part, f);
                 assert_eq!(a.is_some(), b.is_some(), "row {row}, snapshot {age}");
@@ -5179,87 +5242,6 @@ mod tests {
             }
         }
         assert!(checked.0 > 1000 && checked.1 > 0, "{checked:?}");
-    }
-
-    /// A window written over a kept accumulator ([`truncated_into`],
-    /// [`emptied_into`]) is the one made afresh
-    /// ([`truncated`], or the clone emptied by `set_moments`), compared
-    /// whole and by its bytes, row after row and snapshot after snapshot,
-    /// the kept one never made again: with runs and without, with a prior
-    /// and without, blocked and not, through windows that hold nothing
-    /// (rows of weight 0 after a long gap) and a held feature, and from a
-    /// kept one of another shape, which is made afresh.
-    #[test]
-    fn a_window_written_in_place_is_the_one_made_afresh() {
-        let k = 4;
-        let bytes = |v: &EwCov| rmp_serde::to_vec_named(v).unwrap();
-        for (prior, runs, block) in [
-            (true, true, 0),
-            (false, true, 0),
-            (true, false, 0),
-            (true, true, 3),
-        ] {
-            let cov = if prior {
-                EwCov::with_precision_prior(k, 0.5).unwrap()
-            } else {
-                EwCov::new(k)
-            };
-            let mut cov = if runs { cov } else { cov.without_runs() };
-            cov.set_block_rows(block);
-            let mut snaps: Vec<Moments> = Vec::new();
-            let mut st = 7u64;
-            let mut next = || {
-                st = st
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                (st >> 11) as f64 / (1u64 << 53) as f64
-            };
-            // Kept from row to row; the first is of another shape.
-            let mut kept = EwCov::new(k + 1);
-            let mut work = TruncWork::default();
-            let mut seen = (0, 0);
-            for row in 0..150 {
-                let lam = match row % 40 {
-                    39 => 1e-30,
-                    r if r % 9 == 0 => 0.6,
-                    _ => 0.95,
-                };
-                snaps.push(Moments::of(&cov, lam));
-                if snaps.len() > 12 {
-                    snaps.remove(0);
-                }
-                let x = [1e9 + next(), 3.25, next() - 0.5, 4.0 * next()];
-                let w = match row % 40 {
-                    39 | 0..=3 => 0.0,
-                    r if r % 5 == 1 => 1e-7,
-                    _ => next() + 0.1,
-                };
-                cov.update(&x, lam, w);
-                // A blocked accumulator is read flushed, as `ewridge`
-                // flushes before a solve reads its window; its block size
-                // is a field the view keeps.
-                cov.flush();
-                for (age, full) in snaps.iter().enumerate() {
-                    let f = 0.95f64.powi((snaps.len() - age) as i32);
-                    let what = format!(
-                        "prior {prior}, runs {runs}, block {block}, row {row}, snapshot {age}"
-                    );
-                    let fresh = truncated(&cov, full, f).unwrap_or_else(|| {
-                        let mut e = cov.clone();
-                        e.set_moments(&[0.0; 4], &[0.0; 16], 0.0, full.q.map(|_| 0.0));
-                        e
-                    });
-                    if !truncated_into(&cov, full, f, &mut kept, &mut work) {
-                        seen.1 += 1;
-                        emptied_into(&cov, full.q.map(|_| 0.0), &mut kept, &mut work);
-                    }
-                    seen.0 += 1;
-                    assert_eq!(kept, fresh, "{what}");
-                    assert_eq!(bytes(&kept), bytes(&fresh), "{what}");
-                }
-            }
-            assert!(seen.0 > 1500 && seen.1 > 20, "{seen:?}");
-        }
     }
 
     /// A read's key carries the decay factor it was taken at, and says

@@ -100,6 +100,7 @@ RELEASE_BEFORE_2 = (
     "scripts/bench_header.py",
     "tests/data.py",
     "tests/test_released_state.py",
+    "tests/test_released_windows.py",
     "tests/test_old_names.py",
 )
 

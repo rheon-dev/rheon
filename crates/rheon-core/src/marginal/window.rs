@@ -962,6 +962,15 @@ impl Marginal {
     /// The moments of feature `j` against target `t` over the window's rows,
     /// or over every row without one.
     pub(super) fn pair_sums(&self, t: usize, j: usize) -> PairSums {
+        let sums = self.pooled_sums(t, j);
+        match self.win.as_ref().and_then(|w| w.snaps.rounding()) {
+            None => sums,
+            Some(rounding) => self.judged((t, j), sums, rounding),
+        }
+    }
+
+    /// [`Self::pair_sums`] as the window's parts pool to them.
+    pub(super) fn pooled_sums(&self, t: usize, j: usize) -> PairSums {
         let (i, fi) = (t * self.cfg.n_features + j, self.cfg.feature_at(t, j));
         let live = PairSums {
             w: self.wt[t],

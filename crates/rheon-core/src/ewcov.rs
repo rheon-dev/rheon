@@ -1908,78 +1908,11 @@ impl EwCov {
         }
     }
 
-    /// `self` made `src.clone()` with [`Self::set_moments_packed`]`(mean,
-    /// lower, w_sum, q_sum)` applied, field for field, writing over what
-    /// `self` holds rather than allocating: what a window's view is kept in
-    /// between rows ([`crate::window::truncated_into`]). Where `self` is not
-    /// of `src`'s shape, or `src` holds a block (whose flush the clone
-    /// would run), it is the clone.
     /// The precision prior's scale for these moments as a window cut from
     /// `src` whose rows have decayed by `f` since its start, once `w_sum` is
     /// the window's ([`window_precision_scale`]).
     pub(crate) fn scale_prior_to_window_of(&mut self, src: &EwCov, f: Option<f64>) {
         self.precision_scale = window_precision_scale(src.precision_scale, f, self.w_sum);
-    }
-
-    pub(crate) fn set_window_of(
-        &mut self,
-        src: &EwCov,
-        mean: &[f64],
-        lower: &[f64],
-        w_sum: f64,
-        q_sum: Option<f64>,
-        f: Option<f64>,
-    ) {
-        let held = src.has_pending() || !src.pending.x.is_empty() || !src.pending.w.is_empty();
-        if held || !self.has_shape(src.k) || self.c.packed().len() != row_at(src.k) {
-            *self = src.clone();
-            self.set_moments_packed(mean, lower, w_sum, q_sum);
-            self.q_lo = None;
-            self.scale_prior_to_window_of(src, f);
-            return;
-        }
-        // Every field named, so a field added to `EwCov` is a compile error
-        // here until it is copied (or said not to need it).
-        let EwCov {
-            k: _,
-            w_sum: _,
-            q_sum: _,
-            q_lo: _,
-            prior_scale,
-            m: _,
-            c: _,
-            precision_prior,
-            dev: _,
-            square: _,
-            cols: _,
-            merged: _,
-            precision_scale,
-            threads,
-            runs,
-            rows_learned,
-            m_lo: _,
-            pending,
-        } = src;
-        self.prior_scale = *prior_scale;
-        self.precision_prior = *precision_prior;
-        self.precision_scale = window_precision_scale(*precision_scale, f, w_sum);
-        self.threads = *threads;
-        self.rows_learned = *rows_learned;
-        // `set_moments_packed` forgets the runs and keeps whether they are
-        // kept at all; a clone's held block is none, `src` holding none.
-        self.runs.forget_as(runs);
-        self.pending.clear_rows();
-        self.pending.block_rows = pending.block_rows;
-        self.pending.w_open = pending.w_open;
-        // `set_moments_packed`'s, the flush having nothing to merge.
-        self.m.copy_from_slice(mean);
-        self.m_lo.fill(0.0);
-        self.c.copy_from_packed(lower);
-        self.merged.forget();
-        self.w_sum = w_sum;
-        self.q_sum = crate::sqsum::KishSum::of(q_sum);
-        // A window's view: no snapshot is taken of it.
-        self.q_lo = None;
     }
 
     /// `self` with its co-moments shrunk, `(1 − s) C + s T`
@@ -2238,6 +2171,19 @@ impl crate::Pack for TargetMoments {
         self.q_scale.clear();
         crate::Pack::refill(&mut self.q_lo, from);
     }
+
+    const COUNTS: bool = true;
+
+    /// The squares, and the variances, which say whether one is lost.
+    #[inline]
+    fn refill_counts(&mut self, from: &mut crate::Unpacker<'_>) {
+        crate::window::pass(&mut self.mean, from);
+        crate::Pack::refill(&mut self.var, from);
+        crate::Pack::refill(&mut self.q, from);
+        crate::window::pass(&mut self.mean_lo, from);
+        self.q_scale.clear();
+        crate::window::pass(&mut self.q_lo, from);
+    }
 }
 
 impl TargetMoments {
@@ -2276,6 +2222,11 @@ impl TargetMoments {
     pub(crate) fn lo_fits(&self) -> bool {
         (self.q_lo.is_empty() || self.q_lo.len() == self.q.len())
             && self.q_lo.iter().all(|v| v.is_finite())
+    }
+
+    /// Write target `j`'s variance as 0.
+    pub(crate) fn no_spread(&mut self, j: usize) {
+        self.var[j] = 0.0;
     }
 
     /// Write target `j`'s variance as NaN, for one the window's subtraction
@@ -2471,9 +2422,9 @@ impl TargetMoments {
     /// d = m_u − m          (the two means as pairs, `hi + lo`)
     /// ```
     ///
-    /// With `crate::truncated`'s floor: a variance no larger than the
-    /// rounding of the terms it is formed from, `64 ε (g·v + ratio·v_u)`,
-    /// carries no digit of the window's spread and is 0, so a target held at
+    /// A variance no larger than the rounding of the terms it is formed from,
+    /// `64 ε (g·v + ratio·v_u)` ([`Self::floors`]), carries no digit of the
+    /// window's spread and [`Self::resolve`] makes it 0, so a target held at
     /// one value over the window reads none (review 2026-10-05, CB2), and
     /// below the normal range 64 steps of `2⁻¹⁰⁷⁴` instead
     /// (`crate::window::rounding_floor`; docs/PLAN.md task 273). The
@@ -2495,6 +2446,7 @@ impl TargetMoments {
             q_lo: Vec::new(),
         };
         self.truncated_into(old, f, per, |_| None, &mut out);
+        out.resolve(&self.floors(old, per));
         out
     }
 
@@ -2530,17 +2482,7 @@ impl TargetMoments {
             let (lo, lo_old) = (self.mean_lo[t], old.mean_lo[t]);
             let d = (old.mean[t] - self.mean[t]) + (lo_old - lo);
             out.mean[t] = self.mean[t] + (lo - ratio * d);
-            // Rounding below zero is zero, and a NaN stays one: `max(0.0)`
-            // read it as a target with no spread (review round 4, CB7).
-            let var = crate::solve::clamp_rounding(
-                g * self.var[t] - ratio * old.var[t] - ratio * g * d * d,
-            );
-            let terms = g * self.var[t] + ratio * old.var[t];
-            out.var[t] = if var <= crate::window::rounding_floor(terms) {
-                0.0
-            } else {
-                var
-            };
+            out.var[t] = g * self.var[t] - ratio * old.var[t] - ratio * g * d * d;
             // And a Kish sum, from the pairs without decay, that keeps no
             // digit is the sum whose size is the window's count of the
             // target's rows, or 0, so `Self::n_kish` reports no size, where
@@ -2564,6 +2506,28 @@ impl TargetMoments {
                     _ => 0.0,
                 }
             };
+        }
+    }
+
+    /// The rounding [`Self::truncated_into`] can leave in each variance, 0
+    /// where no row of the target is left.
+    pub(crate) fn floors(&self, old: &Self, per: &[Option<(f64, f64)>]) -> Vec<f64> {
+        let floor = |(t, p): (usize, &Option<(f64, f64)>)| {
+            p.map_or(0.0, |(ratio, g)| {
+                crate::window::rounding_floor(g * self.var[t] + ratio * old.var[t])
+            })
+        };
+        per.iter().enumerate().map(floor).collect()
+    }
+
+    /// Read each variance no larger than its rounding as 0. A NaN stays one:
+    /// `max(0.0)` read it as a target with no spread (review round 4, CB7).
+    #[cfg(test)]
+    pub(crate) fn resolve(&mut self, floors: &[f64]) {
+        for (v, &floor) in self.var.iter_mut().zip(floors) {
+            if *v <= floor {
+                *v = 0.0;
+            }
         }
     }
 
@@ -3470,11 +3434,12 @@ impl EwCovModel {
         };
         let (cov, firsts, decay, clock) = (&self.cov, win.firsts.take(), self.cfg.decay, win.clock);
         let now = win.snaps.product(0);
-        win.snaps.convert(1, |at, f, old| {
+        let k = cov.k();
+        win.snaps.convert(1, k, |at, f, old, bounds| {
             let f = f.map_or_else(|| decay.factor(clock - at.clock), |f| f[0]);
             let held = if old.w == 0.0 {
                 crate::Moments::held(cov, 1.0)
-            } else if let Some(mut c) = crate::truncated(cov, &old, f) {
+            } else if let Some(mut c) = crate::window::since(cov, &old, f, bounds) {
                 if let Some(sum) = firsts
                     .as_ref()
                     .zip(old.rows)
@@ -5032,6 +4997,7 @@ impl crate::OnlineModel for EwCovModel {
                         w.snaps
                             .prefixes()
                             .all(|s| s.has_shape(k) && s.low_part_follows(m.cov.q_lo()))
+                            && w.snaps.rounding_fits(k)
                             && w.snaps.iter().all(|(s, row)| s.fits(k, row, prior))
                             && (w.snaps.is_of_prefixes() || w.snaps.is_whole())
                     });

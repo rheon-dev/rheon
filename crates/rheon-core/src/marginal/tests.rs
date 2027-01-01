@@ -4797,12 +4797,13 @@ fn the_cut_bound_holds_at_its_edge() {
     let unit = 2f64.powi(-50);
     for (m, resolved) in [(67.0, false), (68.0, false), (69.0, true)] {
         let (s, s_old) = (1.5 - m * unit, 1.5 + 3.0 * m * unit);
-        let (wn, _, _, cut, got) =
+        let (wn, _, _, cut, floor) =
             convert::cut((6.0, 2.0, 1.0), (3.0, 5.0), (4.0, 7.0), s, s_old).expect("a window");
         assert_eq!(wn, 4.0);
         assert_eq!(cut.abs(), 3.0 * m * unit, "the remainder is exact");
         let bound = 64.0 * f64::EPSILON * 12.75;
         assert_eq!(bound, 204.0 * unit, "the bound is exact");
+        let got = cut.abs() > floor;
         assert_eq!(
             got,
             resolved,

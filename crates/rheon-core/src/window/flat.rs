@@ -52,6 +52,8 @@
 //! saved state is the ring written snapshot by snapshot, as before.
 
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering::Relaxed;
 
 use super::stacks::Aggregate;
 use super::{Entry, Footprint, Product, Products};
@@ -213,6 +215,17 @@ pub trait Pack: Sized {
     /// snapshot is of the same run.
     fn refill(&mut self, from: &mut Unpacker<'_>);
 
+    /// Whether [`Self::refill_counts`] reads less than [`Self::refill`].
+    const COUNTS: bool = false;
+
+    /// [`Self::refill`] of the weights, the squares and the counts alone,
+    /// with what else a row reads of a window's older rows where it solves
+    /// nothing. The rest of `self` is then not to be read: NaN in a debug
+    /// build ([`pass`]), so a test that reads it fails.
+    fn refill_counts(&mut self, from: &mut Unpacker<'_>) {
+        self.refill(from);
+    }
+
     /// [`Self::refill`] of every item of a slice.
     #[doc(hidden)]
     #[inline]
@@ -243,6 +256,15 @@ pub trait Pack: Sized {
         while items.len() < n {
             items.push(Self::unpack(from));
         }
+    }
+}
+
+/// Pass over the words of `v`, which [`Pack::refill_counts`] leaves.
+#[inline]
+pub(crate) fn pass(v: &mut [f64], from: &mut Unpacker<'_>) {
+    from.words(v.len());
+    if cfg!(debug_assertions) {
+        v.fill(f64::NAN);
     }
 }
 
@@ -309,10 +331,12 @@ macro_rules! clone_fields {
 }
 
 /// [`Pack`] for a struct, field by field in the order named: every field must
-/// be named, since the struct is taken apart and built again whole.
+/// be named, since the struct is taken apart and built again whole. What
+/// follows the fields goes into the impl as it stands: a
+/// [`Pack::refill_counts`](crate::Pack::refill_counts) of its own.
 #[macro_export]
 macro_rules! pack_fields {
-    ($t:ident { $($f:ident),* $(,)? }) => {
+    ($t:ident { $($f:ident),* $(,)? } $($own:tt)*) => {
         impl $crate::Pack for $t {
             #[inline]
             fn pack(&self, out: &mut $crate::Packer) {
@@ -337,6 +361,8 @@ macro_rules! pack_fields {
                 let $t { $($f),* } = self;
                 $( $crate::Pack::refill($f, from); )*
             }
+
+            $($own)*
         }
     };
 }
@@ -1985,8 +2011,21 @@ mod tests {
 /// which is the entry a read pools and the first to leave. The top is held
 /// as the struct a model reads, the rest as words, as [`Ring`] holds its
 /// own.
+///
+/// An entry comes to the top on every row of a full window, and most rows
+/// read its weights alone: where the model can say which those are
+/// ([`Pack::COUNTS`]), they are all that is decoded, and the entry's words
+/// stay where they were for a reader of the rest ([`Self::top_into`]). The
+/// entry after one that was read whole is decoded whole, as a model that
+/// solves on every row reads them all.
 pub(super) struct Stack<S> {
     top: Option<Entry<S>>,
+    /// The words of the top still held at the end of the last block, where
+    /// its counts alone are decoded: 0 where the whole of it is.
+    held: usize,
+    /// Whether the top has been read whole ([`Self::top`]'s reader alone
+    /// knows, so [`Self::read_whole`] tells). Not state, and moves no bit.
+    whole: AtomicBool,
     /// The entries below the top: their shapes and words, newest first.
     runs: Vec<Run>,
     blocks: Vec<Block>,
@@ -2030,6 +2069,8 @@ impl<S: Clone> Clone for Stack<S> {
     fn clone(&self) -> Self {
         Self {
             top: self.top.clone(),
+            held: self.held,
+            whole: AtomicBool::new(self.whole.load(Relaxed)),
             runs: self.runs.clone(),
             blocks: self.blocks.clone(),
             spare: Vec::new(),
@@ -2045,6 +2086,8 @@ impl<S> Stack<S> {
     pub(super) fn new() -> Self {
         Self {
             top: None,
+            held: 0,
+            whole: AtomicBool::new(false),
             runs: Vec::new(),
             blocks: Vec::new(),
             spare: Vec::new(),
@@ -2063,9 +2106,19 @@ impl<S> Stack<S> {
         self.len() == 0
     }
 
-    /// The oldest entry.
+    /// The oldest entry, of which a caller reads its place and its counts
+    /// ([`Pack::refill_counts`]): [`Self::top_into`] gives the whole.
     pub(super) fn top(&self) -> Option<&Entry<S>> {
         self.top.as_ref()
+    }
+
+    /// The top's words and dimensions, where its counts alone are decoded.
+    fn top_words(&self) -> Option<Unpacker<'_>> {
+        let (run, block) = (self.runs.last()?, self.blocks.last()?);
+        (self.held > 0).then(|| Unpacker {
+            words: &block.words[block.used - self.held..block.used],
+            dims: &run.shape.dims,
+        })
     }
 
     /// The newest entry's clock and stamp.
@@ -2075,8 +2128,16 @@ impl<S> Stack<S> {
 
     /// The entries below the top, oldest first.
     fn records(&self) -> impl Iterator<Item = (&Shape, &[f64])> + '_ {
+        // The top's own words, where they are still held, are the last
+        // block's last.
         let mut b = self.blocks.len();
-        let mut left = 0;
+        let mut left = match self.blocks.last() {
+            Some(last) if self.held > 0 => {
+                b -= 1;
+                last.used - self.held
+            }
+            _ => 0,
+        };
         self.runs
             .iter()
             .rev()
@@ -2160,6 +2221,7 @@ impl<S: Pack + Footprint + Clone> Stack<S> {
     /// follows the last of a run of them.
     pub(super) fn put(&mut self, clock: f64, stamp: Stamp, decay: Products, snap: &S) {
         debug_assert!(self.top.is_none(), "a raised stack takes a push");
+        debug_assert!(self.held == 0, "the top's words are at the end");
         let mut p = Packer::default();
         if let Some(run) = self.runs.last() {
             p.words.reserve(run.shape.words);
@@ -2178,8 +2240,75 @@ impl<S: Pack + Footprint + Clone> Stack<S> {
         self.record(dims, snap.footprint(), rec.len(), (clock, stamp));
     }
 
-    /// Decode the oldest entry held as words into the top.
+    /// Let go of the top's words.
+    fn release(&mut self) {
+        let held = std::mem::take(&mut self.held);
+        if held == 0 {
+            return;
+        }
+        if let Some(block) = self.blocks.last_mut() {
+            block.used -= held;
+        }
+        // Kept for the top's dimensions.
+        if self.runs.last().is_some_and(|r| r.count == 0) {
+            self.runs.pop();
+        }
+    }
+
+    /// Decode the whole of the top, where its counts alone are.
+    pub(super) fn fill_top(&mut self) {
+        if self.held == 0 {
+            return;
+        }
+        if let (Some(top), Some(run), Some(block)) =
+            (self.top.as_mut(), self.runs.last(), self.blocks.last())
+        {
+            let mut from = Unpacker {
+                words: &block.words[block.used - self.held..block.used],
+                dims: &run.shape.dims,
+            };
+            refill_entry(top, &mut from);
+        }
+        self.release();
+    }
+
+    /// Note that the top is read whole.
+    #[inline]
+    pub(super) fn read_whole(&self) {
+        self.whole.store(true, Relaxed);
+    }
+
+    /// Whether the whole of the top is decoded.
+    pub(super) fn top_is_whole(&self) -> bool {
+        self.held == 0
+    }
+
+    /// Write the top's sums over `into`, where its counts alone are decoded.
+    pub(super) fn top_into(&self, into: &mut Option<S>) {
+        let Some(mut from) = self.top_words() else {
+            return;
+        };
+        from.f64();
+        Stamp::unpack(&mut from);
+        Products::unpack(&mut from);
+        match into {
+            Some(s) => s.unpack_into(&mut from),
+            None => *into = Some(S::unpack(&mut from)),
+        }
+    }
+
+    /// The top with its place, whole.
+    fn whole_top(&self) -> Option<Entry<S>> {
+        match self.top_words() {
+            Some(mut from) => Some(unpack_entry(&mut from)),
+            None => self.top.clone(),
+        }
+    }
+
+    /// Decode the oldest entry held as words into the top: of one in the
+    /// shape of the entry that leaves, its counts alone.
     pub(super) fn raise(&mut self) {
+        self.release();
         while self.blocks.last().is_some_and(|b| b.used == 0) {
             self.spare.extend(self.blocks.pop());
         }
@@ -2194,23 +2323,34 @@ impl<S: Pack + Footprint + Clone> Stack<S> {
             words: &block.words[start..block.used],
             dims: &run.shape.dims,
         };
+        let whole = std::mem::take(self.whole.get_mut());
         match self.top.as_mut() {
+            Some(top) if self.shaped && S::COUNTS && !whole => {
+                top.clock = from.f64();
+                top.stamp.refill(&mut from);
+                top.decay.refill(&mut from);
+                top.snap.refill_counts(&mut from);
+                self.held = run.shape.words;
+            }
             Some(top) if self.shaped => refill_entry(top, &mut from),
             Some(top) => unpack_entry_into(top, &mut from),
             None => self.top = Some(unpack_entry(&mut from)),
         }
-        block.used = start;
         self.words -= run.shape.words;
         self.below -= 1;
         run.count -= 1;
         self.shaped = run.count > 0;
-        if run.count == 0 {
-            self.runs.pop();
+        if self.held == 0 {
+            block.used = start;
+            if run.count == 0 {
+                self.runs.pop();
+            }
         }
     }
 
     /// Hold an entry older than every one held.
     pub(super) fn push(&mut self, e: Entry<S>) {
+        self.fill_top();
         if let Some(top) = self.top.take() {
             self.put(top.clock, top.stamp, top.decay, &top.snap);
         } else {
@@ -2229,6 +2369,7 @@ impl<S: Pack + Footprint + Clone> Stack<S> {
 
     /// Take the oldest entry out.
     pub(super) fn pop(&mut self) -> Option<Entry<S>> {
+        self.fill_top();
         let e = self.top.take()?;
         self.shaped = false;
         self.raise();
@@ -2264,7 +2405,7 @@ impl<S: Pack + Footprint + Clone> Stack<S> {
     /// The `i`-th entry, oldest first, decoded alone.
     pub(super) fn nth_entry(&self, i: usize) -> Option<Entry<S>> {
         if i == 0 {
-            return self.top.clone();
+            return self.whole_top();
         }
         self.records().nth(i - 1).map(|(shape, rec)| {
             unpack_entry(&mut Unpacker {
@@ -2276,9 +2417,8 @@ impl<S: Pack + Footprint + Clone> Stack<S> {
 
     /// Every entry with its place, decoded, oldest first.
     pub(super) fn entries(&self) -> impl Iterator<Item = Entry<S>> + '_ {
-        self.top
-            .iter()
-            .cloned()
+        self.whole_top()
+            .into_iter()
             .chain(self.records().map(|(shape, rec)| {
                 unpack_entry(&mut Unpacker {
                     words: rec,

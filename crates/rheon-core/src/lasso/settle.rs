@@ -97,6 +97,9 @@ impl Lasso {
     fn rechoose(&mut self) {
         for j in 0..self.cfg.n_targets {
             let Some(err) = self.window_sel_err(j) else {
+                if self.unscored_choice(j) {
+                    self.sel_idx[j] = 0;
+                }
                 continue;
             };
             if let Some(best) = least(&err, |_| false) {
@@ -158,6 +161,7 @@ impl Lasso {
             clock: win.clock,
             snaps,
             learned: win.learned.clone(),
+            judged: win.judged.clone(),
             scored: crate::window::Kept::default(),
         });
         if !inside {

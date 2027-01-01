@@ -108,7 +108,9 @@ fn a_covariance_that_is_no_number_is_not_resolved() {
 #[test]
 fn a_mean_square_is_resolved_above_its_terms_the_rows_and_the_weights_rounding() {
     let resolved = |mean: f64, mean_old: f64, rows: u64| {
-        super::truncated_scalar_resolved((8.0, mean), (6.0, mean_old), 1.0, rows)
+        let (now, old) = ((8.0, mean), (6.0, mean_old));
+        let (_, left) = super::truncated_scalar(now.0, now.1, old.0, old.1, 1.0).unwrap();
+        left > super::truncated_scalar_floor(now, old, 1.0, rows)
     };
     // W_R = 2, g = 4, r = 3: left = 4 m - 3 m_old, terms 4 m + 3 m_old, and
     // g r |m - m_old| = 12 |m - m_old|. At m_old = 1024 and m = 768 + δ,
@@ -120,11 +122,9 @@ fn a_mean_square_is_resolved_above_its_terms_the_rows_and_the_weights_rounding()
         assert!(at(1.02), "{rows} rows, over");
     }
     // Nothing inside, and residuals of exactly 0 throughout.
-    assert!(!super::truncated_scalar_resolved(
-        (8.0, 1.0),
-        (8.0, 1.0),
-        1.0,
-        3
-    ));
+    assert_eq!(
+        super::truncated_scalar_floor((8.0, 1.0), (8.0, 1.0), 1.0, 3),
+        0.0
+    );
     assert!(!resolved(0.0, 0.0, 3));
 }

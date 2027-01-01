@@ -720,7 +720,11 @@ impl Lasso {
     /// target's variance is known.
     #[cold]
     pub fn spreads_lost(&self) -> Option<Vec<bool>> {
-        self.older()?.lost(self.cfg.n_targets)
+        let older = self.older()?;
+        if self.win.as_ref()?.snaps.rounding().is_none() {
+            return older.lost(self.cfg.n_targets);
+        }
+        self.view()?.acc.lost()
     }
 
     /// The Grams the path is read from, one entry per Gram with the targets
@@ -3792,6 +3796,37 @@ mod tests {
             }
         }
         assert!(empty_rows > 30, "{empty_rows}");
+    }
+
+    /// Errors of none are a tie, and a tie goes to the heavier penalty. A
+    /// window of no more rows than the fit has coefficients never scores one:
+    /// once rows leave it the heaviest stands, saved and loaded as well. A
+    /// window that scores rows chooses among them.
+    #[test]
+    fn a_window_that_never_scored_a_row_takes_the_heaviest() {
+        for (window, scores) in [(2.0, false), (3.0, false), (40.0, true)] {
+            let mut c = cfg(2, 1, vec![0.3, 0.03, 0.001]);
+            c.window = Some(window);
+            c.max_rows_between_snapshots = Some(1);
+            c.min_weight = 1.0;
+            let mut m = Lasso::new(c).unwrap();
+            let mut s = 11u64;
+            let mut heaviest = 0;
+            for i in 0..120 {
+                let x = [lcg(&mut s), lcg(&mut s)];
+                let y = 0.7 * x[0] + 0.1 * lcg(&mut s);
+                m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+                if i == 60 {
+                    m = Lasso::restore(&m.state()).unwrap();
+                }
+                heaviest += usize::from(i > 45 && m.sel_idx[0] == 0);
+                if !scores && i > 4 {
+                    assert!(m.window_sel_err(0).is_none(), "{window} row {i}");
+                    assert_eq!(m.sel_idx[0], 0, "{window} row {i}");
+                }
+            }
+            assert_eq!(heaviest == 74, !scores, "{window}: {heaviest}");
+        }
     }
 
     #[test]

@@ -908,11 +908,40 @@ impl Acc {
     }
 }
 
+/// Read target `j`'s variance as none where it is inside the rounding a
+/// state's sums brought. Whether it is lost and not 0: a covariance of the
+/// target's, one of `c` at its weight `w`, is above every rounding it can
+/// hold, which says that the target did move, and that its variance alone
+/// lost its digits, to a value far off that has left the window (docs/PLAN.md
+/// task 981).
+#[cold]
+fn judge_target(
+    tm: &mut TargetMoments,
+    j: usize,
+    (c, w): (&[f64], f64),
+    bounds: Bounds<'_>,
+    f: f64,
+) -> bool {
+    use crate::window::inside;
+    if !(w > 0.0 && inside(tm.vars()[j], w, f * bounds.y)) {
+        return false;
+    }
+    tm.no_spread(j);
+    (c.iter().zip(bounds.c)).any(|(c, &b)| c.abs() > 0.0 && !inside(c.abs(), w, f * b))
+}
+
 impl AccView {
     /// The accumulators of `live`'s rows and of `older`'s, which came before
     /// them and whose weights have decayed by `f`, written over what `self`
-    /// holds.
-    pub(crate) fn set_pooled(&mut self, live: &Acc, older: &AccSnap, f: f64) {
+    /// holds. `rounding` is what the older rows' can hold
+    /// ([`crate::Stacks::rounding`], a state's [`Bounds`]).
+    pub(crate) fn set_pooled(
+        &mut self,
+        live: &Acc,
+        older: &AccSnap,
+        f: f64,
+        rounding: Option<(f64, &[f64])>,
+    ) {
         let (t, k) = (live.wj.len(), live.cross.m.len());
         let Self {
             grams,
@@ -930,6 +959,9 @@ impl AccView {
             match reader.and_then(|j| older.gram_of(j)) {
                 Some(m) => out.set_pooled(own, m, decay_into(f, m.w, own.n_eff())),
                 None => out.clone_from(own),
+            }
+            if let (Some(j), Some((f, bounds))) = (reader, rounding) {
+                out.judge(Bounds::of(bounds, k, j).z, f);
             }
         }
         if !cross.has_shape(t, k, Lows::All) {
@@ -993,11 +1025,16 @@ impl AccView {
             // divides by its penalty. A target whose variance alone is lost
             // did move, so its covariances are kept.
             let gram = &grams[live.grams.of[j]];
-            let held = tm.vars()[j] == 0.0 && !lost[j];
             for (i, c) in cross.c[j].iter_mut().enumerate() {
-                if held || gram.var(i) == 0.0 {
+                if gram.var(i) == 0.0 {
                     *c = 0.0;
                 }
+            }
+            if let Some((f, bounds)) = rounding {
+                lost[j] |= judge_target(tm, j, (&cross.c[j], wj[j]), Bounds::of(bounds, k, j), f);
+            }
+            if tm.vars()[j] == 0.0 && !lost[j] {
+                cross.c[j].fill(0.0);
             }
         }
         let (w1, w2) = (f * older.cross.w, own.w);
@@ -1009,6 +1046,11 @@ impl AccView {
             let d = difference(m1, m2);
             (cross.m[i], cross.m_lo[i]) = pooled_mean(m1, m2, d, a, b);
         }
+    }
+
+    /// Per target, whether its variance is lost; `None` where none is.
+    pub(crate) fn lost(&self) -> Option<Vec<bool>> {
+        self.lost.contains(&true).then(|| self.lost.clone())
     }
 
     /// The target moments as they are exported: a target with no row in the
@@ -1033,21 +1075,18 @@ impl AccSnap {
 
     /// The window's sums that a state saved before they were its own holds
     /// as a difference: `acc`, every row so far, less `old`, every row before
-    /// one of its blocks, `f` the decay since, by the subtraction the state
-    /// was read by. The targets are parted as `acc`'s are.
-    pub(crate) fn of_prefix(acc: &Acc, old: &AccSnap, f: f64) -> Self {
-        let mut view = super::prefix::PrefixView::default();
-        if !acc.window_into(old, f, &mut view) {
-            return Self::held(acc, 1.0);
-        }
-        let lost = view.spreads_lost();
-        let super::prefix::PrefixView {
+    /// one of its blocks, `f` the decay since. The targets are parted as
+    /// `acc`'s are. `bounds` ([`Bounds`]) are raised to the rounding in them.
+    pub(crate) fn of_prefix(acc: &Acc, old: &AccSnap, f: f64, bounds: &mut [f64]) -> Self {
+        let Some(super::prefix::Since {
             grams,
             wj,
             mut cross,
             mut tm,
-            ..
-        } = view;
+        }) = acc.since(old, f, bounds)
+        else {
+            return Self::held(acc, 1.0);
+        };
         let since = |now: u64, then: u64| now.saturating_sub(then);
         let of = &acc.grams.of;
         let grams = grams
@@ -1055,12 +1094,14 @@ impl AccSnap {
             .zip(&acc.grams.grams)
             .enumerate()
             .map(|(g, (cut, live))| {
-                let then = acc.grams.ancestor(g, &old.grams.of, &old.grams.grams);
-                let rows = then.and_then(|m| m.rows).unwrap_or(0);
+                let none = || Moments::none(live.k());
+                let Some(cut) = cut else { return none() };
                 let held = Moments::held(cut, 1.0);
                 if no_weight(held.w) {
-                    return Moments::none(cut.k());
+                    return none();
                 }
+                let then = acc.grams.ancestor(g, &old.grams.of, &old.grams.grams);
+                let rows = then.and_then(|m| m.rows).unwrap_or(0);
                 Moments {
                     rows: Some(since(live.rows_learned(), rows)),
                     ..held
@@ -1081,11 +1122,6 @@ impl AccSnap {
         };
         cross.m_lo = Vec::new();
         if let Some(tm) = tm.as_mut() {
-            for (j, lost) in lost.into_iter().enumerate() {
-                if lost {
-                    tm.lose_var(j);
-                }
-            }
             tm.zero_without_rows(&wj);
         }
         Self {

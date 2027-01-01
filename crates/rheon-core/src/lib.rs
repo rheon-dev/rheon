@@ -534,7 +534,7 @@ pub use warmup::{WARMUP_PRECISION, Warmup};
 pub use window::{
     Aggregate, At, Bytes, Cadence, CutKey, DiagMoments, FitAge, Footprint, Late, Live, Moments,
     Offer, Pack, Packer, Snapshots, Stacks, Unpacker, WindowBudget, WindowClosed, WindowShadow,
-    truncated, truncated_diag, truncated_mean, truncated_scalar, truncated_scalar_resolved,
+    truncated, truncated_diag, truncated_mean, truncated_scalar, truncated_scalar_floor,
 };
 
 /// Version of the serialized model-state layout.

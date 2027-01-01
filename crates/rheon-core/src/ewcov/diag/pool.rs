@@ -220,6 +220,16 @@ impl EwCovDiag {
         }
     }
 
+    /// [`crate::EwCov::judge`].
+    #[cold]
+    pub(crate) fn judge(&mut self, bounds: &[f64], f: f64) {
+        for (v, &bound) in self.v.iter_mut().zip(bounds) {
+            if crate::window::inside(*v, self.w_sum, f * bound) {
+                *v = 0.0;
+            }
+        }
+    }
+
     /// [`crate::EwCov::set_pooled`], the diagonal of its moments to the bit.
     pub(crate) fn set_pooled(&mut self, live: &EwCovDiag, older: &DiagMoments, f: f64) {
         let k = live.k;

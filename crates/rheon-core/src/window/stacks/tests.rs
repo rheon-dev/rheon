@@ -358,7 +358,7 @@ fn a_ring_of_prefixes_converts_to_the_window_it_was() {
             assert!(new.is_of_prefixes());
             assert_eq!(new.prefixes().count(), p.old.len());
             let all = p.all.clone();
-            new.convert(1, |_, f, old| {
+            new.convert(1, 0, |_, f, old, _| {
                 let gone = old.scaled(f.unwrap()[0]).sorted();
                 let mut left = Rows::default();
                 for (i, w) in all.sorted() {
@@ -476,5 +476,309 @@ fn moments_pooled_in_place_are_those_pooled_as_structs() {
             want.reverse();
             assert_eq!(got, want, "{k} features");
         }
+    }
+}
+
+/// A model whose blocks count nine bytes each.
+struct OfNine;
+
+impl Live<Bytes> for OfNine {
+    fn row(&self) -> impl Offer<Bytes> + '_ {
+        Bytes(9)
+    }
+
+    fn sums(&self) -> Bytes {
+        Bytes(9)
+    }
+
+    fn clear(&mut self) {}
+}
+
+/// A window full to its budget in a state saved before the stacks counts
+/// more once converted. Its load refuses and thins nothing, saved and loaded
+/// again as well, and a block past the room it was converted to is refused,
+/// or thins it to the budget. A budget it did not fit as it was
+/// saved, or a smaller one later, holds from the load.
+#[test]
+fn a_converted_window_keeps_the_room_it_was_loaded_with() {
+    type Budget = fn(f64) -> WindowBudget;
+    let mib = |bytes: usize| bytes as f64 / (1024.0 * 1024.0);
+    let cadence = Cadence::of(None, None);
+    let mut old = Snapshots::with_cadence(100.0, cadence).unwrap();
+    let mut clock = 0.0;
+    for _ in 0..8 {
+        old.learn(&mut clock, 1.0, || Bytes(8));
+    }
+    let bytes = rmp_serde::to_vec_named(&old).unwrap();
+    let loaded = || {
+        let mut s: Stacks<Bytes> = rmp_serde::from_slice(&bytes).unwrap();
+        s.convert(0, 0, |_, _, _, _| Bytes(9));
+        s
+    };
+    let (was, held) = (old.bytes(), loaded().bytes());
+    assert_eq!((was, held), (64, 72));
+    for (budget, refuses) in [
+        (WindowBudget::Refuse as Budget, true),
+        (WindowBudget::Thin as Budget, false),
+    ] {
+        let live = &mut OfNine;
+        // To the byte: it fitted as it was saved, or it did not.
+        let mut s = loaded();
+        s.set_budget(Some(budget(mib(was))), live);
+        assert_eq!((s.over_budget(), s.len()), (None, 8));
+        let mut short = loaded();
+        short.set_budget(Some(budget(mib(was - 1))), live);
+        assert_eq!(short.over_budget().is_some(), refuses);
+        assert_eq!(short.len() == 8, refuses, "{}", short.len());
+
+        // Saved and loaded, under the same budget, a larger and a smaller.
+        let saved = rmp_serde::to_vec_named(&s).unwrap();
+        let again = |bytes: usize| {
+            let mut s: Stacks<Bytes> = rmp_serde::from_slice(&saved).unwrap();
+            s.set_budget(Some(budget(mib(bytes))), &mut OfNine);
+            s
+        };
+        assert!(again(was) == s);
+        assert_eq!((again(was).over_budget(), again(was).len()), (None, 8));
+        assert_eq!((again(held).over_budget(), again(held).len()), (None, 8));
+        assert_eq!(again(was - 1).over_budget().is_some(), refuses);
+        assert_eq!(again(was - 1).len() == 8, refuses);
+
+        // Full to its room, it has none for a ninth block.
+        assert!(s.limit.could_refuse(1, 1) == refuses);
+        assert!(!s.limit.could_refuse(0, 1));
+        s.learn(&mut 8.0, 1.0, &[], live);
+        assert_eq!(s.over_budget().is_some(), refuses);
+        assert_eq!(s.len() == 8, refuses, "{}", s.len());
+        // Thinned, it is under the budget itself, and has no other room.
+        assert_eq!(s.room.is_some(), refuses);
+        assert!(refuses || s.bytes() <= was);
+    }
+}
+
+/// Sums of a fixed shape: a weight, which a row reads, and words it does
+/// not. `COUNTS` says whether a stack may leave the second undecoded.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Sums<const COUNTS: bool> {
+    w: f64,
+    s: Vec<f64>,
+}
+
+impl<const COUNTS: bool> super::super::Pack for Sums<COUNTS> {
+    const COUNTS: bool = COUNTS;
+
+    fn pack(&self, out: &mut super::super::Packer) {
+        self.w.pack(out);
+        self.s.pack(out);
+    }
+
+    fn unpack(from: &mut super::super::Unpacker<'_>) -> Self {
+        Self {
+            w: f64::unpack(from),
+            s: Vec::unpack(from),
+        }
+    }
+
+    fn refill(&mut self, from: &mut super::super::Unpacker<'_>) {
+        self.w.refill(from);
+        self.s.refill(from);
+    }
+
+    fn refill_counts(&mut self, from: &mut super::super::Unpacker<'_>) {
+        if COUNTS {
+            self.w.refill(from);
+            super::super::pass(&mut self.s, from);
+        } else {
+            self.refill(from);
+        }
+    }
+}
+
+impl<const COUNTS: bool> Footprint for Sums<COUNTS> {
+    fn footprint(&self) -> usize {
+        8 + 8 * self.s.len()
+    }
+}
+
+impl<const COUNTS: bool> Aggregate for Sums<COUNTS> {
+    fn pool_in(&mut self, other: &Self, f: &[f64], _: bool) {
+        self.w += f[0] * other.w;
+        for (s, o) in self.s.iter_mut().zip(&other.s) {
+            *s += f[0] * o;
+        }
+    }
+
+    fn emptied(&self) -> Self {
+        Self {
+            w: 0.0,
+            s: vec![0.0; self.s.len()],
+        }
+    }
+}
+
+struct LiveSums<'a, const COUNTS: bool> {
+    sums: &'a mut Sums<COUNTS>,
+    row: Sums<COUNTS>,
+    lam: f64,
+}
+
+impl<const COUNTS: bool> Live<Sums<COUNTS>> for LiveSums<'_, COUNTS> {
+    fn row(&self) -> impl Offer<Sums<COUNTS>> + '_ {
+        self.row.clone()
+    }
+
+    fn sums(&self) -> Sums<COUNTS> {
+        let mut out = self.row.emptied();
+        out.pool_in(self.sums, &[self.lam], true);
+        out
+    }
+
+    fn clear(&mut self) {
+        *self.sums = self.sums.emptied();
+    }
+}
+
+/// Everything a stream of `cadence` reads, and how many reads found the
+/// front's top with its counts alone decoded.
+fn sums_read<const COUNTS: bool>(
+    cadence: Cadence,
+    k: usize,
+    seed: u64,
+) -> (Vec<u64>, usize, String) {
+    let mut rng = crate::SplitMix64::new(seed);
+    let mut draw = |n: u64| rng.next_u64() % n;
+    let mut win = Stacks::<Sums<COUNTS>>::with_cadence(30.0, cadence).unwrap();
+    let none = Sums {
+        w: 0.0,
+        s: vec![0.0; k],
+    };
+    let mut live = none.clone();
+    let (mut clock, mut t) = (0.0, 0.0);
+    let (mut kept, mut out, mut light) = (Closed::default(), Vec::new(), 0);
+    let note = |s: &Sums<COUNTS>, f: [f64; 2], out: &mut Vec<u64>| {
+        out.extend([s.w, f[0]].map(f64::to_bits));
+        out.extend(s.s.iter().map(|v| v.to_bits()));
+    };
+    for i in 0..400u64 {
+        let d = if draw(60) == 0 {
+            40.0
+        } else {
+            [1.0, 1.0, 0.5, 0.0][draw(4) as usize]
+        };
+        let late = i > 3 && draw(6) == 0;
+        if !late {
+            t += d;
+        }
+        let at = if late { t - draw(6) as f64 } else { t };
+        let row = Sums {
+            w: 1.0 + draw(3) as f64,
+            s: (0..k).map(|_| draw(1000) as f64 / 7.0).collect(),
+        };
+        let lam = if late { 1.0 } else { 0.9 };
+        let mut of = LiveSums {
+            sums: &mut live,
+            row: none.clone(),
+            lam: 1.0,
+        };
+        if !late {
+            win.settle(Stamp::from(t), &mut of);
+        }
+        // A read of the counts alone, as most rows make.
+        light += usize::from(!win.front.top_is_whole());
+        let (front, run) = win.parts();
+        for (s, f) in [front, run].into_iter().flatten() {
+            out.extend([s.w, f[0]].map(f64::to_bits));
+        }
+        match draw(12) {
+            0..=2 => {
+                for _ in 0..2 {
+                    if let Some((f, s)) = win.closed(&mut kept) {
+                        note(s, f, &mut out);
+                    }
+                }
+            }
+            3 => {
+                let ahead = Stamp::from(t + draw(31) as f64);
+                let (copy, _) = win.cut_copy_at(ahead);
+                if let Some((f, s)) = copy.closed(&mut kept) {
+                    note(s, f, &mut out);
+                }
+            }
+            4 => win = win.clone(),
+            5 => {
+                let bytes = rmp_serde::to_vec_named(&win).unwrap();
+                win = rmp_serde::from_slice(&bytes).unwrap();
+                assert!(win == rmp_serde::from_slice(&bytes).unwrap());
+            }
+            6 if draw(4) == 0 => {
+                let mib = win.bytes() as f64 * 0.7 / 1_048_576.0;
+                let mut of = LiveSums {
+                    sums: &mut live,
+                    row: none.clone(),
+                    lam: 1.0,
+                };
+                win.set_budget(Some(WindowBudget::Thin(mib)), &mut of);
+                win.set_budget(None, &mut of);
+            }
+            _ => {}
+        }
+        win.stamp_next(Stamp::from(at));
+        let went = if win.next_is_late() {
+            let mut of = LiveSums {
+                sums: &mut live,
+                row: row.clone(),
+                lam: 1.0,
+            };
+            win.absorb_late(
+                &[1.0],
+                &mut of,
+                |_| None,
+                |s, f, _| s.pool_in(&row, &[1.0 / f[0]], false),
+            )
+        } else {
+            let mut of = LiveSums {
+                sums: &mut live,
+                row: row.clone(),
+                lam,
+            };
+            win.learn(&mut clock, if late { 0.0 } else { d }, &[lam], &mut of);
+            live = {
+                let mut s = none.clone();
+                s.pool_in(&live, &[lam], true);
+                s
+            };
+            Late::Live { first: false }
+        };
+        if matches!(went, Late::Live { .. }) {
+            live.pool_in(&row, &[1.0], false);
+        }
+        assert_eq!(win.bytes(), win.limit.held, "row {i}");
+        for e in win.front.entries() {
+            note(&e.snap, [e.clock, 0.0], &mut out);
+        }
+        for i in 0..win.front.len() {
+            note(&win.front.nth_entry(i).unwrap().snap, [0.0; 2], &mut out);
+        }
+    }
+    (out, light, format!("{win:?}"))
+}
+
+/// A stack that decodes its top's counts alone reads, copies, edits and
+/// saves what one that decodes the whole of it does, to the bit.
+#[test]
+fn a_top_decoded_in_part_is_the_entry_it_is() {
+    for (c, cadence) in cadences().into_iter().enumerate() {
+        let mut in_part = 0;
+        for seed in 0..40 {
+            for k in [1, 40] {
+                let seed = 100 * c as u64 + seed;
+                let (got, light, held) = sums_read::<true>(cadence, k, seed);
+                let (want, whole, kept) = sums_read::<false>(cadence, k, seed);
+                assert!(got == want && held == kept, "{cadence:?} {k} {seed}");
+                assert_eq!(whole, 0);
+                in_part += light;
+            }
+        }
+        assert!(in_part > 10, "{cadence:?}: {in_part}");
     }
 }

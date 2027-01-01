@@ -164,14 +164,13 @@ fn a_spread_is_its_rows_after_a_far_residual_has_left() {
 }
 
 /// Two entries pooled as the words a turn-over writes are the two pooled as
-/// sums, to the bit; entries with a mark are left to those.
+/// sums, to the bit; entries of other shapes are left to those.
 #[test]
 fn pooled_words_are_the_pooled_sums() {
     let of = |w: [f64; 2], n: [u64; 2]| Spread {
         w: w.to_vec(),
         var: vec![0.3, 7.0],
         n: n.to_vec(),
-        lost: Vec::new(),
     };
     let words = |s: &Spread| {
         let n = s.n.iter().map(|&n| f64::from_bits(n));
@@ -192,13 +191,13 @@ fn pooled_words_are_the_pooled_sums() {
             want.pool_in(b, &[0.9], true);
             let (x, y) = (words(a), words(b));
             let mut out = vec![f64::NAN; 6];
-            let d = [2, 2, 2, 0];
+            let d = [2, 2, 2];
             assert!(Spread::pool_words(&mut out, (&x, &d), (&y, &d), &[0.9]));
             let bits = |v: &[f64]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
             assert_eq!(bits(&out), bits(&words(&want)));
             assert!(!Spread::pool_words(
                 &mut out,
-                (&x, &[2, 2, 2, 2]),
+                (&x, &[2, 2, 1]),
                 (&y, &d),
                 &[0.9]
             ));
@@ -266,9 +265,9 @@ fn a_window_saved_as_differences_loads_as_its_rows() {
         let mut kept = Kept { ring, w, var };
         kept.ring.convert(decay, (&mut kept.w, &mut kept.var));
         assert_eq!((&kept.w, &kept.var), (&vec![0.0; 2], &vec![0.0; 2]));
-        // Saved again, it holds its rows' sums and the slots marked.
+        // Saved again, it holds its rows' sums and the rounding in them.
         let bytes = rmp_serde::to_vec_named(&kept.ring).unwrap();
-        assert_eq!(bytes.windows(4).any(|b| b == b"lost"), far == 1e9);
+        assert!(bytes.windows(8).any(|b| b == b"rounding"));
         let again: ResidWindow = rmp_serde::from_slice(&bytes).unwrap();
         assert_eq!(rmp_serde::to_vec_named(&again).unwrap(), bytes);
         kept.ring = again;
@@ -279,7 +278,7 @@ fn a_window_saved_as_differences_loads_as_its_rows() {
             for s in 0..2 {
                 let got = kept.read(s).unwrap();
                 let want = direct(&rows[..i], from, s, decay).unwrap();
-                let lost = kept.ring.unresolved(s);
+                let lost = kept.ring.unresolved(s, kept.w[s], kept.var[s]);
                 marked += usize::from(lost);
                 assert!(!lost || (s == 0 && far == 1e9 && from < saved_at));
                 // The far square's rounding is what the file's rows keep.

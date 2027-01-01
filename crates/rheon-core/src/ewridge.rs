@@ -1537,7 +1537,11 @@ impl EwRidge {
     /// variance is known.
     #[cold]
     pub fn spreads_lost(&self) -> Option<Vec<bool>> {
-        self.older()?.lost(self.cfg.n_targets)
+        let older = self.older()?;
+        if self.win.as_ref()?.snaps.rounding().is_none() {
+            return older.lost(self.cfg.n_targets);
+        }
+        self.view()?.acc.lost()
     }
 
     /// The Grams the fit is read from, one entry per Gram with the targets

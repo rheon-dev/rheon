@@ -343,15 +343,86 @@ def test_two_groups_each_read_their_own_windows(kind: str) -> None:
             assert of.equals(alone.marginal("m").drop("group"), null_equal=True)
 
 
+@pytest.mark.parametrize(
+    ("covariance", "prior", "half_life"),
+    [
+        pytest.param(c, p, h, marks=() if (c, p, h) in {("diag", 1e-9, math.inf)} else GRID)
+        for c in ("diag", "tied", "full")
+        for p in (1e-9, 0.05)
+        for h in (math.inf, 3.0)
+    ],
+)
+def test_classes_under_late_labels_read_as_a_fit_of_their_rows(
+    covariance: str, prior: float, half_life: float
+) -> None:
+    """``ew_class`` whose labels come late, and out of order, against a bank
+    without a window given the rows inside alone, in the order of their own
+    times: a class's rows, its spread and the row its prior starts at are
+    those of the window however the labels came. A class's last rows in time
+    are not the last learned, and a window of few rows of it holds one or two."""
+    g = np.random.default_rng(11)
+    n = 300
+    x = g.normal(size=(n, 2))
+    t = np.cumsum(g.choice([0.25, 1.0, 3.0], n))
+    df = pl.DataFrame(
+        {
+            "t": t,
+            "known": t + g.integers(0, 12, n),
+            "w": np.exp(g.normal(size=n)),
+            "x0": x[:, 0],
+            "x1": x[:, 1],
+            "lab": np.where(x[:, 0] + g.normal(0.0, 0.7, n) > 0.0, "a", "b"),
+        }
+    )
+    window = 16.0
+    spec = {
+        "features": ["x0", "x1"],
+        "label": "lab",
+        "classes": ["a", "b"],
+        "covariance_type": covariance,
+        "precision_prior": prior,
+        "half_life": half_life,
+        "min_weight": 1e-9,
+        "weight": "w",
+        "clock": "t",
+        "gap_cap": 1e6,
+    }
+    late = rp.spec.ew_class("m", window_size=window, label_clock="known", **spec)
+    got = rp.ModelBank([late]).fit_predict(df)["m"].struct.unnest()
+    known, checked = df["known"].to_numpy(), 0
+    for i in range(8, n, 3):
+        inside = np.flatnonzero((t[i] - t[:i] < window) & (known[:i] <= t[i]))
+        if len(set(df["lab"].gather(inside))) < 2:
+            continue
+        bank = rp.ModelBank([rp.spec.ew_class("m", **spec)])
+        want = bank.fit_predict(df[[*inside.tolist(), i]])["m"].struct.unnest().row(-1, named=True)
+        assert got["class"][i] == want["class"], i
+        for k in ("p_a", "p_b", "weight_sum"):
+            assert abs(got[k][i] - want[k]) < 1e-9 * (1.0 + want["weight_sum"]), (i, k)
+        checked += 1
+    assert checked > 70
+
+
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("block", [1, 4])
-def test_chunks_and_a_save_at_every_row_change_nothing(kind, block, tmp_path) -> None:
+@pytest.mark.parametrize("late", [False, pytest.param(True, marks=GRID)])
+def test_chunks_and_a_save_at_every_row_change_nothing(kind, block, late, tmp_path) -> None:
     """One call against a call a row, the bank saved and loaded between every
     two: before, on and after the row the window's older half is pooled again
-    at, with that half partly gone, and with a block open. To the bit."""
+    at, with that half partly gone, and with a block open. To the bit. Once
+    more with rows of weight 0 and, where the model waits for a label, labels
+    that come up to a window late."""
     s = Stream("far")
-    df = s.frame()[AT - 15 : AT + 55]
     kw: dict[str, Any] = {"half_life": 30.0, "window_size": 16.0, "min_weight": 1e-9}
+    if late:
+        g = np.random.default_rng(23)
+        s.w = np.where(g.random(s.n) < 0.2, 0.0, np.exp(g.normal(size=s.n)))
+        s.t = np.cumsum(g.choice([0.0, 0.5, 1.0, 2.0], s.n))
+        s.known = s.t + g.integers(0, 17, s.n)
+        kw |= {"weight": "w", "clock": "t", "gap_cap": 1e6}
+        if kind not in ("ar", "vector_ar", "ew_cov"):
+            kw["label_clock"] = "known"
+    df = s.frame()[AT - 15 : AT + 55]
     if block > 1:
         kw["max_rows_between_snapshots"] = block
     whole = rp.ModelBank([_spec(kind, **kw)])

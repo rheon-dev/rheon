@@ -355,12 +355,14 @@ impl Before {
 }
 
 /// A state saved before the window's sums were its own loads as the window
-/// it held: every pair as the model that ran on reads it, the lag moments by
-/// the rule they were kept under; and once its last row has left, everything
-/// is the running model's.
+/// it held: every pair as the model that ran on reads it, and the lag moments
+/// as they read, or, where they were about the running means, nearer to the
+/// window's; and once its last row has left, everything is the running
+/// model's.
 #[test]
 fn a_state_of_prefixes_loads_as_the_window_it_was() {
     let rows = stream(320, 0.0);
+    let mut off = (0.0, 0.0, 0);
     for every in [None, Some(4.0)] {
         for half_life in [f64::INFINITY, 9.0] {
             for lags in [Lags::Whole, Lags::Joining, Lags::Bare, Lags::Running] {
@@ -390,17 +392,19 @@ fn a_state_of_prefixes_loads_as_the_window_it_was() {
                         } else if at > 20 && a.var_x > 0.0 {
                             for li in 0..2 {
                                 let (xx, yy) = old.lag_corr((t, j), li, &a);
-                                let near = |a: f64, b: f64| (a - b).abs() <= 1e-10;
-                                assert!(
-                                    near(a.lag_corr_xx[li], xx),
-                                    "{what}: {:?} {xx}",
-                                    a.lag_corr_xx
-                                );
-                                assert!(
-                                    near(a.lag_corr_yy[li], yy),
-                                    "{what}: {:?} {yy}",
-                                    a.lag_corr_yy
-                                );
+                                for (got, was, want) in [
+                                    (a.lag_corr_xx[li], xx, b.lag_corr_xx[li]),
+                                    (a.lag_corr_yy[li], yy, b.lag_corr_yy[li]),
+                                ] {
+                                    if lags == Lags::Running {
+                                        assert!(got.abs() <= 1.0, "{what}: {got}");
+                                        off.0 += (got - want).abs();
+                                        off.1 += (was - want).abs();
+                                        off.2 += 1;
+                                    } else {
+                                        assert!((got - was).abs() <= 1e-10, "{what}: {got} {was}");
+                                    }
+                                }
                             }
                         }
                     }
@@ -420,6 +424,57 @@ fn a_state_of_prefixes_loads_as_the_window_it_was() {
             }
         }
     }
+    assert!(
+        off.0 < 0.8 * off.1 && off.0 < 0.1 * f64::from(off.2),
+        "{off:?}"
+    );
+}
+
+/// A far value among the rows before the window leaves any number in lag
+/// moments kept about the running means: what is filled in for them past what
+/// a correlation can be is withheld, saved and loaded again as well, until
+/// the window holds its own rows alone.
+#[test]
+fn a_filled_in_lag_correlation_is_never_past_one() {
+    let mut rows = stream(200, 0.0);
+    rows[70].x[0] = 3e4;
+    rows[70].y[0] = Some(-2e4);
+    let c = cfg(20.0, None, f64::INFINITY);
+    let (mut old, mut runs) = (
+        Before::new(c.clone(), Lags::Running),
+        Marginal::new(c).unwrap(),
+    );
+    for r in &rows[..110] {
+        old.step(r);
+        runs.step(&r.x, &r.y, r.d, r.w);
+    }
+    let mut m = Marginal::restore(&old.state()).unwrap();
+    let (mut withheld, mut after) = (0, 0);
+    for r in &rows[110..] {
+        m = Marginal::restore(&m.state()).unwrap();
+        let filled = m.lags_filled();
+        for (t, j) in (0..T).flat_map(|t| (0..P).map(move |j| (t, j))) {
+            let (a, b) = (m.pair(t, j), runs.pair(t, j));
+            if !filled {
+                assert_near(&a, &b, 1e-8, "after the window");
+                after += 1;
+                continue;
+            }
+            let all = [
+                &a.lag_corr_xx,
+                &a.lag_corr_yy,
+                &a.lag_corr_xy,
+                &a.lag_corr_yx,
+            ];
+            for v in all.into_iter().flatten() {
+                assert!(v.is_nan() || v.abs() <= 1.0, "{t} {j}: {v}");
+                withheld += usize::from(v.is_nan() && a.var_x > 0.0);
+            }
+        }
+        m.step(&r.x, &r.y, r.d, r.w);
+        runs.step(&r.x, &r.y, r.d, r.w);
+    }
+    assert!(withheld > 20 && after > 100, "{withheld} {after}");
 }
 
 /// Past a value so far off that the subtraction kept no digit of its

@@ -1906,6 +1906,7 @@ impl OnlineModel for EwClass {
                 let of_prefixes = m.win.as_ref().is_some_and(|w| w.snaps.is_of_prefixes());
                 if let Some(win) = &m.win
                     && !(win.snaps.prefixes().all(|s| prefix(&s))
+                        && win.snaps.rounding_fits(nc * m.moment_width())
                         && win
                             .snaps
                             .iter()

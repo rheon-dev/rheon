@@ -1589,6 +1589,17 @@ impl Marginal {
                 lag_corr_xy.push(norm(cxy, sd_x * sd_y));
                 lag_corr_yx.push(norm(cyx, sd_x * sd_y));
             }
+            if self.lags_filled() {
+                for v in lag_corr_xx
+                    .iter_mut()
+                    .chain(&mut lag_corr_yy)
+                    .chain(&mut lag_corr_xy)
+                    .chain(&mut lag_corr_yx)
+                    .filter(|v| v.abs() > 1.0)
+                {
+                    *v = f64::NAN;
+                }
+            }
             if let Some(rule) = self.cfg.serial_rule {
                 let (factor, px, py) = serial_factor(rule, lag.lags(), &lag_corr_xx, &lag_corr_yy);
                 phi_x = px;
@@ -3231,6 +3242,7 @@ impl OnlineModel for Marginal {
                 let of_prefixes = m.win.as_ref().is_some_and(|w| w.snaps.is_of_prefixes());
                 let snaps_ok = m.win.as_ref().is_none_or(|w| {
                     w.snaps.prefixes().all(|s| m.has_prefix(&s))
+                        && w.snaps.rounding_fits(m.bounds_len())
                         && w.snaps
                             .iter()
                             .all(|(s, row)| s.fits((p, t), row, m.lag.as_deref()))
