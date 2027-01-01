@@ -119,19 +119,29 @@ functions or window operators, outside the `Moves:` grammar.
 
 - **A bank saved with a hard window goes on under the new sums** (PLAN 1205).
   Each entry of its window is made the sums of its own rows once, at the load,
-  by the subtraction the file was read by. The fit, its weights and its rows
-  go on, and nothing restarts. Files of 1.0.0, 2.0.0, 2.3.0 and 2.4.0 went on
-  as 2.4.0 does from them to within `6e-13`, with no null gained or lost, but
-  for six kinds. Unless said otherwise, a file of these differs while one of
-  its own rows is inside the window. The figures are absolute differences
-  between this version and 2.4.0 going on from the same file.
-  - *`ew_class` with `covariance_type="diag"` under `label_clock`*, saved by
-    2.3.0 or 2.4.0. Those releases misread such a window (the entry above), and
-    would go on misreading it. This version reads it right from the first row
-    after the load, within `2e-12` of a stream begun on it (`1e-8` for a
-    feature at `1e6` and `1e-6` at `1e8`, where the file's sums are rounded),
-    and so differs from 2.4.0 as new streams do, by the amounts above, for as
-    long as the stream runs and not for one window.
+  by the subtraction the file was read by. The fit, its weights and its rows go
+  on, and nothing restarts. Files of 1.0.0, 2.0.0, 2.3.0 and 2.4.0 went on as
+  2.4.0 does from them to within `1e-10` of `1 + |x|`, with no null gained or
+  lost, but for six kinds. Where a window holds under a ten-thousandth of the
+  weight its model has learned, 2.4.0's own reading is rounded more coarsely: on
+  one such stream its class probabilities are off by up to `1.1e-6` and this
+  version's by `7e-8`, and the two differ by as much. Unless said otherwise, a
+  file of these differs while one of its own rows is inside the window. The
+  figures are absolute differences between this version and 2.4.0 going on from
+  the same file.
+  - *`ew_class` with `covariance_type="diag"` or a count `likelihood`, under
+    `label_clock`*, saved by 2.3.0 or 2.4.0. Those releases misread such a
+    window (the entry above), and would go on misreading it. This version reads
+    it right from the first row after the load, within `2e-12` of a stream
+    begun on it (`1e-8` for a feature at `1e6`, `1e-6` at `1e8`, and `2e-6` for
+    counts at an `alpha` of `1e-9`, where the file's sums are rounded), and so differs from 2.4.0 as new streams do, by
+    the amounts above, for as long as the stream runs and not for one window.
+    With a count likelihood whose counts repeat over stretches that is on 7% to
+    10% of rows, by a median of 0.04 to 0.13 and by up to 0.37 (1.0 at an
+    `alpha` of `1e-9`). A late row nearer to the one value the rest of its
+    window holds than the file's sums can show is read as that value, as in
+    2.4.0: within 0.002 of the feature's spread, or an eighth of it for a
+    feature 1,000 spreads from 0, and one at 100,000.
   - *`ew_class` and `ew_cov` with a `precision_prior`*, saved by 1.0.0 to
     2.0.0. Those files do not hold the weight of the window's first row, which
     the prior is read at, so 2.4.0 went on reading it as 1. From the row where
@@ -172,14 +182,17 @@ functions or window operators, outside the `Moves:` grammar.
     other rows a prediction moves by up to `2.6e-5` and a lag correlation by up
     to `6.3e-5`, towards a new stream's, and seven values of `sigma` and
     `zscore` that 2.4.0 withheld are served.
-  - *A window at its `window_budget`*, which counts more bytes a row than
-    before (the entry below). Under `{"thin": ...}` it is thinned at another
-    row: a `marginal(window_lags=True)` bank of 2.0.0 held a `weight_sum` of
-    124 where 2.4.0 had thinned it to 117 (a new stream's holds 130), and
-    its correlations moved by up to 0.037, its slopes by 0.028. Under
-    `{"refuse": ...}` a bank saved while its window was still filling may reach
-    the budget, and stop with its error, where 2.4.0 went on. Load it with a
-    larger budget in `specs=`.
+  - *A window at its `window_budget`*, which counts more bytes a row than before
+    (the entry below). Under `{"thin": ...}` it is thinned at another row, and
+    stays different once the file's rows have left: in files of 2.0.0 and 2.4.0
+    at budgets of 0.3 to 0.99 of the window a prediction moved by up to 0.25, a
+    probability by 0.027, a variance by 0.043 and a correlation by 0.017, and a
+    `marginal(window_lags=True)` bank of 2.0.0 held a `weight_sum` of 124 where
+    2.4.0 had thinned it to 117 (a new stream's holds 130), its correlations
+    moving by up to 0.037 and its slopes by 0.028. Under `{"refuse": ...}` a
+    bank saved while its window was still filling may reach the budget, and stop
+    with its error, where 2.4.0 went on. Load it with a larger budget in
+    `specs=`.
 
   Once the file's rows have left, every output read from the window's rows is
   that of a stream begun on this version, to rounding (`1e-15`). `sigma`,
@@ -191,15 +204,24 @@ functions or window operators, outside the `Moves:` grammar.
 
 - **A block of a hard window counts more against `window_budget`** (PLAN 1227).
   It holds each mean with what the mean's double leaves out, and the budget
-  counts that: at one block a row, `ewridge` at 8 features 1,200 bytes for
-  1,072, `ew_cov` 664 for 608, `marginal` 312 for 248, `ew_class` 12% more with full
-  covariances and 46% with `"diag"`, and `vector_ar` 23%. The default, `{"refuse": 256}`, holds 223,696 such rows of
-  `ewridge` at 8 features where it held 250,406, and 860,370 of `marginal`
-  where it held 1,082,401. A budget set within that margin of its window
-  refuses a new stream it took before, or thins it sooner. A bank saved by an
-  earlier version whose window fitted its budget loads and goes on: its window
-  may stay as large as it was loaded, and only a block past that is refused, or
-  has it thinned to the budget. That can come at another row than in 2.4.0: a
+  counts that: under a half-life, at one block a row and 8 features, `ewridge`
+  1,200 bytes for 1,056, `ew_cov` 664 for 600, `marginal` 312 for 240,
+  `ew_class` 12% more with full covariances and 46% with `"diag"`, and
+  `vector_ar` 23%; from 2 to 32 features, 3% to 49% by model. (Without decay
+  2.4.0 counted 8 to 16 bytes more: 1,072, 608 and 248.) A new model so holds
+  fewer rows: the default, `{"refuse": 256}`, takes 223,696 of `ewridge` where
+  it took 254,200, and 860,370 of `marginal` where it took 1,118,481. A budget
+  set within that margin of its window refuses a new stream it took before, or
+  thins it sooner. The count is of the numbers a block may come to hold, not of
+  memory. While a window fills, its rows take 0.20 to 0.64 of the memory 2.4.0's
+  did. At the peak of one that has filled they take about as much: 0.92 to 1.14
+  of 2.4.0's in twelve of thirteen cases, and 1.35 in one, `ewridge` at 8
+  features and 400,000 rows, which took the same at 200,000 (the process's
+  footprint, medians of three or five runs, `ewridge`, `marginal`, `ew_cov` and
+  `ew_class` at 2 to 16 features). A bank saved by an earlier version whose
+  window fitted its budget loads and goes on: its window may stay as large as it
+  was loaded, and only a block past that is refused, or has it thinned to the
+  budget. That can come at another row than in 2.4.0: a
   `marginal(window_lags=True)` bank of 2.0.0 held a `weight_sum` of 124 where
   2.4.0 had thinned it to 117.
 
