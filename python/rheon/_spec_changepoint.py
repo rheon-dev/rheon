@@ -157,10 +157,11 @@ def bocpd(
         is kept, though ``prune_below`` alone would drop it. At the default
         ``0.5``, a break ``100`` rows ago has a run that began on it or fewer
         than ``50`` rows after it. Smaller is more exact and holds more runs,
-        about in proportion to its inverse. ``0`` keeps every run, up to
-        ``max_run`` and ``max_state_bytes``. ``inf`` drops a run by
-        ``prune_below`` alone, as 2.4.0 did, which misses many breaks from
-        five features up (*Runs kept for a break* below). The limit is on what
+        about in proportion to its inverse. ``0`` keeps every run of any
+        mass, up to ``max_run`` and ``max_state_bytes``. ``inf`` drops a run
+        by ``prune_below`` alone, as 2.4.0 did, which misses many breaks from
+        five features up, and at fewer once the spread has moved far from the
+        first rows' (*Runs kept for a break* below). The limit is on what
         dropping runs adds to a date. What the rows themselves leave uncertain
         comes on top, and ``max_state_bytes`` comes first: under a cap too
         small for the runs this asks for, a date may be off by more.
@@ -471,7 +472,9 @@ def bocpd(
     which is wide, so after a break it first falls behind the run in progress,
     by more with each feature, and catches up as rows arrive. Dropped by
     ``prune_below`` before that, it cannot come back, and no later run is as old
-    as the break. ``max_break_date_error`` keeps enough of the light runs that one
+    as the break. It also falls further behind the further the spread in
+    progress is from that of the first rows, which set the prior, at any number
+    of features. ``max_break_date_error`` keeps enough of the light runs that one
     of them began on the break or soon after. If a break is found by a run that
     began late, it is found up to ``1 / (1 - tol)`` times as many rows after it
     as the run begun on the break would take, twice as many at ``0.5``.

@@ -312,13 +312,24 @@ This table counts the breaks found on 8 streams of normal data, each with a brea
 | 10 | 0, 8 (15) | 1 (7), 8 (27) | 8 (5), 8 (5) |
 | 20 | 0, 8 (14) | 0, 8 (71) | 8 (2), 8 (2) |
 
-At `0`, which keeps every run, the median delays are the same to one row. So the default gives up little here: most breaks are found while they are recent, when half their age is a few rows.
+At `0`, which keeps every run of any mass, the median delays are the same to one row. So the default gives up little here: most breaks are found while they are recent, when half their age is a few rows.
 
 A value far outside the data has the same effect at any number of features. The run that takes it in becomes very wide and leads from then on, and each new run is centered on that run's mean, far from the data. After a value `1e9` standard deviations out, a shift of 3 standard deviations 1,500 rows later was missed under `inf` on 4 streams of 4 at 1, 3 and 4 features. At the default it was found on all 4 within 4 rows.
 
-Three limits remain. The share is of what dropping runs adds to a date, and what the rows themselves leave uncertain comes on top. `max_state_bytes` comes first, so a cap too small for the runs asked for can move a date by more. And the share counts learned rows, not their weight. [`summary()`](../how-to/inspect-a-bank.md) counts in `n_recovered` how often the likeliest run became one that `prune_below` alone would have dropped. To see what a setting costs in dates on your data, run a sample beside `max_break_date_error=0` and compare `run_mode`. The sum of `loglik` says which of two settings predicts better, and nothing about their dates.
+A change of scale has the same effect with no value far out, at one to four features too. The first rows set the prior's spread for good, so in a regime whose spread is far from theirs each new run starts further behind. This table counts the breaks missed on 8 streams, where the spread becomes 10 or 0.1 times that of the first 300 rows and a break follows 900 rows later. A break counts as missed when no run begun on it or after it, or up to 5 rows before, leads within 400 rows:
 
-What it costs is below, in microseconds a row and bytes of state a group, on normal data with no break. It was measured on an Apple M4 Pro with one thread at a load average of 12, the best of five runs of 20,000 rows. One feature took three runs of 6,000 rows, and `"full"` runs of 2,400 to 8,000.
+| features | 10 times, one level moves by 1 standard deviation: `inf`, `0.5` | 10 times, every spread halves: `inf`, `0.5` | 0.1 times, one level moves by 1 standard deviation: `inf`, `0.5` | 0.1 times, every spread halves: `inf`, `0.5` |
+|---:|---:|---:|---:|---:|
+| 1 | 0, 0 | 0, 0 | 3, 0 | 8, 4 |
+| 2 | 3, 0 | 0, 0 | 7, 1 | 8, 4 |
+| 3 | 7, 1 | 1, 0 | 8, 5 | 8, 4 |
+| 4 | 4, 0 | 1, 0 | 8, 8 | 8, 5 |
+
+The breaks still missed at 0.1 times are the prior's: it is ten times too wide for the rows, and a new run needs more than 400 of them to make up for it. Where a stream's scale moves that far, divide each feature by a trailing standard deviation first.
+
+Four limits remain. The share is of what dropping runs adds to a date, and what the rows themselves leave uncertain comes on top. `max_state_bytes` comes first, so a cap too small for the runs asked for can move a date by more. No break is dated further back than `max_run - 1` rows. And the share counts learned rows, not their weight and not clock time. [`summary()`](../how-to/inspect-a-bank.md) counts in `n_recovered` how often the likeliest run became one that `prune_below` alone would have dropped. To see what a setting costs in dates on your data, run a sample beside `max_break_date_error=0` and compare `run_mode`. The sum of `loglik` says which of two settings predicts better, and nothing about their dates.
+
+A row takes 2 to 6.5 times as long at the default as at `inf` under `"diag"` and 3 to 10 times under `"full"`, and the state is 2 to 7 times the size. At one feature it depends on the stream: on six quiet streams of 6,000 rows a row took 1.0 to 2.0 times as long, 32 to 115 µs. What it costs is below, in microseconds a row and bytes of state a group, on normal data with no break. It was measured on an Apple M4 Pro with one thread at a load average of 12, the best of five runs of 20,000 rows. One feature took three runs of 6,000 rows, and `"full"` runs of 2,400 to 8,000.
 
 | features | `covariance_type` | `inf` | `0.5` | `0.2` |
 |---:|---|---:|---:|---:|

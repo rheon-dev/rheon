@@ -37,8 +37,8 @@ functions or window operators, outside the `Moves:` grammar.
 - **`bocpd` takes `max_break_date_error`** (PLAN 987): the most a break's date
   may be off by, as a share of how long ago the break was, at least 0 and
   below 1. Its main use is not to miss breaks (see *Fixed*). The default is
-  0.5. A smaller value is more exact and holds more runs, 0 holds every run up
-  to `max_run` and `max_state_bytes`, and `inf` is 2.4.0's rule to the bit.
+  0.5. A smaller value is more exact and holds more runs, 0 holds every run of any
+  mass up to `max_run` and `max_state_bytes`, and `inf` is 2.4.0's rule to the bit.
 - **`bocpd` takes `warm_outlier_threshold`**: how many standard deviations a
   value of the first rows may lie from the rest and still count in the spread
   they give the prior (see *Fixed*). The default is 4.0, it must be above 1,
@@ -90,7 +90,9 @@ functions or window operators, outside the `Moves:` grammar.
   after a break it falls behind the run in progress before it catches up. From
   about five features up its probability went under `prune_below` on the way,
   the run was dropped, and no later run is as old as the break. One value far
-  outside the data did the same at any number of features. A run under
+  outside the data did the same at any number of features, and so did a regime
+  whose spread is far from that of the first rows, which set the prior. A run
+  under
   `prune_below` is now dropped only where the runs kept on either side of it
   are within `max_break_date_error` of its age, and its probability goes to the
   younger of them.
@@ -100,6 +102,13 @@ functions or window operators, outside the `Moves:` grammar.
     by 2 standard deviations, 8, 1 and 0 before, and 8 of 8 now. A shift of 3
     standard deviations 1,500 rows after a value `1e9` out was missed on 4
     streams of 4 at 1, 3 and 4 features, and is found on all 4 now.
+  - *After a change of scale*, with no value far out, on 8 streams whose spread
+    becomes 10 or 0.1 times that of the first rows, 900 rows before the break.
+    At 10 times, a shift of 1 standard deviation was missed on 3, 7 and 4 of 8 at
+    2, 3 and 4 features, and is missed on 0, 1 and 0 now. At 0.1 times it was
+    missed on 3, 7, 8 and 8 at 1 to 4 features, and is on 0, 1, 5 and 8 now. A
+    spread that halves there was missed on all 8 at each, and is on 4 or 5 now:
+    the prior is ten times too wide for those rows.
   - *A break in correlation alone* at three features under `"full"` is found on
     20 streams of 20, in a median of 112 rows, where it was 10 of 20 and 208.
   - *`p_change`, `run_mode` and the predictions of a stream without a missed
@@ -141,7 +150,10 @@ functions or window operators, outside the `Moves:` grammar.
   20; under `"full"` 1.6 and 4.5 at 3, 1.5 and 7.5 at 8, 2.3 and 24 at 20. State
   a group, before and now: 1.1 and 3.9 KB at 3 features, 1.6 and 8.7 KB at 8, 3.5
   and 20 KB at 20, and under `"full"` 4.5 and 20 KB at 8, 13 and 95 KB at 20, held
-  to `max_state_bytes` as before. `max_break_date_error=inf` has the old cost.
+  to `max_state_bytes` as before. That is 2 to 6.5 times the time under `"diag"`
+  and 3 to 10 times under `"full"`, and 2 to 7 times the state. At one feature it
+  depends on the stream: 1.0 to 2.0 times on six quiet streams of 6,000 rows.
+  `max_break_date_error=inf` has the old cost.
 
 ## [2.4.0] — 2027-01-01
 
