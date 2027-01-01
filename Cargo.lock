@@ -3416,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-bank"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "chrono",
  "polars",
@@ -3431,7 +3431,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-bench"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "faer",
  "gungraun",
@@ -3448,7 +3448,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-cli"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "clap",
  "mimalloc",
@@ -3462,7 +3462,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-codec"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "polars",
  "rheon-load",
@@ -3472,7 +3472,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-core"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "dashu-float",
  "faer",
@@ -3493,7 +3493,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-load"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "polars",
  "rheon-polars",
@@ -3501,7 +3501,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-polars"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -3530,7 +3530,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-py"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "polars",
  "polars-utils",
@@ -3547,7 +3547,7 @@ dependencies = [
 
 [[package]]
 name = "rheon-testkit"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "rheon-core",
  "rmp-serde",

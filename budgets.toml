@@ -100,11 +100,11 @@ budget = 49949618
 
 [instructions.sgd]
 what = "sgd, 20 features, squared loss, learning rate 0.01, standardized: AnyModel::step_into, into one kept Step"
-budget = 2721026
+budget = 2778026
 
 [instructions.sgd_huber]
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized: AnyModel::step_into, into one kept Step"
-budget = 3039273
+budget = 3118273
 
 [instructions.sgd_huber_refit]
 what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, standardized, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
@@ -121,7 +121,7 @@ budget = 33704864
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
-budget = 2171070
+budget = 2232004
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
 [instructions.glm_k20]
@@ -155,7 +155,7 @@ budget = 408356
 
 [instructions.bocpd]
 what = "bocpd, 4 features, diagonal, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
-budget = 9351544
+budget = 33180691
 
 [instructions.kmeans]
 what = "kmeans, 4 features, 8 clusters, standardized: AnyModel::step_into, into one kept Step"
@@ -444,7 +444,7 @@ budget = 880161
 
 [instructions.bocpd_full]
 what = "bocpd, 4 features, full covariance, max_run 200, prune below 1e-6: AnyModel::step_into, into one kept Step"
-budget = 18222120
+budget = 71653154
 
 [instructions.ew_cov_lags]
 what = "ew_cov, 20 features, mean and cov, lags 1-5: AnyModel::step_into, into one kept Step"
@@ -5708,3 +5708,55 @@ reason = "+99.94% since 2.2.0 (36,788,878 -> 73,554,639, CI Linux x86-64 Callgri
 key = "instructions.sarima"
 version = "2.3.0"
 reason = "-18.54% since 2.2.0 (8,417,576 -> 6,856,940, CI Linux x86-64 Callgrind at 447827b5f, run 51931174861): PLAN 786 (6a7694134) unified undecayed recursive prediction-error estimation with parameter-coordinate RPEM (x = a.par, rm = a.rp, dropping unconstrained transforms and four Work buffers), cutting 8,417,576 -> 6,876,008 (-18.31%) at 2220aff3d plus -0.28% across the wave; documented in CHANGELOG Performance"
+
+[[raised]]
+key = "instructions.bocpd"
+from = 9351544
+to = 33180691
+date = 2027-01-01
+reason = "PLAN 987: max_break_date_error keeps the run lengths a break needs, 20 to 30 at the default 0.5, where prune_below alone kept a few on the case's stream, and a row's work is the runs held. The price of breaks no longer missed; max_break_date_error=inf has 2.4.0's cost. CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659: 33,180,691 (2.4.0: 9,521,033)"
+changelog = "`bocpd` keeps more run lengths, and a row costs more"
+
+[[raised]]
+key = "instructions.bocpd_full"
+from = 18222120
+to = 71653154
+date = 2027-01-01
+reason = "PLAN 987, as bocpd's: each run kept factors a 4 x 4 scale a row, and the prior counted as (d + 1)/2 rows changes how many are held. CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659: 71,653,154 (2.4.0: 18,355,446)"
+changelog = "`bocpd` keeps more run lengths, and a row costs more"
+
+[[raised]]
+key = "instructions.pa"
+from = 2171070
+to = 2232004
+date = 2027-01-01
+reason = "PLAN 985: a far target is held in the spread the tube is drawn in, and its rows that repeat are counted: 36 instructions a row (+1.64% since 2.4.0; the other 1.15% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,232,004"
+changelog = "`pa`'s step takes 2% more instructions to bound a far target"
+
+[[raised]]
+key = "instructions.sgd"
+from = 2721026
+to = 2778026
+date = 2027-01-01
+reason = "PLAN 985: 25 instructions a row at any width and loss, for asking whether the loss draws a tube and for the young level's row carried from the step to the state (+0.91% since 2.4.0; the other 1.18% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,778,026"
+changelog = "`sgd`'s step takes about 1% more instructions under every loss"
+
+[[raised]]
+key = "instructions.sgd_huber"
+from = 3039273
+to = 3118273
+date = 2027-01-01
+reason = "PLAN 985, as sgd's: the same 25 instructions a row (+0.81% since 2.4.0; the other 1.78% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 3,118,273"
+changelog = "`sgd`'s step takes about 1% more instructions under every loss"
+
+[[signoff]]
+key = "instructions.bocpd"
+version = "2.5.0"
+reason = "+248.5% since 2.4.0 (9,521,033 -> 33,180,691, CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659), the price of a fix: PLAN 987 keeps the run lengths a break needs (max_break_date_error, 0.5 by default), so 20 to 30 runs are held a row where a few were; max_break_date_error=inf has 2.4.0's cost"
+changelog = "`bocpd` keeps more run lengths, and a row costs more"
+
+[[signoff]]
+key = "instructions.bocpd_full"
+version = "2.5.0"
+reason = "+290.4% since 2.4.0 (18,355,446 -> 71,653,154, CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659), the price of a fix: PLAN 987, as bocpd's, each run kept factoring a 4 x 4 scale a row"
+changelog = "`bocpd` keeps more run lengths, and a row costs more"

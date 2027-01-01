@@ -16327,3 +16327,18 @@ to = 0.866623
 date = 2026-12-31
 reason = "PLAN 985, the tube: a far target no longer widens pa's tube; a tube three far targets had widened passed over noise once it had narrowed, so the old fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now); the fit now errs as on the clean stream (measured on darwin-arm64)"
 changelog = "a tube too wide also passes over noise"
+
+[[signoff]]
+key = "convergence.pa.wild_inf_truth_at_8000.p95"
+version = "2.5.0"
+reason = "0.584766 -> 0.866623 (+48%) since 2.4.0, from the raise of 2026-12-31: PLAN 985, the tube: a far target no longer widens pa's tube. A tube that three far targets had widened passed over noise once it had narrowed, so 2.4.0's fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now). The fit now errs as on the clean stream (measured on darwin-arm64)"
+
+[[signoff]]
+key = "convergence.pa.wild_inf_truth_at_8000.worst"
+version = "2.5.0"
+reason = "0.630616 -> 0.889999 (+41%) since 2.4.0, from the raise of 2026-12-31: PLAN 985, the tube: a far target no longer widens pa's tube. A tube that three far targets had widened passed over noise once it had narrowed, so 2.4.0's fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now). The fit now errs as on the clean stream (measured on darwin-arm64)"
+
+[[signoff]]
+key = "learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000.p95"
+version = "2.5.0"
+reason = "0.00113919 -> 0.00125729 (+10%) since 2.4.0, from the raise of 2026-12-31: PLAN 985: the level's start leaves far targets out. Over 2,000 fresh seeds the mean is 0.1% lower (standard error 0.3%) and the 95th percentile 0.9% higher (1.2%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on darwin-arm64)"

@@ -32,6 +32,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+## [2.5.0] — 2027-01-02
+
 ### Added
 
 - **`bocpd` takes `max_break_date_error`** (PLAN 987): the most a break's date
@@ -51,8 +53,8 @@ functions or window operators, outside the `Moves:` grammar.
   `bocpd`'s `max_state_bytes` dropped a run that `max_break_date_error` would
   have kept, so that a break may be dated by more than that setting allows. It
   is null where `n_recovered` is. Under `covariance_type="full"` the default
-  cap of 256 KiB is the smaller of the two from about 34 features.
-
+  cap of 256 KiB holds fewer runs than that setting asks for from about 34
+  features up.
 - **`sgd` takes `start_outlier_threshold`** (PLAN 985), under
   `loss="quantile"` and `loss="epsilon_insensitive"`: how many robust standard
   deviations from the median of a target's first rows a row may lie and still
@@ -62,6 +64,11 @@ functions or window operators, outside the `Moves:` grammar.
   target. It is refused at 0 or below, as a null, under any other loss and
   without an intercept. A saved state says it only where it is not 2, and a
   state from before it goes on as it did.
+- **`pa` takes `eps_outlier_threshold`, and so does `sgd`** under
+  `loss="epsilon_insensitive"` (PLAN 985): the least distance, in the target's
+  running standard deviations, at which a far target is held back from widening
+  the tube that `eps` is drawn in (see *Fixed*). The default is 4.8, and `inf`
+  is 2.4.0's spread to the bit.
 
 ### Changed
 
@@ -133,6 +140,12 @@ functions or window operators, outside the `Moves:` grammar.
   change by more than repeated runs differ. `sgd` under
   `loss="epsilon_insensitive"` does the same work on a longer step, up to 1%
   more.
+
+- **`sgd`'s step takes about 1% more instructions under every loss**: 25 a row,
+  2,778 for 2,753 at 20 features and 2,047 for 2,022 at 4, counted on x86-64
+  Linux, whatever the number of features. Each row now asks whether its loss
+  draws a tube, and carries a place for a young level's row from the step to
+  the state, which only the two losses under *Fixed* fill.
 
 ### Fixed
 
