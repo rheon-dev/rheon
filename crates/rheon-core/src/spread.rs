@@ -80,11 +80,11 @@
 //! spread they made held the next ones harder: it read 0.56 of the plain one
 //! in the median at 1.5 rows and 0.02 at 1.01, and the fits erred up to 1.38
 //! times as much. Nor can a bound that far call many ordinary rows wild
-//! whatever their law: of any with variance `v`, at most `1/n*`, 4.3%, lies
-//! past `√n*` standard deviations (Chebyshev), and 1.5e-6 of a normal one.
-//! Over a memory of a few rows `v` is rough itself, and 4.5% of rows were
-//! held just above a half-life of one row, over normal, `t` at 3 degrees of
-//! freedom and lognormal noise, and 1.4% at 3 rows.
+//! whatever their law: of any, at most `1/n*`, 4.3%, lies past `√n*` of its
+//! own true standard deviations (Chebyshev), and 1.5e-6 of a normal one. That
+//! is no law for `√v`, which over a memory of a few rows is rough itself: 4.5%
+//! of rows were held just above a half-life of one row, over normal, `t` at 3
+//! degrees of freedom and lognormal noise, and 1.4% at 3 rows.
 //!
 //! Over 1,000 paired streams a case without wild rows, of those three noises
 //! with 1 and 3 features, half-lives from 1 to 100 rows and `eps` of 0.01,
@@ -99,11 +99,13 @@
 //! **What it covers: a number of wild rows, not a rate.** Each multiplies
 //! the sum once and nothing takes that back but decay. Without decay `k` of
 //! them, at any spacing, widen the band by up to `2^(k/2)`. With a half-life
-//! of `h` rows, and `λ` its decay, they are absorbed where they come more than
-//! `h·log₂(1 + max(1, n*(1 − λ)))` rows apart: `h` rows from 16 up, and 14, 10
-//! and 8 rows at half-lives of 10, 5 and 3, and 4 rows just above one. They
-//! compound where they come closer. A stream whose wild rows keep coming needs
-//! them judged as they arrive, which is the bank's `outlier_threshold`.
+//! of `h` rows, and `λ` its decay, they compound where they come closer than
+//! `h·log₂(1 + max(1, n*(1 − λ)))` rows apart: `h` rows from 16 up, and 13.5,
+//! 10, 7.6 and 3.7 rows at half-lives of 10, 5, 3 and 1.02. Just past that the
+//! spread still stands wide most of the time. At `eps = 0.1` the fits were close
+//! to a clean stream's from 16, 12, 10 and 6 rows apart, and at 12, 10, 8 and 4
+//! nearly as far off as with no clamp. A stream whose wild rows keep coming
+//! needs them judged as they arrive, which is the bank's `outlier_threshold`.
 //!
 //! **The young rows** ([`young`]). The clamp needs a `v` that is the
 //! stream's. Until Kish's count of the rows says it is known
@@ -136,7 +138,10 @@
 //! ties with it ([`TIE`]): stamps one step apart that were added up drift from
 //! it by their rounding, and at a half-life of one step that drift, run on
 //! over the rows, put the memory now under the row and now over it, so two
-//! spellings of one clock gave two fits.
+//! spellings of one clock gave two fits. Float stamps of the size of epoch
+//! seconds can be rounded by more than that part of a step, where the step is
+//! shorter than some four minutes: at a half-life of one step the spread is
+//! then young for good or known, as the rounding has it.
 //!
 //! **Not covered: a target that held one value.** While `v` is 0 the first
 //! row to differ is believed whole, and a wild one is held for good without

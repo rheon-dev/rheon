@@ -492,9 +492,11 @@ def sgd(
     6 and has stopped by 14. Where the noise is strongly skewed, 10 leave it
     with five to eight times the error. With a half-life of 16 rows or more,
     far targets more than one half-life apart are absorbed, and closer ones add
-    up; at 10, 5 and 3 rows they must be 14, 10 and 8 rows apart. Set
-    ``outlier_threshold`` where they keep coming: it judges each target by the
-    model's own prediction, and a far one is learned at almost no weight.
+    up. Under 16 rows they must come farther apart: the fit is close to a clean
+    stream's from about 16 rows apart at a half-life of 10, 12 at 5, 10 at 3 and
+    6 just above 1, and nearly as far off as with no clamp at 12, 10, 8 and 4.
+    Set ``outlier_threshold`` where they keep coming: it judges each target by
+    the model's own prediction, and a far one is learned at almost no weight.
 
     Neither covers a target that has held one value so far. Its spread is 0,
     which gives nothing to judge a row by, so the first row to differ is

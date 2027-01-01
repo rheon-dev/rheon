@@ -466,8 +466,9 @@ fn the_clamp_stands_no_nearer_than_a_known_spread_needs() {
 }
 
 /// On a clean stream the spread is the plain one in the median at every
-/// half-life above a row, and few rows are held: fewer than the one in `n*`
-/// that can lie past `√n*` standard deviations whatever the law.
+/// half-life above a row, and on these normal draws fewer than one row in `n*`
+/// is held. No law says so of a spread over a few rows, which is rough itself:
+/// over heavier tails it is a little more just above a half-life of a row.
 #[test]
 fn a_short_half_life_leaves_a_clean_spread_alone() {
     for half_life in [1.0f64.next_up(), 1.02, 1.5, 3.0, 8.0] {
@@ -491,11 +492,12 @@ fn a_short_half_life_leaves_a_clean_spread_alone() {
     }
 }
 
-/// Stamps a step apart that were added up, and so drift from it by their
-/// rounding, give a half-life of one step the answer whole numbers do: every
-/// row outweighs the memory. Without the tie's width some of them would not.
+/// Stamps a step apart that were added up from 0, and so drift from it by
+/// their rounding, give a half-life of one step the answer whole numbers do:
+/// every row outweighs the memory. Without the tie's width some of them would
+/// not. Stamps of the size of epoch seconds can drift by more than that width.
 #[test]
-fn a_half_life_of_one_step_is_one_however_the_stamps_were_added_up() {
+fn a_half_life_of_one_step_is_one_for_stamps_added_up_from_0() {
     for step in [0.1f64, 1.0 / 3.0, 0.7, 1.0] {
         let decay = crate::Decay::Halflife(step);
         let (mut b, mut s, mut t, mut past) = (Both::new(), 65, 0.0f64, 0);

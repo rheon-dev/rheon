@@ -101,9 +101,10 @@ functions or window operators, outside the `Moves:` grammar.
     large. At `eps=0.01` they still learn after 14 and have stopped by 29. At
     `half_life=1000` one far target every half-life leaves the error as it is
     with none, and two every half-life raise `sgd`'s from 0.14 to 0.45 at
-    `eps=0.1`, and on lognormal noise `pa`'s too, from 0.32 to 1.43. Under 16
-    rows they must come farther apart than a half-life to be absorbed: 14 rows
-    at a half-life of 10, 10 at 5, 8 at 3 and 4 just above 1.
+    `eps=0.1`, and on lognormal noise `pa`'s too, from 0.32 to 1.43. Under a
+    half-life of 16 rows they must come farther apart: the fit is close to a
+    clean stream's from about 16 rows apart at a half-life of 10, 12 at 5, 10 at
+    3 and 6 just above 1, and nearly as far off as in 2.4.0 at 12, 10, 8 and 4.
     `outlier_threshold` is for a stream where they keep coming: at 5 the error
     stays within 4% of a stream without them in every one of these cases.
   - *It does not cover a target that held one value* until the far one came.
@@ -151,8 +152,8 @@ functions or window operators, outside the `Moves:` grammar.
     | 30 | 1.000 | 1.000 to 1.002 | 0.994 to 1.002 |
     | 100 | 1.000 | 1.000 to 1.002 | 0.992 to 1.001 |
 
-    At 1 row and below each row outweighs all before it, nothing is held and
-    the fit is as it was, so one far target there still holds it back, for 49
+    At 1 row and below, at equal weights, each row outweighs all before it,
+    nothing is held and the fit is as it was, so one far target there still holds it back, for 49
     to 155 rows. Above 1 it holds it back for none, where it did for 51 to over
     238 at half-lives up to 30. That far target takes the variance to more than
     twice itself under 16 rows, up to 6.3 times, and the tube stands over twice
@@ -191,25 +192,35 @@ functions or window operators, outside the `Moves:` grammar.
     its next row, so one a far target had widened narrows only as its half-life
     forgets it. Its first rows were not kept, so they are not read again.
     Its next prediction is the one it would have made before, and it goes on to
-    the bit until the first target past the bound: 4.8 of its running standard
-    deviations at a half-life of 16 rows or less, 6.6 at 30 and 12 at 100.
-    From there it is a second fit of the same stream, whose error against the
-    truth is the first one's to within 1%. The largest single moves are mostly
-    on rows with large features, and about half of them are toward the truth.
-    Saved at row 100 and continued for 1,000 rows, 600 streams each of normal, t
-    and lognormal noise, 1 and 3 features and `eps` of 0.1 and 1, the moves in
-    units of the fit's own root mean square error:
+    the bit until one of two rows. One is the first target past the bound: at
+    equal weights 4.8 of its running standard deviations at a half-life of 16
+    rows or less, 6.6 at 30 and 12 at 100. The other is a row that weighs as
+    much as all the rows before it, as decayed, after which the rows are kept
+    and read again as a new stream's are. At equal weights and a half-life of 1
+    row or less it goes on as before for good.
+    From there it is a second fit of the same stream. Saved at row 100 and
+    continued for 1,000 rows, 600 streams each of normal, t and lognormal noise
+    at equal weights, 1 and 3 features and `eps` of 0.01, 0.1 and 1, the moves
+    in units of the fit's own root mean square error, and its error against the
+    truth over the first one's:
 
     | `half_life` | streams that move, normal noise | t and lognormal | root mean square move, `sgd` / `pa`, at most | largest seen | error, times |
     |---|---|---|---|---|---|
-    | 1.5 | 51% to 100% | 68% to 100% | 0.67 / 0.13 | 13.4 | 0.992 to 1.005 |
-    | 3 | 10% to 75% | 32% to 99% | 0.41 / 0.08 | 7.8 | 0.997 to 1.003 |
-    | 10 | 0.5% to 4% | 16% to 89% | 0.19 / 0.08 | 5.1 | 0.998 to 1.003 |
-    | 30 | none | 5% to 48% | 0.06 / 0.06 | 3.9 | 0.998 to 1.003 |
-    | 100 | none | 1% to 8% | 0.02 / 0.03 | 3.7 | 0.999 to 1.001 |
+    | 1.02 | 12% to 100% | 20% to 100% | 0.83 / 0.25 | 23 | 0.987 to 1.005 |
+    | 1.5 | 4% to 100% | 11% to 100% | 0.67 / 0.13 | 13 | 0.989 to 1.005 |
+    | 3 | 1% to 75% | 7% to 99% | 0.41 / 0.09 | 7.9 | 0.995 to 1.003 |
+    | 10 | 0% to 5% | 10% to 90% | 0.19 / 0.09 | 5.1 | 0.997 to 1.003 |
+    | 30 | none | 5% to 48% | 0.07 / 0.08 | 4.0 | 0.995 to 1.003 |
+    | 100 | none | 1% to 8% | 0.04 / 0.07 | 5.2 | 0.995 to 1.001 |
 
-    At a half-life of 1 row or less it goes on as before. A new stream parts
-    from the old version's by about as much.
+    The largest moves are mostly on rows with large features, and neither fit is
+    the nearer one on them as a rule. At log-normal weights of spread 1 and 2 the
+    moves are smaller. At spread 3 and a half-life of 30 they are 0.25 for `sgd`
+    with one of 39, and the error is the same to 0.1%. A target that mostly
+    repeats one value moves most: with zeros on 90% to 98% of the rows `sgd`'s
+    predictions move by about the fit's own error, and the error is up to 1.15
+    times as large at `eps=0.1` and 1.02 at the default. A new stream parts from
+    the old version's by about as much.
     Moves: `pa.*`, `sgd.*`, the second under this loss alone.
 
 - **`outlier_threshold` judges the targets of `sgd` under
