@@ -368,6 +368,103 @@ fn young_rows_aged_to_nothing_are_dropped() {
     assert_eq!(b.young.0[0].rows, [(5.0, 1.0), (6.0, 1.0)]);
 }
 
+/// A pair whose weight decays to 0 is dropped alone: the rows that still
+/// weigh something stay, each at its own weight times the decay.
+#[test]
+fn a_young_row_aged_to_nothing_leaves_the_others() {
+    let rows = vec![(1.0, 2.0), (2.0, 1e-300), (3.0, 4.0), (9.0, 1e-310)];
+    let mut y = Young {
+        rows,
+        q: 20.0,
+        left: 1.0,
+        ..Young::default()
+    };
+    let lam = 0.5f64.powi(100);
+    assert_eq!((1e-300 * lam, 1e-310 * lam), (0.0, 0.0));
+    y.age(lam);
+    assert_eq!(y.rows, [(1.0, 2.0 * lam), (3.0, 4.0 * lam)]);
+    assert!(y.is_valid());
+    assert_eq!(y.left, lam);
+}
+
+/// The pairs take their memory once: a start over keeps the room the first
+/// row made, and a merge takes back in it the row past the cap.
+#[test]
+fn the_young_rows_take_their_memory_once() {
+    let mut b = Both::new();
+    // Weights that keep growing, by a half each: the count stays near 5.
+    b.row(Some(0.0), 1.0, 1.0);
+    let room = b.young.0[0].rows.capacity();
+    assert!(room > HELD_ROWS);
+    for i in 1..60 {
+        b.row(Some(f64::from(i)), 1.0, 1.5f64.powi(i));
+        assert_eq!(b.young.0[0].rows.capacity(), room, "row {i}");
+    }
+    assert_eq!(b.young.0[0].rows.len(), HELD_ROWS);
+}
+
+/// The rows nearest the median give the variance that holds the others from
+/// the row at which they have half the weight, that row not among them: of 12
+/// clean rows and 6 wild on either side, the 13th is held.
+#[test]
+fn the_rows_past_half_the_weight_are_held() {
+    let clean = (0..12).map(|i| 0.3 * f64::from(i) - 1.6);
+    let wild = (0..6).flat_map(|i| [-1e6 - f64::from(i), 1e6 + 0.5 + f64::from(i)]);
+    let mut rows: Vec<(f64, f64)> = clean.chain(wild).map(|y| (y, 1.0)).collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let y = Young {
+        rows: rows.clone(),
+        ..Young::default()
+    };
+    let m = median(&rows);
+    rows.sort_by(|a, b| (a.0 - m).abs().total_cmp(&(b.0 - m).abs()));
+    let (mean, v) = capped(rows, 12.0);
+    let read = y.read_outward(24.0, KNOWN.sqrt());
+    assert!((read.var(0) - v).abs() <= 1e-10 * v, "{} {v}", read.var(0));
+    assert!((read.mean(0) - mean).abs() <= 1e-9, "{mean}");
+    assert!(v < 1e5, "{v}");
+}
+
+/// The rows read again take the spread's place where it is over twice their
+/// variance: not at twice, and not where they have none, as they have once
+/// merges have left one value of them, which says nothing of the target's.
+#[test]
+fn a_reading_of_half_the_spread_or_of_none_moves_nothing() {
+    // `rows` and then (1, 1) read, and a spread learned of `spread`.
+    let learned = |rows: &[(f64, f64)], spread: &[(f64, f64)]| {
+        let mut kept = EwDiag::new(1);
+        spread.iter().for_each(|&(y, w)| kept.update_one(y, 1.0, w));
+        let before = kept.var(0);
+        // No sum of squares from before, so the row settles the count.
+        let mut y = Young {
+            rows: rows.to_vec(),
+            left: 1.0,
+            ..Young::default()
+        };
+        y.learn(1.0, 1.0, 1.0, false, &mut kept, Some(KNOWN.sqrt()));
+        assert!(y.is_empty());
+        (before, kept.var(0))
+    };
+    // Half the weight at −1 and half at 1: a variance of 1.
+    let halves = [(-1.0, 512.0), (1.0, 511.0)];
+    let twice = [(-2.0, 1.0), (2.0, 1.0), (0.0, 2.0)];
+    assert_eq!(learned(&halves, &twice), (2.0, 2.0));
+    let more = [(-2.0, 1.0), (2.0, 1.0), (0.0, 1.9)];
+    let (before, after) = learned(&halves, &more);
+    assert!(before > 2.0 && after == 1.0, "{before} {after}");
+    assert_eq!(learned(&[(1.0, 1023.0)], &twice), (2.0, 2.0));
+}
+
+/// The middle row of an odd number at equal weights is the median itself,
+/// whatever the distance of the row before it: a line from a far row to it
+/// would keep none of its digits.
+#[test]
+fn a_row_at_half_the_weight_is_the_median_itself() {
+    assert_eq!(median(&[(-1e18, 1.0), (1.0, 1.0), (2.0, 1.0)]), 1.0);
+    assert_eq!(median(&[(-1e18, 1.0), (0.25, 2.0), (1e18, 1.0)]), 0.25);
+    assert_eq!(median(&[(1.0, 1.0), (2.0, 1.0)]), 1.5);
+}
+
 /// Under a half-life whose count ends short of the condition the spread
 /// settles on the row that fills the pairs, the 25th, as it does without
 /// decay; on the 46th at 8.5 rows, where the count ends just past it; and a

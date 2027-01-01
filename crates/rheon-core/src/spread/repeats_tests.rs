@@ -252,6 +252,35 @@ fn the_first_row_that_teaches_starts_the_count() {
     }
 }
 
+/// Two counts are equal where they would be saved alike: by their last value
+/// and the weight of the rows that repeat, and with none yet, equal too.
+#[test]
+fn two_counts_are_equal_where_they_are_saved_alike() {
+    let of = |last, weight| Repeat { last, weight };
+    let none = of(f64::NAN, 0.0);
+    let all = [none, of(1.0, 0.0), of(2.0, 0.0), of(1.0, 3.0), of(1.0, 4.0)];
+    for (i, a) in all.iter().enumerate() {
+        for (j, b) in all.iter().enumerate() {
+            assert_eq!(a == b, i == j, "{a:?} {b:?}");
+        }
+    }
+}
+
+/// Rows mostly repeat where those that do have more than half the weight by
+/// more than a rounding: no row at all is no majority, nor is half of them.
+#[test]
+fn no_rows_and_half_of_the_rows_are_no_majority() {
+    for (repeats, memory, mostly) in [
+        (0.0, 0.0, false),
+        (1.0, 2.0, false),
+        (1.0 + 1e-10, 2.0, false),
+        (1.0 + 1e-8, 2.0, true),
+        (2.0, 2.0, true),
+    ] {
+        assert_eq!(mostly_repeat(repeats, memory), mostly, "{repeats} {memory}");
+    }
+}
+
 /// A saved count loads as it was: nothing for a target with no row yet, the
 /// last value alone where none repeats, and the weight of those that do. A
 /// count of the wrong width, or that no stream writes, is refused.

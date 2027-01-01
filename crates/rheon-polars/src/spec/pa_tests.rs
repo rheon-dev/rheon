@@ -51,3 +51,32 @@ fn a_c_under_the_mode_that_reads_none_is_refused() {
         "{err}"
     );
 }
+
+/// A tube's `eps_outlier_threshold` that is not above 0 is refused in `pa`
+/// and in `sgd` by one message: the spec, the setting, the value given and
+/// what to set instead. One above 0 is taken, `inf` with it.
+#[test]
+fn an_outlier_threshold_not_above_0_is_refused_with_what_to_set() {
+    let sgd = |model: &str| -> Spec {
+        serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "sgd", "loss": "epsilon_insensitive"{model}}},
+                "targets": ["y"], "features": ["x"], "half_life": 10}}"#
+        ))
+        .unwrap()
+    };
+    for of in [&pa as &dyn Fn(&str) -> Spec, &sgd] {
+        for (bad, said) in [("0", "0"), ("-1.5", "-1.5"), (r#""nan""#, "NaN")] {
+            let err = of(&format!(r#", "eps_outlier_threshold": {bad}"#))
+                .check()
+                .unwrap_err();
+            let want = format!(
+                r#"spec "m": eps_outlier_threshold must be above 0, but it is {said}. Set eps_outlier_threshold to a positive number of standard deviations, such as 10, or to inf to hold no target."#
+            );
+            assert!(err.contains(&want), "{err}");
+        }
+        for good in ["0.5", "10", r#""inf""#] {
+            let mut spec = of(&format!(r#", "eps_outlier_threshold": {good}"#));
+            assert_eq!(spec.check(), Ok(()), "{good}");
+        }
+    }
+}

@@ -1,0 +1,21 @@
+[[tolerated]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "EwDiag::update_one_by"
+mutation = "replace > with >="
+line_has = "&& part > *ci"
+kind = "tie"
+why = """a row with `b d²` the variance `v` to the bit. Where it is then held, the \
+room is 1 and the deviation is held to `√(v / b)`, which is `|d|`: `a (1 + 1) v` \
+against `a v + a b d²`, the same number, and the same step of the mean. The bound \
+on the deviation is continuous where it starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "EwDiag::update_one_by"
+mutation = "replace > with >="
+line_has = "&& part > t * t * b * *ci"
+kind = "tie"
+why = """a row `t` standard deviations out to the bit. Held, its deviation is held \
+to `√(t² v)`, which is `|d|`: `a (1 + t² b) v` against `a v + a b d²`, the same \
+number, and the same step of the mean. The bound on the deviation is continuous \
+where it starts"""

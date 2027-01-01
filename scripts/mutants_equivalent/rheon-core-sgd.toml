@@ -493,3 +493,13 @@ line_has = "if !w.is_finite() || !qn.is_finite() {"
 why = """the candidate has been found finite here, and `u` and `q` are, so the \
 clip's `w` and `q' = q + (w - z)` are finite together: an infinite `w` makes \
 `q'` infinite, and a finite `w` has `w - z` within the doubles of `-q`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd/start.rs"
+function = "centre"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """the two differ at a scale of 0 alone, where the function goes on to weigh \
+each row at `|d| / 0`: a row at the median at a NaN and any other at infinity, \
+whose Hampel weights at a finite cut are NaN and 0. Neither passes `k > 0`, so \
+`den` stays 0 and the answer is `m`, as the early return gives"""

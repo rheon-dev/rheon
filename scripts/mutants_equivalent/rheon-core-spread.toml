@@ -14,3 +14,52 @@ mutation = "replace > with >="
 line_has = "        if v > 0.0 && v.is_finite() {"
 why = """the two differ at a variance of 0 alone, where `eps·√0` is the same 0 (a \
 variance is a sum of squares from `+0`, never `−0`, and `eps` is finite)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spread.rs"
+function = "TargetSpread::learn"
+mutation = "replace > with <"
+line_has = "&& v.is_finite()\n            && weight > 0.0"
+why = """no weight below 0 arrives (`step` refuses one), so the mutant sends every \
+row by `learn_other`. For a row the short way takes -- a finite target of weight \
+above 0, no young row, a repeat kept and the row no heavier than the memory -- \
+that function does the same two calls with the same arguments, `Repeat::learn` \
+and then `update_one_capped`. It asks for a threshold of `inf` first, under which \
+no repeat is ever kept (`Repeats::fits(0)` holds a loaded state to it)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spread.rs"
+function = "TargetSpread::learn_other"
+mutation = "replace match guard young.is_empty() with false"
+line_has = "None if young.is_empty() => self.0[j].update_one(0.0, lam, 0.0),"
+why = """the row goes by `learn_young` instead, which makes the same \
+`update_one(0.0, lam, 0.0)`, ages an empty set of pairs to an empty one, finds \
+every target's empty and puts the list back to the empty one it was: the arm \
+saves that call and decides nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spread.rs"
+function = "TargetSpread::learn_other"
+mutation = "replace match guard young.is_empty() && !outweighs(weight, lam, &self.0[j]) with false"
+line_has = "Some(v) if young.is_empty() && !outweighs(weight, lam, &self.0[j]) => {"
+why = """the row goes by `learn_young` instead, whose own `rows.is_empty() && !over` \
+is the same condition of the same arguments and makes the same \
+`update_one_capped(v, lam, weight, repeating, t)`; every target's pairs are then \
+empty still and the list is put back to the empty one it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spread/repeats.rs"
+function = "Repeat::learn"
+mutation = "replace > with >="
+line_has = "if before > 0.0 {"
+why = """the two differ at a weight of 0 alone, which `aged` gives back as it was: \
+`lam · 0` is under the least normal number and comes to 0 (`lam` is in [0, 1])"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spread/young.rs"
+function = "Young::is_all_there_is"
+mutation = "replace < with <="
+line_has = "&& left < 1.0"
+why = """the two differ at `left == 1` alone, where the next condition reads \
+`n · 2 / 0`, infinite for a count `n` above 0 (the row just learned has weight), \
+and `level_unsettled(inf)` is false: the answer is false either way"""

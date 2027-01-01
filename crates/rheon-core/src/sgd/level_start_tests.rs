@@ -947,6 +947,50 @@ fn the_rows_bytes_are_counted() {
     assert!(more >= plain + 5 + 24 * 23, "{more} {plain}");
 }
 
+/// The bytes a level's rows have yet to add, target by target: all 24 pairs
+/// before a first row, those not yet held part way, and none once the level
+/// is settled, for one that began under the mean, as a state without the rows
+/// does, or under the rules before the step's cap.
+#[test]
+fn the_rows_bytes_yet_to_come_are_those_of_the_levels_still_to_start() {
+    // A pair: its header and two doubles; and a target's 24 with theirs.
+    let pair = 5 + 2 * 9;
+    let all = 5 + 24 * pair;
+    // The field's name, and a list of two targets that hold nothing.
+    let field = (5 + 5) + (5 + 2 * 5);
+    let mut m = Sgd::new(SgdCfg {
+        n_targets: 2,
+        ..cfg(MEDIAN)
+    })
+    .unwrap();
+    assert_eq!(m.unheld_start_bytes(), 2 * all + field);
+    let legacy = |m: &Sgd| {
+        let mut old = m.clone();
+        old.legacy = true;
+        old.start.fill(Start::default());
+        old.unheld_start_bytes()
+    };
+    assert_eq!(legacy(&m), 0);
+    // The second target's first row is the 31st.
+    for (i, (x, y)) in rows(60, 3).iter().enumerate() {
+        m.step(x, &[Some(*y), (i >= 30).then_some(*y)], 1.0, 1.0);
+        // The pairs a target has yet to take `n` rows into its stream: its
+        // level settles on the 24th and holds none from there.
+        let due = |n: u64| if (1..24).contains(&n) { 24 - n } else { 0 } * pair;
+        let (n, k) = (i as u64 + 1, (i as u64 + 1).saturating_sub(30));
+        let second = if k == 0 { all } else { due(k) };
+        let held = (1..24).contains(&n) || (1..24).contains(&k);
+        let name = if held || second == 0 { 0 } else { field };
+        assert_eq!(m.unheld_start_bytes(), due(n) + second + name, "row {i}");
+        assert_eq!(legacy(&m), 0, "row {i}");
+        let mut mean = m.clone();
+        mean.start.fill(Start::default());
+        let young = if k == 0 { all + field } else { 0 };
+        assert_eq!(mean.unheld_start_bytes(), young, "row {i}");
+    }
+    assert!(m.level.iter().all(|l| l.done));
+}
+
 /// A state whose start is one no stream writes is refused in the words a
 /// damaged state gets.
 #[test]
