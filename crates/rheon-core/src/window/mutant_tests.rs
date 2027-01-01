@@ -290,6 +290,34 @@ fn a_run_is_doubted_past_the_rounding_of_its_rows() {
     }
 }
 
+/// A run its mean alone speaks against is of one value all the same, so what
+/// its variance holds is rounding, and read as none: up to the bound the run was
+/// judged by, which 16 rows make 2.6 times the one of the subtraction alone.
+#[test]
+fn a_run_doubted_by_its_mean_alone_leaves_no_variance() {
+    let before: Vec<f64> = (0..16).map(|i| f64::from(i % 2)).collect();
+    let cov = one_feature(&[&before[..], &[1.0; 16]].concat());
+    let old = DiagMoments::of(&one_feature(&before), 1.0);
+    let now = cov.mean(0);
+    for (times, none) in [(1.5, true), (3.0, false)] {
+        let mut off = old.clone();
+        off.m[0] += 2.0 * 128.0 * f64::EPSILON * 2.0 * (now + old.m[0] + 1.0);
+        let d = off.m[0] - now;
+        let level = 2.0 * d.abs() * (now + off.m[0]);
+        let floor = 64.0 * f64::EPSILON * (2.0 * cov.comoment(0) + old.v[0] + level);
+        off.v[0] = 2.0 * cov.comoment(0) - 2.0 * d * d - times * floor;
+        let mut bound = [0.0];
+        let cut = since_diag(&cov, &off, 1.0, 0, &mut bound).unwrap();
+        assert!(cut.mean(0) != 1.0, "the run is doubted");
+        assert!(cut.var(0) > floor, "{}", cut.var(0));
+        assert_eq!(
+            inside(cut.var(0), cut.n_eff(), bound[0]),
+            none,
+            "{times} times the rounding"
+        );
+    }
+}
+
 thread_local!(static CLONES: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
 
 /// A snapshot that counts how it is copied: `(clone, clone_from)`.

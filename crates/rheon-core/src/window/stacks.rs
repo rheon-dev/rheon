@@ -1355,7 +1355,8 @@ impl<S: Aggregate> Stacks<S> {
     /// from that row on, as of the last learned row, from the entry's place,
     /// its sums and the factors that bring them there (`None` in a state
     /// older than the products). The rows are then all the front's, and the
-    /// model's live sums start again. `n` is the decays the model keeps.
+    /// model's live sums start again. The newest entry comes first. `n` is the
+    /// decays the model keeps.
     ///
     /// Each suffix is a difference of two sums over the whole stream, and
     /// holds their rounding. `suffix` raises its last argument, `bounds`

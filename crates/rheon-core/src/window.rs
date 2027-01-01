@@ -2649,8 +2649,11 @@ pub(crate) fn since_diag(
 
 /// [`truncated_diag`]'s arithmetic into `work.mean` and `work.cen` (the
 /// window's means and variances), as [`truncated_parts`]. `decays` is the rows
-/// since the snapshot as far as they are counted, this accumulator's own or
-/// not: each decayed its weight.
+/// since the snapshot, this accumulator's own or not: each decayed its weight.
+///
+/// A variance left under its rounding is the caller's to read as none, by
+/// `work.floor`: there it is raised to the bound a run was judged by, where the
+/// run's mean alone spoke against it.
 fn truncated_diag_parts(
     cov: &EwCovDiag,
     old: &DiagMoments,
@@ -2732,7 +2735,15 @@ fn truncated_diag_parts(
             let slip = rounding_floor(level);
             let weights = rounding_floor((g + ratio) * ratio * g * d[i] * d[i]);
             let spread = share * (floor[i] + weights) + ratio * g * slip * slip;
-            if (mean[i] - value).abs() > apart || cen[i] > spread {
+            if cen[i] > spread {
+                continue;
+            }
+            if (mean[i] - value).abs() > apart {
+                // Of some other value, then, and of one still. A variance of a
+                // rounding is not one of 0 to a reader that asks which
+                // features vary at all ([`crate::ewclass`]'s predictive
+                // scores): it is what moves a class's prior.
+                floor[i] = floor[i].max(spread);
                 continue;
             }
             mean[i] = value;

@@ -646,7 +646,12 @@ impl EwClass {
         };
         let k = self.moment_width();
         let all = k * self.classes.len().max(self.diag_classes.len());
+        // The snapshots come newest first, and a cadence caps the rows from
+        // one to the next.
+        let (cap, mut snapshots) = (win.snaps.cadence().row_cap(), 0_u64);
         win.snaps.convert(1, all, |at, f, old, bounds| {
+            snapshots += 1;
+            let most = cap.map(|rows| snapshots.saturating_mul(rows as u64));
             let f = f.map_or_else(|| decay.factor(clock - at.clock), |f| f[0]);
             let left = self.n_eff - f * old.n_eff;
             let whole = old.n_eff == 0.0;
@@ -679,10 +684,16 @@ impl EwClass {
             });
             let classes = classes.collect();
             let diag = self.diag_classes.iter().zip(&old.diag_classes);
-            // Every class's rows: each decayed them all.
-            let decays = (diag.clone())
+            // Every row since the snapshot decayed each class, one with no
+            // label too, which no class counts. Where the cadence caps none
+            // they are the labelled ones by the share those have of the weight.
+            let labelled: u64 = (diag.clone())
                 .map(|(cov, old)| cov.rows_learned().saturating_sub(old.rows.unwrap_or(0)))
                 .sum();
+            let decays = labelled.max(most.unwrap_or_else(|| {
+                let of = (diag.clone()).map(|(cov, old)| cov.n_eff() - f * old.w);
+                (labelled as f64 * (left / of.sum::<f64>())) as u64
+            }));
             let diag = diag.enumerate();
             let diag = diag.map(|(c, (cov, old))| {
                 let held = DiagMoments::held(cov, 1.0);

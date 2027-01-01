@@ -242,6 +242,64 @@ def test_a_feature_held_far_from_its_past_has_no_spread(held, half_life, tmp_pat
         assert np.allclose(a, b, rtol=1e-9, atol=1e-9, equal_nan=True), c
 
 
+@pytest.mark.parametrize("held", [1.7, 30.0])
+@pytest.mark.parametrize("version", ["2.0.0", RELEASE, "2.4.0"])
+def test_a_held_feature_of_rarely_labelled_rows_has_no_spread(version, held, tmp_path) -> None:
+    """One row in 3,000 has a label, and the 2,999 between decay each class as
+    it does. Their roundings are more than the labelled rows' own count allows
+    for, and a variance of 1e-9 left to the held feature in one class is not
+    small to the prior, which is scaled by the features that vary at all: the
+    first probabilities were 0.2 off. A file of 2.0.0 holds no sum of the
+    squared weights, so a class is as many rows as its weight: 0.004."""
+    df, kw, at = rarely_labelled(held)
+    own = {"precision_prior": 1e-9, "covariance_type": "diag"}
+    _, got, want = went_on(tmp_path, version, df, "ew_class", {**kw, **own}, at)
+    near = 5e-3 if version == "2.0.0" else 1e-6
+    for c in ("p_a", "p_b", "weight_sum"):
+        a, b = _float(got[c]), _float(want[c])
+        assert np.allclose(a, b, rtol=1e-9, atol=near, equal_nan=True), c
+
+
+@pytest.mark.parametrize("version", [RELEASE, "2.4.0"])
+@pytest.mark.parametrize("likelihood", ["bernoulli", "multinomial"])
+def test_rarely_labelled_counts_go_on(likelihood: str, version: str, tmp_path) -> None:
+    """The same rows as counts, which keep no spread: only their means are
+    cut from the file's sums, and a held one is the value itself."""
+    df, kw, at = rarely_labelled(1.0, counts=True)
+    own = {"likelihood": likelihood, "alpha": 1e-9}
+    _, got, want = went_on(tmp_path, version, df, "ew_class", {**kw, **own}, at)
+    for c in ("p_a", "p_b", "weight_sum"):
+        a, b = _float(got[c]), _float(want[c])
+        assert np.allclose(a, b, rtol=1e-6, atol=1e-6, equal_nan=True), c
+
+
+def rarely_labelled(held: float, counts: bool = False) -> tuple[pl.DataFrame, dict[str, Any], int]:
+    """600,000 labelled rows, then one in 3,000 for two windows of 48,000 and
+    more, over which ``x1`` is ``held``; and the row to save at."""
+    g = np.random.default_rng(1)
+    every, window = 3000, 48_000
+    turn = 600_000
+    at = turn + 2 * window + 5 * every
+    n = at + 3_100
+    x0, before = g.normal(size=n), g.normal(size=n)
+    a = x0 + g.normal(0.0, 0.7, n) > 0.0
+    if counts:
+        x0, before = (np.minimum(np.floor(np.abs(x)), 1.0) for x in (x0, before))
+    row = np.arange(n)
+    label = pl.Series((row < turn) | (row % every == every - 1))
+    df = pl.DataFrame(
+        {"x0": x0, "x1": np.where(row < turn, before, held), "lab": np.where(a, "a", "b")}
+    ).with_columns(lab=pl.when(label).then("lab"))
+    kw = {
+        "features": ["x0", "x1"],
+        "label": "lab",
+        "classes": ["a", "b"],
+        "half_life": 210_000.0,
+        "window_size": float(window),
+    }
+    return df, kw, at
+
+
 FITS: dict[str, tuple[str, dict[str, Any], tuple[str, ...]]] = {
     "ewridge": (
         "ewridge",
