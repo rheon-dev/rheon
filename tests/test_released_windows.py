@@ -172,12 +172,16 @@ def test_classes_whose_labels_came_late_go_on(covariance: str, seed: int, tmp_pa
         assert np.allclose(got[c], want[c], rtol=1e-9, atol=1e-9), c
 
 
+@pytest.mark.parametrize("spaced", ["by rows", "by the clock"])
 @pytest.mark.parametrize(("seed", "at"), [(1, 255), (17, 192)])
-def test_a_class_whose_mean_is_a_late_rows_value_keeps_its_spread(seed, at, tmp_path) -> None:
+def test_a_class_whose_mean_is_a_late_rows_value_keeps_its_spread(
+    seed, at, spaced, tmp_path
+) -> None:
     """A feature of three levels: a class's rows in the window are 0 and 2, and
     the row learned last, whose label came late and which is not one of them,
     is 1. Their mean is 1 too, and the spread is still theirs, not that row's
-    0."""
+    0: more than any stream rounds, so told too where the clock alone spaces the
+    blocks, under a decay, and the rows between them are not known."""
     g = np.random.default_rng(seed + 900)
     n = 320
     x = g.normal(size=(n, 2))
@@ -198,10 +202,14 @@ def test_a_class_whose_mean_is_a_late_rows_value_keeps_its_spread(seed, at, tmp_
         "window_size": 16.0,
         "label_clock": "known",
     }
-    _, got, want = went_on(tmp_path, RELEASE, df, "ew_class", kw, at)
+    if spaced == "by the clock":
+        kw |= {"snapshot_every": 0.1, "half_life": 400.0}
+    theirs, got, want = went_on(tmp_path, RELEASE, df, "ew_class", kw, at)
+    assert np.nanmax(np.abs(_float(theirs["p_a"]) - _float(want["p_a"]))) > 0.005
+    near = 1e-9 if spaced == "by rows" else 1e-6
     for c in ("p_a", "p_b", "weight_sum"):
         a, b = _float(got[c]), _float(want[c])
-        assert np.allclose(a, b, rtol=1e-9, atol=1e-9, equal_nan=True), c
+        assert np.allclose(a, b, rtol=1e-9, atol=near, equal_nan=True), c
 
 
 @pytest.mark.parametrize("half_life", [math.inf, 70_000.0])
@@ -271,6 +279,87 @@ def test_rarely_labelled_counts_go_on(likelihood: str, version: str, tmp_path) -
     for c in ("p_a", "p_b", "weight_sum"):
         a, b = _float(got[c]), _float(want[c])
         assert np.allclose(a, b, rtol=1e-6, atol=1e-6, equal_nan=True), c
+
+
+#: Each case: how far ``x1`` varies after the save, how far one row of class b
+#: inside the window was from the value the others held, and whether the b row
+#: before it was labelled late.
+STRAYS = {
+    "held": (0.0, 1e-3, True),
+    "moves a little": (1e-4, 1e-3, True),
+    "moves": (1e-2, 1e-3, True),
+    "none": (1e-4, 0.0, True),
+    "on time": (1e-4, 1e-3, False),
+}
+
+
+@pytest.mark.parametrize("case", STRAYS)
+def test_a_row_a_little_off_a_held_value_is_read_no_worse(case: str, tmp_path) -> None:
+    """A rare class's feature is held but for one row, 0.001 off, and the row
+    of that class before it is labelled late, so its run speaks for windows
+    that hold the other value. Whatever is made of those, the rows after the
+    save have a spread of their own: where the release is right, so is this
+    build."""
+    moves, off, late = STRAYS[case]
+    df, kw, at = rarely_labelled(1.7)
+    n, window = len(df), int(kw["window_size"])
+    every = 3000
+    b = [i for i in range(at - 2 * window, at) if df["lab"][i] == "b"]
+    k = max(j for j, i in enumerate(b) if i <= at - 8 * every)
+    x1, known = df["x1"].to_numpy().copy(), np.arange(n, dtype=float)
+    x1[b[k]] += off
+    x1[at:] += moves * np.random.default_rng(2).normal(size=n - at)
+    if late:
+        known[b[k - 1]] = b[k + 1] + 1.0
+    df = df.with_columns(x1=x1, t=np.arange(n, dtype=float), known=known)
+    clock = {"clock": "t", "gap_cap": 1e9, "label_clock": "known"}
+    own = {"precision_prior": 0.05, "covariance_type": "diag"}
+    no_worse(*went_on(tmp_path, "2.4.0", df, "ew_class", {**kw, **own, **clock}, at))
+
+
+@pytest.mark.parametrize(
+    "how", ["light rows uncounted", "heavy rows uncounted", "thinned", "a row cap", "groups"]
+)
+def test_rarely_labelled_rows_go_on_whatever_spaces_the_window(how: str, tmp_path) -> None:
+    """The rows since a block are counted by its place where a cadence of rows
+    or a budget's thinning spaces the blocks. Blocks a clock alone spaces do
+    not say how many rows there were, nor do the weights, where the rows with
+    no label weigh a millionth of the others. And each group's are its own."""
+    df, kw, at = rarely_labelled(1.7)
+    row = pl.int_range(pl.len())
+    df = df.with_columns(t=row.cast(pl.Float64), w=pl.lit(1.0), g=pl.lit("u"))
+    own: dict[str, Any] = {"precision_prior": 1e-9, "covariance_type": "diag"}
+    if "uncounted" in how:
+        bare = pl.col("lab").is_null()
+        light = {"light rows uncounted": 1e-6, "heavy rows uncounted": 1e3}[how]
+        df = df.with_columns(w=pl.when(bare).then(light).otherwise(1.0))
+        own |= {"snapshot_every": 64.0, "clock": "t", "gap_cap": 1e9, "weight": "w"}
+    elif how == "thinned":
+        own["window_budget"] = {"thin": 1.5}
+    elif how == "a row cap":
+        own["max_rows_between_snapshots"] = 64
+    else:
+        # A second group, of labelled rows alone, one after each 50.
+        other = df.filter(row % 50 == 0).with_columns(g=pl.lit("v"), lab=pl.lit("a"))
+        df = pl.concat([df, other]).sort("t", maintain_order=True)
+        own["group"] = "g"
+        at += at // 50 + 1
+    theirs, got, want = went_on(tmp_path, "2.4.0", df, "ew_class", {**kw, **own}, at)
+    # A stream begun on this build counts more bytes a row, and is thinned at
+    # others than the release's.
+    right = theirs if how == "thinned" else want
+    for c in ("p_a", "p_b", "weight_sum"):
+        a, b = _float(got[c]), _float(right[c])
+        assert np.allclose(a, b, rtol=1e-9, atol=1e-6, equal_nan=True), c
+
+
+def no_worse(theirs: pl.DataFrame, got: pl.DataFrame, want: pl.DataFrame) -> None:
+    """Every read the release has right from its own file, this build has."""
+    for c in ("p_a", "p_b", "weight_sum"):
+        a, b, r = (_float(f[c]) for f in (theirs, got, want))
+        right = (np.abs(a - r) <= 1e-6) | (np.isnan(a) & np.isnan(r))
+        assert right.any(), c
+        assert np.allclose(b[right], r[right], rtol=0.0, atol=1e-6, equal_nan=True), c
 
 
 def rarely_labelled(held: float, counts: bool = False) -> tuple[pl.DataFrame, dict[str, Any], int]:

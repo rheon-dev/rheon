@@ -109,7 +109,7 @@ fn a_truncated_variance_within_rounding_of_its_terms_is_zero() {
         prior: None,
     };
     let mut work = TruncWork::default();
-    truncated_diag_parts(&cov, &old, 1.0, 0, &mut work).unwrap();
+    truncated_diag_parts(&cov, &old, 1.0, Some(0), &mut work).unwrap();
     for (v, &floor) in work.cen.iter_mut().zip(&work.floor) {
         if *v <= floor {
             *v = 0.0;
@@ -136,11 +136,11 @@ fn one_feature(rows: &[f64]) -> EwCovDiag {
 /// A window of one feature, as its mean and variance: a held one's are the
 /// value and 0 exactly.
 fn window_of(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> (f64, f64) {
-    window_after(cov, old, f, 0)
+    window_after(cov, old, f, Some(0))
 }
 
 /// [`window_of`] of a class, `decays` rows of any class since.
-fn window_after(cov: &EwCovDiag, old: &DiagMoments, f: f64, decays: u64) -> (f64, f64) {
+fn window_after(cov: &EwCovDiag, old: &DiagMoments, f: f64, decays: Option<u64>) -> (f64, f64) {
     let mut work = TruncWork::default();
     truncated_diag_parts(cov, old, f, decays, &mut work).unwrap();
     (work.mean[0], work.cen[0])
@@ -251,12 +251,48 @@ fn a_rare_classes_held_window_is_held() {
         f *= lam;
     }
     assert_eq!(
-        window_after(&cov, &old, f, 16 * (others + 1)),
+        window_after(&cov, &old, f, Some(16 * (others + 1))),
         (30.0, 0.0),
         "counted"
     );
-    let (mean, cen) = window_after(&cov, &old, f, 0);
+    let (mean, cen) = window_after(&cov, &old, f, Some(0));
     assert!(mean != 30.0 || cen != 0.0, "its own rows are no count");
+    assert_eq!(window_after(&cov, &old, f, None), (30.0, 0.0), "not known");
+}
+
+/// Where the rows since a snapshot are not known, a run is doubted past what
+/// any stream rounds, `√ε` of what each is the difference of, in the variance
+/// and in the mean: in what a late row leaves, and in no rounding.
+#[test]
+fn a_run_of_uncounted_rows_is_doubted_past_any_streams_rounding() {
+    let lam = 0.5;
+    let none = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+    let then = learned(none, &[0.0, 1.0, 0.0, 1.0], lam, 1.0);
+    let old = DiagMoments::of(&then, 1.0);
+    let cov = learned(then, &[1.0; 2], lam, 1.0);
+    let f = lam * lam;
+    let (now, was, d) = (cov.mean(0), old.m[0], old.m[0] - cov.mean(0));
+    let w = cov.n_eff() - f * old.w;
+    let (ratio, g) = (f * old.w / w, cov.n_eff() / w);
+    let any = f64::EPSILON.sqrt();
+    let terms = g * cov.comoment(0) + ratio * old.v[0];
+    let terms = terms + ratio * g * d.abs() * (now + was) + (g + ratio) * ratio * g * d * d;
+    for (k, held) in [(0.9, true), (1.1, false)] {
+        let mut off = old.clone();
+        off.v[0] -= k * any * terms / ratio;
+        let (mean, cen) = window_after(&cov, &off, f, None);
+        assert_eq!((mean == 1.0, cen == 0.0), (true, held), "variance, {k}");
+
+        let mut off = old.clone();
+        off.m[0] -= k * any * (1.0 + ratio) * (now + was + 1.0) / ratio;
+        // The variance the moved mean still leaves at 0.
+        let d = off.m[0] - now;
+        off.v[0] = (g * cov.comoment(0) - ratio * g * d * d) / ratio;
+        let (mean, _) = window_after(&cov, &off, f, None);
+        assert_eq!(mean == 1.0, held, "mean, {k}: {mean}");
+        // A row cap tells them from rounding well before.
+        assert!(window_after(&cov, &off, f, Some(1000)).0 != 1.0);
+    }
 }
 
 /// Both sides of what counts as rounding against a run, in the variance and in
@@ -277,7 +313,7 @@ fn a_run_is_doubted_past_the_rounding_of_its_rows() {
         // More before is less of a variance inside, and under 0 is no spread.
         off.v[0] -= k * 128.0 * f64::EPSILON * terms;
         // Without a decay another class's rows round nothing of this one's.
-        let (mean, cen) = window_after(&cov, &off, 1.0, 1000);
+        let (mean, cen) = window_after(&cov, &off, 1.0, Some(1000));
         assert_eq!((mean, cen == 0.0), (1.0, held || k < 0.0), "variance, {k}");
 
         let mut off = old.clone();
@@ -287,34 +323,6 @@ fn a_run_is_doubted_past_the_rounding_of_its_rows() {
         off.v[0] = 2.0 * cov.comoment(0) - 2.0 * d * d;
         let (mean, _) = window_of(&cov, &off, 1.0);
         assert_eq!(mean == 1.0, held, "mean, {k}: {mean}");
-    }
-}
-
-/// A run its mean alone speaks against is of one value all the same, so what
-/// its variance holds is rounding, and read as none: up to the bound the run was
-/// judged by, which 16 rows make 2.6 times the one of the subtraction alone.
-#[test]
-fn a_run_doubted_by_its_mean_alone_leaves_no_variance() {
-    let before: Vec<f64> = (0..16).map(|i| f64::from(i % 2)).collect();
-    let cov = one_feature(&[&before[..], &[1.0; 16]].concat());
-    let old = DiagMoments::of(&one_feature(&before), 1.0);
-    let now = cov.mean(0);
-    for (times, none) in [(1.5, true), (3.0, false)] {
-        let mut off = old.clone();
-        off.m[0] += 2.0 * 128.0 * f64::EPSILON * 2.0 * (now + old.m[0] + 1.0);
-        let d = off.m[0] - now;
-        let level = 2.0 * d.abs() * (now + off.m[0]);
-        let floor = 64.0 * f64::EPSILON * (2.0 * cov.comoment(0) + old.v[0] + level);
-        off.v[0] = 2.0 * cov.comoment(0) - 2.0 * d * d - times * floor;
-        let mut bound = [0.0];
-        let cut = since_diag(&cov, &off, 1.0, 0, &mut bound).unwrap();
-        assert!(cut.mean(0) != 1.0, "the run is doubted");
-        assert!(cut.var(0) > floor, "{}", cut.var(0));
-        assert_eq!(
-            inside(cut.var(0), cut.n_eff(), bound[0]),
-            none,
-            "{times} times the rounding"
-        );
     }
 }
 

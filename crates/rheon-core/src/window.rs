@@ -2614,7 +2614,7 @@ impl Footprint for DiagMoments {
 /// (`window::tests`' `the_diagonal_window_is_the_full_ones_diagonal`).
 pub fn truncated_diag(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Option<EwCovDiag> {
     let mut work = TruncWork::default();
-    let (w, q) = truncated_diag_parts(cov, old, f, 0, &mut work)?;
+    let (w, q) = truncated_diag_parts(cov, old, f, Some(0), &mut work)?;
     for (c, &floor) in work.cen.iter_mut().zip(&work.floor) {
         if *c <= floor {
             *c = 0.0;
@@ -2638,7 +2638,7 @@ pub(crate) fn since_diag(
     cov: &EwCovDiag,
     old: &DiagMoments,
     f: f64,
-    decays: u64,
+    decays: Option<u64>,
     bounds: &mut [f64],
 ) -> Option<EwCovDiag> {
     let mut work = TruncWork::default();
@@ -2647,18 +2647,22 @@ pub(crate) fn since_diag(
     Some(cut_of_diag(cov, f, (w, q), &work))
 }
 
+/// The share of a run's rounding allowed it where the rows that rounded it are
+/// not known: a relative error of `√ε` in the sums, 64ε of which is
+/// [`rounding_floor`]'s. Roundings to nearest go either way, so `n` of them come
+/// to about `√n·ε`, and to `√ε` after `1/ε = 4.5e15` rows, more than a stream
+/// has.
+const UNCOUNTED: f64 = (1_u64 << (26 - 6)) as f64;
+
 /// [`truncated_diag`]'s arithmetic into `work.mean` and `work.cen` (the
 /// window's means and variances), as [`truncated_parts`]. `decays` is the rows
-/// since the snapshot, this accumulator's own or not: each decayed its weight.
-///
-/// A variance left under its rounding is the caller's to read as none, by
-/// `work.floor`: there it is raised to the bound a run was judged by, where the
-/// run's mean alone spoke against it.
+/// since the snapshot at most, this accumulator's own or not, as each decayed
+/// its weight; `None` where they are not known.
 fn truncated_diag_parts(
     cov: &EwCovDiag,
     old: &DiagMoments,
     f: f64,
-    decays: u64,
+    decays: Option<u64>,
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
     let k = cov.k();
@@ -2719,13 +2723,22 @@ fn truncated_diag_parts(
     // - The rest of the variance's rounding is `floor`, and `ratio·g·slip²`
     //   where the two means are a double or so apart.
     //
+    // Where the rows since the snapshot are not known, neither is what they
+    // round, and a run is read as it says, as the release that saved it read
+    // it, unless what speaks against it is more than any stream's rounding
+    // ([`UNCOUNTED`]).
+    //
     // A variance under 0 is rounding, and no spread of other rows; it is also
     // all an accumulator of counts leaves, which keeps means alone. Sums past
     // the largest double say nothing against a run.
     if let Some(rows) = old.rows {
         let own = cov.rows_learned().saturating_sub(rows);
-        let since = if f == 1.0 { own } else { own.max(decays) };
-        let share = 1.0 + since as f64 / 16.0;
+        let counted = if f == 1.0 {
+            Some(own)
+        } else {
+            decays.map(|n| n.max(own))
+        };
+        let share = counted.map_or(UNCOUNTED, |n| 1.0 + n as f64 / 16.0);
         for i in 0..k {
             let Some(value) = cov.held_from(i, rows + 1) else {
                 continue;
@@ -2735,15 +2748,7 @@ fn truncated_diag_parts(
             let slip = rounding_floor(level);
             let weights = rounding_floor((g + ratio) * ratio * g * d[i] * d[i]);
             let spread = share * (floor[i] + weights) + ratio * g * slip * slip;
-            if cen[i] > spread {
-                continue;
-            }
-            if (mean[i] - value).abs() > apart {
-                // Of some other value, then, and of one still. A variance of a
-                // rounding is not one of 0 to a reader that asks which
-                // features vary at all ([`crate::ewclass`]'s predictive
-                // scores): it is what moves a class's prior.
-                floor[i] = floor[i].max(spread);
+            if (mean[i] - value).abs() > apart || cen[i] > spread {
                 continue;
             }
             mean[i] = value;
