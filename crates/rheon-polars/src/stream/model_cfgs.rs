@@ -2316,6 +2316,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         l1,
         average,
         invariant,
+        start_outlier_threshold,
     } = &spec.model
     else {
         return Err(not_a(spec, "sgd_model", "sgd"));
@@ -2452,6 +2453,8 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         l1: l1.unwrap_or(0.0),
         average: *average,
         invariant: *invariant,
+        start_outlier_threshold: start_outlier_threshold
+            .map_or(rheon_core::SGD_START_OUTLIER_THRESHOLD, |n| n.0),
     };
     let mut m = Sgd::new(cfg)?;
     if huber_refit_rows.is_none() && !spec.refit_fixed() {

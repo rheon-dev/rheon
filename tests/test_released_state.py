@@ -541,10 +541,10 @@ DECLARED: dict[tuple[str, str], str] = {
     # PLAN 985 (the next release's Fixed): under the sign-valued losses the
     # intercept starts at a robust centre of its first rows, which a release's
     # file holds none of. It goes on from its own fit, as its release did,
-    # where this build's own bank started elsewhere (1.6e-1 here). The keys
-    # become "2.4.0" once 2.4.0 is on PyPI: its files start at the mean too.
+    # where this build's own bank started elsewhere (1.6e-1 here). 2.4.0
+    # is the last to start at the mean.
     **{
-        (name, "2.3.0"): "the next release, Fixed: `sgd` under a sign-valued loss starts "
+        (name, "2.4.0"): "the next release, Fixed: `sgd` under a sign-valued loss starts "
         "at a robust centre of its first rows"
         for name in ("sgd_quantile", "sgd_epsilon_insensitive")
     },

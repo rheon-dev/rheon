@@ -18,16 +18,23 @@
 //! c = m + Σ w ω(|e − m| / s) (e − m) / Σ w ω(|e − m| / s)
 //! ```
 //!
-//! with `ω` Hampel's weight ([`HuberNorm::Hampel`]) at its published cuts
-//! (2, 4, 8), statsmodels' defaults: 1 up to 2 scales, falling to 0 at 8.
-//! Its efficiency under the normal law is 0.99, so on rows with none far
-//! out it is their mean but for a little: the median alone, whose
-//! efficiency is 0.64, left a 0.9 quantile's excess loss 20% higher at row
+//! with `ω` Hampel's weight ([`HuberNorm::Hampel`]) at the cuts `(d, 2d,
+//! 4d)`: 1 up to `d` scales, falling to 0 at `4d`. `d` is
+//! [`super::SgdCfg::start_outlier_threshold`], by default 2, the published
+//! (2, 4, 8) and statsmodels' defaults; the figures here are at it. Its
+//! efficiency under the normal law is 0.99, so on rows with none far out it
+//! is their mean but for a little: the median alone, whose efficiency is
+//! 0.64, left a 0.9 quantile's excess loss 20% higher at row
 //! 1,000. Past 8 scales a row counts for nothing, so any number of far rows
 //! the median holds against, 11 of 23 at equal weights, leaves the mean of
 //! the others. One step suffices: the far rows' weight is 0 in it already.
+//! That holds at every finite `d`, which changes only what becomes of rows `d`
+//! to `4d` scales out, where a tail and a contamination look alike: the larger
+//! it is, the nearer the centre is to the mean. At `inf` it is the mean, and
+//! no row is held ([`super::holds_start`]).
 //! Where `s` is 0, half the weight or more at one value, the centre is that
-//! value, which is also its limit as `s` falls to 0.
+//! value, which is also its limit as `s` falls to 0. A cut so small that it
+//! leaves no row, all of them past `4d` scales, is the median too.
 //!
 //! It is the start for every quantile: the loss's own quantile of 23 rows
 //! is their extreme at 0.99, which one wild row is. On a skewed target it is
@@ -63,6 +70,14 @@
 //! gives its weight to the nearer of its neighbours, whose value stays. A
 //! clean row's nearer neighbour is another clean row, so no merge moves
 //! weight out to a wild value.
+//!
+//! **Digits.** While the intercept stands at a wild first value `V`, a clean
+//! row's offset `y − V` keeps only the digits above `V`'s last bit, and the
+//! step back does not restore them. Past about `1e17` spreads a clean row
+//! beside it in the first two or three so counts with few digits or none, by
+//! its Hampel weight at most: the start was 0.23 target deviations off at the
+//! median of 200 groups at `V = 1e18` and a level of 5, where the mean was
+//! `4e16` off.
 
 use crate::HuberNorm;
 use crate::NORMAL_Q3;
@@ -99,12 +114,12 @@ impl Start {
         self.rows.is_empty()
     }
 
-    /// The centre with a row `e` off the intercept, of weight `w`, among
-    /// the held ones: the intercept's step. Holds nothing: the step may yet
-    /// be refused. `None` where `e` is not a number a state may hold.
+    /// The centre at `cut` with a row `e` off the intercept, of weight `w`,
+    /// among the held ones: the intercept's step. Holds nothing: the step may
+    /// yet be refused. `None` where `e` is not a number a state may hold.
     #[cold]
     #[inline(never)]
-    pub(super) fn offer(&self, e: f64, w: f64) -> Option<StartRow> {
+    pub(super) fn offer(&self, e: f64, w: f64, cut: f64) -> Option<StartRow> {
         if !e.is_finite() {
             return None;
         }
@@ -113,7 +128,7 @@ impl Start {
         rows[..at].copy_from_slice(&self.rows[..at]);
         rows[at] = (e, w);
         rows[at + 1..=n].copy_from_slice(&self.rows[at..]);
-        let step = centre(&rows[..=n]);
+        let step = centre(&rows[..=n], cut);
         step.is_finite().then_some(StartRow { e, w, step })
     }
 
@@ -186,9 +201,10 @@ impl Start {
 }
 
 /// The centre of `rows`, given in order of their values: one step of
-/// Hampel's M-estimate from their median at the scale of their MAD (the
-/// module docs), and the median where that scale is 0.
-fn centre(rows: &[(f64, f64)]) -> f64 {
+/// Hampel's M-estimate at the cuts `(cut, 2 cut, 4 cut)` from their median at
+/// the scale of their MAD (the module docs), and the median where that scale
+/// is 0 or the cuts leave no row.
+fn centre(rows: &[(f64, f64)], cut: f64) -> f64 {
     let half = window(rows);
     let m = middle(rows.iter().copied(), half);
     let mad = middle(by_distance(rows, m), half);
@@ -196,18 +212,17 @@ fn centre(rows: &[(f64, f64)]) -> f64 {
     if !(s > 0.0 && s.is_finite()) {
         return m;
     }
-    let (norm, cut) = (HuberNorm::Hampel, HuberNorm::Hampel.default_delta());
     let (mut num, mut den) = (0.0, 0.0);
     for &(e, w) in rows {
         let d = e - m;
-        let k = w * norm.weight(d.abs() / s, cut);
+        let k = w * HuberNorm::Hampel.weight(d.abs() / s, cut);
         // A distance past the doubles is of weight 0, and is no number times it.
         if k > 0.0 {
             num += k * d;
             den += k;
         }
     }
-    m + num / den
+    if den > 0.0 { m + num / den } else { m }
 }
 
 /// `rows`' distances from `m`, nearest first: the values are in order, so

@@ -471,6 +471,7 @@ fn sgd_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd", &signature(&mut m, 0), GOLDEN_SGD);
@@ -504,6 +505,7 @@ fn sgd_squared_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_squared", &signature(&mut m, 0), GOLDEN_SGD_SQUARED);
@@ -854,6 +856,7 @@ fn sgd_simplex_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_simplex", &signature(&mut m, 0), GOLDEN_SGD_SIMPLEX);

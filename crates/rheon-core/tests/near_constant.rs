@@ -263,6 +263,7 @@ fn sgd_cfg() -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 

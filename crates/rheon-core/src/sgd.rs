@@ -304,6 +304,19 @@ use start::{Start, StartRow};
 mod start;
 pub(crate) mod variants;
 
+/// [`SgdCfg::start_outlier_threshold`]'s default, its one definition: the
+/// builder's is read from it. It is the cut of Hampel's norm at its published
+/// constants (2, 4, 8).
+///
+/// A saved state leaves the cut out where it is this. So once a release has
+/// written states, a default that moves needs a second constant: a state
+/// without the field goes on at the value it was written under, 2.
+pub const SGD_START_OUTLIER_THRESHOLD: f64 = 2.0;
+
+fn start_outlier_threshold_default() -> f64 {
+    SGD_START_OUTLIER_THRESHOLD
+}
+
 /// Loss function, and with it the link (see the module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -540,6 +553,18 @@ pub struct SgdCfg {
     /// invariant squared-loss step. Squared loss with a shared rate only.
     #[serde(default)]
     pub invariant: bool,
+    /// Under the losses whose gradient is a sign, the distance `d` from the
+    /// median of a target's first rows, in robust scales, past which a row
+    /// counts for less in the start of its level (`sgd/start.rs`): in full up
+    /// to `d`, not at all past `4 d`. Above 0; `inf` is their weighted mean,
+    /// and holds no rows. Every other loss keeps the default, which it does
+    /// not read. Written where it is not the default (schema 78), so a state
+    /// without it goes on at the default.
+    #[serde(
+        default = "start_outlier_threshold_default",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub start_outlier_threshold: f64,
 }
 
 impl Serialize for SgdCfg {
@@ -551,10 +576,15 @@ impl Serialize for SgdCfg {
                 crate::humanfloat::f64_or_tag::serialize(&self.0, s)
             }
         }
-        let has_new = self.l1 != 0.0 || self.average || self.invariant;
+        let has_cut = self.start_outlier_threshold != SGD_START_OUTLIER_THRESHOLD;
+        let has_new = has_cut || self.l1 != 0.0 || self.average || self.invariant;
         let has_cap = has_new || self.max_state_bytes.is_some();
         let has_clock = has_cap || self.refit_clock.is_some();
-        let len = 19 + usize::from(has_clock) + usize::from(has_cap) + 3 * usize::from(has_new);
+        let len = 19
+            + usize::from(has_clock)
+            + usize::from(has_cap)
+            + 3 * usize::from(has_new)
+            + usize::from(has_cut);
         let mut st = serializer.serialize_struct("SgdCfg", len)?;
         st.serialize_field("n_features", &self.n_features)?;
         st.serialize_field("n_targets", &self.n_targets)?;
@@ -585,6 +615,12 @@ impl Serialize for SgdCfg {
             st.serialize_field("l1", &self.l1)?;
             st.serialize_field("average", &self.average)?;
             st.serialize_field("invariant", &self.invariant)?;
+        }
+        if has_cut {
+            st.serialize_field(
+                "start_outlier_threshold",
+                &HumanF64(self.start_outlier_threshold),
+            )?;
         }
         st.end()
     }
@@ -1003,6 +1039,20 @@ impl SgdCfg {
             no.refuse(format!(
                 "sgd: strict_binary checks the targets of the logistic loss, but loss is \
                  \"{loss}\". Set loss=\"logistic\", or leave strict_binary out."
+            ));
+        }
+        let cut = self.start_outlier_threshold;
+        if cut.is_nan() || cut <= 0.0 {
+            no.refuse(format!(
+                "sgd: start_outlier_threshold must be above 0, but it is {cut}. Set \
+                 start_outlier_threshold to a positive number of scales, or to inf to start at \
+                 the mean of the first rows."
+            ));
+        } else if cut != SGD_START_OUTLIER_THRESHOLD && !sign_valued(self.loss) {
+            no.refuse(format!(
+                "sgd: start_outlier_threshold applies only under loss=\"quantile\" or \
+                 loss=\"epsilon_insensitive\", but loss is \"{loss}\". Set one of them, or leave \
+                 start_outlier_threshold out."
             ));
         }
         // The Huber cut's scale and its memory are the Huber loss's
@@ -2605,15 +2655,20 @@ fn keeps_level(cfg: &SgdCfg) -> bool {
         && !matches!(cfg.loss, SgdLoss::Poisson | SgdLoss::Logistic)
 }
 
+/// Whether a loss's gradient is a sign, a step at most the rate's.
+fn sign_valued(loss: SgdLoss) -> bool {
+    matches!(
+        loss,
+        SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. }
+    )
+}
+
 /// Whether `cfg`'s young levels are the centre of their rows ([`Start`])
 /// and not their running mean: under the losses whose gradient is a sign,
-/// whose later steps cannot bring back what a wild target put in a mean.
+/// whose later steps cannot bring back what a wild target put in a mean,
+/// unless the cut is `inf`, which asks for the mean.
 fn holds_start(cfg: &SgdCfg) -> bool {
-    keeps_level(cfg)
-        && matches!(
-            cfg.loss,
-            SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. }
-        )
+    keeps_level(cfg) && sign_valued(cfg.loss) && cfg.start_outlier_threshold.is_finite()
 }
 
 /// AdaGrad's step for a slot, `lr / (√G + eps) · g`, `G` its sum of
@@ -4701,10 +4756,11 @@ impl OnlineModel for Sgd {
                     let gain = own / lv.w;
                     // A level part way through its mean, saved by a build
                     // that took one, holds a weight and no rows: the rows are
-                    // gone, and it goes on under the mean.
+                    // gone, and it goes on under the mean. A cut of `inf` has
+                    // no `start` at all, and is that mean from its first row.
                     let row = match self.start.get(j) {
                         Some(s) if !self.legacy && (first || !s.is_empty()) => {
-                            Some(s.offer(yj - p, own))
+                            Some(s.offer(yj - p, own, self.cfg.start_outlier_threshold))
                         }
                         _ => None,
                     };

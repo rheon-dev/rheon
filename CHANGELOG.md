@@ -32,6 +32,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`sgd` takes `start_outlier_threshold`** (PLAN 985), under
+  `loss="quantile"` and `loss="epsilon_insensitive"`: how many robust standard
+  deviations from the median of a target's first rows a row may lie and still
+  count in full in the start of the intercept, the start described under *Fixed*
+  below. The default is 2. `inf` is 2.4.0's start, the rows' weighted mean, to
+  the bit. Raise it to 4 to 8 for a quantile in the long tail of a skewed
+  target. It is refused at 0 or below, as a null, under any other loss and
+  without an intercept. A saved state says it only where it is not 2, and a
+  state from before it goes on as it did.
+
 ### Changed
 
 - **State files are schema 78**, which holds the first rows of `sgd`'s level
@@ -49,7 +61,8 @@ functions or window operators, outside the `Moves:` grammar.
   median of the same rows, at every `quantile`: rows within 2 robust standard
   deviations of the median (the median absolute deviation over 0.6745) count
   in full, and rows past 8 not at all. The cuts 2, 4 and 8 are Hampel's
-  published ones, those `huber_norm="hampel"` uses. Up to 11 wild rows of the
+  published ones, those `huber_norm="hampel"` uses, and
+  `start_outlier_threshold` moves them together. Up to 11 wild rows of the
   23 leave the start in place.
   - *With a wild target*, on synthetic streams of three features and normal
     noise, the fifth target `1e6` off, the root mean square error over rows
@@ -65,22 +78,32 @@ functions or window operators, outside the `Moves:` grammar.
     target after the first rows does the same. A half-life lets the spread
     forget it.
   - *With no wild target and symmetric noise* the start costs little. On 20,000
-    paired streams of three features, normal noise and
-    `schedule="inv_scaling"`, the excess loss against the mean start's at row
+    paired streams of five features, normal noise,
+    `learning_rate=0.5` and `schedule="inv_scaling"`, the excess loss against the mean start's at row
     1,000 is 1.5% and 1.2% higher (standard error 0.2%) at quantiles 0.1 and
     0.9, at most 1.0% higher at rows 100, 500 and 2,000, and the same at the
     median from row 500. The plain median as the start costs 20% there.
-    Student t noise and autocorrelated noise cost no more, within 2%.
+    Student t noise and autocorrelated noise cost no more, within 2%. On five
+    of the oracle ledger's convergence cases, over 2,000 fresh seeds each, the
+    mean error is at most 1.1% higher (standard error 0.3%) and the 95th
+    percentile at most 1.7% (1.3%).
   - *On a skewed target* the start lies nearer the bulk of the rows than the
-    mean does. A quantile in the long tail starts farther off, and the others
-    nearer. With lognormal noise that outweighs the features, at the default
-    rate, the 0.9 quantile's excess loss is 19%, 12%, 8% and 2% higher at rows
-    100, 500, 1,000 and 2,000, and the median's 23% and 6% lower at the first
-    two. On counts of doctor visits (statsmodels' `randhie`, shuffled) the 0.9
-    quantile's is 46%, 36%, 29% and 22% higher, and the 0.1 quantile's 45%,
-    54%, 43% and 16% lower. On abalone ages the 0.9 quantile's is 10% to 1.5%
-    higher, on the diabetes data 3% to 4% higher, and on one-minute returns
-    and ranges of a traded price at most 3.3% higher.
+    mean does. A quantile in the long tail starts farther off and learns more
+    slowly at first, and the others faster. That is an upper quantile of a
+    right-skewed or mostly zero target, and a lower one of a left-skewed
+    target. At the default rate without a half-life, on counts of doctor
+    visits (statsmodels' `randhie`, shuffled), the 0.9 quantile's excess loss
+    is 47%, 36%, 29% and 22% higher at rows 100, 500, 1,000 and 2,000, the 0.1
+    quantile's 44%, 53%, 44% and 15% lower, and the median's 54%, 59%, 54% and
+    19% lower. With 60% zeros among lognormal values the 0.9 quantile's is
+    37%, 30%, 25% and 16% higher. With lognormal noise that outweighs the
+    features it is 19%, 11% and 5% higher at the first three, and the 0.1
+    quantile's of the same noise mirrored 21%, 16% and 12%. On abalone ages the
+    0.9 quantile's is 10% to 2% higher, on the diabetes data 3% to 4%, and on
+    one-minute returns and ranges of a traded price at most 3.3%.
+    `start_outlier_threshold=4` takes these costs to about a half or less, and
+    `8` to about a fifth or less: 15% and 6% on the doctor visits at row 1,000, 12% and
+    4% on the zeros, 1% and 0% on the abalone ages.
   - *State*: at most 24 pairs of numbers a target, held until the level
     settles: under 460 bytes a target in a saved file, where such a group is 1.7
     KB at one feature and 4.4 KB at 20. A group that never learns about 23 rows

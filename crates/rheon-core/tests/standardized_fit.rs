@@ -59,6 +59,7 @@ fn sgd(loss: SgdLoss, fit_intercept: bool, constraint: Option<Constraint>) -> Sg
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 

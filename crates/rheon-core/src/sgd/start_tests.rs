@@ -9,6 +9,13 @@ fn med(rows: &[(f64, f64)]) -> f64 {
     middle(rows.iter().copied(), window(rows))
 }
 
+/// The centre at the default cut.
+fn centre(rows: &[(f64, f64)]) -> f64 {
+    super::centre(rows, CUT)
+}
+
+const CUT: f64 = crate::SGD_START_OUTLIER_THRESHOLD;
+
 fn sorted(mut rows: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows
@@ -22,7 +29,7 @@ fn ones(values: &[f64]) -> Vec<(f64, f64)> {
 fn started(rows: &[(f64, f64)]) -> (Start, f64) {
     let (mut s, mut b0) = (Start::default(), 0.0);
     for &(y, w) in rows {
-        let r = s.offer(y - b0, w).unwrap();
+        let r = s.offer(y - b0, w, CUT).unwrap();
         b0 += r.step();
         s.take(r);
     }
@@ -114,6 +121,51 @@ fn the_distances_are_in_order() {
             assert_eq!(g.0, (row.0 - m).abs(), "{m}");
         }
     }
+}
+
+/// The same rows' centres at the cuts `(d, 2d, 4d)` for `d` of 0.5, 1, 4 and
+/// 12, and their mean, from the same libraries: `numpy.average` under
+/// `Hampel(d, 2 * d, 4 * d)`'s weights.
+#[rustfmt::skip]
+const AT_OTHER_CUTS: [[f64; 5]; 8] = [
+    [-0.18066112606353021, -0.023237464070832943, 0.055444444444444435, 0.055444444444444435,
+     0.055444444444444435],
+    [0.4719863617440371, 0.5009833181606306, 0.6432, 0.6432, 0.6432],
+    [-0.008221751893957184, 0.11716394784632497, 0.13182352941176467, 0.13182352941176467,
+     0.13182352941176467],
+    [-0.3599954289381182, -0.3067327264587962, -0.3405846863122585, -2.161059220982174,
+     -2.3789293478260873],
+    [2.5, 2.454989888011498, 1.8428116147107834, 1.8076923076923077, 4.535714285714286],
+    [1.0, 1.0, 0.971749192498042, 0.9090909090909091, 153846.92307692306],
+    [1.0, 0.9699192830650282, 0.75, 0.75, 0.75],
+    [-0.7332850362487158, 0.37222877653046355, 1.0, 1.0, 1.0],
+];
+
+#[test]
+fn the_centre_at_every_cut_is_statsmodels_and_at_a_wide_one_the_mean() {
+    for ((rows, ..), want) in THIRD_PARTY.iter().zip(AT_OTHER_CUTS) {
+        for (cut, want) in [0.5, 1.0, 4.0, 12.0, 1e300].into_iter().zip(want) {
+            let c = super::centre(rows, cut);
+            let near = 1e-14 * want.abs().max(1.0);
+            assert!((c - want).abs() < near, "{c} {want} at {cut}, {rows:?}");
+        }
+    }
+}
+
+/// A cut so small that every row is past `4 d` scales leaves none: the median,
+/// and not the 0/0 of no weight. Two rows lie 0.67 scales from theirs.
+#[test]
+fn a_cut_that_leaves_no_row_is_the_median() {
+    let two = ones(&[1.0, 4.0]);
+    for (cut, left) in [(0.168, false), (0.169, true), (1e-300, false)] {
+        let weight = HuberNorm::Hampel.weight(NORMAL_Q3, cut);
+        assert_eq!(weight > 0.0, left, "{cut}");
+        assert_eq!(super::centre(&two, cut), 2.5, "{cut}");
+    }
+    // Uneven, so that the two would differ.
+    let rows = [(0.0, 1.0), (1.0, 1.0), (10.0, 1.5)];
+    assert_eq!(super::centre(&rows, 1e-9), med(&rows));
+    assert_ne!(super::centre(&rows, 2.0), med(&rows));
 }
 
 /// Half the weight or more at one value: the scale is 0 and the centre is the
@@ -225,10 +277,10 @@ fn a_taken_row_leaves_the_intercept_at_the_centre() {
 fn an_offer_holds_nothing_and_a_value_that_is_no_number_is_not_offered() {
     let (s, _) = started(&[(1.0, 1.0), (2.0, 1.0)]);
     let before = s.clone();
-    assert!(s.offer(5.0, 1.0).is_some());
+    assert!(s.offer(5.0, 1.0, CUT).is_some());
     assert_eq!(s, before);
     for e in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(s.offer(e, 1.0).is_none());
+        assert!(s.offer(e, 1.0, CUT).is_none());
     }
     // Two values whose difference is past the doubles stay ones a state may
     // hold.

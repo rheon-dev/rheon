@@ -30,6 +30,7 @@ fn plain() -> SgdCfg {
         l1: 0.0,
         average: false,
         invariant: false,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 

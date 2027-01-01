@@ -316,8 +316,7 @@ fn sgd_cfg() -> SgdCfg {
         max_state_bytes: None,
         average: false,
         invariant: false,
-        l1: 0.0,
-    }
+        l1: 0.0, start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD, }
 }
 
 /// `sgd` under the Huber loss, its cut in each scale (docs/PLAN.md task

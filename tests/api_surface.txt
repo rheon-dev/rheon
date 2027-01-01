@@ -1133,6 +1133,7 @@
     refit_budget = None
     quantile = None
     eps = None
+    start_outlier_threshold = 2.0
     learning_rate = None
     schedule = None
     power = None
@@ -5836,7 +5837,7 @@
     rls: coef_prior, constraints, delta
     sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, params, seasonal_order, spacing
     seqtest: a, a_suffix, b, b_suffix
-    sgd: average, clip_gradient, coef_max, coef_min, coef_sum, eps, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, invariant, l1, l2, learning_rate, loss, max_state_bytes, power, quantile, refit_budget, schedule, standardize, strict_binary
+    sgd: average, clip_gradient, coef_max, coef_min, coef_sum, eps, huber_delta, huber_refit_rows, huber_refit_span, huber_scale, huber_scale_half_life, invariant, l1, l2, learning_rate, loss, max_state_bytes, power, quantile, refit_budget, schedule, standardize, start_outlier_threshold, strict_binary
     sgt_classifier: classes, delta, gamma, grace_period, init_pred, lambda_value, max_bins, max_depth, max_state_bytes, radius, std_prop
     sgt_regressor: delta, gamma, grace_period, init_pred, lambda_value, max_bins, max_depth, max_state_bytes, radius, std_prop
     spectral: closed, detrend, max_rows_between_snapshots, max_state_bytes, method, periods, scaling, snapshot_every, spacing, window_budget, window_size

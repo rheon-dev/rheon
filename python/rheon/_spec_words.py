@@ -239,6 +239,8 @@ _INF_OK: dict[str, frozenset[str]] = {
             "huber_delta",
             "huber_scale_half_life",
             "refit_budget",
+            # No row of the start is far: it is their mean.
+            "start_outlier_threshold",
         }
     ),
     "quantile": frozenset({"refit_budget"}),
@@ -446,6 +448,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "l1",
             "average",
             "invariant",
+            "start_outlier_threshold",
         }
     ),
     "quantile": frozenset(

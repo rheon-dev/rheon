@@ -149,7 +149,7 @@ The scale itself shrinks when so many values are cut, so the limit tightens furt
 
 ## Limits
 
-**A wild value before the model can judge it is learned in full.** A target is judged only once the model has a prediction and two residuals behind it. For `ewridge` with two features that is the sixth row. It is about the 30th for `krls`, the 50th for `dynamic_factor`, and between the 70th and the 160th for `sarima`. With no decay, a wild value there stays in the fit for the rest of the stream. A half-life forgets it.
+**A wild value before the model can judge it is learned in full.** A target is judged only once the model has a prediction and two residuals behind it. For `ewridge` with two features that is the sixth row. It is about the 30th for `krls`, the 50th for `dynamic_factor`, and between the 70th and the 160th for `sarima`. With no decay, a wild value there stays in the fit for the rest of the stream. A half-life forgets it. `sgd` under its quantile and epsilon-insensitive losses guards its first rows by a setting of its own, [`start_outlier_threshold`](../models/regression.md#sgd--stochastic-gradient-descent), which is on by default.
 
 **Wild values among about the first ten rows of a range widen it, and with no decay for good.** A scale built from a handful of rows, one of them wild, is wild too. A wild feature value can also outlast many half-lives, because its effect on the fit grows with the square of its size. `bank.check()` helps here. Its [`dominant_value`](../DATA-QUALITY.md#dominant_value) finding reports a column where one value holds most of the spread, which is how a wild value among the first rows shows.
 

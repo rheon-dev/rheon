@@ -44,6 +44,7 @@ fn cfg(n_features: usize, hl: f64, lr: f64) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 

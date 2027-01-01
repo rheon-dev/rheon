@@ -497,7 +497,7 @@ pub use scores::{
     SlotIntervalScores, SlotScores, binary_log_loss, interval_width_winkler, pinball_loss,
 };
 pub use seqtest::{SLOTS as SEQTEST_SLOTS, SeqTest, SeqTestCfg};
-pub use sgd::{LearningRate, Sgd, SgdCfg, SgdLoss};
+pub use sgd::{LearningRate, SGD_START_OUTLIER_THRESHOLD, Sgd, SgdCfg, SgdLoss};
 pub use sgt::{
     GradHessStats, SgtClassifier, SgtClassifierCfg, SgtRegressor, SgtRegressorCfg, sgt_obs_reserve,
     sgt_tree_struct_bytes,
@@ -1546,7 +1546,10 @@ pub use window::{
 ///   earlier has none: a target part way through its mean goes on taking the
 ///   mean, to the bit, since the rows it was of are gone, and one before its
 ///   first row takes the centre. The forms are `sgd_start`, `sgd_start_tube`
-///   and `sgd_start_merged`, and `sgd_start_awaited` before a first row;
+///   and `sgd_start_merged`, and `sgd_start_awaited` before a first row. The
+///   configuration says the centre's cut (`start_outlier_threshold`) where it
+///   is not the default, 2, which a state without it goes on at: the forms
+///   `sgd_start_cut`, and `sgd_start_mean` at `inf`, which holds no rows.
 ///   77's fixtures are kept (`tests/state_fixtures/v77/`).
 pub const SCHEMA_VERSION: u32 = 78;
 

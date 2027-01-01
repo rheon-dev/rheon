@@ -46,7 +46,13 @@ fn the_young_levels_rows_are_written() {
     );
     let merged = pairs("sgd_start_merged").expect("sgd_start_merged holds rows");
     assert!(merged.iter().all(|t| t.len() == 24), "at the cap");
-    for name in ["sgd_start", "sgd_start_tube", "sgd_start_merged"] {
+    let held = [
+        "sgd_start",
+        "sgd_start_tube",
+        "sgd_start_merged",
+        "sgd_start_cut",
+    ];
+    for name in held {
         let held = pairs(name).expect("rows");
         for (t, (w, done)) in held.iter().zip(levels(name)) {
             assert!(!done && !t.is_empty(), "{name}");
@@ -57,6 +63,24 @@ fn the_young_levels_rows_are_written() {
     }
     assert!(pairs("sgd_start_awaited").is_none());
     assert_eq!(levels("sgd_start_awaited"), [(0.0, false); 2]);
+    // Under the cut of `inf` a level part way through its mean holds no row.
+    assert!(pairs("sgd_start_mean").is_none());
+    assert!(
+        levels("sgd_start_mean")
+            .iter()
+            .all(|&(w, done)| w > 0.0 && !done)
+    );
+    // The cut is written where it is not the default, and only there.
+    let cut = |name: &str| {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        at(&v, &["model", "Sgd", "cfg", "start_outlier_threshold"]).and_then(rmpv::Value::as_f64)
+    };
+    assert_eq!(cut("sgd_start_cut"), Some(4.0));
+    assert_eq!(cut("sgd_start_mean"), Some(f64::INFINITY));
+    for name in ["sgd_start", "sgd_start_tube", "sgd_start_awaited", "sgd"] {
+        assert_eq!(cut(name), None, "{name}");
+    }
     // A state with no young level's rows, whatever its loss, writes no field.
     for name in ["sgd", "sgd_spread", "sgd_eps", "sgd_variants"] {
         assert!(pairs(name).is_none(), "{name}");

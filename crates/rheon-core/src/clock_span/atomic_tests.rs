@@ -424,6 +424,7 @@ fn sgd_huber_refit_span_is_atomic() {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     };
     let row = 8 * (2 + 4) as u64 + 48;
     let stamps = (2 * std::mem::size_of::<Option<Stamp>>()) as u64;

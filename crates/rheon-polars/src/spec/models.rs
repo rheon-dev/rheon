@@ -191,6 +191,7 @@ impl Spec {
                 l2,
                 strict_binary,
                 invariant,
+                start_outlier_threshold,
                 ..
             } => {
                 no.take(check_huber_scale(
@@ -261,6 +262,15 @@ impl Spec {
                         num_label(d.0)
                     ));
                 }
+                if let Some(d) = start_outlier_threshold.filter(|d| !positive(d.0)) {
+                    no.refuse(format!(
+                        "spec {:?}: start_outlier_threshold must be above 0, but it is {}. Set \
+                     start_outlier_threshold to a positive number of scales, such as 4, or to \
+                     inf to start the intercept at the mean of the first rows.",
+                        self.name,
+                        num_label(d.0)
+                    ));
+                }
                 // A parameter of a loss or a schedule the spec does not use
                 // is refused, as a switch that is off is: each was taken and
                 // ignored. The builder has refused them since task 160 (YA8);
@@ -306,6 +316,25 @@ impl Spec {
                              schedule=\"adagrad\", whose per-coordinate rates have no scalar \
                              step size. Leave invariant out, or set schedule to \"constant\", \
                              \"inv_scaling\" or \"optimal\".",
+                            self.name
+                        ));
+                    }
+                }
+                // Two losses read it, so it is not in the list below.
+                if start_outlier_threshold.is_some() {
+                    if loss_known && !matches!(loss, "quantile" | "epsilon_insensitive") {
+                        no.refuse(format!(
+                            "spec {:?}: start_outlier_threshold applies only under \
+                             loss=\"quantile\" or loss=\"epsilon_insensitive\", but loss is \
+                             {loss:?}, which does not use it. Leave start_outlier_threshold out, \
+                             or set one of those losses.",
+                            self.name
+                        ));
+                    } else if !self.fit_intercept {
+                        no.refuse(format!(
+                            "spec {:?}: start_outlier_threshold sets where the intercept starts, \
+                             but fit_intercept is False. Leave start_outlier_threshold out, or \
+                             set fit_intercept=True.",
                             self.name
                         ));
                     }

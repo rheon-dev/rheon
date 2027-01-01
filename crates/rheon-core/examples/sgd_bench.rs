@@ -42,6 +42,7 @@ fn cfg(k: usize, scale: bool, schedule: LearningRate, l2: f64) -> SgdCfg {
         l1: 0.0,
         average: false,
         invariant: false,
+        start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 

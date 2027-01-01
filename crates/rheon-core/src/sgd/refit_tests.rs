@@ -40,6 +40,7 @@ fn cfg(refit_rows: u32, standardize: bool, schedule: LearningRate, decay: Decay)
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 

@@ -622,9 +622,20 @@ CASES: list[Case] = [
         full2(loss="quantile", quantile=0.7, learning_rate=0.05, schedule="adagrad"),
     ),
     Case(
+        "sgd_quantile_start",
+        "sgd",
+        full(loss="quantile", quantile=0.7, start_outlier_threshold=3.0, learning_rate=0.05),
+    ),
+    Case(
         "sgd_eps",
         "sgd",
-        full(**CLOSE, loss="epsilon_insensitive", eps=0.1, learning_rate=0.01),
+        full(
+            **CLOSE,
+            loss="epsilon_insensitive",
+            eps=0.1,
+            start_outlier_threshold=INF,
+            learning_rate=0.01,
+        ),
     ),
     Case(
         "sgd_logistic",

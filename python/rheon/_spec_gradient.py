@@ -9,10 +9,14 @@ from __future__ import annotations
 import math
 from typing import Any, Literal, Unpack
 
+from rheon import _rheon as _native
 from rheon._duration import Duration
 from rheon._kwargs import CommonKwargs
 from rheon._spec import _SKIPPED_WHEN_ABSENT, TargetList, _checked, _common
 from rheon._spec_words import quoted, refusal
+
+#: The ``sgd`` builder's default, from its one definition, the Rust side's.
+SGD_START_OUTLIER_THRESHOLD: float = _native.SGD_START_OUTLIER_THRESHOLD
 
 
 @_checked
@@ -32,6 +36,7 @@ def sgd(
     refit_budget: float | None = None,
     quantile: float | None = None,
     eps: float | None = None,
+    start_outlier_threshold: float = SGD_START_OUTLIER_THRESHOLD,
     learning_rate: float | None = None,
     schedule: Literal["constant", "inv_scaling", "adagrad", "optimal"] | None = None,
     power: float | None = None,
@@ -126,6 +131,17 @@ def sgd(
         deviation ``s_y``. Must be at least 0; default ``0.01`` (residuals
         below 1% of ``s_y`` take zero step). Refused outside
         ``loss = "epsilon_insensitive"``.
+    ``start_outlier_threshold``
+        Under ``"quantile"`` and ``"epsilon_insensitive"``, how far from the
+        median of a target's first rows a row may lie and still count in full
+        in the start of the intercept, in robust standard deviations. Above 0;
+        default ``2.0``. Past it a row counts for less, and past four times it
+        not at all, so a wild target among the first rows does not set the
+        level. ``inf`` starts at the rows' weighted mean, which one wild
+        target can move for good. Try 4 to 8 for a quantile in the long tail of
+        a skewed target, which learns more slowly from a lower setting
+        (*Target level initialization* below). Refused under any other loss and
+        with ``fit_intercept = False``.
     ``learning_rate``
         Base step size per gradient coordinate, finite and above 0. In
         standardized coordinates (when ``standardize = True``), units are
@@ -237,8 +253,8 @@ def sgd(
     - ``learning_rate`` not finite or ``<= 0``, or supplied beside
       ``schedule = "optimal"``;
     - ``clip_gradient <= 0``, ``l1`` not finite or ``< 0``, ``l2 < 0``,
-      ``eps < 0``, ``power < 0``, or ``schedule = "optimal"`` with
-      ``l1 + l2 == 0``;
+      ``eps < 0``, ``power < 0``, ``start_outlier_threshold <= 0``, or
+      ``schedule = "optimal"`` with ``l1 + l2 == 0``;
     - ``invariant = True`` outside ``loss = "squared"`` or beside
       ``schedule = "adagrad"``;
     - ``huber_delta <= 0``, ``huber_scale_half_life <= 0``,
@@ -432,18 +448,33 @@ def sgd(
 
         sum(w * h * e) / sum(w * h)    h = Hampel's weight of |e - m| / s
 
-    ``h`` is 1 up to 2, falls to 0 at 8 and is 0 past it (``2 / u`` up to 4,
-    then ``(8 - u) / (2 * u)``). Where ``s`` is 0 the intercept is ``m``. The
+    With ``u`` that distance and ``d`` the ``start_outlier_threshold``, ``h``
+    is 1 up to ``d``, ``d / u`` up to ``2 * d``, ``(4 * d - u) / (2 * u)`` up
+    to ``4 * d``, and 0 past it. Where ``s`` is 0 the intercept is ``m``. The
     weighted median is the mean of the rows' quantile function over the
     middle ``sum(w**2) / sum(w)**2`` of the weight, the usual median at equal
     weights. Rows far out are left out while their share of the weight is
     under ``(1 - sum(w**2) / sum(w)**2) / 2``: 11 of 23 rows at equal weights.
 
     It is the start at every ``quantile``, since the 0.99 quantile of 23 rows
-    is their largest, which one wild row is. On a skewed target it lies
-    nearer the bulk of the rows than their mean does. A quantile in the long
-    tail then starts farther off than from the mean, and the other quantiles
-    nearer. The state keeps the rows while the level is young, at most 24
+    is their largest, which one wild row is.
+
+    The protection has a cost on a skewed target. Its start lies nearer the
+    bulk of the rows than their mean does, because 23 rows cannot tell a long
+    tail from a few wild values. So a quantile in the long tail learns more
+    slowly at first, and the other quantiles faster. The long tail is the upper
+    one of a right-skewed or mostly zero target, and the lower one of a
+    left-skewed target. On counts of doctor visits the 0.9 quantile's excess
+    loss at row 1,000 is 29% higher than from the mean, and the 0.1 quantile's
+    44% lower. Raise ``start_outlier_threshold`` to 4 to keep about half of
+    that cost, or to 8 to keep about a fifth. Either still leaves out targets
+    many times farther off. Set ``inf`` only where no wild target can come
+    among the first rows. To choose, fit the candidates side by side on many short stretches of your
+    data, and compare their loss over the early rows, as `the model guide
+    <https://github.com/rheon-dev/rheon/blob/main/docs/models/regression.md#sgd--stochastic-gradient-descent>`_
+    shows.
+
+    The state keeps the rows while the level is young, at most 24
     pairs of numbers a target. Past 24 the lightest row's weight goes to the
     nearer of its neighbors. They are dropped once the learning rate takes
     over. A group whose weights never bring ``n_kish`` to about 23, because it
@@ -511,6 +542,9 @@ def sgd(
         "refit_budget": refit_budget,
         "quantile": quantile,
         "eps": eps,
+        "start_outlier_threshold": None
+        if start_outlier_threshold == SGD_START_OUTLIER_THRESHOLD
+        else start_outlier_threshold,
         "learning_rate": learning_rate,
         "schedule": schedule,
         "power": power,

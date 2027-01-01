@@ -1349,6 +1349,7 @@ fn regression_variants_round_trip_by_name() {
                 l1,
                 average,
                 invariant,
+                start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
             };
             let mut m = rheon_core::Sgd::new(cfg).unwrap();
             // Past the scaler's switch, so a held variant state is saved

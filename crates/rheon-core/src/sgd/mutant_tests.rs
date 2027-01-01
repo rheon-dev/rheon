@@ -300,6 +300,7 @@ fn span_sgd_cfg(
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 
@@ -382,6 +383,7 @@ fn one_target(loss: SgdLoss) -> SgdCfg {
         l1: 0.0,
         average: false,
         invariant: false,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 

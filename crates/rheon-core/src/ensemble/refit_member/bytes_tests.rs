@@ -37,6 +37,7 @@ fn sgd(loss: SgdLoss, n_targets: usize, refit_rows: u32) -> Sgd {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     })
     .unwrap()
 }

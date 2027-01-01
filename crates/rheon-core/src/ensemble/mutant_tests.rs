@@ -138,6 +138,7 @@ fn sgd(loss: SgdLoss) -> Sgd {
         average: false,
         invariant: false,
         l1: 0.0,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     })
     .unwrap()
 }

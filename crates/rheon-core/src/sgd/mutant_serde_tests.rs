@@ -51,15 +51,17 @@ fn plain() -> SgdCfg {
         l1: 0.0,
         average: false,
         invariant: false,
+        start_outlier_threshold: crate::SGD_START_OUTLIER_THRESHOLD,
     }
 }
 
 /// Each optional field, alone and with the others, is written and read back.
 #[test]
 fn a_config_reads_back_as_written_whichever_optional_field_is_set() {
-    for bits in 0..32u32 {
+    for bits in 0..64u32 {
         let on = |b: u32| bits & (1 << b) != 0;
         let c = SgdCfg {
+            start_outlier_threshold: if on(5) { 4.0 } else { 2.0 },
             l1: if on(0) { 0.25 } else { 0.0 },
             average: on(1),
             invariant: on(2),

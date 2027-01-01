@@ -968,7 +968,7 @@ For identity-link losses with an intercept, early rows step the intercept to a m
 \end{aligned}
 ```
 
-`H` is the mean of the rows learned so far under Hampel's weights, each row read as `e_i`, its target less the slopes' part of its prediction, as an offset from the intercept. See *Target level initialization* in the docstring's Notes for the formula.
+`H` is the mean of the rows learned so far under Hampel's weights at `start_outlier_threshold`, each row read as `e_i`, its target less the slopes' part of its prediction, as an offset from the intercept. See *Target level initialization* in the docstring's Notes for the formula.
 
 #### Example
 
@@ -1005,6 +1005,48 @@ fitted: {'intercept': 0.51, 'x0': 0.31, 'x1': -0.21}
 
 Every fitted coefficient lands within `0.01` of the generating log-rate.
 
+**Choose `start_outlier_threshold` on your own data.** One stream has one start, which says little. So cut the data into many short streams, one a group, and fit the candidates side by side. This target is right-skewed and its feature hardly moves it, where a 0.9 quantile loses most from a robust start:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# 300 short streams of a right-skewed target that the feature hardly moves.
+rng = np.random.default_rng(9)
+n, streams = 1_000, 300
+x = rng.standard_normal(n * streams)
+y = 0.1 * x + rng.lognormal(size=n * streams)
+pl.DataFrame({
+    "stream": np.tile(np.arange(streams), n), "row": np.repeat(np.arange(n), streams), "x": x, "y": y,
+}).write_parquet("streams.parquet")
+
+# The same 0.9 quantile from three starts, one spec each.
+starts = {"start_2": 2.0, "start_4": 4.0, "start_mean": float("inf")}
+bank = rp.ModelBank([
+    rp.spec.sgd(
+        name, targets=["y"], features=["x"], group="stream", half_life=float("inf"),
+        loss="quantile", quantile=0.9, start_outlier_threshold=cut,
+    )
+    for name, cut in starts.items()
+])
+frame = pl.read_parquet("streams.parquet")
+learned = bank.fit_predict(frame).filter(frame["row"] >= 50)
+
+# The mean pinball loss of each start over rows 50 to 999 of every stream.
+for name in starts:
+    r = learned[name].struct.field("resid_y")
+    print(f"{name:10s} {(r * (0.9 - (r < 0))).mean():.4f}")
+```
+
+```text
+start_2    0.5659
+start_4    0.5531
+start_mean 0.5410
+```
+
+The lowest loss wins if the first rows hold no wild target. Here 4 halves what the default loses, and still leaves a wild target out. At `quantile=0.5` the order reverses, and the default wins.
+
 #### See also
 
 Related models and tuning guides:
@@ -1021,7 +1063,32 @@ Related models and tuning guides:
 
 **Automatic per-row step-size cap prevents single-row overshoot.** A gradient step multiplies the row's residual by `1 − q`, where `q = lr·(w·c·|z|² + l2)` and `c` is the loss curvature. Crossing `q = 1` overshoots the target, and crossing `2` moves farther from it than before. Whenever `q > 1`, `sgd` caps that row's rate to `1 / (w·c·|z|² + l2)` (normalized least mean squares) while leaving all other rows the same to the bit. Constant rates past the uncapped stability threshold (`0.261` across five standardized features) now converge cleanly instead of diverging. The cap guards single-row spikes identically. When a feature sat constant for `3,000` rows before jumping to `z = 35.5` at half-life `1,000`, uncapped SGD spiked its slope to `11.8` (true slope `1`), while the cap held it within `1.21`. Legacy saved states predating this cap continue using their original check, emitting `unstable_rate` while gains exceed the stability bound. See *The step's cap* in the docstring's Notes.
 
-**Quantile and epsilon-insensitive fits leave far targets out of their start.** Their steps are at most the learning rate, so the intercept needs a start near the target's level, and a wild target must not set it. Until about 23 rows of equal weight are learned, the intercept is a mean of those rows under Hampel's weights: rows within 2 robust standard deviations of their median count in full, and rows past 8 not at all. With one target `1e6` off among them, their plain mean left the intercept about `43,000` off for good. Up to 11 wild rows of the 23 now leave it in place. On a skewed target this start lies nearer the bulk of the rows than the mean does, so a quantile in the long tail starts farther off and the other quantiles nearer. On counts of doctor visits, the 0.9 quantile's excess loss was 29% higher at row 1,000 than from the mean, and the 0.1 quantile's 43% lower. A group keeps those rows, at most 24 pairs of numbers a target, until the learning rate takes over the intercept. A group that ends sooner keeps them for good.
+**Quantile and epsilon-insensitive fits leave far targets out of their start.** Their steps are at most the learning rate, so the intercept needs a start near the target's level, and a wild target must not set it. Until about 23 rows of equal weight are learned, the intercept is a mean of those rows under Hampel's weights. Rows within `start_outlier_threshold` (default 2) robust standard deviations of their median count in full, and rows past four times that not at all. With one target `1e6` off among them, their plain mean left the intercept about `43,000` off for good. Up to 11 wild rows of the 23 now leave it in place. A group keeps those rows, at most 24 pairs of numbers a target, until the learning rate takes over the intercept. A group that ends sooner keeps them for good.
+
+**A quantile in the long tail of a skewed target starts more slowly for it.** About 23 rows cannot tell a long tail from a few wild values, so this start lies nearer the bulk of the rows than their mean does. A quantile in the long tail starts farther off, and the other quantiles nearer. The long tail is the upper one of a right-skewed or mostly zero target, and the lower one of a left-skewed target. The table gives the excess pinball loss at row 1,000 against the plain mean's, which `inf` is, over 2,000 streams a row. The fits have five to eight features, no half-life and the default rate:
+
+| target | quantile | `2` | `4` | `8` |
+|---|---|---|---|---|
+| counts of doctor visits (statsmodels' `randhie`) | 0.9 | +29% | +15% | +6% |
+| the same | 0.5 | −54% | −39% | −23% |
+| the same | 0.1 | −44% | −27% | −15% |
+| 60% zeros, the rest lognormal | 0.9 | +25% | +12% | +4% |
+| ages of abalone (LIBSVM's copy) | 0.9 | +5% | +1% | 0% |
+| the same | 0.1 | −5% | −1% | 0% |
+| lognormal, mirrored (left-skewed) | 0.1 | +12% | +5% | +1% |
+| lognormal | 0.9 | +5% | +2% | 0% |
+| normal | 0.1, 0.5, 0.9 | 0% | 0% | 0% |
+
+The cost fades as the rate brings the intercept in. Under `schedule="inv_scaling"`, which is nearer converged at row 1,000, the normal streams' tail quantiles do lose about 1%. On the doctor visits' 0.9 quantile it is 47% at row 100 and 22% at row 2,000. What a higher setting gives up is protection from targets that are off by a few standard deviations. Here is the median's excess loss at row 1,000 on the normal streams, as a multiple of a clean stream's from the mean:
+
+| among the first 23 targets | `2` | `4` | `8` | `inf` |
+|---|---|---|---|---|
+| three off by 5 standard deviations | 1.24 | 1.71 | 1.92 | 1.93 |
+| one off by 20 | 1.01 | 1.01 | 1.22 | 2.61 |
+| one off by `1e6` | 1.01 | 1.01 | 1.01 | 330,000 |
+| eleven off by `1e6` | 1.14 | 1.14 | 1.14 | 3,600,000 |
+
+Keep 2 for a median, for a target of no marked skew, or where the first rows are not to be trusted. Try 4 to 8 for a quantile in the long tail of a skewed target. Set `inf` only where no wild target can come among the first rows. The second example above compares them on data of your own.
 
 **Default standardization keeps one learning rate usable across heterogeneous feature scales.** Without it, features 100× wider push the default learning rate past its stability ceiling and throttle every step to normalized LMS speed. Once every feature's variance reaches relative standard error `0.3` (row `24` at earliest, later for heavy-tailed features), coefficients stay in raw caller units so ongoing scaler movement does not shift predictions. At `half_life=10` (true slope `2`), storing coefficients in moving standardized coordinates drifted the slope to `3.03` (R² `0.978`), whereas storing them in caller units held it at `2.02`.
 

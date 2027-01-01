@@ -456,6 +456,7 @@ fn sgd_past_the_switch_steps_and_projects_as_written() {
                 average: false,
                 invariant: false,
                 l1: 0.0,
+                start_outlier_threshold: rheon_core::SGD_START_OUTLIER_THRESHOLD,
             })
             .unwrap();
             let what = format!("sgd, intercept {fit_intercept}, {name}");

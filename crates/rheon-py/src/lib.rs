@@ -2765,6 +2765,11 @@ fn _rheon(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "DDSKETCH_RELATIVE_ACCURACY",
         rheon_polars::rheon_core::DDSKETCH_RELATIVE_ACCURACY,
     )?;
+    // `sgd`'s `start_outlier_threshold`, likewise.
+    m.add(
+        "SGD_START_OUTLIER_THRESHOLD",
+        rheon_polars::rheon_core::SGD_START_OUTLIER_THRESHOLD,
+    )?;
     m.add_class::<PyModelBank>()?;
     m.add_class::<PyArrowStruct>()?;
     m.add_class::<PyRefreshTime>()?;
