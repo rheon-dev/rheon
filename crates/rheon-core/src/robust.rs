@@ -2985,6 +2985,12 @@ impl Robust {
         // The scale reads the residuals at the weights its own clock has
         // left them (`huber_scale_decay`), as the stream's scale holds them.
         let vs = rows.scale_weights();
+        // Each row's weight by the fit's clock, for the features' scales.
+        let v = if self.ridge_by_curvature {
+            rows.decayed_weights()
+        } else {
+            Vec::new()
+        };
         let k = self.cfg.k_total();
         let c = self.cfg.weighing_set();
         let slot = j * self.cfg.n_sets() + c;
@@ -3020,7 +3026,7 @@ impl Robust {
                     }
                     None => u.fill(1.0),
                 }
-                self.replay(j, &rows, &u, &mut z);
+                self.replay(j, &rows, (&u, &v), &mut z);
                 let mut next = std::mem::take(&mut spare);
                 next.clear();
                 next.resize(k, 0.0);
@@ -3066,7 +3072,7 @@ impl Robust {
                     }
                     None => u.fill(1.0),
                 }
-                self.replay(j, &rows, &u, &mut z);
+                self.replay(j, &rows, (&u, &v), &mut z);
                 let mut next = std::mem::take(&mut spare);
                 next.clear();
                 next.resize(k, 0.0);
@@ -3114,7 +3120,7 @@ impl Robust {
                     }
                     None => u.fill(1.0),
                 }
-                self.replay(j, &rows, &u, &mut z);
+                self.replay(j, &rows, (&u, &v), &mut z);
                 let mut next = std::mem::take(&mut spare);
                 next.clear();
                 next.resize(k, 0.0);
@@ -3401,14 +3407,13 @@ impl Robust {
     /// learned had a Huber weight of 1; otherwise it is the sums at the
     /// refit's weights, which is what it is for. The features' scales go with
     /// them where they count a row at its weight in the Gram
-    /// ([`Self::rescale`]).
-    fn replay(&mut self, j: usize, rows: &Rows<'_>, u: &[f64], z: &mut [f64]) {
+    /// ([`Self::rescale`]), from the rows' weights `v` decayed to now.
+    fn replay(&mut self, j: usize, rows: &Rows<'_>, (u, v): (&[f64], &[f64]), z: &mut [f64]) {
         self.replay_rows(j, rows, z, |i| RowUpdate::Fit {
             w: rows.w(i) * u[i],
             target: rows.y(i),
         });
         if self.ridge_by_curvature {
-            let v = rows.decayed_weights();
             self.rescale(j, rows, |i| v[i] * u[i]);
         }
     }

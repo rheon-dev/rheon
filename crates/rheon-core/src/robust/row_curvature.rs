@@ -165,7 +165,8 @@ impl Robust {
         if !self.ridge_by_curvature {
             return;
         }
-        let mut d = crate::EwDiag::new(self.cfg.n_features);
+        let d = &mut self.spread[j];
+        d.clear();
         for i in 0..rows.len() {
             let w = weight(i);
             d.update(
@@ -174,7 +175,6 @@ impl Robust {
                 if w > 0.0 && w.is_finite() { w } else { 0.0 },
             );
         }
-        self.spread[j] = d;
         self.mark_spread_scale_dirty(j);
         self.flush_spread_scale_target(j);
     }

@@ -101,6 +101,14 @@ impl EwDiag {
         }
     }
 
+    /// Forget every row, as [`Self::new`] starts, in the vectors kept.
+    pub(crate) fn clear(&mut self) {
+        self.w_sum = 0.0;
+        for v in [&mut self.m, &mut self.c, &mut self.m_lo] {
+            v.fill(0.0);
+        }
+    }
+
     #[inline]
     pub fn k(&self) -> usize {
         self.k
