@@ -1044,16 +1044,20 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
     ``quantile`` also solves a target on a row outside the band whose own step
     would pass its target, which its default ridge lets into the Gram (PLAN
     1089): those solves come on top of the schedule's, and a ``ridge_factor``
-    given has none."""
+    given has none. Nor has a target that lies on its fit: each residual is the
+    solve's rounding, which counts as 0 and leaves no row outside the band."""
     rng = np.random.default_rng(0)
     n = 60
     x = rng.standard_normal(n)
-    df = pl.DataFrame({"x0": x, "x1": rng.standard_normal(n), "y0": 2.0 * x})
+    exact = pl.DataFrame({"x0": x, "x1": rng.standard_normal(n), "y0": 2.0 * x})
+    # Noise of its own, and one wild feature value the target does not follow.
+    far = np.where(np.arange(n) == 30, 1e4, 1.0)
+    noisy = exact.with_columns(pl.col("x0") * far, pl.col("y0") + rng.standard_normal(n))
     extra = (
         {"huber_refit_rows": 0} if loss == "huber" else {"quantile": 0.5, "quantile_refit_rows": 0}
     )
 
-    def run(**kw):
+    def run(df, **kw):
         spec = getattr(rp.spec, loss)(
             "m",
             targets=["y0"],
@@ -1068,9 +1072,9 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
             warnings.simplefilter("ignore", rp.ReadinessWarning)
             return rp.ModelBank([spec]).fit_predict(df).unnest("m")
 
-    def solved(**kw):
-        clock = run(solve_every=7.0, **kw)
-        cap = run(solve_every=1e9, max_rows_between_solves=7, **kw)
+    def solved(df, **kw):
+        clock = run(df, solve_every=7.0, **kw)
+        cap = run(df, solve_every=1e9, max_rows_between_solves=7, **kw)
         assert clock.equals(cap, null_equal=True)
         # The slopes: `quantile`'s intercept takes in the level it is served with
         # while it warms up, which moves with each residual and not with a solve.
@@ -1078,8 +1082,10 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
         return [i for i in range(1, n) if c[i] != c[i - 1]]
 
     schedule = [1, 2, 3, 4, 5, *range(6, n, 7)]
-    assert solved(ridge_factor=1e-6) == schedule
-    default = solved()
+    for df in (exact, noisy):
+        assert solved(df, ridge_factor=1e-6) == schedule
+    assert solved(exact) == schedule
+    default = solved(noisy)
     assert set(default) >= set(schedule)
     assert (default != schedule) == (loss == "quantile"), default
 

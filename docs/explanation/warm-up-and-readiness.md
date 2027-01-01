@@ -180,6 +180,8 @@ An unseen row leans further because its features were not used to estimate $\hat
 \text{support\_coef}_j = \bigl[S (S + \lambda I)^{-1}\bigr]_{jj} \in [0, 1], \qquad \text{edf} = 1 + \sum_j \text{support\_coef}_j
 ```
 
+`huber` and `quantile` at their default ridge refine the solve, so that the ridge holds back its shrinkage's square. Their share is $1 - \lambda^2 [(S + \lambda I)^{-2}]_{jj}$, never below the one above.
+
 Two identical features score `0.5` each, and a frozen feature decays smoothly toward `0` as its spread fades. The intercept has no data share, and summing all slope shares (plus 1 when an intercept is present) equals $\text{edf}$ — breaking the noise gate down parameter by parameter.
 
 **Low identification triggers a one-time warning rather than withholding predictions.** Collinear models still predict accurately whenever the collinearity persists. On a stream with 0.100 noise spread, duplicating one feature left ordinary prediction error at 0.104 (matching a clean fit) even though true slopes `(1, 3)` split as `(2, 2)`. Error spiked to 1.022 only on rows where the duplicate diverged from its twin — exactly what per-row `error_inflation` catches. A one-time warning therefore fires (without gating) if the ridge outweighs data on any slope. That warning waits until all gates open and the stream reaches 95% of steady state (`settled_frac >= 0.95`), avoiding false alarms from noisy early spreads.

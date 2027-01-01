@@ -488,7 +488,7 @@ pub use root::{
 };
 pub use run_length::{RunLength, RunValue};
 pub use runs::Runs;
-pub use sandwich::{RobustSeType, Sandwich};
+pub use sandwich::{Penalty, RobustSeType, Sandwich};
 pub use sarima::{
     MAX_GAP_SLOTS as SARIMA_MAX_GAP_SLOTS, Sarima, SarimaCfg, SarimaEstimate, SarimaParams,
     SarimaWait,

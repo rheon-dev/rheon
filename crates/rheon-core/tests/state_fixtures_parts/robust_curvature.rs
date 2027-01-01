@@ -30,9 +30,11 @@ fn the_curvature_fixtures_alone_have_the_flag() {
     assert_eq!(
         with,
         [
+            "huber_curvature_line",
             "huber_curvature_sets",
             "huber_curvature_tukey",
             "quantile_curvature",
+            "quantile_curvature_line",
             "quantile_curvature_origin",
             "quantile_curvature_refit",
             "quantile_curvature_refit_done",
@@ -41,6 +43,44 @@ fn the_curvature_fixtures_alone_have_the_flag() {
     for (schema, set) in previous_sets() {
         for f in set {
             assert!(at(&decoded(f), &flag).is_none(), "v{schema}/{}", f.name);
+        }
+    }
+}
+
+/// Every one holds the size its fits resolve a residual to, a target, and the
+/// two whose targets lie on a line hold one above 0: at the save, and on through
+/// the continuation.
+#[test]
+fn the_line_fixtures_hold_a_resolution() {
+    if regenerating() {
+        return;
+    }
+    let sizes = |bytes: &[u8]| {
+        let v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+        let list = at(&v, &["model", "Robust", "resolution"])?.as_array()?;
+        Some(list.iter().map(|r| r.as_f64().unwrap()).collect::<Vec<_>>())
+    };
+    for f in frozen::ALL.iter().filter(|f| f.name.contains("_curvature")) {
+        let of = sizes(&f.bytes()).unwrap();
+        assert!(of.len() == 2 && of.iter().all(|r| *r >= 0.0), "{}", f.name);
+        if !f.name.ends_with("_line") {
+            continue;
+        }
+        let mut m = load(&case_of(f), &f.bytes()).unwrap();
+        let mut held = of;
+        for row in f.rows() {
+            assert!(
+                held.iter().all(|r| 0.0 < *r && *r < 1e-9),
+                "{}: {held:?}",
+                f.name
+            );
+            m.step(&row);
+            held = sizes(&named(&m.state())).unwrap();
+        }
+    }
+    for (schema, set) in previous_sets() {
+        for f in set {
+            assert_eq!(sizes(&f.bytes()), None, "v{schema}/{}", f.name);
         }
     }
 }

@@ -9,7 +9,7 @@ use crate::{HuberNorm, OnlineModel, oracle};
 
 const TAUS: [f64; 3] = [0.1, 0.5, 0.95];
 
-fn cfg(loss: RobustLoss, fit_intercept: bool, half_life: f64) -> RobustCfg {
+pub(super) fn cfg(loss: RobustLoss, fit_intercept: bool, half_life: f64) -> RobustCfg {
     RobustCfg {
         n_features: 2,
         n_targets: 1,
@@ -37,17 +37,17 @@ fn cfg(loss: RobustLoss, fit_intercept: bool, half_life: f64) -> RobustCfg {
     }
 }
 
-fn model(cfg: RobustCfg) -> Robust {
+pub(super) fn model(cfg: RobustCfg) -> Robust {
     let mut m = Robust::new(cfg).unwrap();
     m.set_ridge_by_curvature(true).unwrap();
     m
 }
 
 /// Uniforms on `(0, 1)`, and sums of twelve of them less six.
-struct Draws(u64);
+pub(super) struct Draws(pub(super) u64);
 
 impl Draws {
-    fn uniform(&mut self) -> f64 {
+    pub(super) fn uniform(&mut self) -> f64 {
         self.0 = self
             .0
             .wrapping_mul(6364136223846793005)
@@ -55,12 +55,12 @@ impl Draws {
         ((self.0 >> 11) as f64 + 0.5) / (1u64 << 53) as f64
     }
 
-    fn normal(&mut self) -> f64 {
+    pub(super) fn normal(&mut self) -> f64 {
         (0..12).map(|_| self.uniform()).sum::<f64>() - 6.0
     }
 }
 
-type Row = ([f64; 2], f64, f64);
+pub(super) type Row = ([f64; 2], f64, f64);
 
 /// `n` rows `y = 1 + 2x₀ − x₁ + e`, weights of 0 among them, and where `wild`
 /// from row 300 one in fifty with `x₀` at 1e2, 1e3, … that the target has no
@@ -83,14 +83,14 @@ fn rows(seed: u64, n: usize, wild: bool) -> Vec<Row> {
 }
 
 /// The model's own fit at `x`, without the level.
-fn own(m: &Robust, x: &[f64]) -> f64 {
+pub(super) fn own(m: &Robust, x: &[f64]) -> f64 {
     m.beta
         .as_ref()
         .map_or(f64::NAN, |b| fitted(&b[0], x, m.cfg.fit_intercept))
 }
 
 /// Target 0's sums as raw moments: `Σ z zᵀ`, `Σ z y`, over the weight `W`.
-fn raw_sums(m: &Robust) -> (Vec<f64>, Vec<f64>, f64) {
+pub(super) fn raw_sums(m: &Robust) -> (Vec<f64>, Vec<f64>, f64) {
     let (k, cov) = (m.cfg.k_total(), &m.cov[0]);
     let y = m.ybar[0] + m.ybar_lo[0];
     let (mut a, mut b) = (vec![0.0; k * k], vec![0.0; k]);
@@ -163,7 +163,7 @@ fn leverage(m: &Robust, x: &[f64; 2], d2: [f64; 2]) -> f64 {
     (if k == 3 { 1.0 } else { 0.0 }) + oracle::quad_form(&c, &u)
 }
 
-fn close(got: f64, want: f64, rel: f64, what: impl std::fmt::Display) {
+pub(super) fn close(got: f64, want: f64, rel: f64, what: impl std::fmt::Display) {
     assert!(
         (got - want).abs() <= rel * want.abs().max(1e-12),
         "{what}: {got} against {want}"

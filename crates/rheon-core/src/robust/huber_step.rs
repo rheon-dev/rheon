@@ -237,10 +237,9 @@ impl Robust {
                     self.sig2[j] = s2;
                     self.wsig[j] = ws_new;
                 }
-                if !self.refit.get(j).is_some_and(RefitBuf::reads_resid)
-                    && let Some(q) = self.mad.get_mut(j)
-                {
-                    q.add(resid.abs(), weight);
+                if !self.refit.get(j).is_some_and(RefitBuf::reads_resid) && j < self.mad.len() {
+                    let e = self.resolved(j, resid).abs();
+                    self.mad[j].add(e, weight);
                 }
             }
         }

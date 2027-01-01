@@ -354,17 +354,20 @@ fn a_penalty_of_the_wrong_length_reads_nothing() {
     }
     for pen in [vec![1.0; 2], vec![1.0; 4], vec![]] {
         assert_eq!(
-            s.standard_errors_penalized(&[0, 1], false, Some(&pen)),
+            s.standard_errors_penalized(&[0, 1], false, Some((&pen).into())),
             None
         );
-        assert_eq!(s.standard_errors_penalized(&[0, 1], true, Some(&pen)), None);
         assert_eq!(
-            s.standard_errors_both(&[0, 1], true, Some(&pen)),
+            s.standard_errors_penalized(&[0, 1], true, Some((&pen).into())),
+            None
+        );
+        assert_eq!(
+            s.standard_errors_both(&[0, 1], true, Some((&pen).into())),
             (None, None)
         );
     }
     assert!(
-        s.standard_errors_penalized(&[0, 1], false, Some(&[1.0; 3]))
+        s.standard_errors_penalized(&[0, 1], false, Some((&[1.0; 3]).into()))
             .is_some()
     );
 }

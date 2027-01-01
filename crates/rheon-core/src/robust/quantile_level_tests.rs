@@ -247,7 +247,7 @@ fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
     let four = rows(&[(0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (3.0, 1.0)]);
     let read = |r: &[f64]| {
         let r = Rows::new(r, &[], 1);
-        let store = LevelStore::of(&r, &b, true);
+        let store = LevelStore::of(&r, &b, true, 0.0);
         assert_eq!(store.moved, 0.0);
         (
             held_level(&r, &b, None, true, 0.5),
@@ -268,10 +268,10 @@ fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
     let r = Rows::new(&four, &[], 1);
     let none = [f64::NAN, 0.0];
     assert_eq!(held_level(&r, &none, None, true, 0.5), 0.0);
-    assert_eq!(LevelStore::of(&r, &none, true), LevelStore::new(0));
+    assert_eq!(LevelStore::of(&r, &none, true, 0.0), LevelStore::new(0));
     let empty = Rows::new(&[], &[], 1);
     assert_eq!(held_level(&empty, &b, None, true, 0.5), 0.0);
-    assert_eq!(LevelStore::of(&empty, &b, true), LevelStore::new(0));
+    assert_eq!(LevelStore::of(&empty, &b, true, 0.0), LevelStore::new(0));
 }
 
 /// The held rows' quantile is the mean over its window, rows of no weight
@@ -869,7 +869,7 @@ fn the_heaviest_weight_is_the_rows_held() {
     let mut data = rows(&[(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (3.0, 3.0)]);
     data[5 + 2] = 3.0;
     let r = Rows::new(&data, &[], 1);
-    let of = LevelStore::of(&r, &[0.0, 0.0], true);
+    let of = LevelStore::of(&r, &[0.0, 0.0], true, 0.0);
     let most = r.decayed_weights().into_iter().fold(0.0, f64::max);
     assert_eq!((of.top, most), (3.0, 3.0));
 }

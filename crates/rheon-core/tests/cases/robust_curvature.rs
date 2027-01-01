@@ -28,6 +28,47 @@ impl Run for WildRows {
     }
 }
 
+/// A model whose targets lie on one line of the features on nine rows of ten,
+/// so that the fit is that line, those rows' residuals are the solve's own
+/// error, and the state holds its size.
+struct LineRows(Robust);
+
+impl Run for LineRows {
+    fn step(&mut self, r: &Row) -> Out {
+        let on_the_line = (r.x[0] * 37.0).fract().abs() > 0.1;
+        // Uniform about 0, off the other feature's low bits.
+        let off = 4.0 * (r.x[1] * 53.0).fract().abs() - 2.0;
+        let line = 1.0 + 2.0 * r.x[0] - r.x[1];
+        let y: Vec<_> = (r.y.iter())
+            .map(|y| y.map(|_| if on_the_line { line } else { line + off }))
+            .collect();
+        out_of(self.0.step(&r.x, &y, r.d, r.w))
+    }
+
+    fn state(&self) -> State {
+        self.0.state()
+    }
+}
+
+fn restore_line(s: &State) -> Result<Box<dyn Run>, String> {
+    Robust::restore(s)
+        .map(|m| Box::new(LineRows(m)) as Box<dyn Run>)
+        .map_err(|e| e.to_string())
+}
+
+fn line(cfg: RobustCfg) -> Box<dyn Run> {
+    let mut model = Robust::new(cfg).unwrap();
+    model.set_ridge_by_curvature(true).unwrap();
+    Box::new(LineRows(model))
+}
+
+fn refitted(cfg: RobustCfg) -> RobustCfg {
+    RobustCfg {
+        refit_rows: 130,
+        ..cfg
+    }
+}
+
 fn restore_wild(s: &State) -> Result<Box<dyn Run>, String> {
     Robust::restore(s)
         .map(|m| Box::new(WildRows(m)) as Box<dyn Run>)
@@ -135,5 +176,25 @@ pub(super) fn cases() -> Vec<Case> {
             2,
             120,
         ),
+        // A target on a line: a level on it, and a scale of none. Each long
+        // past the refit: `huber`'s passes near the line by a part each.
+        Case {
+            restore: restore_line,
+            ..case(
+                "quantile_curvature_line",
+                || line(refitted(quantile_cfg(0.6))),
+                2,
+                1_500,
+            )
+        },
+        Case {
+            restore: restore_line,
+            ..case(
+                "huber_curvature_line",
+                || line(refitted(spec_cfg(RobustLoss::Huber { delta: 1.5 }))),
+                2,
+                1_500,
+            )
+        },
     ]
 }

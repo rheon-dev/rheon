@@ -185,7 +185,7 @@ fn a_store_made_of_the_rows_is_of_their_residuals() {
         .map(|(d, &v)| (scale * (d.1 - 1.0 - 2.0 * d.0), v))
         .collect();
     e.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let store = LevelStore::of(&held, &b, true);
+    let store = LevelStore::of(&held, &b, true, 0.0);
     assert!((store.held() / total - 1.0).abs() < 1e-12);
     assert!((store.per_row * m - 1.0).abs() < 1e-12, "{}", store.per_row);
     let top = v.iter().copied().fold(0.0, f64::max);
@@ -216,10 +216,10 @@ fn a_store_made_of_the_rows_is_of_their_residuals() {
     rebuilt.lacks(7.0);
     rebuilt.centre_mut().start(3.0, |_| 0.25);
     let centre = rebuilt.centre().clone();
-    rebuilt.rebuild(&held, &b, true);
+    rebuilt.rebuild(&held, &b, true, 0.0);
     let want = LevelStore {
         centre,
-        ..LevelStore::of(&held, &b, true)
+        ..LevelStore::of(&held, &b, true, 0.0)
     };
     assert_eq!(rebuilt, want);
     assert_eq!(rebuilt.centre().mean(0), 0.25);
@@ -443,4 +443,32 @@ fn a_neighbour_nearer_than_0_is_not_asked_about() {
     let before = REACHES_ASKED.with(Cell::get);
     assert_eq!(apart(&own, &other, 0.0, 0, 10.0), Some(0.5));
     assert_eq!(REACHES_ASKED.with(Cell::get) - before, 1);
+}
+
+/// A residual within the fit's own error is at the sketch's origin, which the
+/// atom of a target that repeats one value is then held at, wherever the fit
+/// has moved to since; one past it is where it is.
+#[test]
+fn a_residual_of_the_fits_own_error_is_at_the_origin() {
+    let least = 1e-12;
+    for moved in [0.0, 0.25] {
+        let [mut got, mut want, mut left] = [(); 3].map(|_| {
+            let mut s = LevelStore::new(0);
+            s.moved = moved;
+            s
+        });
+        for i in 0..400 {
+            let far = 1.0 + (i % 7) as f64;
+            let error = [1.0, -1.0, 0.5][i % 3] * least * (1.0 - 1e-3);
+            let r = if i % 8 == 0 { far } else { error - moved };
+            got.add_resolved(r, 1.0, least);
+            want.add(if i % 8 == 0 { far } else { -moved }, 1.0);
+            left.add_resolved(r, 1.0, least * 0.4);
+        }
+        assert!(got == want, "moved {moved}");
+        assert!(left != want, "moved {moved}");
+        // One row of eight is past the atom, and its median is 4.
+        let level = got.level(1.0 - 1.0 / 16.0);
+        assert!((3.5..4.5).contains(&level), "{level}");
+    }
 }

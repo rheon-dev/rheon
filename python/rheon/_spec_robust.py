@@ -173,8 +173,9 @@ def huber(
         Flat ``List(Float64)`` of coefficients per target (and feature set),
         intercept first when ``fit_intercept=True`` (:func:`coef_index`).
     ``support_coef``
-        Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows
-        (:mod:`rheon.spec`; null for features outside a feature set).
+        Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows,
+        or ``1 - ridge^2 * (S^-2)_jj`` at the default ridge, whose solve is
+        refined (:mod:`rheon.spec`; null for features outside a feature set).
 
     Additional fields appear when diagnostic switches are enabled
     (:mod:`rheon.spec`).
@@ -218,6 +219,10 @@ def huber(
 
         b1   = (C + f * I)^(-1) * r
         beta = b1 + f * (C + f * I)^(-1) * b1
+
+    Such a solve also gives the size of its own error, as :func:`quantile`'s
+    does. A residual within it counts as 0, and while the median one does, as
+    on a target that repeats one value on most rows, no row is down-weighted.
 
     .. rubric:: Examples
 
@@ -449,8 +454,9 @@ def quantile(
         level the prediction is served with (below), which moves between solves
         too.
     ``support_coef``
-        Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows
-        (:mod:`rheon.spec`).
+        Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows,
+        or ``1 - ridge^2 * (S^-2)_jj`` at the default ridge, whose solve is
+        refined (:mod:`rheon.spec`).
 
     Additional fields appear when diagnostic switches are enabled
     (:mod:`rheon.spec`).
@@ -503,6 +509,24 @@ def quantile(
 
     So a wild feature value enters the penalty only as far as the band Gram
     holds it, and the refinement leaves the square of the penalty's shrinkage.
+
+    Each such solve also gives the size ``eps`` of its own error, for a row one
+    scale ``s_i`` from the features' means ``m_i``. With ``d = beta - b1`` and
+    ``u = 2^-53``, ``b_i`` and ``s_i`` in the features' own units:
+
+    .. code-block:: text
+
+        eps = |f * A^(-1) * d|_1 + (3k + 1) * u * |d|_1 / f
+              + (2k + 2) * u * (|mean(y)| + sum |b_i| * (s_i + 2 * |m_i|))
+        eps = 0  where  |f * A^(-1) * d|_1^2 > f * |d|_1^2:  the penalty shapes
+                 the fit, and what it holds back is no rounding
+
+    A residual within ``eps`` counts as 0, as those of a target that repeats
+    one value on most rows do. Where ``s`` is no larger, it is read from the
+    distance ``a`` between the fit and its level: next to nothing for ``|a| <=
+    eps``, and ``|a| / w_h`` otherwise, at which the band reaches the level.
+    The band is also drawn there while it holds fewer than about ``2k`` rows
+    and ``|a|`` is past ``h`` and within the residuals' root mean square.
 
     With ``k`` coefficients, ``n = (sum v)^2 / sum v^2`` Kish's size of the
     rows' decayed weights ``v``, ``Phi`` and ``phi`` the standard normal's

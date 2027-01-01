@@ -1975,6 +1975,13 @@ pub trait OnlineModel: Sized {
         false
     }
 
+    /// Whether the fit takes a step of refinement against that penalty, so
+    /// that it is `(I + A⁻¹P)A⁻¹b` with `A = B + P` and not `A⁻¹b`
+    /// ([`crate::Penalty::refined`]).
+    fn bread_penalty_refined(&self) -> bool {
+        false
+    }
+
     /// Per output slot, each coefficient's data share
     /// (docs/WARMUP-AND-CONVERGENCE.md §2.2): `1 − λ (Σ̂⁻¹)_jj`, the fraction
     /// of the coefficient the data determined rather than the ridge, in

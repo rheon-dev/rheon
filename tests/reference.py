@@ -2038,7 +2038,9 @@ def robust_ref(
     score is 0, curvature times leverage over the band's weight above 1,
     enters the Gram at that curvature with that place as its target, and not
     the band's weight. The solve is ``b + ridge A^-1 b``, ``b`` the ridge's
-    own solution.
+    own solution. The size of a solve's own error, within which the models take
+    a residual for 0, is not modeled: a stream compared here has a scale far
+    past it. ``robust/resolution_tests.rs`` holds that part to an LU.
     """
     n, k = X.shape
     m = Y.shape[1]

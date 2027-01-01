@@ -238,8 +238,11 @@ def test_a_target_that_is_mostly_one_value_leaves_huber_learning() -> None:
     """The median residual is 0 while the fit holds the repeated value, and the
     rows off it have next to no weight, so the first residuals above 0 are of
     the size of ``1e-287``. Read as the scale once the fit moves off the value,
-    they left 6 of these 24 fits with under a thousandth of their rows' weight
-    at the end of the stream, and every row after with none."""
+    they leave a fit with next to none of its rows' weight, and every row after
+    with none. This passes on 2.4.0 too, whose slopes the penalty had taken to
+    exactly 0 on these streams, and the residuals with them. It fails on a build
+    with the curvature's scales and the scale's histogram as it was: 6 of these
+    24 fits ended with under a thousandth of their rows' weight."""
     share = []
     for seed in range(24):
         x, y = _mostly_zero(seed)

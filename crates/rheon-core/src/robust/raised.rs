@@ -110,12 +110,14 @@ impl Robust {
             raised,
             ill: _,
         } = sys;
+        let refined = self.ridge_by_curvature && raised.is_empty();
         let set = self.cfg.set_of(c);
         let intercept = self.cfg.fit_intercept;
         match &mut self.support.pending[slot] {
             Some(p) => {
                 sc.give(std::mem::replace(&mut p.factor, f));
                 p.lam = lam;
+                p.refined = refined;
                 p.raised = raised;
                 p.to.clone_from(&sc.to);
                 p.k = k;
@@ -133,6 +135,7 @@ impl Robust {
                 *empty = Some(PendingShares {
                     factor: f,
                     lam,
+                    refined,
                     raised,
                     to: sc.to.clone(),
                     k,

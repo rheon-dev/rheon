@@ -20,8 +20,8 @@
 
 use rheon_core::{
     ArchLm, Breaks, Calibration, ClockKernel, Coverage, Decay, FeatureHealth, FeatureHealthKs,
-    Influence, RobustSeType, Sandwich, Specification, Spiegelhalter, Stamp, Tails, TwinFit,
-    WhiteTest,
+    Influence, Penalty, RobustSeType, Sandwich, Specification, Spiegelhalter, Stamp, Tails,
+    TwinFit, WhiteTest,
 };
 use serde::{Deserialize, Serialize};
 
@@ -174,9 +174,10 @@ pub struct CheckCfg {
 }
 
 /// The penalty a slot's fit adds to the matrix it inverts, written into
-/// `out` in `coef`'s layout at a weight sum `w`, `false` where it adds none
-/// ([`rheon_core::OnlineModel::bread_penalty_into`]).
-pub type BreadPenalty<'a> = dyn Fn(usize, f64, &mut Vec<f64>) -> bool + 'a;
+/// `out` in `coef`'s layout at a weight sum `w`, `false` first where it adds
+/// none ([`rheon_core::OnlineModel::bread_penalty_into`]), and whether the fit
+/// is refined against it ([`Penalty::refined`]).
+pub type BreadPenalty<'a> = dyn Fn(usize, f64, &mut Vec<f64>) -> (bool, bool) + 'a;
 
 impl CheckCfg {
     pub fn of(spec: &Spec, model: Decay) -> Self {
@@ -807,9 +808,10 @@ impl Checks {
         slot: usize,
         pen: &BreadPenalty<'_>,
         p: &'p mut Vec<f64>,
-    ) -> Option<&'p [f64]> {
+    ) -> Option<Penalty<'p>> {
         let w = s.weight_sum(cfg.plain_bread)?;
-        (pen(slot, w, p) && p.len() == cfg.width).then_some(p.as_slice())
+        let (any, refined) = pen(slot, w, p);
+        (any && p.len() == cfg.width).then_some(Penalty { diag: p, refined })
     }
 
     /// Every slot's robust standard errors for a specific HC variant

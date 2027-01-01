@@ -372,7 +372,7 @@ fn check(c: Cfg, seed: u64, seen: &mut Seen) {
         let pen: Vec<f64> = (0..c.k + off).map(|i| 3.0 + i as f64).collect();
         let want = definition(&s, Meat::Plain, &idx, Some(&pen));
         let se = s
-            .standard_errors_of_penalized(&idx, RobustSeType::Hc0, Some(&pen))
+            .standard_errors_of_penalized(&idx, RobustSeType::Hc0, Some((&pen).into()))
             .unwrap();
         check_se(&s, &idx, &se, &want, &tag("penalized of"));
         let want = definition(&s, Meat::Bartlett, &idx, Some(&pen));
@@ -386,9 +386,11 @@ fn check(c: Cfg, seed: u64, seen: &mut Seen) {
         } else {
             want
         };
-        let se = s.standard_errors_penalized(&idx, true, Some(&pen)).unwrap();
+        let se = s
+            .standard_errors_penalized(&idx, true, Some((&pen).into()))
+            .unwrap();
         check_se(&s, &idx, &se, &want, &tag("penalized hac"));
-        let (_, second) = s.standard_errors_both(&idx, true, Some(&pen));
+        let (_, second) = s.standard_errors_both(&idx, true, Some((&pen).into()));
         check_se(&s, &idx, &second.unwrap(), &want, &tag("both penalized"));
         // Wald's statistic over each pick of the coefficients.
         for pick in picks(p) {

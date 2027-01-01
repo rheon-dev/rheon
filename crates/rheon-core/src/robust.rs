@@ -235,7 +235,9 @@
 //!
 //! is the share of coefficient `j` the data, as the robust loss weighs it,
 //! determined rather than the ridge: `ewridge`'s statistic on the system
-//! this model solves. Taken at each solve, `O(k³)`, and kept per target;
+//! this model solves. Under the curvature's scales the solve's refinement
+//! leaves the fit the square of that shrinkage ([`row_curvature`]), and the
+//! share is `1 − λ² (A⁻²)_jj`. Taken at each solve, `O(k³)`, and kept per target;
 //! NaN in the intercept's slot, 0 for a column the solve dropped, and NaN
 //! throughout for a fit withheld as `ill_conditioned`.
 
@@ -264,11 +266,13 @@ mod quantile_bet;
 mod quantile_centre;
 mod quantile_level;
 mod raised;
+mod shares;
 mod sketches;
 pub use norms::HuberNorm;
 pub(crate) use quantile_band::{Drawn, QuantileBand};
 use quantile_level::{HeldResiduals, LevelStore, held_level};
 use raised::{Solved, SolvedSystem};
+use shares::{PendingShares, Shares};
 pub use sketches::MAD_BAND_OCTAVES;
 pub(crate) use sketches::{
     iqr_sketches, iqr_sketches_fit, mad_scale, mad_sketches, mad_sketches_fit,
@@ -1141,6 +1145,12 @@ pub struct Robust {
     /// schema 78, which goes on as it was saved.
     #[serde(default, skip_serializing_if = "is_false")]
     ridge_by_curvature: bool,
+    /// Per target, the size under which a residual is the solve's own and no
+    /// reading of the target ([`Robust::resolved`]), 0 while the residual
+    /// scale is far above it. Empty before a solve, and without
+    /// `ridge_by_curvature`, which it is saved beside.
+    #[serde(default)]
+    resolution: Vec<f64>,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1255,6 +1265,7 @@ impl Serialize for Robust {
             wband,
             level,
             ridge_by_curvature,
+            resolution,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1286,7 +1297,7 @@ impl Serialize for Robust {
             + usize::from(has_vsq)
             + usize::from(has_wband)
             + usize::from(has_level)
-            + usize::from(has_curvature);
+            + 2 * usize::from(has_curvature);
         let eff_spread_scale = self.effective_spread_scale();
         let mut st = serializer.serialize_struct("Robust", len)?;
         st.serialize_field("cfg", cfg)?;
@@ -1342,6 +1353,7 @@ impl Serialize for Robust {
         }
         if has_curvature {
             st.serialize_field("ridge_by_curvature", ridge_by_curvature)?;
+            st.serialize_field("resolution", resolution)?;
         }
         st.end()
     }
@@ -1385,6 +1397,7 @@ impl PartialEq for Robust {
             && self.wband == other.wband
             && self.level == other.level
             && self.ridge_by_curvature == other.ridge_by_curvature
+            && self.resolution == other.resolution
     }
 }
 
@@ -1434,6 +1447,7 @@ impl std::fmt::Debug for Robust {
             wband,
             level,
             ridge_by_curvature,
+            resolution,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1484,6 +1498,7 @@ impl std::fmt::Debug for Robust {
             .field("wband", wband)
             .field("level", level)
             .field("ridge_by_curvature", ridge_by_curvature)
+            .field("resolution", resolution)
             .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
@@ -1597,153 +1612,6 @@ impl std::ops::DerefMut for RowBuf {
     }
 }
 
-/// One solve's data shares for one target, taken when something reads them
-/// (docs/PLAN.md task 116): `A⁻¹`'s diagonal is `O(k³)` and a solve runs
-/// every few rows, so it waits for a `coef` row, the summary, a save or the
-/// end of the stream's chunk, as `ewridge`'s does (tasks 140 and 265). The
-/// arithmetic is the same whenever it runs.
-#[derive(Debug, Clone)]
-struct PendingShares {
-    factor: SpdFactor,
-    /// The ridge.
-    lam: f64,
-    /// What a raised system's diagonal took besides ([`raises`]), a kept
-    /// column at a time; empty, and unallocated, for a system solved as
-    /// given.
-    raised: Vec<f64>,
-    /// Per kept column, in the factor's order, the coefficient slot its
-    /// share goes to.
-    to: Vec<usize>,
-    /// The coefficients a target has, and whether the first is an
-    /// intercept.
-    k: usize,
-    intercept: bool,
-    /// The fit's feature set, `None` for every feature: kept only under
-    /// sets, so a plain solve allocates nothing for it. A base of `k`
-    /// shares allocated at every solve, read or not, cost a 20-feature
-    /// `huber` solve 3% (docs/PLAN.md task 272 (e), R5-4).
-    set: Option<Vec<usize>>,
-    shares: OnceLock<Vec<f64>>,
-}
-
-impl PendingShares {
-    /// Write into `out` the shares before any column's: NaN in the
-    /// intercept's slot, which is not a share, and in a slot outside the
-    /// fit's feature set (`set`, `None` for every feature), which has no
-    /// coefficient to share, as `ewridge`'s sets have it; and 0 elsewhere, a
-    /// column the solve dropped having none of the data's.
-    fn fill_base(out: &mut [f64], intercept: bool, set: Option<&[usize]>) {
-        let off = usize::from(intercept);
-        out.fill(0.0);
-        if let Some(set) = set {
-            for (i, v) in out.iter_mut().enumerate().skip(off) {
-                if !set.contains(&(i - off)) {
-                    *v = f64::NAN;
-                }
-            }
-        }
-        if intercept && let Some(first) = out.first_mut() {
-            *first = f64::NAN;
-        }
-    }
-
-    /// `1 − λ_j (A⁻¹)_jj` for each kept column, `λ_j` the ridge and what the
-    /// system was raised by there, in its slot (the module doc).
-    fn shares(&self) -> &[f64] {
-        self.shares.get_or_init(|| {
-            let mut out = vec![0.0; self.k];
-            Self::fill_base(&mut out, self.intercept, self.set.as_deref());
-            let inv = self.factor.inverse_diagonal(self.to.len());
-            for (i, (&slot, inv)) in self.to.iter().zip(inv).enumerate() {
-                // NaN in the base is no share: the intercept, which the
-                // sum-scale system solves with the slopes.
-                if !out[slot].is_nan() {
-                    let lam = self.lam + self.raised.get(i).copied().unwrap_or(0.0);
-                    out[slot] = (1.0 - lam * inv).clamp(0.0, 1.0);
-                }
-            }
-            out
-        })
-    }
-}
-
-/// Each target's data shares (`support_coef`): the ones stored, and per
-/// target the last solve's while nothing has read them. A save writes the
-/// shares a read would give, as [`Fit`] writes a fit, and two are equal on
-/// those values, by their bits (the intercept's is NaN).
-#[derive(Debug, Clone, Default)]
-struct Shares {
-    stored: Vec<Vec<f64>>,
-    pending: Vec<Option<PendingShares>>,
-}
-
-impl Shares {
-    /// `n` targets of `k` coefficients: NaN, no fit, for a target the
-    /// table had no room for -- all of them before the first solve.
-    fn shape(&mut self, n: usize, k: usize) {
-        if self.stored.len() != n || self.stored.iter().any(|v| v.len() != k) {
-            self.stored = vec![vec![f64::NAN; k]; n];
-        }
-        if self.pending.len() != n {
-            self.pending = vec![None; n];
-        }
-    }
-
-    /// Target `j` has no fit, so no shares: NaN.
-    fn unfit(&mut self, j: usize) {
-        self.stored[j].fill(f64::NAN);
-        self.pending[j] = None;
-    }
-
-    /// Whether slot `j` has no shares: no fit, or one withheld
-    /// ([`Robust::slot_ill`]).
-    #[inline]
-    fn none_of(&self, j: usize) -> bool {
-        self.pending.get(j).is_none_or(Option::is_none)
-            && (self.stored.get(j)).is_some_and(|v| v.iter().all(|s| s.is_nan()))
-    }
-
-    /// Every target's shares, a pending solve's taken.
-    fn settled(&self) -> Vec<Vec<f64>> {
-        self.stored
-            .iter()
-            .enumerate()
-            .map(|(j, v)| match self.pending.get(j) {
-                Some(Some(p)) => p.shares().to_vec(),
-                _ => v.clone(),
-            })
-            .collect()
-    }
-
-    /// Store every pending solve's shares and drop its factor.
-    fn settle(&mut self) {
-        if self.pending.iter().any(Option::is_some) {
-            self.stored = self.settled();
-            self.pending.iter_mut().for_each(|p| *p = None);
-        }
-    }
-}
-
-impl Serialize for Shares {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        Fit(self.settled()).serialize(s)
-    }
-}
-
-impl<'de> Deserialize<'de> for Shares {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let stored = Fit::<Vec<Vec<f64>>>::deserialize(d)?.0;
-        let pending = vec![None; stored.len()];
-        Ok(Self { stored, pending })
-    }
-}
-
-impl PartialEq for Shares {
-    fn eq(&self, other: &Self) -> bool {
-        Fit(self.settled()) == Fit(other.settled())
-    }
-}
-
 impl Robust {
     pub fn new(cfg: RobustCfg) -> Result<Self, String> {
         cfg.validate()?;
@@ -1814,6 +1682,7 @@ impl Robust {
             warned: false,
             ridge_relative: false,
             ridge_by_curvature: false,
+            resolution: Vec::new(),
             warning: None,
             cap_for_test: None,
             spread_scale_dirty: Vec::new(),
@@ -2383,12 +2252,12 @@ impl Robust {
             Some(Serving::Level(level)) => *level,
             Some(Serving::Withheld) | None => return,
         };
-        let n = self.counts(j, 1.0).1;
+        let (n, least) = (self.counts(j, 1.0).1, self.least_residual(j));
         if let (Some(q), RobustLoss::Quantile { tau }) = (self.level.get_mut(j), self.cfg.loss) {
             let v = w * taken;
             if v > 0.0 {
                 q.score((resid - level, v), places, level, tau, n);
-                q.add(resid, v);
+                q.add_resolved(resid, v, least);
             }
         }
     }
@@ -2415,7 +2284,8 @@ impl Robust {
     fn level_from(&mut self, j: usize, rows: &Rows<'_>) {
         if j < self.level.len() {
             let b = self.beta.as_ref().map_or(&[][..], |b| &b[j]);
-            self.level[j].rebuild(rows, b, self.cfg.fit_intercept);
+            let least = self.least_residual(j);
+            self.level[j].rebuild(rows, b, self.cfg.fit_intercept, least);
         }
     }
 
@@ -2458,7 +2328,13 @@ impl Robust {
         if !self.reads_level(j) || self.level_reads_rows(j) {
             return;
         }
-        let mad = self.residual_scale(j).map(|s| s * NORMAL_Q3);
+        // The fit's own resolution, at least: an atom of the residuals it does
+        // not tell from 0 stays at 0 (`row_curvature`, 6).
+        let least = self.least_residual(j);
+        let mad = (self.scale_read(j).map(|s| s * NORMAL_Q3)).map_or_else(
+            || (least > 0.0).then_some(least),
+            |mad| Some(mad.max(least)),
+        );
         let (Some(to), Some(from)) = (self.beta.as_ref().map(|b| &b[j]), self.scratch.beta.get(j))
         else {
             return;
@@ -2699,7 +2575,15 @@ impl Robust {
     /// `None` before -- no residual yet, or every one so far exactly zero
     /// (under the MAD, half the weight on such residuals) -- where the
     /// Huber cut has nothing to be drawn in (the module docs; task 177).
+    /// Nor is one within the fit's own resolution a scale
+    /// ([`Self::scale_past_resolution`]).
     fn residual_scale(&self, j: usize) -> Option<f64> {
+        let s = self.scale_past_resolution(j, self.scale_read(j), || self.scale_to_level(j));
+        self.scale_of_starved(j, s)
+    }
+
+    /// The scale of the residuals as they stand ([`Self::residual_scale`]).
+    fn scale_read(&self, j: usize) -> Option<f64> {
         if let Some(s) = self.refit.get(j).and_then(RefitBuf::warm_scale) {
             return s;
         }
@@ -3021,7 +2905,11 @@ impl Robust {
                         for (i, a) in absr.iter_mut().enumerate() {
                             *a = (rows.y(i) - dot_aug_inline(b, rows.x(i), intercept)).abs();
                         }
-                        scale = scale_of(self.cfg.huber_scale, &absr, &vs);
+                        scale = self.scale_past_resolution(
+                            j,
+                            scale_of(self.cfg.huber_scale, &absr, &vs),
+                            || None,
+                        );
                         huber_weights(&absr, scale, delta, &mut u);
                     }
                     None => u.fill(1.0),
@@ -3041,6 +2929,7 @@ impl Robust {
                     self.scratch = sc;
                     break;
                 };
+                self.take_resolution(&mut sc, j, (shares.as_ref(), &next), false);
                 if let Some(sys) = shares {
                     sc.give(sys.factor);
                 }
@@ -3067,7 +2956,11 @@ impl Robust {
                         for (i, a) in absr.iter_mut().enumerate() {
                             *a = (rows.y(i) - dot_aug_inline(b, rows.x(i), intercept)).abs();
                         }
-                        scale = scale_of(self.cfg.huber_scale, &absr, &vs);
+                        scale = self.scale_past_resolution(
+                            j,
+                            scale_of(self.cfg.huber_scale, &absr, &vs),
+                            || None,
+                        );
                         huber_weights(&absr, scale, HuberNorm::Huber.default_delta(), &mut u);
                     }
                     None => u.fill(1.0),
@@ -3086,6 +2979,7 @@ impl Robust {
                     self.scratch = sc;
                     break;
                 };
+                self.take_resolution(&mut sc, j, (shares.as_ref(), &next), false);
                 if let Some(sys) = shares {
                     sc.give(sys.factor);
                 }
@@ -3110,7 +3004,11 @@ impl Robust {
                         for (i, a) in absr.iter_mut().enumerate() {
                             *a = (rows.y(i) - dot_aug_inline(b, rows.x(i), intercept)).abs();
                         }
-                        scale = scale_of(self.cfg.huber_scale, &absr, &vs);
+                        scale = self.scale_past_resolution(
+                            j,
+                            scale_of(self.cfg.huber_scale, &absr, &vs),
+                            || None,
+                        );
                         norm.fill_weights(&absr, scale, delta, &mut u);
                         // Guard against every buffered row being rejected by a
                         // redescending cutoff: keep the last valid fit & sums.
@@ -3134,6 +3032,7 @@ impl Robust {
                     self.scratch = sc;
                     break;
                 };
+                self.take_resolution(&mut sc, j, (shares.as_ref(), &next), false);
                 if let Some(sys) = shares {
                     sc.give(sys.factor);
                 }
@@ -3176,7 +3075,7 @@ impl Robust {
             self.solve_failures += 1;
         }
         let scale = rebuild_scale(&rows, self.mad.get(j), |i| {
-            rows.y(i) - fitted(&b, rows.x(i), intercept)
+            self.resolved(j, rows.y(i) - fitted(&b, rows.x(i), intercept))
         });
         self.sig2[j] = scale.sig2;
         self.wsig[j] = scale.wsig;
@@ -3350,6 +3249,7 @@ impl Robust {
         lam_scale: f64,
         now: Option<crate::Stamp>,
     ) -> bool {
+        let e_abs = self.resolved(j, e_abs);
         let (span, cap) = (self.cfg.refit_clock, self.refit_cap());
         if span.is_some() && !self.refit.get(j).is_some_and(RefitBuf::open) {
             return false;
@@ -3639,6 +3539,11 @@ impl Robust {
             } else {
                 self.solve_through_origin(sc, j, c, &mut beta[slot])
             };
+            if let Some(sys) = &solved
+                && c == self.cfg.weighing_set()
+            {
+                self.take_resolution(sc, j, (sys.as_ref(), &beta[slot]), true);
+            }
             match solved {
                 // A finite fit with no shares: learned from, not served.
                 Some(Some(sys)) if sys.ill => {
@@ -4688,6 +4593,10 @@ impl OnlineModel for Robust {
         self.bread_penalty(slot, w, out)
     }
 
+    fn bread_penalty_refined(&self) -> bool {
+        self.ridge_by_curvature
+    }
+
     fn support_coef(&self) -> Option<Vec<Vec<f64>>> {
         self.beta.as_ref()?;
         Some(self.support.settled())
@@ -5045,7 +4954,11 @@ impl OnlineModel for Robust {
             };
             // The share of the row's weight its level takes it at.
             let taken;
-            let mut update = self.row_update(yj, pj, scale, weight, band);
+            // A row the fit passes through, to what it can resolve, is in the
+            // band however narrow.
+            let through = self.resolved(j, yj - pj) == 0.0;
+            let at = if through { yj } else { pj };
+            let mut update = self.row_update(yj, at, scale, weight, band);
             // The weight the row brings the band: none from outside it.
             let mut in_band = weight;
             // How far a unit step moves a row outside the band.
@@ -5281,10 +5194,11 @@ impl OnlineModel for Robust {
                 // the `|e|` and the scale is read from them
                 // (`RefitBuf::reads_resid`): the refit builds the sketch.
                 if !self.refit.get(j).is_some_and(RefitBuf::reads_resid) {
+                    let e = self.resolved(j, resid);
                     if let Some(q) = self.iqr.get_mut(j) {
-                        q.add(resid, weight);
+                        q.add(e, weight);
                     } else if let Some(q) = self.mad.get_mut(j) {
-                        q.add(resid.abs(), weight);
+                        q.add(e.abs(), weight);
                     }
                 }
             }
@@ -5812,8 +5726,14 @@ mod older_level_tests;
 #[path = "robust/raised_tests.rs"]
 mod raised_tests;
 #[cfg(test)]
+#[path = "robust/resolution_tests.rs"]
+mod resolution_tests;
+#[cfg(test)]
 #[path = "robust/row_curvature_tests.rs"]
 mod row_curvature_tests;
+#[cfg(test)]
+#[path = "robust/shares_tests.rs"]
+mod shares_tests;
 #[cfg(test)]
 #[path = "robust/still_feature_tests.rs"]
 mod still_feature_tests;

@@ -56,7 +56,7 @@ fn the_penalty_is_added_to_the_bread_in_the_features_own_units() {
     }
     for pen in [[0.0, 40.0, 4.0], [25.0, 40.0, 4.0], [0.0, 0.0, 0.0]] {
         let got = s
-            .standard_errors_penalized(&[0, 1], false, Some(&pen))
+            .standard_errors_penalized(&[0, 1], false, Some((&pen).into()))
             .unwrap();
         let want = definition(&rows, &pen);
         for (i, (g, w)) in got.iter().zip(&want).enumerate() {
@@ -68,7 +68,7 @@ fn the_penalty_is_added_to_the_bread_in_the_features_own_units() {
     }
     // No penalty is the unpenalized read, to the bit.
     assert_eq!(
-        s.standard_errors_penalized(&[0, 1], true, Some(&[0.0; 3])),
+        s.standard_errors_penalized(&[0, 1], true, Some((&[0.0; 3]).into())),
         s.standard_errors(&[0, 1], true)
     );
 }
@@ -89,7 +89,7 @@ fn a_bread_that_does_not_factor_does_under_a_penalty() {
     let bare = s.standard_errors(&[0, 1], false).unwrap();
     assert!(bare.contains(&0.0), "{bare:?}");
     let se = s
-        .standard_errors_penalized(&[0, 1], false, Some(&[0.0, 5.0, 5.0]))
+        .standard_errors_penalized(&[0, 1], false, Some((&[0.0, 5.0, 5.0]).into()))
         .unwrap();
     assert!(se.iter().all(|v| v.is_finite() && *v > 0.0), "{se:?}");
 }
@@ -112,7 +112,7 @@ fn a_held_coefficient_is_left_out_of_the_bread() {
     let all = [0, 1, 2];
     let bits = |v: Option<Vec<f64>>| v.map(|v| v.iter().map(|e| e.to_bits()).collect::<Vec<_>>());
     for hac in [false, true] {
-        let got = s.standard_errors_penalized(&all, hac, Some(&pen));
+        let got = s.standard_errors_penalized(&all, hac, Some((&pen).into()));
         let v = got.clone().unwrap();
         assert!(
             v[2].is_nan() && [v[0], v[1], v[3]].iter().all(|e| *e > 0.0),
@@ -120,18 +120,18 @@ fn a_held_coefficient_is_left_out_of_the_bread() {
         );
         assert_eq!(bits(got), bits(s.standard_errors(&[0, 2], hac)));
     }
-    let (plain, lagged) = s.standard_errors_both(&all, true, Some(&pen));
+    let (plain, lagged) = s.standard_errors_both(&all, true, Some((&pen).into()));
     assert_eq!(bits(plain), bits(s.standard_errors(&[0, 2], false)));
     assert_eq!(bits(lagged), bits(s.standard_errors(&[0, 2], true)));
     let hc0 = RobustSeType::Hc0;
     assert_eq!(
-        bits(s.standard_errors_of_penalized(&all, hc0, Some(&pen))),
+        bits(s.standard_errors_of_penalized(&all, hc0, Some((&pen).into()))),
         bits(s.standard_errors_of(&[0, 2], hc0))
     );
     // Every feature held: the intercept's error alone.
     let pen = [0.0, f64::INFINITY, f64::INFINITY, f64::INFINITY];
     let v = s
-        .standard_errors_penalized(&all, false, Some(&pen))
+        .standard_errors_penalized(&all, false, Some((&pen).into()))
         .unwrap();
     assert!(v[0] > 0.0 && v[1..].iter().all(|e| e.is_nan()), "{v:?}");
 }
@@ -170,7 +170,7 @@ fn quantile_penalty_enters_gram_directly_and_is_target_scale_equivariant() {
         for (x, e) in &data {
             s.update_quantile(x, e * scale, e * scale, 1.0, 1.0);
         }
-        s.standard_errors_penalized(&[0, 1], false, Some(pen))
+        s.standard_errors_penalized(&[0, 1], false, Some(pen.into()))
             .expect("ready quantile sandwich")
     };
     let pen = [0.0, 150.0, 150.0];
@@ -228,4 +228,76 @@ fn quantile_penalty_enters_gram_directly_and_is_target_scale_equivariant() {
     let mut pen_q = Vec::new();
     assert!(qm.bread_penalty_into(0, 60.0, &mut pen_q));
     assert_eq!(pen_q, vec![0.0, 0.25 * 60.0, 0.25 * 60.0]);
+}
+
+/// A refined fit's covariance is `R M R'`, `R = A⁻¹ + A⁻¹PA⁻¹` with `A = B +
+/// P`, solved here by faer's LU as it is written: where the rows hold the
+/// coefficients, where the penalty does, and in between, in every read.
+#[test]
+fn a_refined_fits_errors_are_its_own_maps() {
+    let mut rows = rows(400, 1089);
+    for (x, _) in &mut rows {
+        // Nearly one column twice, so the penalty decides their difference.
+        x[1] = x[0] + 0.05 * x[1];
+    }
+    let mut s = Sandwich::new(2, true, 0);
+    for (x, e) in &rows {
+        s.update(x, *e, 1.0, 1.0);
+    }
+    let d = 3;
+    let (mut b, mut m) = (vec![0.0; d * d], vec![0.0; d * d]);
+    for (x, e) in &rows {
+        let z = [1.0, x[0], x[1]];
+        for i in 0..d {
+            for j in 0..d {
+                b[i * d + j] += z[i] * z[j];
+                m[i * d + j] += e * e * z[i] * z[j];
+            }
+        }
+    }
+    for size in [1e-3, 1.0, 1e3] {
+        let pen = [0.0, size, 2.0 * size];
+        let mut a = b.clone();
+        (0..d).for_each(|i| a[i * d + i] += pen[i]);
+        // `R v`, a column at a time.
+        let map = |v: &[f64]| {
+            let first = crate::oracle::solve(&a, v);
+            let held: Vec<f64> = first.iter().zip(&pen).map(|(f, p)| f * p).collect();
+            let second = crate::oracle::solve(&a, &held);
+            first
+                .iter()
+                .zip(second)
+                .map(|(f, s)| f + s)
+                .collect::<Vec<f64>>()
+        };
+        let col = |m: &[f64], j: usize| (0..d).map(|i| m[i * d + j]).collect::<Vec<f64>>();
+        // `M` is symmetric, so the rows of `(R M)'` are its columns mapped.
+        let rm: Vec<f64> = (0..d).flat_map(|j| map(&col(&m, j))).collect();
+        let want: Vec<f64> = (0..d).map(|i| map(&col(&rm, i))[i].sqrt()).collect();
+        let pen = crate::Penalty {
+            diag: &pen,
+            refined: true,
+        };
+        let got = s
+            .standard_errors_penalized(&[0, 1], false, Some(pen))
+            .unwrap();
+        for (g, w) in got.iter().zip(&want) {
+            // The definition's sums are about 0, and round by more than the
+            // sandwich's, about the features' origin.
+            assert!((g - w).abs() <= 1e-8 * w, "{size}: {got:?} {want:?}");
+        }
+        let (both, _) = s.standard_errors_both(&[0, 1], false, Some(pen));
+        assert_eq!(both.unwrap(), got);
+        let of = s.standard_errors_of_penalized(&[0, 1], RobustSeType::Hc0, Some(pen));
+        assert_eq!(of.unwrap(), got);
+        // It is not the fit's that holds the penalty back whole.
+        let plain = crate::Penalty {
+            refined: false,
+            ..pen
+        };
+        let plain = s
+            .standard_errors_penalized(&[0, 1], false, Some(plain))
+            .unwrap();
+        assert_eq!(size < 1.0, (plain[1] / got[1] - 1.0).abs() < 1e-2, "{size}");
+    }
 }

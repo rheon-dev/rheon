@@ -497,6 +497,13 @@ fn residuals(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Vec<f64> {
         .collect()
 }
 
+/// How far a fit that leaves the residuals `r` at the weights `v` is from its
+/// level: their `Q_τ` (the module docs), whole.
+pub(super) fn off_level(r: &[f64], v: &[f64], tau: f64, e: &mut Vec<(u64, f64)>) -> f64 {
+    let total = v.iter().sum();
+    window_mean(e, r, v, total, tau, 1.0 / kish_of_weights(v))
+}
+
 /// The weighted quantile of `r` averaged over the ranks `[p − h, p + h]`,
 /// `h = min(per_row/2, p, 1 − p)`: a window one row of `1/per_row` wide. At
 /// equal weights that is each value at the midpoint of its own weight and
@@ -586,19 +593,20 @@ impl LevelStore {
     }
 
     /// The residuals held become those of [`Self::of`].
-    pub(super) fn rebuild(&mut self, rows: &Rows<'_>, b: &[f64], intercept: bool) {
+    pub(super) fn rebuild(&mut self, rows: &Rows<'_>, b: &[f64], intercept: bool, least: f64) {
         let centre = std::mem::replace(&mut self.centre, Centre::new(0));
         *self = Self {
             centre,
-            ..Self::of(rows, b, intercept)
+            ..Self::of(rows, b, intercept, least)
         };
     }
 
     /// The store of the rows let go, at the coefficients `b` that stand: each
     /// row's residual, divided by `1 − p/m` as [`held_level`] divides its
-    /// level, and as it is where `m` is not past `p + 1`. Empty where `b` is
+    /// level, and as it is where `m` is not past `p + 1`. One of `least` or
+    /// less, the size of the fit's own error, is 0. Empty where `b` is
     /// no fit, or none.
-    fn of(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Self {
+    fn of(rows: &Rows<'_>, b: &[f64], intercept: bool, least: f64) -> Self {
         if b.is_empty() {
             return Self::new(0);
         }
@@ -606,7 +614,8 @@ impl LevelStore {
         let m = kish_of_weights(&v);
         let mut r = residuals(rows, b, intercept);
         let scale = unshrunk(b.len(), m).unwrap_or(1.0);
-        r.iter_mut().for_each(|r| *r *= scale);
+        r.iter_mut()
+            .for_each(|r| *r = if r.abs() <= least { 0.0 } else { *r * scale });
         if !(m > 0.0 && r.iter().all(|r| r.is_finite())) {
             return Self::new(0);
         }
@@ -649,6 +658,16 @@ impl LevelStore {
         self.per_row = old * old * self.per_row + share * share;
         self.sketch.add(v, w);
         self.top = self.top.max(w);
+    }
+
+    /// [`Self::add`] for a fit whose own error is `least`: a residual that is
+    /// within it of the sketch's origin is at it. The atom of a target that
+    /// repeats one value is then held as one, at 0, and the sketch's band is
+    /// placed by the residuals that are the target's.
+    #[inline]
+    pub(super) fn add_resolved(&mut self, r: f64, w: f64, least: f64) {
+        let at_origin = (r + self.moved).abs() <= least;
+        self.add(if at_origin { -self.moved } else { r }, w);
     }
 
     /// A row taken at the weight `w` was `r` over the prediction served at the

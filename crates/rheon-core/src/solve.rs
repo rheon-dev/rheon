@@ -2549,6 +2549,17 @@ impl SpdFactor {
         (0..k).map(|i| x[(i, i)]).collect()
     }
 
+    /// The diagonal of `A⁻²`, each the squared length of a column of `A⁻¹`, at
+    /// [`Self::inverse_diagonal`]'s cost: with `λ²` the share a refined solve
+    /// ([`Self::solve_refined`]) still holds back.
+    pub(crate) fn inverse_squared_diagonal(&self, k: usize) -> Vec<f64> {
+        let mut x = Mat::<f64>::identity(k, k);
+        solve_in_place(&self.l, x.as_mut());
+        (0..k)
+            .map(|i| (0..k).map(|l| x[(l, i)] * x[(l, i)]).sum())
+            .collect()
+    }
+
     /// Whether [`Self::inverse_diagonal`] is sure to come out as numbers,
     /// told in `O(k²)` without taking it (docs/PLAN.md task 140). A factor
     /// faer accepts can still overflow its inverse -- a Gram near `1e-309`

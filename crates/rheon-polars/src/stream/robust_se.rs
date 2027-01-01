@@ -26,7 +26,12 @@ pub(super) fn robust_se_row(
     let Some(c) = checks else {
         return;
     };
-    let pen = |slot: usize, w: f64, p: &mut Vec<f64>| fit.bread_penalty_into(slot, w, p);
+    let pen = |slot: usize, w: f64, p: &mut Vec<f64>| {
+        (
+            fit.bread_penalty_into(slot, w, p),
+            fit.bread_penalty_refined(),
+        )
+    };
     let [hc0, hc2, cluster, hac] = out;
     if spec.robust_se_types.is_some() {
         if spec.emits_robust_se_type(rheon_core::RobustSeType::Hc0)

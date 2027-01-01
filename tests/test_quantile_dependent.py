@@ -461,34 +461,11 @@ ON_THE_VALUE = {
 }
 NUDGES = 9
 
-#: The cells that lose more than their bar, and why: each a strict xfail.
-OFF_THE_VALUE = {
-    (0.9, 0.85, INF): (
-        "0.66% over the truth's loss where 2.4.0 was 0.23%: the refit lands on the repeated "
-        "value and its band closes on it, to the fit's own distance from it. 2.4.0's ridge "
-        "kept that distance near 1e-6, by accident; the refined solve takes it to 1e-10, and "
-        "the sketch the level is read from, 4,096 times its scale across, holds the tail "
-        "beside the value in its last bucket for longer. 2.4.0 at ridge=0 does the same. The "
-        "refit of a target whose level sits beside an atom is what is to be fixed"
-    ),
-}
-
 
 @pytest.mark.extended(
     reason="a statistical test: 8 groups of 12,000 rows, 9 streams where ties decide"
 )
-@pytest.mark.parametrize(
-    ("tau", "share", "half_life"),
-    [
-        pytest.param(
-            *cell,
-            marks=[pytest.mark.xfail(strict=True, reason=OFF_THE_VALUE[cell])]
-            if cell in OFF_THE_VALUE
-            else [],
-        )
-        for cell in REPEATED
-    ],
-)
+@pytest.mark.parametrize(("tau", "share", "half_life"), REPEATED)
 def test_a_target_that_repeats_one_value_keeps_its_rows(tau, share, half_life):
     """A level that never moves, of a target with half its values or more at one
     number and the rest exponential about it, a tenth of them under. A bet that
@@ -560,6 +537,35 @@ def _held(level: dict) -> float:
 
 
 @pytest.mark.extended(reason="a statistical test: 12 seeds of each stream, 3 s a case")
+@pytest.mark.extended(reason="a statistical test: 48 groups of 6,000 rows")
+@pytest.mark.parametrize("half_life", [1000.0, INF])
+@pytest.mark.parametrize("value", [0.0, 3.7])
+def test_a_level_past_a_repeated_value_leaves_it(value, half_life):
+    """A target at one value but for one row in twenty, and a level among those:
+    the fit's rows at the value have residuals of its rounding alone. Read as the
+    target's own, they left 2 or 3 of these 48 groups at the value for
+    good, 64 to 88% over the truth's loss. The bar is the worst group's: 7% here."""
+    n, groups, tau, share = 6_000, 48, 0.99, 0.95
+    rng = np.random.default_rng(1089)
+    at_value = rng.random(n * groups) < share
+    rest = rng.exponential(1.0, n * groups) * np.where(rng.random(n * groups) < 0.1, -1.0, 1.0)
+    x = rng.normal(size=n * groups)
+    y = value + np.where(at_value, 0.0, rest) + 0.5 * x
+    rows = pl.DataFrame({"g": np.tile(np.arange(groups), n), "x": x, "y": y})
+    spec = rp.spec.quantile(
+        "m", targets=["y"], features=["x"], quantile=tau, half_life=half_life, group="g"
+    )
+    pred = rp.ModelBank([spec]).fit_predict(rows)["m"].struct.field("pred_y").to_numpy()
+    truth = value + 0.5 * x + np.log(0.9 * (1.0 - share) / (1.0 - tau))
+
+    def loss(at):
+        r = (y - at).reshape(n, groups)[n // 3 :]
+        return (r * np.where(r > 0.0, tau, tau - 1.0)).mean(axis=0)
+
+    over = 100.0 * (loss(pred) / loss(truth) - 1.0)
+    assert over.max() < 15.0, np.sort(over)[-6:]
+
+
 @pytest.mark.parametrize("runs", [True, False], ids=["runs", "independent"])
 def test_the_streams_quantile_is_the_share_under_it(runs):
     """What every bar here is measured from: over 12 seeds the share of targets

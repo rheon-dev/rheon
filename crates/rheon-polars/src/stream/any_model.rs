@@ -1080,6 +1080,12 @@ impl AnyModel {
         dispatch!(self, m => m.bread_penalty_into(slot, w, out))
     }
 
+    /// Whether the fit is refined against that penalty
+    /// ([`OnlineModel::bread_penalty_refined`]).
+    pub fn bread_penalty_refined(&self) -> bool {
+        dispatch!(self, m => m.bread_penalty_refined())
+    }
+
     /// Each coefficient's data share ([`OnlineModel::support_coef`]), laid
     /// out like [`Self::coefficients`].
     pub fn support_coef(&self) -> Option<Vec<Vec<f64>>> {

@@ -222,6 +222,25 @@ pub(super) fn psi(r: f64, tau: f64) -> f64 {
 }
 
 impl Robust {
+    /// The scale a pass draws its band in, from the residuals `r` of target
+    /// `j`'s rows at their weights `v`: theirs, and where that is within the
+    /// fit's own resolution the distance of their `tau`-quantile from 0
+    /// ([`Self::scale_past_resolution`]).
+    fn refit_scale(
+        &self,
+        j: usize,
+        (r, v): (&[f64], &[f64]),
+        (tau, width): (f64, f64),
+        (dev, med): (&mut Vec<f64>, &mut Vec<(u64, f64)>),
+    ) -> Option<f64> {
+        let s = scale_of_quantile_into(self.cfg.huber_scale, r, v, dev, med);
+        self.scale_past_resolution(j, s, || {
+            let off = super::quantile_level::off_level(r, v, tau, med);
+            let reach = off.abs() / width * (1.0 + 4.0 * f64::EPSILON);
+            (self.cfg.huber_scale == HuberScale::Mad).then_some((off, Some(reach)))
+        })
+    }
+
     /// The refit of target `j` (the module docs): the converged smoothed
     /// check-loss fit of its buffered rows, the sums rebuilt at it, the
     /// scale from its residuals, and the target's own slot solved from the
@@ -306,19 +325,19 @@ impl Robust {
                 None => Pass::LeastSquares,
                 Some(b) => {
                     for (i, ri) in r.iter_mut().enumerate() {
-                        *ri = rows.y(i) - crate::solve::dot_aug_inline(b, rows.x(i), intercept);
+                        let e = rows.y(i) - crate::solve::dot_aug_inline(b, rows.x(i), intercept);
+                        *ri = self.resolved(j, e);
                     }
                     let h_opt = if let Some(h) = h_frozen {
                         Some(h)
                     } else {
-                        let s_opt = scale_of_quantile_into(
-                            self.cfg.huber_scale,
-                            &r,
-                            &vs,
-                            &mut dev_buf,
-                            &mut med_buf,
-                        )
-                        .or_else(|| {
+                        let s_opt = self.refit_scale(
+                            j,
+                            (&r, &vs),
+                            (tau, width),
+                            (&mut dev_buf, &mut med_buf),
+                        );
+                        let s_opt = s_opt.or_else(|| {
                             if prev_h.is_some() {
                                 None
                             } else if self.cfg.huber_scale == HuberScale::Mad {
@@ -460,6 +479,7 @@ impl Robust {
                 self.scratch = sc;
                 break;
             };
+            self.take_resolution(&mut sc, j, (shares.as_ref(), &next), false);
             if let Some(sys) = shares {
                 sc.give(sys.factor);
             }
@@ -541,11 +561,11 @@ impl Robust {
             self.solve_failures += 1;
         }
         for (i, ri) in r.iter_mut().enumerate() {
-            *ri = rows.y(i) - fitted(&b, rows.x(i), intercept);
+            *ri = self.resolved(j, rows.y(i) - fitted(&b, rows.x(i), intercept));
         }
         let rebuild_h = h_frozen
             .or_else(|| {
-                scale_of_quantile_into(self.cfg.huber_scale, &r, &vs, &mut dev_buf, &mut med_buf)
+                self.refit_scale(j, (&r, &vs), (tau, width), (&mut dev_buf, &mut med_buf))
                     .map(|s| s * width)
             })
             .or(last_h);

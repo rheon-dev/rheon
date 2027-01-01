@@ -34,12 +34,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
-- **State files are schema 78**, which holds two flags for the fixes below. Files
-  of every released schema load. A `quantile` or `huber` saved by 2.4.0 or
+- **State files are schema 78**, which holds two flags and a size a target for the
+  fixes below. Files of every released schema load. A `quantile` or `huber` saved by 2.4.0 or
   before goes on with the rule it was saved under, to the bit, and so does a
   group its bank meets after the load: to take the fix, build the bank new and
-  feed it the rows again. An earlier version refuses a schema 78 file by its
+  feed it the rows again. The spec a bank reports says which rule a model is on:
+  the default ridge reads `{"curvature": 1e-06}` in a new bank and `{"relative":
+  1e-06}` in a loaded one. An earlier version refuses a schema 78 file by its
   number.
+- **`support_coef` and the robust standard errors describe the refined solve**
+  that *Fixed* below gives `quantile` and `huber` at the default ridge. The share
+  is `1 - ridge² (S⁻²)_jj`, where it was `1 - ridge (S⁻¹)_jj`, and `huber`'s
+  `emit_robust_se` carries the same solve. Nothing changes that shows unless the
+  rows hardly tell two features apart. For two that differ by a thousandth of
+  their size, over 150 streams of 1,500 rows, the slope varied from stream to
+  stream by a standard deviation of 16.0. The plain solve's form reported 8.7
+  for it, and this one reports 14.4. Moves: `quantile.*`, `huber.*`,
+  `online_bagging_regressor.*`.
 
 ### Fixed
 
@@ -73,37 +84,65 @@ functions or window operators, outside the `Moves:` grammar.
   that end and took thousands of rows to climb back, and no row had weight
   while it did. Of 288 fits at half-lives of 60 and 300 on 6,000 trades each,
   whose targets are 0 on 7 or 8 rows of 10, 5 ended that way in 2.4.0, and none
-  do now. On the default ridge alone, as above. Moves: `huber.*`,
+  do now. It is rare: over other windows of the same trades, 426 fits, no fit
+  did in 2.4.0 either. On the default ridge alone, as above. Moves: `huber.*`,
   `online_bagging_regressor.*`.
+- **`quantile` and `huber` no longer read their own rounding as the target's
+  spread.** Where a target repeats one value on most rows, or lies on one line of
+  its features there, the fit is that value or line, and those rows' residuals
+  are the solve's own error. A scale read from them is as small, and the fit
+  hardly moves: a `quantile` fit at a level just past the value could predict the
+  value itself for good. Of 96 streams with 95% of targets at 3.7 and a level of
+  0.99, 1 ended that way in 2.4.0, 80% over the true quantile's check loss. None
+  do now, and the worst is 5% over. Each solve now gives the size of its own error,
+  from what the penalty still holds back and the rounding of its steps, and a
+  residual within that counts as 0. Where no larger one sets a scale, a
+  `quantile` fit off its level draws its band out to the level, and `huber` takes
+  the rows as least-squares ones, as it does at a median residual of exactly 0. A
+  target whose own noise is small keeps its scale, down to about `1e-11` of the
+  target's size. On the default ridge alone, as above.
+
+  Against 2.4.0, over 240 streams for each of 14 settings with 60% to 95% of the
+  rows on one line, no setting's check loss is higher by more than its sampling
+  error. One kind of stream is a little worse: where the target mostly repeats
+  its last value, and that is a feature. Of 8 settings, one (85% of rows, level
+  0.9, half-life 1,000) is 0.16 percentage points worse. In another, whose mean is
+  lower than it was, the worst of 240 streams is 36% over where it was 16%.
+  Moves: `quantile.*`, `huber.*`, `online_bagging_regressor.*`.
 - **Two things a wild feature value still does to `quantile`.** A row whose
   feature is wild and whose target does not follow it pulls on the slope as it
   does in a batch quantile regression. Under a half-life the fit now feels it,
   at about twice the error 2.4.0 had while the row is remembered, where 2.4.0
   had let that slope go. `outlier_threshold` learns such a row at a fraction of
   its weight. And where a feature's unit changes for good with no half-life, the
-  first 30 rows or so after the change are off by more than they were.
-- **`quantile` on a target that repeats one value on most rows can sit on that
-  value longer.** With 85% of the rows at one value, a level of 0.9 and no
-  half-life, the check loss is above the batch fit's by 0.31% on average over 24
-  streams, where 2.4.0's was by 0.19%. The penalty's shrinkage had kept the fit
-  a little off the value. 2.4.0 with `ridge=0` has the same loss. With 60% of the
-  rows at the value, the loss is no higher than it was.
+  first rows after the change can be far off. For a feature a million times
+  larger from one row on, at the median level, the error averaged over the next
+  30 rows is 138 times the noise's standard deviation in the middle one of 24
+  streams, and 760 times in the worst, where 2.4.0 had 1.5 and 190. A few rows
+  make that average: the middle row of the 30 is off by 0.9 in both. 2.4.0 did
+  better because the jump erased the feature's slope, and the slope in the new
+  unit is a millionth of the old, near 0 by chance.
 
 ### Performance
 
 - **`quantile` and `huber` take one more pair of triangular solves at each
-  solve**, the refinement in *Fixed*. The time a row takes, in microseconds,
-  by 2.4.0 and by this release, on an Apple M-series core over streams of
-  100,000 and 200,000 rows:
+  solve**, the refinement in *Fixed*. The time a row takes, in microseconds, by
+  2.4.0 and by this release, on an Apple M-series core over streams of 60,000
+  and 30,000 rows. The two ran in alternation, 31 pairs a cell, beside other
+  work at a load of 9 to 14. Each cell gives the least time of each, and the
+  median of the pairs' ratios:
 
   | | 5 features | 20 features |
   | :-- | :-- | :-- |
-  | `quantile`, no half-life | 0.62; 0.69 (+12%) | 1.67; 1.89 (+13%) |
-  | `quantile`, half-life 300 | 0.55; 0.57 (+3%) | 1.00; 1.03 (+3%) |
-  | `quantile`, half-life 15 | 1.04; 1.10 (+6%) | 1.92; 2.17 (+13%) |
-  | `huber`, no half-life | 0.41; 0.48 (+17%) | 1.27; 1.53 (+20%) |
-  | `huber`, half-life 300 | 0.23; 0.24 (+6%) | 0.46; 0.50 (+8%) |
-  | `huber`, half-life 15 | 0.44; 0.50 (+16%) | 1.28; 1.54 (+20%) |
+  | `quantile`, no half-life | 0.65; 0.74 (+15%) | 1.70; 2.00 (+17%) |
+  | `quantile`, half-life 300 | 0.55; 0.57 (+4%) | 1.03; 1.09 (+5%) |
+  | `quantile`, half-life 15 | 1.11; 1.18 (+7%) | 2.03; 2.33 (+15%) |
+  | `huber`, no half-life | 0.42; 0.51 (+18%) | 1.39; 1.67 (+21%) |
+  | `huber`, half-life 300 | 0.24; 0.26 (+8%) | 0.60; 0.66 (+13%) |
+  | `huber`, half-life 15 | 0.45; 0.54 (+20%) | 1.31; 1.63 (+21%) |
+
+  Each target's saved state grows by one number, the size of its last solve's
+  error.
 
 ## [2.4.0] — 2027-01-01
 

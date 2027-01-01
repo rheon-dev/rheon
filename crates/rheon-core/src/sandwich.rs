@@ -65,6 +65,8 @@ struct CovScratch {
     solves: Solves,
     pos: Vec<usize>,
     bread: Vec<f64>,
+    /// `B + 2P`, a refined fit's ([`Penalty::refined`]).
+    twice: Vec<f64>,
     meat: Vec<f64>,
     col: Vec<f64>,
     left: Vec<f64>,
@@ -82,6 +84,29 @@ struct CovScratch {
     /// ([`Sandwich::sandwiches`]), and their covariances.
     meats: Vec<f64>,
     outs: Vec<f64>,
+}
+
+/// What a fit adds to the matrix it inverts, and how it solves against it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Penalty<'a> {
+    /// The diagonal of `P`, in the layout `coef` reads and the bread's units
+    /// ([`crate::OnlineModel::bread_penalty_into`]).
+    pub diag: &'a [f64],
+    /// Whether the fit takes a step of refinement against `P`. With `A = B +
+    /// P` the fit of scores `b` is then `R b` with `R = A⁻¹ + A⁻¹PA⁻¹`, and its
+    /// covariance `R M R'`. `R⁻¹ = A (B + 2P)⁻¹ A = B + P (B + 2P)⁻¹ P`, so it
+    /// is the covariance of a fit whose penalty is `P (B + 2P)⁻¹ P`: about
+    /// `P²/B` where the rows hold the coefficient, and `P/2` where they do not.
+    pub refined: bool,
+}
+
+impl<'a, T: AsRef<[f64]> + ?Sized> From<&'a T> for Penalty<'a> {
+    fn from(diag: &'a T) -> Self {
+        Self {
+            diag: diag.as_ref(),
+            refined: false,
+        }
+    }
 }
 
 /// The largest order whose meats [`Sandwich::sandwiches`] solves together,
@@ -1522,9 +1547,13 @@ impl Sandwich {
     /// holds, by an infinite penalty. A held coefficient has no error, and its
     /// column may be another's copy or never move, in which case the bread
     /// over it is singular but for its rounding, whose inverse is no variance.
-    fn free<'a>(&self, idx: &'a [usize], pen: Option<&[f64]>) -> std::borrow::Cow<'a, [usize]> {
+    fn free<'a>(
+        &self,
+        idx: &'a [usize],
+        pen: Option<Penalty<'_>>,
+    ) -> std::borrow::Cow<'a, [usize]> {
         let off = usize::from(self.intercept);
-        let held = |i: usize| pen.is_some_and(|p| p.get(i + off) == Some(&f64::INFINITY));
+        let held = |i: usize| pen.is_some_and(|p| p.diag.get(i + off) == Some(&f64::INFINITY));
         if idx.iter().any(|&i| held(i)) {
             idx.iter().copied().filter(|&i| !held(i)).collect()
         } else {
@@ -1580,7 +1609,7 @@ impl Sandwich {
         meat_src: &[f64],
         lag: Lag,
         centred: bool,
-        pen: Option<&[f64]>,
+        pen: Option<Penalty<'_>>,
     ) -> Option<()> {
         let p = self.bread_over(sc, idx, pen)?;
         let CovScratch {
@@ -1616,10 +1645,21 @@ impl Sandwich {
     /// solve kept for order `p`, which it returns: `None` where it does not
     /// factorize. The factor serves every meat read after it
     /// ([`Self::sandwich_of_meat`]).
-    fn bread_over(&self, sc: &mut CovScratch, idx: &[usize], pen: Option<&[f64]>) -> Option<usize> {
+    fn bread_over(
+        &self,
+        sc: &mut CovScratch,
+        idx: &[usize],
+        pen: Option<Penalty<'_>>,
+    ) -> Option<usize> {
         let off = usize::from(self.intercept);
         let CovScratch {
-            solves, pos, bread, ..
+            solves,
+            pos,
+            bread,
+            twice,
+            col,
+            left,
+            ..
         } = sc;
         pos.clear();
         pos.extend((0..off).chain(idx.iter().map(|&i| i + off)));
@@ -1628,8 +1668,36 @@ impl Sandwich {
             return None;
         }
         pick(&self.bread, pos, self.dim(), bread);
-        if let Some(pen) = pen {
-            self.add_penalty(bread, pos, pen)?;
+        match pen {
+            Some(Penalty { diag, refined }) if refined => {
+                // `P (B + 2P)⁻¹ P` ([`Penalty::refined`]).
+                let p0 = if self.intercept { *diag.first()? } else { 0.0 };
+                debug_assert!(p0 == 0.0, "a refined fit's intercept is free");
+                twice.clear();
+                twice.extend_from_slice(bread);
+                self.add_penalty(twice, pos, diag)?;
+                self.add_penalty(twice, pos, diag)?;
+                let work = kept_work(solves, p, p);
+                if factorize_kept(twice, p, work)? != 0 {
+                    return None;
+                }
+                let at = |a: usize| diag[pos[a]];
+                col.clear();
+                col.resize(p * p, 0.0);
+                (0..p).for_each(|a| col[a * p + a] = at(a));
+                solve_kept(col, p, p, work, left);
+                for a in 0..p {
+                    for b in 0..=a {
+                        let t = 0.5 * (at(a) * left[b * p + a] + at(b) * left[a * p + b]);
+                        bread[a * p + b] += t;
+                        if b != a {
+                            bread[b * p + a] += t;
+                        }
+                    }
+                }
+            }
+            Some(pen) => self.add_penalty(bread, pos, pen.diag)?,
+            None => {}
         }
         let work = kept_work(solves, p, p);
         if factorize_kept(bread, p, work)? != 0 {
@@ -1773,7 +1841,7 @@ impl Sandwich {
         &self,
         sc: &mut CovScratch,
         idx: &[usize],
-        pen: Option<&[f64]>,
+        pen: Option<Penalty<'_>>,
     ) -> Option<()> {
         let p = self.bread_over(sc, idx, pen)?;
         self.floored_after_bread(sc, idx, p)
@@ -1877,7 +1945,8 @@ impl Sandwich {
     }
 
     /// [`Self::standard_errors`] with the fit's penalty `pen` added to the
-    /// bread: `(B + P)⁻¹ M (B + P)⁻¹`, `pen` the diagonal of `P` in the
+    /// bread: `(B + P)⁻¹ M (B + P)⁻¹`, or a refined fit's ([`Penalty`]), `pen`
+    /// the diagonal of `P` in the
     /// layout `coef` reads and the bread's units, a sum over rows at the
     /// sandwich's own weights ([`Self::weight_sum`]). In the frame the sums
     /// are kept in, about the features' origin `c`, a penalty `p₀` on the
@@ -1888,7 +1957,7 @@ impl Sandwich {
         &self,
         idx: &[usize],
         hac: bool,
-        pen: Option<&[f64]>,
+        pen: Option<Penalty<'_>>,
     ) -> Option<Vec<f64>> {
         let idx = &*self.free(idx, pen);
         let off = usize::from(self.intercept);
@@ -1913,7 +1982,7 @@ impl Sandwich {
         &self,
         idx: &[usize],
         hac: bool,
-        pen: Option<&[f64]>,
+        pen: Option<Penalty<'_>>,
     ) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
         let idx = &*self.free(idx, pen);
         let off = usize::from(self.intercept);
@@ -1965,7 +2034,7 @@ impl Sandwich {
         &self,
         idx: &[usize],
         kind: RobustSeType,
-        pen: Option<&[f64]>,
+        pen: Option<Penalty<'_>>,
     ) -> Option<Vec<f64>> {
         let idx = &*self.free(idx, pen);
         let off = usize::from(self.intercept);

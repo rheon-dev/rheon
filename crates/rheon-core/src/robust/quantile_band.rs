@@ -293,6 +293,12 @@ impl QuantileBand {
         (self.cube / n).cbrt().min(1.0).max(self.eps)
     }
 
+    /// The rows by Kish's size a band is drawn to hold at the least.
+    #[inline]
+    pub(crate) fn need(&self) -> f64 {
+        self.need
+    }
+
     /// Whether a fit of `n` rows by Kish's size draws a band.
     #[inline]
     pub(crate) fn drawn(&self, n: f64) -> bool {
