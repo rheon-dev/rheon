@@ -5714,7 +5714,7 @@ key = "instructions.bocpd"
 from = 9351544
 to = 33180691
 date = 2027-01-01
-reason = "PLAN 987: max_break_date_error keeps the run lengths a break needs, 20 to 30 at the default 0.5, where prune_below alone kept a few on the case's stream, and a row's work is the runs held. The price of breaks no longer missed; max_break_date_error=inf has 2.4.0's cost. CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659: 33,180,691 (2.4.0: 9,521,033)"
+reason = "PLAN 987: max_break_date_error keeps the run lengths a break needs, 20 to 30 at the default 0.5, where prune_below alone kept a few on the case's stream, and a row's work is the runs held. The price of breaks no longer missed; max_break_date_error=inf has 2.4.0's cost. CI's Linux x86-64 Callgrind, run 53188491655 at c49b20fd6: 33,180,691 (2.4.0: 9,521,033)"
 changelog = "`bocpd` keeps more run lengths, and a row costs more"
 
 [[raised]]
@@ -5722,7 +5722,7 @@ key = "instructions.bocpd_full"
 from = 18222120
 to = 71653154
 date = 2027-01-01
-reason = "PLAN 987, as bocpd's: each run kept factors a 4 x 4 scale a row, and the prior counted as (d + 1)/2 rows changes how many are held. CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659: 71,653,154 (2.4.0: 18,355,446)"
+reason = "PLAN 987, as bocpd's: each run kept factors a 4 x 4 scale a row, and the prior counted as (d + 1)/2 rows changes how many are held. CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659; 71,650,763 at c49b20fd6, run 53188491655: 71,653,154 (2.4.0: 18,355,446)"
 changelog = "`bocpd` keeps more run lengths, and a row costs more"
 
 [[raised]]
@@ -5730,7 +5730,7 @@ key = "instructions.pa"
 from = 2171070
 to = 2232004
 date = 2027-01-01
-reason = "PLAN 985: a far target is held in the spread the tube is drawn in, and its rows that repeat are counted: 36 instructions a row, all in Pa::step_row_into (+1.64% since 2.4.0; the other 1.15% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,232,004"
+reason = "PLAN 985: a far target is held in the spread the tube is drawn in, and its rows that repeat are counted: 36 instructions a row, all in Pa::step_row_into (+1.64% since 2.4.0; the other 1.15% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53188491655 at c49b20fd6: 2,232,004"
 changelog = "`pa`'s step takes 2% more instructions to bound a far target"
 
 [[raised]]
@@ -5738,7 +5738,7 @@ key = "instructions.sgd"
 from = 2721026
 to = 2778026
 date = 2027-01-01
-reason = "PLAN 985: 25 instructions a row at any width and loss, since a step's level carries a place for the row its start holds and Sgd::took_step, which puts the two in the state, is no longer inlined (one row single-stepped on arm64 in both builds: 2,682 -> 2,714, of which took_step's own 14 and 15 about it in step_row_into) (+0.91% since 2.4.0; the other 1.18% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 2,778,026"
+reason = "PLAN 985: 25 instructions a row at any width and loss, since a step's level carries a place for the row its start holds and Sgd::took_step, which puts the two in the state, is no longer inlined (one row single-stepped on arm64 in both builds: 2,682 -> 2,714, of which took_step's own 14 and 15 about it in step_row_into) (+0.91% since 2.4.0; the other 1.18% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53188491655 at c49b20fd6: 2,778,026"
 changelog = "`sgd`'s step takes about 1% more instructions under every loss"
 
 [[raised]]
@@ -5746,17 +5746,17 @@ key = "instructions.sgd_huber"
 from = 3039273
 to = 3118273
 date = 2027-01-01
-reason = "PLAN 985, as sgd's: the same 25 instructions a row (+0.81% since 2.4.0; the other 1.78% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53163057970 at 649b2a3bd: 3,118,273"
+reason = "PLAN 985, as sgd's: the same 25 instructions a row (+0.81% since 2.4.0; the other 1.78% over the budget was 2.4.0's, inside the tolerance). CI's Linux x86-64 Callgrind, run 53188491655 at c49b20fd6: 3,118,273"
 changelog = "`sgd`'s step takes about 1% more instructions under every loss"
 
 [[signoff]]
 key = "instructions.bocpd"
 version = "2.5.0"
-reason = "+248.5% since 2.4.0 (9,521,033 -> 33,180,691, CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659), the price of a fix: PLAN 987 keeps the run lengths a break needs (max_break_date_error, 0.5 by default), so 20 to 30 runs are held a row where a few were; max_break_date_error=inf has 2.4.0's cost"
+reason = "+248.5% since 2.4.0 (9,521,033 -> 33,180,691, CI's Linux x86-64 Callgrind, run 53188491655 at c49b20fd6), the price of a fix: PLAN 987 keeps the run lengths a break needs (max_break_date_error, 0.5 by default), so 20 to 30 runs are held a row where a few were; max_break_date_error=inf has 2.4.0's cost"
 changelog = "`bocpd` keeps more run lengths, and a row costs more"
 
 [[signoff]]
 key = "instructions.bocpd_full"
 version = "2.5.0"
-reason = "+290.4% since 2.4.0 (18,355,446 -> 71,653,154, CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659), the price of a fix: PLAN 987, as bocpd's, each run kept factoring a 4 x 4 scale a row"
+reason = "+290.4% since 2.4.0 (18,355,446 -> 71,653,154, CI's Linux x86-64 Callgrind, run 53166114397 at c57d23659; 71,650,763 at c49b20fd6, run 53188491655), the price of a fix: PLAN 987, as bocpd's, each run kept factoring a 4 x 4 scale a row"
 changelog = "`bocpd` keeps more run lengths, and a row costs more"
