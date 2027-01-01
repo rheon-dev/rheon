@@ -254,6 +254,39 @@ fn the_centre_of_values_at_the_ends_of_the_doubles_is_a_number() {
     }
 }
 
+/// The centre scales with the target's unit, to the bit in a unit of a power
+/// of two, up to where a row is further from the median than the largest
+/// double: an infinite distance weighs 0, as the same row does in a unit that
+/// has it a number.
+#[test]
+fn a_row_further_off_than_the_largest_double_is_a_far_row() {
+    let y = [-1.7e308, 1.0e308, 1.1e308, 1.15e308, 1.2e308, 1.4e308];
+    let unit = 0.5f64.powi(600);
+    let far = ones(&y);
+    assert!((y[0] - med(&far)).is_infinite());
+    let near = ones(&y.map(|v| v * unit));
+    assert_eq!(centre(&far) * unit, centre(&near));
+    assert!(centre(&far) > y[1], "{}", centre(&far));
+}
+
+/// A start takes its memory once: the rows up to the cap and the one past it
+/// that a merge takes back in go in the room the first row made.
+#[test]
+fn a_start_takes_its_memory_once() {
+    let (mut s, _) = started(&[(0.0, 1.0)]);
+    let room = s.rows.capacity();
+    assert!(room > HELD_ROWS);
+    for i in 1..3 * HELD_ROWS {
+        s.take(StartRow {
+            e: i as f64,
+            w: 1.0,
+            step: 0.0,
+        });
+        assert_eq!(s.rows.capacity(), room, "row {i}");
+    }
+    assert_eq!(s.rows.len(), HELD_ROWS);
+}
+
 /// Every taken row leaves the intercept at the centre of the targets so far,
 /// the pairs in order and each its target's distance from the intercept.
 #[test]
@@ -331,6 +364,19 @@ fn past_the_cap_the_lightest_gives_its_weight_to_its_nearer_neighbour() {
         });
         assert_eq!(s.rows, want, "light {light}, gap {gap}");
     }
+    // Two as light as each other: the first goes.
+    let mut s = full(5, 0.0);
+    s.rows[9].1 = 1.0;
+    let mut want = s.rows.clone();
+    want.push((1e6, 3.0));
+    want[4].1 += 1.0;
+    want.remove(5);
+    s.take(StartRow {
+        e: 1e6,
+        w: 3.0,
+        step: 0.0,
+    });
+    assert_eq!(s.rows, want);
     // The new row the lightest and the last: it goes into the one below.
     let mut s = full(3, 0.0);
     s.rows[3].1 = 2.0;

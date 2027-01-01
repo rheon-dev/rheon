@@ -6,3 +6,25 @@ line_has = "if a < crate::comp::FORGOTTEN && b > 0.0 {"
 why = """the two differ at `b == 0` alone, a row of no share: `w / w_new` is 0 \
 only where `w` is nothing beside `lam W`, so `w_new` is `lam W` to the bit and \
 `a` is 1, never below `FORGOTTEN`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "learn_held"
+mutation = "replace + with -"
+line_has = "crate::comp::step_toward(mi, lo, *mi + held, held, a, b);"
+why = """`step_toward` reads the row's value only where the history's share `a` is \
+below `FORGOTTEN`, `2^-52`, and a row held has a history of about half the weight \
+or more: every caller of `update_one_capped` asks first that the row does not \
+outweigh the memory (`a > 1/2`), or learns into at least half the weight of the \
+rows it reads (`read_outward`, `a >= 1/2`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "learn_held"
+mutation = "replace + with *"
+line_has = "crate::comp::step_toward(mi, lo, *mi + held, held, a, b);"
+why = """`step_toward` reads the row's value only where the history's share `a` is \
+below `FORGOTTEN`, `2^-52`, and a row held has a history of about half the weight \
+or more: every caller of `update_one_capped` asks first that the row does not \
+outweigh the memory (`a > 1/2`), or learns into at least half the weight of the \
+rows it reads (`read_outward`, `a >= 1/2`)"""

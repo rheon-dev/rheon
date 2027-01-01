@@ -286,14 +286,18 @@ fn a_far_target_after_one_value_is_believed_whole() {
     assert!(spread(0.0) > 1e4 && spread(1.0) < 2.0);
 }
 
-/// A state saved on any row, among them each young one, goes on as the model
-/// that was not, to the bit.
+/// A state saved on any row, among them each young one and the settled ones
+/// after, reads back from its bytes as it was, every field it holds with it,
+/// and goes on as the model that was not saved, to the bit.
 #[test]
 fn a_save_on_any_row_goes_on_to_the_bit() {
     fn check<M: OnlineModel + Clone>(m: M) {
         let (mut m, mut s) = (m, 5);
         for i in 0..60 {
-            let mut loaded = M::restore(&m.state()).unwrap();
+            let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+            let mut loaded = M::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            let again = rmp_serde::to_vec_named(&loaded.state()).unwrap();
+            assert_eq!(again, bytes, "saved at {i}");
             let mut ahead = m.clone();
             let mut after = s;
             for j in i..i + 40 {
@@ -315,6 +319,30 @@ fn a_save_on_any_row_goes_on_to_the_bit() {
         check(sgd);
         check(pa);
     }
+}
+
+/// A `pa` saved by a build that held no far target goes on as one told to
+/// hold none, from its first row on (`sgd`'s is held beside its start's).
+#[test]
+fn a_pa_state_from_before_the_held_rows_holds_none() {
+    let none = Pa::new(PaCfg {
+        eps_outlier_threshold: f64::INFINITY,
+        ..pa_cfg(40.0, 0.01)
+    });
+    let mut none = none.unwrap();
+    // That build's file is this one's without the setting.
+    let mut old = pa(40.0).state();
+    old.schema_version = crate::spread::HELD_FROM_SCHEMA - 1;
+    let mut old = Pa::restore(&old).unwrap();
+    let mut s = 11;
+    for i in 0..60 {
+        let x = [normal(&mut s), normal(&mut s)];
+        let y = if i % 17 == 3 { 1e5 } else { normal(&mut s) };
+        let a = old.step(&x, &[Some(y)], 1.0, 1.0).pred[0];
+        let b = none.step(&x, &[Some(y)], 1.0, 1.0).pred[0];
+        assert_eq!(a.to_bits(), b.to_bits(), "row {i}");
+    }
+    assert_eq!(old, none);
 }
 
 /// The threshold's two sides, at a half-life of 10 rows. A target near one
@@ -422,6 +450,67 @@ fn a_state_says_the_threshold_where_it_is_not_the_default() {
             Ok(state) => format!("{:?}", Pa::restore(&state).unwrap_err()),
         };
         assert!(e.contains("the first rows it holds"), "{e}");
+    }
+}
+
+/// The bytes the young rows hold are counted as the state's own growth in
+/// both models, a pair more a row, and none once the spread is settled.
+#[test]
+fn the_bytes_held_are_what_the_young_rows_add_to_a_state() {
+    fn check<M: OnlineModel>(mut m: M, name: &str) {
+        let young = |m: &M| m.grown_bytes().unwrap();
+        // The bytes the field holds in the file, found by its own name.
+        let file = |m: &M| {
+            let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+            let state = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+            field(&state, "young_spread").map_or(0, |v| {
+                let mut b = Vec::new();
+                rmpv::encode::write_value(&mut b, v).unwrap();
+                b.len() as u64
+            })
+        };
+        assert_eq!((young(&m), file(&m)), (0, 0), "{name}");
+        let (mut s, mut before, mut settled) = (7, 0, false);
+        for i in 0..60u64 {
+            let x = [normal(&mut s), normal(&mut s)];
+            m.step(&x, &[Some(normal(&mut s))], 1.0, 1.0);
+            let (held, file) = (young(&m), file(&m));
+            settled |= file == 0;
+            if settled {
+                assert_eq!((held, file), (0, 0), "{name}, row {i}");
+            } else {
+                assert!(held >= file, "{name}, row {i}: {held} {file}");
+                // A pair's header and two doubles; the second row, as heavy as
+                // the first, starts the pairs over.
+                if i > 1 {
+                    assert_eq!(held, before + 5 + 2 * 9, "{name}, row {i}");
+                }
+            }
+            before = held;
+        }
+        assert!(settled, "{name}");
+    }
+    // Started at the mean, `sgd` holds no rows of its level's.
+    let mean = SgdCfg {
+        start_outlier_threshold: f64::INFINITY,
+        ..sgd_cfg(1e6, 0.01)
+    };
+    check(Sgd::new(mean).unwrap(), "sgd");
+    check(pa(1e6), "pa");
+}
+
+/// The value of field `name`, where `v` has one.
+fn field<'a>(v: &'a rmpv::Value, name: &str) -> Option<&'a rmpv::Value> {
+    match v {
+        rmpv::Value::Map(fields) => fields.iter().find_map(|(key, of)| {
+            if key.as_str() == Some(name) {
+                Some(of)
+            } else {
+                field(of, name)
+            }
+        }),
+        rmpv::Value::Array(items) => items.iter().find_map(|v| field(v, name)),
+        _ => None,
     }
 }
 

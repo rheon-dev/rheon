@@ -7,3 +7,38 @@ kind = "input-bound"
 why = """at a curvature of 0 the product `weight · 0 · (1 + |z|²)` is 0, as the \
 other branch gives, unless `|z|²` overflows, which needs a standardized value \
 past 1e154; only a state saved before the step's cap keeps this gate"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgd/start.rs"
+function = "by_distance"
+mutation = "replace < with <="
+line_has = "let mut above = rows.partition_point(|r| r.0 < m);"
+kind = "rounding"
+why = """the rows at the median itself come from the side below it and not from \
+the one above, all at the same distance, 0: the order in which their weights are \
+added up, and nothing else. Over 300,000 sets of 2 to 25 rows with many ties and \
+uneven weights the centre moved by 5e-15 of its size at most, and in 3 sets of 100 \
+did anything move. Neither order is the better rounded"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgd/start.rs"
+function = "by_distance"
+mutation = "replace < with <="
+line_has = "(Some(u), Some(d)) if d.0 < u.0 => {"
+kind = "rounding"
+why = """of two rows as far off the one below comes first and not the one above: \
+two equal distances in the other order, so the order in which their weights are \
+added up, and nothing else. Over 300,000 sets of 2 to 25 rows with many ties and \
+uneven weights the centre moved by 6e-15 of its size at most, and in 6 sets of \
+1,000 did anything move"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgd/start.rs"
+function = "middle"
+mutation = "replace > with >="
+line_has = "if part > SLIVER {"
+kind = "tie"
+why = """a row whose part of the window is 2^-46 of the weight to the bit. The \
+bound stands between the rounding of a sum of 25 shares, under 2^-47, and a part \
+a caller could mean, and no row is on one side of it by right: only weights built \
+for it meet it, and the next double either way is the other answer in both"""
