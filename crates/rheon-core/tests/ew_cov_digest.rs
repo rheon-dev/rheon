@@ -269,7 +269,10 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // streams move in their last digits and write their sums; was
         // 73c86d1616e3fa2d. The streams with no window did not move
         // (`without_a_window_every_output_and_state_byte_is_as_before`).
-        "3e81193666e06ddc",
+        // Then by PLAN 1227: each pooled mean keeps what its double leaves
+        // out, so the same two windowed streams move in their last digits
+        // and write it; was 3e81193666e06ddc.
+        "173e39527f93880b",
         "ew_cov without shrinkage moved"
     );
 }
@@ -390,8 +393,9 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
         // alone; was f150721a1b318882. Then by schema 78, as above; was
         // 5f9cca26399371fc. Then by PLAN 1205, as above: its windowed streams
-        // alone; was 0d96fd75f6213486.
-        "f68857d9135a1d4d",
+        // alone; was 0d96fd75f6213486. Then by PLAN 1227, as above; was
+        // f68857d9135a1d4d.
+        "958b141e8c621831",
         "ew_class without shrinkage moved"
     );
 }
