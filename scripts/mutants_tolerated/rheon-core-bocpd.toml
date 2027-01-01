@@ -56,13 +56,3 @@ why = """the two part only where a block's `s` is exactly `1e280`, the guard's o
 threshold, and there the one log of the product and the logs one at a time are the \
 same sum to rounding, 2 ulps apart at most over 389,000 blocks made to meet it; a \
 block of one value gives the same bits either way"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/bocpd/start.rs"
-function = "nearest_kept"
-mutation = "replace > with >="
-line_has = "&& off * off > cut_squared(c, kish - 1.0) * (m2 / reliable) * (1.0 + 1.0 / kish)"
-kind = "tie"
-why = """the two part where a value's squared distance is the limit to the last bit, \
-the limit being a product of a `libm` exponential and quotients, whose own rounding \
-is several times that bit: either answer is the rule's"""

@@ -16,9 +16,11 @@ line_has = "let mut above = rows.partition_point(|r| r.0 < m);"
 kind = "rounding"
 why = """the rows at the median itself come from the side below it and not from \
 the one above, all at the same distance, 0: the order in which their weights are \
-added up, and nothing else. Over 300,000 sets of 2 to 25 rows with many ties and \
-uneven weights the centre moved by 5e-15 of its size at most, and in 3 sets of 100 \
-did anything move. Neither order is the better rounded"""
+added up, and nothing else. Over 1,380,000 sets of 2 to 25 rows with many ties, \
+uneven weights and up to three rows as far as 1e12, the largest move seen of the \
+centre was 3e-14 of the MAD and 2e-15 of the largest value at a cut of 2, and 7e-10 and 5e-14 \
+at cuts of 0.5 to 1,000: at each cut the worst is less than the worst where each weight moves by one ulp. \
+Neither order is the better rounded"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/sgd/start.rs"
@@ -28,9 +30,10 @@ line_has = "(Some(u), Some(d)) if d.0 < u.0 => {"
 kind = "rounding"
 why = """of two rows as far off the one below comes first and not the one above: \
 two equal distances in the other order, so the order in which their weights are \
-added up, and nothing else. Over 300,000 sets of 2 to 25 rows with many ties and \
-uneven weights the centre moved by 6e-15 of its size at most, and in 6 sets of \
-1,000 did anything move"""
+added up, and nothing else. Over 1,380,000 sets of 2 to 25 rows with many ties, \
+uneven weights and up to three rows as far as 1e12, the largest move seen of the \
+centre was 9e-15 of the MAD and 2e-15 of the largest value at a cut of 2, and 8e-13 and 4e-15 \
+at cuts of 0.5 to 1,000: at each cut the worst is less than the worst where each weight moves by one ulp"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/sgd/start.rs"
