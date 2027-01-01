@@ -42,17 +42,28 @@ impl Both {
     }
 }
 
+/// `n*`, the count a normal variance is known to 0.3 at: `1 + 2 / 0.3²`.
+const KNOWN: f64 = 209.0 / 9.0;
+
+/// The most a row that is a share `b` of the new weight multiplies the
+/// variance by, however far out it is.
+fn growth(b: f64) -> f64 {
+    (1.0 - b) * (1.0 + (KNOWN * b).max(1.0))
+}
+
 /// The accumulator the module docs define, from the raw rows alone: the
 /// clamp written out in plain sums, `S = Σ ω (y − m)²` and `W`, with no
-/// compensated mean and no share `a` or `b`, from a memory of `free` on.
+/// compensated mean and no share `a` or `b`, from a memory of `free` on: a
+/// row at most as far out, squared, as the larger of `W'/w` and [`KNOWN`]
+/// variances.
 fn capped(rows: impl IntoIterator<Item = (f64, f64)>, free: f64) -> (f64, f64) {
     let (mut w, mut m, mut s) = (0.0, 0.0, 0.0);
     for (y, wi) in rows {
         let w1 = w + wi;
-        // `b·d² > v` with `b = wi / w1` and `v = s / w`.
         let mut d: f64 = y - m;
-        if w >= free && s > 0.0 && wi * d * d * w > s * w1 {
-            d = (s * w1 / (w * wi)).sqrt().copysign(d);
+        let most = s / w * (w1 / wi).max(KNOWN);
+        if w >= free && s > 0.0 && d * d > most {
+            d = most.sqrt().copysign(d);
         }
         s += wi * w / w1 * d * d;
         m += wi / w1 * d;
@@ -276,10 +287,14 @@ fn a_gap_that_empties_the_memory_makes_it_young_again() {
 }
 
 /// The rule's edge: a row lighter than the memory is held to it, and one as
-/// heavy starts the spread's young rows.
+/// heavy, to a part in a billion, starts the spread's young rows.
 #[test]
 fn a_row_that_outweighs_the_memory_starts_the_young_rows() {
-    for (w, starts) in [(25.0f64.next_down(), false), (25.0, true)] {
+    for (w, starts) in [
+        (25.0 * (1.0 - 2e-9), false),
+        (25.0 * (1.0 - 5e-10), true),
+        (25.0, true),
+    ] {
         let (mut b, mut s) = (Both::new(), 41);
         for _ in 0..25 {
             b.row(Some(normal(&mut s)), 1.0, 1.0);
@@ -376,8 +391,8 @@ fn a_count_that_ends_short_settles_when_the_pairs_are_full() {
 }
 
 /// A new stream past its 24th row and a saved memory that came with no young
-/// rows follow one rule at a short half-life: a wild row at most doubles the
-/// sum of squares in both, and both forget it alike.
+/// rows follow one rule at a short half-life: a wild row counts for what `n*`
+/// rows of its weight would in both, and both forget it alike.
 #[test]
 fn a_short_half_life_holds_a_wild_row_on_a_new_stream_as_on_an_old_state() {
     for half_life in [1.1, 1.4, 1.5, 3.0, 5.0, 8.0] {
@@ -396,20 +411,128 @@ fn a_short_half_life_holds_a_wild_row_on_a_new_stream_as_on_an_old_state() {
             let after = [new.tube.var(0), old.tube.var(0)];
             if i == 250 {
                 for (a, b) in after.iter().zip(before) {
-                    assert!(*a <= 2.0 * b * (1.0 + 1e-12), "{half_life}: {a} {b}");
+                    let want = growth(1.0 - lam) * b;
+                    assert!((a - want).abs() <= 1e-9 * want, "{half_life}: {a} {b}");
                 }
                 assert!(new.plain.var(0) > 1e10);
             }
             // The clamp holds a clean row now and then over so few, so the
             // plain memory differs from the held one until it is forgotten.
-            // Near a half-life of a row the sum can barely grow, so the smaller
-            // of two takes longer to come back.
-            if i >= 200 + (30 * half_life as usize).max(600) {
+            if i >= 250 + 50 * half_life as usize {
                 let gap = (after[0] - after[1]).abs();
                 assert!(gap <= 1e-6 * after[0], "{half_life}, row {i}: {after:?}");
             }
         }
     }
+}
+
+/// The clamp's two sides, on rows that come just inside and just outside it:
+/// `√n*` standard deviations where the memory holds fewer than `n*` rows of
+/// the row's weight, at every half-life above one, and `√(W'/w)` past that.
+#[test]
+fn the_clamp_stands_no_nearer_than_a_known_spread_needs() {
+    for (half_life, by_memory) in [
+        (1.001, false),
+        (1.5, false),
+        (3.0, false),
+        (10.0, false),
+        (15.5, false),
+        (16.0, true),
+        (30.0, true),
+        (f64::INFINITY, true),
+    ] {
+        let lam = 0.5f64.powf(1.0 / half_life);
+        let (mut b, mut s) = (Both::new(), 62);
+        for _ in 0..400 {
+            b.row(Some(normal(&mut s)), lam, 1.0);
+        }
+        assert!(b.young.is_empty(), "{half_life}");
+        let (w, v, m) = (b.tube.0[0].n_eff(), b.tube.var(0), b.tube.0[0].mean(0));
+        let w1 = lam * w + 1.0;
+        assert_eq!(w1 > KNOWN, by_memory, "{half_life}: {w1}");
+        let at = (v * w1.max(KNOWN)).sqrt();
+        for (d, held) in [(at * (1.0 - 1e-9), false), (at * (1.0 + 1e-6), true)] {
+            let (mut tube, mut whole) = (b.tube.clone(), b.tube.clone());
+            tube.learn(0, Some(m + d), lam, 1.0, &mut YoungSpreads::default());
+            whole.update(0, Some(m + d), lam, 1.0);
+            assert_eq!(tube != whole, held, "{half_life}: {d}");
+            let (got, most) = (tube.var(0), growth(1.0 / w1) * v);
+            assert!(
+                (got - most).abs() <= 1e-5 * most,
+                "{half_life}: {got} {most}"
+            );
+        }
+    }
+}
+
+/// On a clean stream the spread is the plain one in the median at every
+/// half-life above a row, and few rows are held: fewer than the one in `n*`
+/// that can lie past `√n*` standard deviations whatever the law.
+#[test]
+fn a_short_half_life_leaves_a_clean_spread_alone() {
+    for half_life in [1.0f64.next_up(), 1.02, 1.5, 3.0, 8.0] {
+        let lam = 0.5f64.powf(1.0 / half_life);
+        let (mut ratios, mut held, mut s) = (Vec::new(), 0, 62);
+        let mut b = Both::new();
+        for i in 0..20_000 {
+            let y = normal(&mut s);
+            let mut whole = b.tube.clone();
+            whole.update(0, Some(y), lam, 1.0);
+            b.row(Some(y), lam, 1.0);
+            if i >= 100 {
+                held += usize::from(b.tube != whole);
+                ratios.push(b.sd() / b.plain.band(0, 1.0));
+            }
+        }
+        ratios.sort_by(f64::total_cmp);
+        assert!(held < 20_000 / 23, "{half_life}: {held}");
+        let (low, middle) = (ratios[ratios.len() / 20], ratios[ratios.len() / 2]);
+        assert!(middle > 0.999 && low > 0.8, "{half_life}: {low} {middle}");
+    }
+}
+
+/// Stamps a step apart that were added up, and so drift from it by their
+/// rounding, give a half-life of one step the answer whole numbers do: every
+/// row outweighs the memory. Without the tie's width some of them would not.
+#[test]
+fn a_half_life_of_one_step_is_one_however_the_stamps_were_added_up() {
+    for step in [0.1f64, 1.0 / 3.0, 0.7, 1.0] {
+        let decay = crate::Decay::Halflife(step);
+        let (mut b, mut s, mut t, mut past) = (Both::new(), 65, 0.0f64, 0);
+        for i in 0..2_000 {
+            let lam = decay.factor((t + step) - t);
+            t += step;
+            past += usize::from(lam * b.tube.0[0].n_eff() > 1.0);
+            b.row(Some(normal(&mut s)), lam, 1.0);
+            assert_eq!(b.young.0[0].rows.len(), 1, "{step}, row {i}");
+            assert_eq!(b.tube, b.plain, "{step}, row {i}");
+        }
+        assert_eq!(past > 0, step < 1.0, "{step}: {past} past the tie");
+    }
+}
+
+/// What the clamp does not cover: a target that repeats one value on most of
+/// its rows. Each of those takes the variance down by the decay, and a row off
+/// the value brings back too little, so the spread falls towards 0 and the band
+/// with it. Nine in ten, at a half-life of 10 rows, it still follows.
+#[test]
+fn a_target_that_mostly_repeats_one_value_loses_its_spread() {
+    let ratio = |half_life: f64, off: f64| {
+        let (mut b, mut s, mut ratios) = (Both::new(), 68, Vec::new());
+        for i in 0..6_000 {
+            let y = normal(&mut s);
+            let y = if lcg(&mut s) < off { y } else { 0.0 };
+            b.row(Some(y), 0.5f64.powf(1.0 / half_life), 1.0);
+            if i >= 1_000 {
+                ratios.push(b.sd() / b.plain.band(0, 1.0));
+            }
+        }
+        ratios.sort_by(f64::total_cmp);
+        ratios[ratios.len() / 2]
+    };
+    assert!(ratio(5.0, 0.05) < 1e-6);
+    assert!(ratio(10.0, 0.02) < 1e-6);
+    assert!(ratio(30.0, 0.5) > 0.9);
 }
 
 /// Weights that grow without end and no decay leave the count at a few rows
@@ -656,13 +779,11 @@ fn the_capped_spread_is_equivariant() {
 
 /// Weights far apart, a log-normal draw of standard deviation 3 under a
 /// half-life of 30, whose count ends at some 3 rows: the heaviest rows are
-/// near the whole memory, so the clamp binds on them and the spread reads
-/// low, by a sixth at the median and by more on one row in ten, and never
-/// wider than the plain one by more than the mean's own move. A narrow tube
-/// lets a fit learn from more rows; it is a wide one that stops it. Measured
-/// over 400 paired streams, normal and lognormal noise at weights of spread
-/// 1, 2 and 3: the error of `pa` and `sgd` at rows 100, 500 and 1,000 was
-/// 0.996 to 1.008 times that of the plain spread.
+/// near the whole memory, and the spread is the plain one in the median, and
+/// never wider by more than the mean's own move. Measured over 400 paired
+/// streams, normal and lognormal noise at weights of spread 1, 2 and 3: the
+/// error of `pa` and `sgd` at rows 100, 500 and 1,000 was 0.996 to 1.002 times
+/// that of the plain spread.
 #[test]
 fn uneven_weights_keep_a_usable_spread() {
     let lam = 0.5f64.powf(1.0 / 30.0);
@@ -679,7 +800,7 @@ fn uneven_weights_keep_a_usable_spread() {
     }
     ratios.sort_by(f64::total_cmp);
     let at = |q: f64| ratios[(q * (ratios.len() - 1) as f64) as usize];
-    assert!(at(0.5) > 0.8, "{}", at(0.5));
+    assert!(at(0.5) > 0.99, "{}", at(0.5));
     assert!(at(0.01) > 0.1, "{}", at(0.01));
     assert!(at(0.99) < 1.5, "{}", at(0.99));
 }

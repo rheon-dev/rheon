@@ -82,7 +82,8 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
         b = wi / (total + wi)
         d = yi - m
         if clamp and v > 0:
-            d = np.clip(d, -np.sqrt(v / b), np.sqrt(v / b))
+            most = np.sqrt(v * max(1 / b, 1 + 2 / 0.3**2))
+            d = np.clip(d, -most, most)
         return m + b * d, (1 - b) * v + b * (1 - b) * d * d, total + wi
 
     for yi, wi in zip(y, w, strict=True):
@@ -93,7 +94,7 @@ def _sd(y: np.ndarray, w: np.ndarray, lam: float) -> np.ndarray:
         rows, squares, left = [(a, c * lam) for a, c in rows], squares * lam * lam, left * lam
         if np.isnan(yi):
             continue
-        heavy = wi >= total  # one row outweighs the memory: the rows start over
+        heavy = wi * (1 + 1e-9) >= total  # one row outweighs the memory: the rows start over
         young = bool(rows) or heavy
         m, v, total = step(m, v, total, yi, wi, clamp=not young)
         if not young:

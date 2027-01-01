@@ -49,39 +49,61 @@
 //! spreads, the band 2,600 at `eps = 0.1`, and without decay it was still
 //! 650 at row 24,000, every row inside it. The two losses that draw a band
 //! ([`TargetSpread::learn`]) therefore hold a row to what the rows before
-//! it add up to, once there are enough of them to say:
+//! it add up to, or to what `n*` rows of its own weight would where that is
+//! more, once there are enough of them to say:
 //!
 //! ```text
-//! d* = clamp(d, ±√(v / b))        v' = a·v + a·b·d*²        m' = m + b·d*
+//! r  = max(1, n*·b)               d* = clamp(d, ±√(r·v / b))
+//! v' = a·v + a·b·d*²              m' = m + b·d*
 //! ```
 //!
 //! `b·d²` is the row's part of the new sum of squares and `v` is theirs,
-//! each over `W'`, so a row at most doubles the sum, `v' ≤ 2a·v`, however
-//! far out it is. The clamp binds only where `|d| > √(W'/w)` standard
-//! deviations, 5 on the 25th row at equal weights, and 38 at a half-life
-//! of 1,000 rows and 3.9 at one of 10 once the memory is full. So at a short
-//! half-life it holds the tail of an ordinary target too; over paired
-//! streams without wild rows, normal, `t` at 3 degrees of freedom and
-//! lognormal both ways, the fit's error stayed within 1.1% of what it was at
-//! every half-life from 5 rows up, and at 3 rows rose by 2.2% at most (`pa`
-//! at `eps` of 0.1, lognormal; 1.3% for `sgd`). Under about 2 rows the
-//! spread reads low, since a row takes `v` to at most `2λ` times itself: in
-//! the median 0.56 of the plain one at 1.5 rows under normal noise, 0.17 at
-//! 1.1 and 0.02 at 1.01. A narrow tube stops no fit, but it passes over less
-//! noise: `sgd` at `eps` of 1 erred up to 1.10 times as much at 1.5 rows and
-//! 1.38 times at 1.02. A real
-//! change of scale or level is believed as fast as it doubles the sum, a
-//! factor of `1e6` in the spread in some 40 rows. While `v` is 0 nothing is
-//! held: the first row to differ from a target that held one value is
-//! believed whole.
+//! each over `W'`, so a row at most doubles the sum where the memory holds
+//! `n*` rows of its weight, `v' ≤ a·(1 + r)·v` in general, however far out
+//! it is. The clamp binds only where `|d|` is past `√max(W'/w, n*)` standard
+//! deviations: 5 on the 25th row at equal weights, 38 at a half-life of
+//! 1,000 rows once the memory is full, and `√n* = 4.8` at one of 16 or less.
+//! A real change of scale or level is believed as fast as it doubles the
+//! sum, a factor of `1e6` in the spread in some 40 rows. While `v` is 0
+//! nothing is held: the first row to differ from a target that held one
+//! value is believed whole.
 //!
-//! **What it covers: a number of wild rows, not a rate.** Each doubles the
-//! sum once and nothing takes the doubling back but decay. Without decay
-//! `k` of them, at any spacing, widen the band by up to `2^(k/2)`. With a
-//! half-life of `h` rows they are absorbed where they come more than `h`
-//! rows apart, and compound where they come closer. A stream whose wild
-//! rows keep coming needs them judged as they arrive, which is the bank's
-//! `outlier_threshold`.
+//! **Why `n*`.** It is the count at which a normal variance has a relative
+//! standard error of 0.3, `1 + 2 / 0.3² = 23.2`
+//! ([`crate::warmup::SPREAD_KNOWN`]): the one this clamp comes on at, and the
+//! precision every warm-up here asks of a scale, not one chosen for the
+//! clamp. Over equal weights without decay the clamp comes on at `√n*`
+//! standard deviations and only moves out from there. Under a half-life of 16
+//! rows the memory weighs less than `n*` rows, and `√(W'/w)` alone stood
+//! nearer than a known spread's first bound, 1.65 standard deviations at 1.5
+//! rows, where one normal row in ten lies. Ordinary rows were held, and the
+//! spread they made held the next ones harder: it read 0.56 of the plain one
+//! in the median at 1.5 rows and 0.02 at 1.01, and the fits erred up to 1.38
+//! times as much. Nor can a bound that far call many ordinary rows wild
+//! whatever their law: of any with variance `v`, at most `1/n*`, 4.3%, lies
+//! past `√n*` standard deviations (Chebyshev), and 1.5e-6 of a normal one.
+//! Over a memory of a few rows `v` is rough itself, and 4.5% of rows were
+//! held just above a half-life of one row, over normal, `t` at 3 degrees of
+//! freedom and lognormal noise, and 1.4% at 3 rows.
+//!
+//! Over 1,000 paired streams a case without wild rows, of those three noises
+//! with 1 and 3 features, half-lives from 1 to 100 rows and `eps` of 0.01,
+//! 0.1 and 1, the fits' error was 0.985 to 1.005 times what it was.
+//!
+//! The price is a few rows. A wild row at a short half-life takes `v` to more
+//! than twice itself, 6.3 times just above one row, 4.6 at 3 and 2.4 at 10.
+//! After one `1e6` off, the spread stood over twice the clean one for 3 rows
+//! at half-lives up to 3 and for none from 5 up, in the median, where the
+//! plain one stood so for 40 rows at 1, 111 at 3 and 282 at 8.
+//!
+//! **What it covers: a number of wild rows, not a rate.** Each multiplies
+//! the sum once and nothing takes that back but decay. Without decay `k` of
+//! them, at any spacing, widen the band by up to `2^(k/2)`. With a half-life
+//! of `h` rows, and `λ` its decay, they are absorbed where they come more than
+//! `h·log₂(1 + max(1, n*(1 − λ)))` rows apart: `h` rows from 16 up, and 14, 10
+//! and 8 rows at half-lives of 10, 5 and 3, and 4 rows just above one. They
+//! compound where they come closer. A stream whose wild rows keep coming needs
+//! them judged as they arrive, which is the bank's `outlier_threshold`.
 //!
 //! **The young rows** ([`young`]). The clamp needs a `v` that is the
 //! stream's. Until Kish's count of the rows says it is known
@@ -110,11 +132,23 @@
 //! to: the memory of equal rows is then `1 − 2⁻ⁿ` of the next, short of it on
 //! every row and equal to it, rounded, from the 53rd on. So every spread is
 //! young for good at a half-life of a row or less and is known, sooner or
-//! later, at any longer one.
+//! later, at any longer one. A memory within a part in a billion of the row
+//! ties with it ([`TIE`]): stamps one step apart that were added up drift from
+//! it by their rounding, and at a half-life of one step that drift, run on
+//! over the rows, put the memory now under the row and now over it, so two
+//! spellings of one clock gave two fits.
 //!
 //! **Not covered: a target that held one value.** While `v` is 0 the first
 //! row to differ is believed whole, and a wild one is held for good without
 //! decay; nor does `outlier_threshold` judge it, whose scale is 0 there too.
+//!
+//! **Nor a target that mostly repeats one value**, zeros with a few sales
+//! among them. Each row at the value takes `v` to `λ·v`, and a row off it, by
+//! then many standard deviations out, to at most `λ(1 + r)·v`. Where less than
+//! one row in `h·log₂(1 + r)` is off the value, the spacing above, `v` falls
+//! toward 0 without reaching it, and the band with it: every row teaches, as
+//! at `eps` of 0. It stops no fit. A target that then varies on every row
+//! doubles its way back.
 //!
 //! **Nor a wild row that outweighs the memory**, believed whole as above. The
 //! rows after it are young, and read again without it once they outweigh it
@@ -135,8 +169,13 @@ use young::Young;
 /// makes a spread young and starts its young rows over (the module docs).
 #[inline]
 fn outweighs(w: f64, lam: f64, memory: &EwDiag) -> bool {
-    lam * memory.n_eff() <= w
+    lam * memory.n_eff() <= w * (1.0 + TIE)
 }
+
+/// The part of a row's weight the memory may pass it by and still tie with
+/// it (the module docs): thousands of times what adding up stamps of ordinary
+/// size drifts by, and a half-life set within that much of a row is one.
+const TIE: f64 = 1e-9;
 
 /// Per target, the young rows of a tube's spread (the module docs): empty
 /// while no target holds one, as before a first row and once every spread is

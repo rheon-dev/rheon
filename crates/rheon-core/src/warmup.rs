@@ -117,8 +117,8 @@ const PRECISION2: f64 = WARMUP_PRECISION * WARMUP_PRECISION;
 /// Whether the target's own spread, over rows of Kish's count `count`, is
 /// not yet known to [`WARMUP_PRECISION`] under the normal law, whose
 /// variance over `n` rows has the relative variance `2 / (n − 1)`: while
-/// `(count − 1) · ρ² < 2`, about 23.2 rows. `sgd`'s level warms up over it:
-/// the clip and the tube are drawn in that spread, so until it is known the
+/// `(count − 1) · ρ² < 2`, about 23.2 rows ([`SPREAD_KNOWN`]). `sgd`'s
+/// level warms up over it: the clip and the tube are drawn in that spread, so until it is known the
 /// level is the running mean's. A threshold between two counts, so no
 /// stream's answer hangs on how a count rounds (review 584, M6-3: Kish's
 /// count compared with 22, a value it takes exactly, switched a constant
@@ -127,8 +127,14 @@ const PRECISION2: f64 = WARMUP_PRECISION * WARMUP_PRECISION;
 /// loss at row 1,000 on the 0.9 quantile under `inv_scaling`.
 #[inline]
 pub(crate) fn level_unsettled(count: f64) -> bool {
-    (count - 1.0) * PRECISION2 < 2.0
+    count <= SPREAD_KNOWN
 }
+
+/// The count a normal variance is known to [`WARMUP_PRECISION`] at,
+/// `1 + 2 / ρ²`: the last double [`level_unsettled`] holds at, and the
+/// fewest rows of its own weight a tube's clamp holds a row to
+/// ([`crate::spread`]).
+pub(crate) const SPREAD_KNOWN: f64 = 1.0 + 2.0 / PRECISION2;
 
 /// One feature's terms of its variance until the switch (the module docs):
 /// `Σt` and `Σt²`, the latter at a power of two of its own

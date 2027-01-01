@@ -78,7 +78,8 @@ functions or window operators, outside the `Moves:` grammar.
   a residual inside a tube drawn in the target's own standard deviation, and
   one target `1e6` off made that thousands of times too wide: without a
   half-life, for good. A row's squared distance from the target's mean now
-  counts for at most what the rows before it add up to, so one row at most
+  counts for at most what the rows before it add up to, or what 23.2 rows of its
+  own weight would where that is more. So under a long memory one row at most
   doubles the sum of squares. The first rows, about 23 of equal weight, are too
   few to judge by: they count as they come and are kept, and are read again
   from their median outward once there are enough, or once 24 are kept where a
@@ -89,8 +90,9 @@ functions or window operators, outside the `Moves:` grammar.
     `1e6` off on row 1,500: `pa` 1.60 before and 0.44 now, where it is 0.44 with
     no far target; `sgd` 1.48 before and 0.15 now, where it is 0.15. On row 4 or
     15 it is the same. At a half-life of 5 rows, with the truth moving 10 rows
-    after the far target, the error over rows 40 to 140 after the move was 5.3
-    for both, and is 0.87 for `sgd` and 1.19 for `pa`, as with no far target.
+    after the far target, the error over rows 40 to 140 after the move was 5.4
+    for both. It is now 0.88 for `sgd` and 1.21 for `pa`, and 0.87 and 1.19
+    with no far target.
   - *It covers a number of far targets, not a rate.* Without decay each one's
     doubling stays. At `eps=0.1` both still learn after 6, spread over the
     stream or in a row, and have stopped by 14. On lognormal noise 7 in a row
@@ -99,7 +101,9 @@ functions or window operators, outside the `Moves:` grammar.
     large. At `eps=0.01` they still learn after 14 and have stopped by 29. At
     `half_life=1000` one far target every half-life leaves the error as it is
     with none, and two every half-life raise `sgd`'s from 0.14 to 0.45 at
-    `eps=0.1`, and on lognormal noise `pa`'s too, from 0.32 to 1.43.
+    `eps=0.1`, and on lognormal noise `pa`'s too, from 0.32 to 1.43. Under 16
+    rows they must come farther apart than a half-life to be absorbed: 14 rows
+    at a half-life of 10, 10 at 5, 8 at 3 and 4 just above 1.
     `outlier_threshold` is for a stream where they keep coming: at 5 the error
     stays within 4% of a stream without them in every one of these cases.
   - *It does not cover a target that held one value* until the far one came.
@@ -115,46 +119,49 @@ functions or window operators, outside the `Moves:` grammar.
     rows, at a half-life of 30, no row outweighs the memory: the error of `pa`
     over rows 140 to 400 after a move of the truth, with one far target 10 rows
     before it, was 5.5 and is 0.46 and 1.1, as with no far target.
-  - *On streams with no far target* the bound stands at `sqrt(W / w)` standard
-    deviations: 5 on the 25th row, up to 38 at a half-life of 1,000 rows and
-    3.9 at 10. Over 400 paired streams a case, normal, Student's t at 3 degrees
-    of freedom and lognormal both ways, at half-lives from 10 rows to none, the
-    error at rows 100, 500 and 1,000 is 0.994 to 1.007 times what it was, and
-    all of the cases past 0.2% are at the half-life of 10. On cached BTC bars
-    it is 0.982 to 1.006 times. Single streams move both ways.
-  - *The loss at short half-lives.* One row takes the variance to at most
-    `2 * lam` times itself, `lam` the decay of a row, so the shorter the
-    half-life the more the ordinary rows are held too. Under about 2 rows the
-    spread reads low (in the median 0.56 of the plain one at 1.5 rows of normal
-    noise, and 0.02 at 1.01), and the tube is narrow. The error on streams
-    with no far target, in times of what it was, over rows 30 to 640 of 1,000
-    paired streams a case, from the least to the most over normal, t and
-    lognormal noise and 1 and 3 features:
+  - *Nor a target that mostly repeats one value*, under a short half-life. A row
+    at the value takes the variance down by the decay, and a row off it, held,
+    brings back less, so where fewer than one row in `half_life` is off the
+    value (one in 14, 10 and 8 at half-lives of 10, 5 and 3) the spread falls
+    toward 0 and the tube with it: every row teaches, as at `eps=0`. Over 200
+    streams of 2,000 rows with zeros on 90% to 98% of them, the error against
+    the truth at half-lives of 5 to 100 is 1.00 to 1.19 times what it was for
+    `sgd` at `eps=0.1`, 0.98 to 1.08 for `pa`, and 0.33 to 1.15 at `eps=1`. At
+    the default `eps` of 0.01 it is at most 1.02 times. Once such a target
+    turns dense the tube doubles its way back.
+  - *On streams with no far target* the bound stands `sqrt(W / w)` standard
+    deviations out, and never nearer than `sqrt(23.2)`, 4.8: 5 on the 25th
+    row, up to 38 at a half-life of 1,000 rows, and 4.8 at 16 or less. 23.2
+    rows is where a normal variance is known to a relative error of 0.3, which
+    is also when the bound comes on. Without that floor the bound stood 1.65
+    standard deviations out at a half-life of 1.5 rows and held ordinary rows.
+    The error, in times of what it was, over rows 30 to 640 of 1,000 paired
+    streams a case, from the least to the most over normal, t and lognormal
+    noise and 1 and 3 features, both models:
 
-    | half-life | `sgd`, `eps=0.1` | `pa`, `eps=0.1` | `sgd`, `eps=1` | `pa`, `eps=1` |
-    |---|---|---|---|---|
-    | 1 or less | 1 | 1 | 1 | 1 |
-    | 1.02 | 1.042 to 1.083 | 1.040 to 1.090 | 1.304 to 1.377 | 0.815 to 1.140 |
-    | 1.1 | 1.040 to 1.072 | 1.036 to 1.085 | 1.166 to 1.296 | 0.730 to 1.085 |
-    | 1.2 | 1.035 to 1.061 | 1.031 to 1.079 | 1.022 to 1.223 | 0.661 to 1.036 |
-    | 1.5 | 1.022 to 1.045 | 1.020 to 1.061 | 0.820 to 1.098 | 0.623 to 0.975 |
-    | 2 | 1.011 to 1.025 | 1.012 to 1.041 | 0.801 to 1.033 | 0.801 to 0.961 |
-    | 3 | 1.006 to 1.013 | 1.004 to 1.022 | 0.902 to 1.010 | 0.939 to 0.977 |
-    | 5 | 1.001 to 1.008 | 1.001 to 1.011 | 0.974 to 1.000 | 0.980 to 1.000 |
-    | 8 | 1.000 to 1.005 | 1.000 to 1.007 | 0.993 to 1.000 | 0.991 to 1.002 |
+    | half-life | `eps=0.01` | `eps=0.1` | `eps=1` |
+    |---|---|---|---|
+    | 1 or less | 1 | 1 | 1 |
+    | 1.02 | 1.000 to 1.002 | 1.000 to 1.004 | 0.985 to 1.002 |
+    | 1.5 | 1.000 to 1.001 | 0.999 to 1.003 | 0.989 to 1.000 |
+    | 3 | 1.000 | 1.000 to 1.003 | 0.996 to 1.000 |
+    | 5 | 1.000 | 1.000 to 1.003 | 0.997 to 1.001 |
+    | 10 | 1.000 | 1.000 to 1.003 | 0.996 to 1.002 |
+    | 16 | 1.000 to 1.001 | 1.000 to 1.004 | 0.994 to 1.005 |
+    | 30 | 1.000 | 1.000 to 1.002 | 0.994 to 1.002 |
+    | 100 | 1.000 | 1.000 to 1.002 | 0.992 to 1.001 |
 
-    At exactly 1 row and below, each row outweighs all before it, nothing is
-    held and the fit is as it was; just above 1 the loss is at its largest, so
-    there is a step. By default both models withhold their predictions under
-    about 1.4 rows with three features. What it buys there: one target `1e6`
-    off two rows before the truth moves held the fit back for 51 to 203 rows at
-    half-lives from 1.02 to 1.5, and for 85 rows to over 200 at 2 and 3, and
-    now for none.
+    At 1 row and below each row outweighs all before it, nothing is held and
+    the fit is as it was, so one far target there still holds it back, for 49
+    to 155 rows. Above 1 it holds it back for none, where it did for 51 to over
+    238 at half-lives up to 30. That far target takes the variance to more than
+    twice itself under 16 rows, up to 6.3 times, and the tube stands over twice
+    as wide for about 3 rows at half-lives up to 3.
   - *At uneven weights*, log-normal of spread 1 to 3 at a half-life of 30 rows,
-    the error is 0.996 to 1.008 times over 400 paired streams a case. At spread
-    1 and a half-life of 5 or 10 rows it is at most 1.012 times, over 3,000. At
-    weights of 100 and 1 in turn and a half-life of 5, `pa` errs 2.4% more on
-    lognormal noise.
+    the error is 0.996 to 1.002 times over 400 paired streams a case. At spread
+    1 and a half-life of 5 or 10 rows it is at most 1.003 times, over 3,000. At
+    weights of 100 and 1 in turn, 60 every 10 or 20 and 10 and 1 in turn, at
+    half-lives of 5 and 30, it is at most 1.002 times.
   - *What it costs `pa`*: a tube too wide also passes over noise. With the first
     three targets `1e4` off, no half-life and the defaults, over 50 streams, the
     median of the largest coefficient error was 1.25 at 2,000 rows, 0.39 at 8,000
@@ -172,9 +179,10 @@ functions or window operators, outside the `Moves:` grammar.
     | 25 and on | the same | the same |
 
     A group that never learns 25 rows keeps them, and so does one whose weights
-    keep growing without a half-life. At a half-life of 1 row or less a target
-    keeps one pair, 67 bytes, for good.
-  - *Time*: a row past the first ones takes up to 0.5% more instructions and
+    keep growing without a half-life, or where a row keeps outweighing the
+    memory. At a half-life of 1.02 rows they go on row 28. At 1 row or less a
+    target keeps one pair, 67 bytes, for good.
+  - *Time*: a row past the first ones takes up to 0.9% more instructions and
     the same time, at a half-life of 5 rows as at 1,000. At a half-life of 1
     row, where every row starts the spread over, it takes 4% to 5% more
     instructions. Groups of 20 rows, all of them first rows, take 5% to 6% more
@@ -182,21 +190,23 @@ functions or window operators, outside the `Moves:` grammar.
   - *A saved state* goes on with the spread it holds and takes the bound from
     its next row, so one a far target had widened narrows only as its half-life
     forgets it. Its first rows were not kept, so they are not read again.
-    Its next prediction is the one it would have made before. Saved at row 100
-    and continued for 1,000 rows, 600 streams each of normal, t and lognormal
-    noise, 1 and 3 features and `eps` of 0.1 and 1, moves and errors against
-    what it did before, in units of the fit's own root mean square error:
+    Its next prediction is the one it would have made before, and it goes on to
+    the bit until the first target past the bound: 4.8 of its running standard
+    deviations at a half-life of 16 rows or less, 6.6 at 30 and 12 at 100.
+    From there it is a second fit of the same stream, whose error against the
+    truth is the first one's to within 1%. The largest single moves are mostly
+    on rows with large features, and about half of them are toward the truth.
+    Saved at row 100 and continued for 1,000 rows, 600 streams each of normal, t
+    and lognormal noise, 1 and 3 features and `eps` of 0.1 and 1, the moves in
+    units of the fit's own root mean square error:
 
-    | `half_life` | rows that move | root mean square move, `sgd` / `pa`, at most | largest | error at `eps=0.1`, times | at `eps=1` |
+    | `half_life` | streams that move, normal noise | t and lognormal | root mean square move, `sgd` / `pa`, at most | largest seen | error, times |
     |---|---|---|---|---|---|
-    | 1.02 | 98% to 99% | 1.47 / 1.68 | 17.3 | 1.043 to 1.104 | 0.913 to 1.406 |
-    | 1.5 | 97% to 99% | 1.05 / 0.90 | 14.9 | 1.020 to 1.066 | 0.551 to 1.108 |
-    | 2 | 95% to 99% | 0.89 / 0.70 | 10.0 | 1.011 to 1.044 | 0.756 to 1.040 |
-    | 3 | 89% to 99% | 0.74 / 0.44 | 7.3 | 1.005 to 1.023 | 0.899 to 1.009 |
-    | 5 | 57% to 96% | 0.52 / 0.22 | 5.2 | 1.001 to 1.011 | 0.970 to 1.005 |
-    | 10 | 3% to 79% | 0.23 / 0.12 | 4.6 | 1.000 to 1.005 | 0.994 to 1.002 |
-    | 30 | 0% to 27% | 0.06 / 0.06 | 3.9 | 1.000 to 1.002 | 0.998 to 1.003 |
-    | 100 | 0% to 5% | 0.02 / 0.03 | 3.7 | 1.000 to 1.001 | 0.999 to 1.000 |
+    | 1.5 | 51% to 100% | 68% to 100% | 0.67 / 0.13 | 13.4 | 0.992 to 1.005 |
+    | 3 | 10% to 75% | 32% to 99% | 0.41 / 0.08 | 7.8 | 0.997 to 1.003 |
+    | 10 | 0.5% to 4% | 16% to 89% | 0.19 / 0.08 | 5.1 | 0.998 to 1.003 |
+    | 30 | none | 5% to 48% | 0.06 / 0.06 | 3.9 | 0.998 to 1.003 |
+    | 100 | none | 1% to 8% | 0.02 / 0.03 | 3.7 | 0.999 to 1.001 |
 
     At a half-life of 1 row or less it goes on as before. A new stream parts
     from the old version's by about as much.

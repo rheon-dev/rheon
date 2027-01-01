@@ -90,6 +90,19 @@ impl TryFrom<EwDiagWire> for EwDiag {
     }
 }
 
+/// The far row of [`EwDiag::update_one_capped`]: its deviation `d` held to
+/// `√(r·v / b)`, with `v = ci` the variance and `mi`, `lo` the mean.
+#[cold]
+#[inline(never)]
+fn learn_held(ci: &mut f64, mi: &mut f64, lo: &mut f64, d: f64, a: f64, b: f64) {
+    let room = (crate::warmup::SPREAD_KNOWN * b).max(1.0);
+    // `r·v / b` can pass the largest double where `d²` does too; the
+    // deviation itself is then the smaller.
+    let held = (room * *ci / b).sqrt().min(d.abs()).copysign(d);
+    *ci *= (1.0 + room) * a;
+    crate::comp::step_toward(mi, lo, *mi + held, held, a, b);
+}
+
 impl EwDiag {
     pub fn new(k: usize) -> Self {
         Self {
@@ -415,14 +428,16 @@ impl EwDiag {
     }
 
     /// [`Self::update_one`] with the row's deviation held to what the rows
-    /// before it add up to ([`crate::spread`], *The tube's spread*): with
-    /// `v` the variance before the row, above 0,
+    /// before it add up to, or to `n*` rows of its own weight where that is
+    /// more ([`crate::spread`], *The tube's spread*): with `v` the variance
+    /// before the row, above 0, and `n*` [`crate::warmup::SPREAD_KNOWN`],
     ///
     /// ```text
-    /// d* = clamp(d, ±√(v / b))        v' = a·v + a·b·d*²  ≤  2a·v        m' = m + b·d*
+    /// r  = max(1, n*·b)               d* = clamp(d, ±√(r·v / b))
+    /// v' = a·v + a·b·d*²  ≤  a·(1 + r)·v                          m' = m + b·d*
     /// ```
     ///
-    /// The same to the bit as [`Self::update_one`] where `b·d² ≤ v`.
+    /// The same to the bit as [`Self::update_one`] where `b·d² ≤ r·v`.
     #[inline]
     pub(crate) fn update_one_capped(&mut self, x: f64, lam: f64, w: f64) {
         self.update_one_by::<true>(x, lam, w);
@@ -454,12 +469,10 @@ impl EwDiag {
         {
             let d = crate::comp::dev(x, *mi, *lo);
             let r = crate::comp::resolved(d, x, *mi);
-            if CAPPED && *ci > 0.0 && b * r * r > *ci {
-                // `v / b` can pass the largest double where `d²` does too;
-                // the deviation itself is then the smaller.
-                let held = (*ci / b).sqrt().min(d.abs()).copysign(d);
-                *ci *= 2.0 * a;
-                crate::comp::step_toward(mi, lo, *mi + held, held, a, b);
+            // The two parts of `b·d² > r·v`, the nearer first: few rows pass it.
+            let part = b * r * r;
+            if CAPPED && *ci > 0.0 && part > *ci && part > crate::warmup::SPREAD_KNOWN * b * *ci {
+                learn_held(ci, mi, lo, d, a, b);
             } else {
                 *ci = a * *ci + a * b * r * r;
                 crate::comp::step_toward(mi, lo, x, d, a, b);
