@@ -840,6 +840,10 @@ pub struct SummaryRow<'a> {
     /// (`Stream::n_recovered`); `None` on every other model, and where
     /// `max_break_date_error` is off.
     pub recovered: Option<u64>,
+    /// The rows on which `bocpd`'s `max_state_bytes` took a run its
+    /// `max_break_date_error` would have kept, summed over the stream's
+    /// instances (`Stream::n_capped`); `None` as `recovered` is.
+    pub capped: Option<u64>,
     /// The rows learned at less than their weight for a feature, and for a
     /// target, past `outlier_threshold`, and the weight taken from them,
     /// summed over the stream's instances (`Stream::outliers_reduced`); each
@@ -896,7 +900,7 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`,
 /// `label_window_inherited`, `groups_closed_idle`, `groups_closed_flag`,
 /// `close_flags_ignored`, `n_replaced`, `n_dropped`, `n_passed_over`, `n_recovered`,
-/// `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`,
+/// `n_capped`, `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`,
 /// `outlier_weight_target`, and the readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
 /// `weight_sum_settled`, `error_inflation`, `support_coef_min`,
 /// `support_coef_min_feature` and `n_coef`. Every count is an `Int64`
@@ -982,6 +986,7 @@ pub fn summary_frame(
         counts("n_dropped", rows.iter().map(|r| r.drift_changes.1)),
         counts("n_passed_over", rows.iter().map(|r| r.passed_over)),
         counts("n_recovered", rows.iter().map(|r| r.recovered)),
+        counts("n_capped", rows.iter().map(|r| r.capped)),
         counts(
             "outlier_rows_feature",
             rows.iter().map(|r| r.outliers.0.map(|o| o.rows)),

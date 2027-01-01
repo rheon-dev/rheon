@@ -2536,6 +2536,11 @@ class ModelBank:
             breaks found, or dates moved, by a run ``max_break_date_error`` kept
             (:func:`rheon.spec.bocpd`). Null under
             ``max_break_date_error=inf`` and on other specs.
+        ``n_capped``
+            The rows on which a ``bocpd``'s ``max_state_bytes`` dropped a run
+            that ``max_break_date_error`` would have kept, since the group
+            began. Above 0, a break may be dated by more than that share of
+            its age: raise ``max_state_bytes``. Null where ``n_recovered`` is.
         ``outlier_rows_feature``, ``outlier_weight_feature``
             Under ``outlier_threshold``: the rows learned at less than their
             weight because a feature was far out, and the weight taken from

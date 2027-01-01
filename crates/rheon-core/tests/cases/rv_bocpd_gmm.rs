@@ -51,6 +51,30 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::None,
             42
         ),
+        // The same under a cap of five runs, fewer than the tolerance asks for:
+        // the rows on which the cap took one it would have kept.
+        case!(
+            "bocpd_spaced_capped",
+            "Bocpd",
+            Bocpd,
+            Bocpd::new(BocpdCfg {
+                n_features: 8,
+                prior_kappa: 0.001,
+                prior_scale: Some(vec![10.0]),
+                hazard_on_clock: false,
+                extras: Some(Box::new(rheon_core::BocpdCfgExtras {
+                    prior_level: rheon_core::BocpdPriorLevel::Birth,
+                    max_break_date_error: Some(0.3),
+                    max_state_bytes: Some(5 * 8 * (3 + 4 * 8)),
+                    ..Default::default()
+                })),
+                ..bocpd_cfg()
+            })
+            .unwrap(),
+            8,
+            Targets::None,
+            42
+        ),
         // The full prior of `BocpdStart::Shrunk`, made from the first rows and
         // saved with its degrees of freedom (schema 78), and the same model
         // while it still holds them.

@@ -1443,6 +1443,10 @@ pub struct Bocpd {
     /// dropped ([`spaced::keep_spaced`]).
     #[serde(default, skip_serializing_if = "is_zero")]
     n_recovered: u64,
+    /// The rows on which the cap took a run `max_break_date_error` would have
+    /// kept ([`Bocpd::cap_spaced`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    n_capped: u64,
 }
 
 impl Bocpd {
@@ -1467,6 +1471,7 @@ impl Bocpd {
             warm_gap: 0.0,
             kish: Default::default(),
             n_recovered: 0,
+            n_capped: 0,
             place: cfg.warm_clock.map(|_| Place::default()),
             warm_first: None,
             over: None,

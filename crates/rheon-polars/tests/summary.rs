@@ -422,6 +422,9 @@ fn summary_and_describe_are_the_frame_s_numbers() {
                 // The breaks `bocpd` found by a run its `prune_below` alone
                 // drops; null elsewhere.
                 "n_recovered",
+                // The rows its byte cap took a run on that the tolerance
+                // would have kept.
+                "n_capped",
                 // What `outlier_threshold` took out; null where it does not
                 // judge the features, or the targets.
                 "outlier_rows_feature",
@@ -750,7 +753,7 @@ fn predict_moves_nothing_and_an_unseen_group_or_empty_bank_is_empty() {
     let empty = Bank::new(specs).unwrap();
     let s = empty.summary(0, None).unwrap();
     assert_eq!(s.height(), 0);
-    assert_eq!(s.width(), 38);
+    assert_eq!(s.width(), 39);
     let d = empty.describe(0, None).unwrap();
     assert_eq!(d.height(), 0);
     assert_eq!(d.width(), 9);

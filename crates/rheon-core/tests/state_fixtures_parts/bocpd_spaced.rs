@@ -4,8 +4,9 @@
 use super::*;
 
 /// `bocpd_spaced` holds each: the tolerance in the configuration, a run
-/// marked as kept too light, one that is not, and a count above 0. Without
-/// the tolerance no file writes any of the three.
+/// marked as kept too light, one that is not, and a count above 0.
+/// `bocpd_spaced_capped` holds the count of the rows its cap took a run on.
+/// Without the tolerance no file writes any of the four.
 #[test]
 fn a_run_kept_by_its_place_is_written_and_read() {
     if regenerating() {
@@ -26,7 +27,17 @@ fn a_run_kept_by_its_place_is_written_and_read() {
             of(&["cfg", "extras", "max_break_date_error"]),
             of(&["n_recovered"]),
         );
-        if f.name == "bocpd_spaced" {
+        let capped = of(&["n_capped"]).and_then(|n| n.as_u64());
+        assert_eq!(
+            capped.is_some_and(|n| n > 0),
+            f.name == "bocpd_spaced_capped",
+            "{}: {capped:?}",
+            f.name
+        );
+        if f.name == "bocpd_spaced_capped" {
+            held += 1;
+            assert_eq!(runs.as_array().unwrap().len(), 5);
+        } else if f.name == "bocpd_spaced" {
             held += 1;
             assert_eq!(tol.and_then(|t| t.as_f64()), Some(0.3));
             assert!(count.and_then(|n| n.as_u64()).is_some_and(|n| n > 0));
@@ -38,7 +49,7 @@ fn a_run_kept_by_its_place_is_written_and_read() {
             assert!(given.is_some() || !marked.contains(&true), "{}", f.name);
         }
     }
-    assert_eq!(held, 1);
+    assert_eq!(held, 2);
 }
 
 /// `bocpd_start` holds the prior its first rows set with its degrees of

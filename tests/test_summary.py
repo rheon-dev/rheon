@@ -75,6 +75,7 @@ SUMMARY_SCHEMA = {
     # null elsewhere (PLAN 983).
     "n_passed_over": pl.Int64,
     "n_recovered": pl.Int64,
+    "n_capped": pl.Int64,
     "outlier_rows_feature": pl.Int64,
     "outlier_weight_feature": pl.Float64,
     "outlier_rows_target": pl.Int64,

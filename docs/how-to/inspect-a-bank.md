@@ -149,6 +149,7 @@ Each column of `summary()` (all integer counts are `Int64`):
 | `n_dropped` | rules dropped on drift since the model began (`amrules`); null on other specs |
 | `n_passed_over` | rows an `fm` predicted and did not learn, because a feature was past its bound or a target went on a run past its own; null on other specs |
 | `n_recovered` | times a `bocpd`'s likeliest run became one that `prune_below` alone would have dropped, so a break found, or a date moved, by a run `max_break_date_error` kept; null under `max_break_date_error=inf` and on other specs |
+| `n_capped` | rows on which a `bocpd`'s `max_state_bytes` dropped a run that `max_break_date_error` would have kept; above 0, a break may be dated by more than that setting allows, and a larger `max_state_bytes` mends it; null where `n_recovered` is |
 | `outlier_rows_feature`, `outlier_weight_feature` | under `outlier_threshold`, rows learned at less than their weight because a feature was far out, and the weight taken from them; null where the features are not judged |
 | `outlier_rows_target`, `outlier_weight_target` | the same for a target far from its prediction; null where the targets are not judged |
 | `settled_frac`, `weight_sum_settled`, `error_inflation`, `support_coef_min` and its feature, `n_coef` | warm-up readings after the last row; `weight_sum_settled` is the steady-state ceiling of `weight_sum`, showing whether `min_weight` is reachable |

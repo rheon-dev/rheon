@@ -228,6 +228,7 @@ fn a_break_in_many_features_is_found_and_dated() {
                     lost = began < 290.0;
                     missed += usize::from(lost);
                     assert_eq!((m.n_recovered, m.n_recovered()), (0, None));
+                    assert_eq!((m.n_capped, m.n_capped()), (0, None));
                 } else {
                     let late = began - 300.0;
                     assert!(
@@ -237,6 +238,15 @@ fn a_break_in_many_features_is_found_and_dated() {
                     // A run `prune_below` alone dropped is one it kept.
                     assert!(m.n_recovered >= u64::from(lost));
                     assert_eq!(m.n_recovered(), Some(m.n_recovered));
+                    // At 0.5 and 0.1 the default cap is above the runs asked
+                    // for. At 0 they are all 500, and only 8 features under
+                    // the diagonal fit.
+                    let short = tol == 0.0 && m.max_runs() < 500;
+                    assert_eq!(
+                        short,
+                        tol == 0.0 && (d, emission) != (8, BocpdEmission::Diag)
+                    );
+                    assert_eq!(m.n_capped() > Some(0), short, "{d} {tol}");
                 }
             }
         }
@@ -309,11 +319,13 @@ fn the_cap_drops_covered_runs_first() {
     let mut m = model(&at, &[-1.0, -9.0, -3.0, -4.0, 0.0]);
     m.cap_spaced(4, 0.5);
     assert_eq!(lens(&m), [0.0, 8.0, 10.0, 20.0]);
+    assert_eq!(m.n_capped(), Some(0));
     assert_eq!(m.logjoint[1], log_sum_exp(&[-9.0, -3.0]));
     // None covered now: 8 would leave 10 of 8, 10 leaves 12 of 10, 20 (the
     // oldest, whose own rows alone would go) is the likeliest.
     m.cap_spaced(3, 0.5);
     assert_eq!(lens(&m), [0.0, 8.0, 20.0]);
+    assert_eq!(m.n_capped(), Some(1));
     // The next younger is the empty run: the mass goes, as it does without
     // a tolerance, and is no change.
     m.cap_spaced(2, 0.5);
@@ -322,6 +334,11 @@ fn the_cap_drops_covered_runs_first() {
     // Never fewer than the two.
     m.cap_spaced(0, 0.5);
     assert_eq!(lens(&m), [0.0, 20.0]);
+    assert_eq!(m.n_capped(), Some(2));
+    // Two in one row are one row.
+    let mut m = model(&[0.0, 8.0, 10.0, 20.0], &[-1.0, -9.0, -4.0, 0.0]);
+    m.cap_spaced(2, 0.5);
+    assert_eq!((lens(&m), m.n_capped()), (vec![0.0, 20.0], Some(1)));
 
     // The lightest covered, the older among equals, a run of no mass before
     // either, and the oldest like any other where it is not the likeliest.
@@ -370,6 +387,10 @@ fn a_capped_model_still_finds_the_break() {
         let began = 899.0 - mode;
         assert!((595.0..=760.0).contains(&began), "{seed}: {began}");
         assert!(at_cap > 300, "{at_cap} rows at the cap");
+        // The tolerance needs more than 12 runs from some age on: until then
+        // no row is counted, and after it most are.
+        let n = m.n_capped().unwrap();
+        assert!((100..at_cap as u64).contains(&n), "{n} of {at_cap}");
     }
 }
 

@@ -47,6 +47,11 @@ functions or window operators, outside the `Moves:` grammar.
 - **`summary()` has a column `n_recovered`** (PLAN 987): how often a `bocpd`'s
   likeliest run became one that `prune_below` alone would have dropped. It is
   null under `max_break_date_error=inf` and for every other model.
+- **`summary()` has a column `n_capped`** (PLAN 987): the rows on which a
+  `bocpd`'s `max_state_bytes` dropped a run that `max_break_date_error` would
+  have kept, so that a break may be dated by more than that setting allows. It
+  is null where `n_recovered` is. Under `covariance_type="full"` the default
+  cap of 256 KiB is the smaller of the two from about 34 features.
 
 ### Changed
 

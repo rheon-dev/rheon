@@ -10,17 +10,20 @@
 //! it, and the rows it stood for are then the next younger run's.
 //!
 //! With `y` the length of the last run kept, `a` that of the light run and
-//! `o` that of the next older one, the run goes where `o − y <= a·t`, `t`
-//! the tolerance. The rows that lose their run are then those of ages `y + 1`
-//! to `o − 1`, every one dropped there before included, and the worst is
+//! `o` that of the next older one of any mass, kept or not, the run goes where
+//! `o − y <= a·t`, `t` the tolerance. The rows that lose their run are then
+//! those of ages `y + 1` to `o − 1`, every one dropped there before included,
+//! and the worst is
 //! `o − 1 − y <= a·t − 1 < (o − 1)·t` rows from the run that stands for it,
 //! since `a <= o − 1`. Each row that passes adds one to every age and nothing
 //! to the distance. So a break `b` rows ago has a run begun on it or up to
 //! `b·t` rows after it, at any `t` in `[0, 1)`, whole `1/t` or not; the 1
-//! left over is more than a rounded product can take. What the rule keeps
-//! beside the runs `prune_below` does is at most about `2/t + 2 ln(max_run) /
-//! ln(1 + t)` runs: two runs beside a light one that stays are more than
-//! `a·t` apart. At `t = 0` every run of any mass stays.
+//! left over is more than a rounded product can take. The light runs the rule
+//! keeps are at most about `2/t + 2 ln(max_run) / ln(1 + t)`: two runs beside
+//! a light one that stays are more than `a·t` apart. A run is light by the
+//! mass it carries, what dropped runs handed it included, so on a quiet stream
+//! of one feature, where hundreds lie about `prune_below`, more stay than by
+//! `prune_below` alone. At `t = 0` every run of any mass stays.
 
 use super::{Bocpd, BocpdCfg, Run, log_sum_exp};
 
@@ -110,17 +113,25 @@ impl Bocpd {
         self.cfg.max_break_date_error().map(|_| self.n_recovered)
     }
 
+    /// The rows on which `max_state_bytes` took a run the tolerance would have
+    /// kept, so that a break may be dated by more than it; `None` without one.
+    pub fn n_capped(&self) -> Option<u64> {
+        self.cfg.max_break_date_error().map(|_| self.n_capped)
+    }
+
     /// [`Bocpd::cap_runs`] with a tolerance: one run at a time until `n` are
     /// left, never the empty one and never the likeliest other. The lightest
     /// that its neighbours cover goes first, the older among equals, and
     /// where none is covered the one whose loss leaves the shortest gap for
     /// its age: the cap comes before the tolerance. Its mass goes to the next
     /// younger run kept, as in [`keep_spaced`], but never to the empty run,
-    /// where it would read as a change.
+    /// where it would read as a change. A row that takes a run no neighbour
+    /// covers is counted.
     pub(super) fn cap_spaced(&mut self, n: usize, tol: f64) {
         let (runs, joint) = (&self.runs, &mut self.logjoint);
         let top = likeliest(joint, 1);
         let mut live: Vec<usize> = (0..runs.len()).collect();
+        let mut past = false;
         while live.len() > n.max(2) {
             let mut light: Option<usize> = None;
             let mut close: Option<(f64, usize)> = None;
@@ -143,6 +154,7 @@ impl Bocpd {
             let Some(at) = light.or(close.map(|c| c.1)) else {
                 break;
             };
+            past |= light.is_none();
             let i = live.remove(at);
             if at > 1 {
                 let to = live[at - 1];
@@ -153,6 +165,7 @@ impl Bocpd {
         for i in live {
             keep[i] = true;
         }
+        self.n_capped += u64::from(past);
         self.keep_runs(&keep);
     }
 }

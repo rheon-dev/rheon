@@ -158,6 +158,10 @@ def test_the_breaks_prune_below_alone_misses_are_found(covariance_type, d):
         assert 297 <= 499 - default["run_mode"][-1] <= 300 + TOL * 199
         assert on.summary("b")["n_recovered"].item() >= 1
         assert off.summary("b")["n_recovered"].item() is None
+        assert (on.summary("b")["n_capped"].item(), off.summary("b")["n_capped"].item()) == (
+            0,
+            None,
+        )
 
 
 @pytest.mark.parametrize("form", ["diag", "full", "robust", "hazard on the clock", "weights"])
@@ -256,6 +260,7 @@ def test_a_byte_cap_comes_before_the_tolerance():
         x = quieter(seed, d, 900, (600,))
         out, bank = run(frame(x), d, max_state_bytes=cap)
         assert len(lengths(bank)) <= 8
+        assert bank.summary("b")["n_capped"].item() > 100
         began = np.arange(900) - out["run_mode"].to_numpy()
         assert began[599] <= 20
         assert 595 <= began[899] <= 800, began[899]

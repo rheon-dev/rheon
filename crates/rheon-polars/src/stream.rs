@@ -708,6 +708,14 @@ impl Stream {
             .reduce(u64::saturating_add)
     }
 
+    /// [`AnyModel::n_capped`], summed over the stream's instances.
+    pub fn n_capped(&self) -> Option<u64> {
+        self.models
+            .iter()
+            .filter_map(|(_, m)| m.n_capped())
+            .reduce(u64::saturating_add)
+    }
+
     /// The rows per target by kind where the model counts them
     /// ([`AnyModel::row_kinds`]): the first instance's, since every
     /// instance reads the same rows.

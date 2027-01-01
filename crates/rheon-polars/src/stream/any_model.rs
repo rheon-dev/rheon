@@ -1216,6 +1216,16 @@ impl AnyModel {
         }
     }
 
+    /// The rows on which `bocpd`'s `max_state_bytes` took a run its
+    /// `max_break_date_error` would have kept ([`rheon_core::Bocpd::n_capped`]),
+    /// for `summary()`; `None` for every other model.
+    pub fn n_capped(&self) -> Option<u64> {
+        match self {
+            AnyModel::Bocpd(m) => m.n_capped(),
+            _ => None,
+        }
+    }
+
     /// `tobit`'s rows per target by kind ([`rheon_core::Tobit::row_kinds`]),
     /// for `check()`; `None` for every other model.
     pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {

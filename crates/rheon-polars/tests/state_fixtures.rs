@@ -4406,8 +4406,8 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 /// label counts (task 341, PLAN 670), `label_max_age` (672),
 /// `label_window_inherited` (670), close counts (707), the trees' and the
 /// rules' changes on a drift (819), `refit_at_room` (815),
-/// `n_passed_over` (983), the counts of `outlier_threshold` (976) and
-/// `n_recovered` (987). A kept frame takes each from the current fixture's frame of the same name.
+/// `n_passed_over` (983), the counts of `outlier_threshold` (976),
+/// `n_recovered` and `n_capped` (987). A kept frame takes each from the current fixture's frame of the same name.
 const ADDED_SINCE: &[&str] = &[
     "refit_at_room",
     "labels_missing",
@@ -4422,6 +4422,7 @@ const ADDED_SINCE: &[&str] = &[
     "n_dropped",
     "n_passed_over",
     "n_recovered",
+    "n_capped",
     "outlier_rows_feature",
     "outlier_weight_feature",
     "outlier_rows_target",

@@ -1543,12 +1543,19 @@ pub use window::{
 /// - 78 (2027-01-01, PLAN 987): `bocpd` keeps a run too light for
 ///   `prune_below` where its neighbours do not cover it
 ///   (`max_break_date_error`): the setting in the configuration, a mark on each
-///   run kept so (`was_light`), and the count of the times one became the
-///   likeliest (`n_recovered`), each written only where it is set. A state of
-///   77 or earlier has none, goes on dropping runs by `prune_below` alone, to
-///   the bit, and its bank's spec is pinned to that
-///   (`max_break_date_error = inf`). The form is `bocpd_spaced`; 77's fixtures
-///   are kept (`tests/state_fixtures/v77/`).
+///   run kept so (`was_light`), the count of the times one became the likeliest
+///   (`n_recovered`), and that of the rows on which `max_state_bytes` took a
+///   run the setting would have kept (`n_capped`), each written only where it
+///   is set. Its prior from the first rows leaves out far values
+///   (`warm_outlier_threshold`), and a full one is shrunk and counts for more
+///   (`start`): both settings in the configuration, and the degrees of freedom
+///   beside the prior the rows set. A state of 77 or earlier has none, goes on
+///   dropping runs by `prune_below` alone and setting its prior as it did, to
+///   the bit, and its bank's spec is pinned to that (`max_break_date_error =
+///   inf`, `warm_outlier_threshold = inf`, `bocpd_start = "sample"`). The forms
+///   are `bocpd_spaced`, `bocpd_spaced_capped`, `bocpd_start` and
+///   `bocpd_start_warming`; 77's fixtures are kept
+///   (`tests/state_fixtures/v77/`).
 pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

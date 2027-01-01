@@ -3389,6 +3389,7 @@
     n_dropped: Int64
     n_passed_over: Int64
     n_recovered: Int64
+    n_capped: Int64
     outlier_rows_feature: Int64
     outlier_weight_feature: Float64
     outlier_rows_target: Int64

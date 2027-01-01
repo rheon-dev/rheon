@@ -490,14 +490,20 @@ def bocpd(
 
     **Pruning, run folding, and state bytes.** Each row costs ``O(runs * d)``
     under ``"diag"`` and ``O(runs * d**3)`` under ``"full"``. Per-run memory is
-    ``8 * (3 + 4 * d)`` bytes under ``"diag"`` with ``prior_level="birth"`` and
-    ``8 * (3 + 3 * d)`` under ``"fixed"``. Runs reaching ``max_run - 1`` fold
-    into the heaviest tail run (oldest on ties) and scale statistics by
-    ``(max_run - 1) / max_run`` per row, acting as an exponentially weighted tail
-    run with half-life ``~0.69 * (max_run - 1)`` rows (about ``6,900`` at the
-    default). Held warm-up rows exceeding ``max_state_bytes`` (or ``256 MiB`` for
-    fixed ``warm_rows``) either trigger early prior initialization (automatic
-    warm-up) or raise an error (explicit ``warm_rows`` or ``warm_span``).
+    ``8 * (3 + 4 * d)`` bytes under ``"diag"`` and ``8 * (3 + 3 * d + d**2)``
+    under ``"full"``, each ``8 * d`` less with ``prior_level="fixed"``. Under
+    ``"full"`` the default ``max_state_bytes`` holds fewer runs than the default
+    ``max_break_date_error`` asks for from about 34 features, 19 at 40 and 7 at
+    64 against 22 to 28. Set it higher there.
+    :meth:`~rheon.polars.ModelBank.summary` counts in ``n_capped`` the rows on
+    which the cap dropped a run that ``max_break_date_error`` would have kept.
+    Runs reaching ``max_run - 1`` fold into the heaviest tail run (oldest on
+    ties) and scale statistics by ``(max_run - 1) / max_run`` per row, acting as
+    an exponentially weighted tail run with half-life ``~0.69 * (max_run - 1)``
+    rows (about ``6,900`` at the default). Held warm-up rows exceeding
+    ``max_state_bytes`` (or ``256 MiB`` for fixed ``warm_rows``) either trigger
+    early prior initialization (automatic warm-up) or raise an error (explicit
+    ``warm_rows`` or ``warm_span``).
 
     **One feature is the slowest case.** With one feature, individual rows carry
     less run-length information, keeping many runs above ``prune_below``. On
