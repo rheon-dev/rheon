@@ -145,7 +145,7 @@ jobs:
           # started cold again. Every Windows run to date logged "No cache
           # found." Build artifacts from a failed test run are still valid.
           cache-on-failure: true
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
@@ -236,7 +236,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
@@ -459,7 +459,7 @@ jobs:
           # could not use and compiled every dependency again, 16 of its 89
           # minutes. A shard that builds nothing keeps none.
           key: ${{ matrix.part == 'rust' && 'rust-tests' || 'extension' }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
@@ -688,7 +688,7 @@ jobs:
         run: |
           uv sync --locked --no-install-project --group docs --inexact
           uv run --no-sync sphinx-build -W docs/reference docs/_build/html
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         if: runner.os == 'Linux' && matrix.python == '3.12' && matrix.part == 1
         with:
           path: docs/_build/html
@@ -762,7 +762,7 @@ jobs:
       UV_PYTHON: "3.12"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
@@ -845,7 +845,7 @@ jobs:
         if: runner.os != 'macOS'
         with:
           cache-on-failure: true
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
         with:
           enable-cache: true
