@@ -751,24 +751,33 @@ fn a_refused_row_is_not_held_where_the_step_is_mapped() {
     }
 }
 
-/// The limit the docs state: without a half-life the tube is drawn in a
-/// spread one wild target holds wide for good, so the fit stops where the
-/// start left it, though the start is right. A half-life is the cure, and a
-/// change that cures it otherwise turns this test red.
+/// The start and the tube each leave a wild target out, and it takes both:
+/// with a half-life or without, the fit ends where a clean stream's does. Held
+/// to nothing (`eps_outlier_threshold` at `inf`), the spread the tube is drawn
+/// in stays wide for good without a half-life, and the fit stops where the
+/// start left it, though the start is right.
 #[test]
-fn without_a_half_life_a_wild_target_still_holds_the_tube_wide() {
+fn a_wild_target_leaves_neither_the_start_nor_the_tube_off() {
     let clean = rows(3000, 7);
     let mut wild = clean.clone();
     wild[4].1 += 1e6;
-    let error = |decay, r: &[Row]| {
-        let c = SgdCfg { decay, ..cfg(TUBE) };
+    let error = |decay, eps_outlier_threshold, r: &[Row]| {
+        let c = SgdCfg {
+            decay,
+            eps_outlier_threshold,
+            ..cfg(TUBE)
+        };
         late_error(c, r, 2000)
     };
-    let forgets = Decay::Halflife(30.0);
-    assert!(error(forgets, &wild) < error(forgets, &clean) + 0.05);
+    let held = crate::EPS_OUTLIER_THRESHOLD;
+    let keeps = Decay::Lam(1.0);
+    for decay in [Decay::Halflife(30.0), keeps] {
+        let (e, quiet) = (error(decay, held, &wild), error(decay, held, &clean));
+        assert!(e < quiet + 0.05, "{decay:?}: {e}, {quiet} clean");
+    }
     let (e, quiet) = (
-        error(Decay::Lam(1.0), &wild),
-        error(Decay::Lam(1.0), &clean),
+        error(keeps, f64::INFINITY, &wild),
+        error(keeps, f64::INFINITY, &clean),
     );
     assert!(quiet < 0.2 && e > 3.0 * quiet, "{e}, {quiet} clean");
     // The start itself is not what is off: the mean would be 43,000 out.

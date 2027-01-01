@@ -415,11 +415,11 @@ fn a_state_says_the_threshold_where_it_is_not_the_default() {
         set(&mut state, "eps_outlier_threshold", f64::INFINITY);
         let mut edited = Vec::new();
         rmpv::encode::write_value(&mut edited, &state).unwrap();
-        let state = rmp_serde::from_slice(&edited).unwrap();
-        let e = if i == 0 {
-            format!("{:?}", Sgd::restore(&state).unwrap_err())
-        } else {
-            format!("{:?}", Pa::restore(&state).unwrap_err())
+        // Refused as it is read, or as it is restored.
+        let e = match rmp_serde::from_slice(&edited) {
+            Err(e) => format!("{e:?}"),
+            Ok(state) if i == 0 => format!("{:?}", Sgd::restore(&state).unwrap_err()),
+            Ok(state) => format!("{:?}", Pa::restore(&state).unwrap_err()),
         };
         assert!(e.contains("the first rows it holds"), "{e}");
     }

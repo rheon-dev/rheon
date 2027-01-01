@@ -80,10 +80,10 @@ impl BaseTable {
                 eps_outlier_threshold,
                 ..
             } = &mut **m
-            && let Ok(written) = serde_json::to_value(v)
         {
             *eps_outlier_threshold = Some(v);
-            self.table.insert("eps_outlier_threshold".into(), written);
+            self.table
+                .insert("eps_outlier_threshold".into(), v.written());
         }
     }
 
@@ -94,10 +94,10 @@ impl BaseTable {
                 start_outlier_threshold,
                 ..
             } = &mut **m
-            && let Ok(written) = serde_json::to_value(v)
         {
             *start_outlier_threshold = Some(v);
-            self.table.insert("start_outlier_threshold".into(), written);
+            self.table
+                .insert("start_outlier_threshold".into(), v.written());
         }
     }
 }

@@ -43,19 +43,32 @@ impl WindowBudgetSpec {
 
 impl Serialize for Num {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if self.0.is_finite() {
-            s.serialize_f64(self.0)
-        } else if self.0 == f64::INFINITY {
-            s.serialize_str("inf")
-        } else if self.0 == f64::NEG_INFINITY {
-            s.serialize_str("-inf")
-        } else {
-            s.serialize_str("nan")
+        match self.word() {
+            None => s.serialize_f64(self.0),
+            Some(word) => s.serialize_str(word),
         }
     }
 }
 
 impl Num {
+    /// The word a non-finite value is written as, and nothing for a number.
+    fn word(self) -> Option<&'static str> {
+        if self.0.is_finite() {
+            None
+        } else if self.0 == f64::INFINITY {
+            Some("inf")
+        } else if self.0 == f64::NEG_INFINITY {
+            Some("-inf")
+        } else {
+            Some("nan")
+        }
+    }
+
+    /// The JSON value it is written as, without an encoder (`src/codec.rs`).
+    pub(super) fn written(self) -> serde_json::Value {
+        self.word().map_or_else(|| self.0.into(), Into::into)
+    }
+
     /// The words accepted in place of a number for the non-finite values.
     pub(crate) fn from_word(w: &str) -> Option<Num> {
         match w.to_ascii_lowercase().as_str() {
