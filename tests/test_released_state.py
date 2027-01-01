@@ -43,6 +43,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import warnings
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -3015,7 +3016,10 @@ def test_every_declared_move_names_a_spec_and_a_release():
     names = {name for name, *_ in probe.WORKLOAD}
     for (name, since), why in DECLARED.items():
         # Offline the 1.x releases are not listed; a declared move is of one.
+        # A move made after this tree's own version was cut, and before PyPI
+        # has it, is since that version.
         listed = since in RELEASES if PUBLISHED is not None else _major(since) >= 1
+        listed = listed or since == metadata.version("rheon")
         assert name in names and listed and why, (name, since, why)
     # A tolerance excuses only a declared move, of the same releases' files,
     # and only within rounding (1e-9), but rule 5's twenty-third exception's:
