@@ -136,7 +136,13 @@ impl Spec {
                     ));
                 }
             }
-            ModelKind::Pa { mode, c, eps, .. } => {
+            ModelKind::Pa {
+                mode,
+                c,
+                eps,
+                eps_outlier_threshold,
+                ..
+            } => {
                 const MODE: [&str; 3] = ["pa", "pa1", "pa2"];
                 if let Some(md) = mode
                     && !MODE.contains(&md.as_str())
@@ -172,6 +178,9 @@ impl Spec {
                         None,
                     ));
                 }
+                if let Some(t) = eps_outlier_threshold.filter(|t| !positive(t.0)) {
+                    no.refuse(eps_threshold_refusal(&self.name, t));
+                }
             }
             ModelKind::Sgd {
                 loss,
@@ -191,6 +200,7 @@ impl Spec {
                 l2,
                 strict_binary,
                 invariant,
+                eps_outlier_threshold,
                 ..
             } => {
                 no.take(check_huber_scale(
@@ -260,6 +270,9 @@ impl Spec {
                         self.name,
                         num_label(d.0)
                     ));
+                }
+                if let Some(t) = eps_outlier_threshold.filter(|t| !positive(t.0)) {
+                    no.refuse(eps_threshold_refusal(&self.name, t));
                 }
                 // A parameter of a loss or a schedule the spec does not use
                 // is refused, as a switch that is off is: each was taken and
@@ -355,6 +368,13 @@ impl Spec {
                     ),
                     ("quantile", quantile.is_some(), "loss", "quantile", loss),
                     ("eps", eps.is_some(), "loss", "epsilon_insensitive", loss),
+                    (
+                        "eps_outlier_threshold",
+                        eps_outlier_threshold.is_some(),
+                        "loss",
+                        "epsilon_insensitive",
+                        loss,
+                    ),
                     ("strict_binary", *strict_binary, "loss", "logistic", loss),
                     (
                         "power",

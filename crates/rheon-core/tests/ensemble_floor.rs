@@ -35,6 +35,7 @@ fn pa(n_targets: usize, decay: Decay) -> EnsembleBase {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     };
     EnsembleBase::Pa(Box::new(Pa::new(cfg).unwrap()))
 }

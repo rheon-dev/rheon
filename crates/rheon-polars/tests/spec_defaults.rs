@@ -195,6 +195,27 @@ fn the_insensitivity_band_is_a_hundredth_of_the_targets_spread() {
     );
 }
 
+/// `pa`'s and `sgd`'s `eps_outlier_threshold` defaults to the root of the
+/// count at which a normal variance is known to 0.3, `sqrt(1 + 2 / 0.3²)`, as
+/// their docs state, and the model's configuration says so only where it is
+/// another. A given one is taken.
+#[test]
+fn the_tubes_threshold_is_the_root_of_a_known_variances_count() {
+    let default = rheon_core::EPS_OUTLIER_THRESHOLD;
+    assert_eq!(default, (1.0 + 2.0 / (0.3f64 * 0.3)).sqrt());
+    for model in [
+        "type = \"pa\"",
+        "type = \"sgd\"\nloss = \"epsilon_insensitive\"",
+    ] {
+        let of = |more: &str| resolved_with("", &format!("{model}{more}"))["model"].clone();
+        let key = "eps_outlier_threshold";
+        assert_eq!(of("")[key], Value::Null);
+        assert_eq!(of(&format!("\n{key} = {default:?}"))[key], Value::Null);
+        assert_eq!(of(&format!("\n{key} = 10.5"))[key], 10.5);
+        assert_eq!(of(&format!("\n{key} = inf"))[key], "inf");
+    }
+}
+
 /// `pa`'s `c` defaults to 1, in the target's units under PA-I, as its docs
 /// state (review round 5, G5). A given `c` is taken.
 #[test]

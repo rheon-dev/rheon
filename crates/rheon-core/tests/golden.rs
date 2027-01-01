@@ -471,6 +471,7 @@ fn sgd_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd", &signature(&mut m, 0), GOLDEN_SGD);
@@ -504,6 +505,7 @@ fn sgd_squared_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_squared", &signature(&mut m, 0), GOLDEN_SGD_SQUARED);
@@ -698,6 +700,7 @@ fn pa_golden() {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("pa", &signature(&mut m, 0), GOLDEN_PA);
@@ -854,6 +857,7 @@ fn sgd_simplex_golden() {
         average: false,
         invariant: false,
         l1: 0.0,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("sgd_simplex", &signature(&mut m, 0), GOLDEN_SGD_SIMPLEX);
@@ -879,6 +883,7 @@ fn pa_box_golden() {
         }),
         standardize: false,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     check("pa_box", &signature(&mut m, 0), GOLDEN_PA_BOX);

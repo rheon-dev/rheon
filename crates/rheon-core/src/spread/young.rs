@@ -124,9 +124,9 @@ impl Young {
 
     /// The row `y` at weight `w`, after `lam` of decay, which `spread` has
     /// learned; `over` where it outweighs the memory and the rows start over
-    /// from it. On the row that settles the count, the rows read again take
-    /// the spread's place where it is over twice their variance, and are
-    /// dropped.
+    /// from it. On the row that settles the count, the rows are read again at
+    /// the threshold `again`, take the spread's place where it is over twice
+    /// their variance, and are dropped; at `None` they are dropped unread.
     #[cold]
     #[inline(never)]
     pub(super) fn learn(
@@ -136,7 +136,7 @@ impl Young {
         w: f64,
         over: bool,
         spread: &mut EwDiag,
-        repeat: bool,
+        again: Option<f64>,
     ) {
         if over {
             (self.q, self.q_scale) = (0.0, 0);
@@ -161,11 +161,11 @@ impl Young {
             }
             return;
         }
-        if !repeat {
-            let again = self.read_outward(held);
-            let v = again.var(0);
+        if let Some(t) = again {
+            let read = self.read_outward(held, t);
+            let v = read.var(0);
             if v > 0.0 && spread.var(0) > 2.0 * v {
-                spread.take_moments_of(&again);
+                spread.take_moments_of(&read);
             }
         }
         *self = Self::default();
@@ -189,8 +189,8 @@ impl Young {
 
     /// The rows read from their median outward, the nearer first and the
     /// one below on a tie: as they come up to half of `held`, their weight,
-    /// and each held to those before it from there.
-    fn read_outward(&self, held: f64) -> EwDiag {
+    /// and each held to those before it from there, at the threshold `t`.
+    fn read_outward(&self, held: f64, t: f64) -> EwDiag {
         let m = median(&self.rows);
         let mut spread = EwDiag::new(1);
         let mut above = self.rows.partition_point(|r| r.0 <= m);
@@ -209,7 +209,7 @@ impl Young {
             if spread.n_eff() < 0.5 * held {
                 spread.update_one(y, 1.0, w);
             } else {
-                spread.update_one_capped(y, 1.0, w, 0.0);
+                spread.update_one_capped(y, 1.0, w, 0.0, t);
             }
         }
         spread

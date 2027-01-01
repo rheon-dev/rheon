@@ -2316,6 +2316,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         l1,
         average,
         invariant,
+        eps_outlier_threshold: _,
     } = &spec.model
     else {
         return Err(not_a(spec, "sgd_model", "sgd"));
@@ -2452,6 +2453,7 @@ pub fn sgd_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
         l1: l1.unwrap_or(0.0),
         average: *average,
         invariant: *invariant,
+        eps_outlier_threshold: spec.eps_outlier_threshold_or_default(),
     };
     let mut m = Sgd::new(cfg)?;
     if huber_refit_rows.is_none() && !spec.refit_fixed() {

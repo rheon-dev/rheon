@@ -1,4 +1,4 @@
-use super::super::{Repeats, TargetSpread, YoungSpreads};
+use super::super::{Hold, Repeats, TargetSpread, YoungSpreads};
 use super::*;
 
 const NONE: Option<f64> = None;
@@ -35,8 +35,13 @@ impl Both {
     }
 
     fn row(&mut self, y: Option<f64>, lam: f64, w: f64) {
-        self.tube
-            .learn(0, y, lam, w, &mut self.young, &mut self.repeats);
+        self.tube.learn(
+            0,
+            y,
+            lam,
+            w,
+            Hold::usual(&mut self.young, &mut self.repeats),
+        );
         self.plain.update(0, y, lam, w);
     }
 
@@ -51,7 +56,12 @@ const KNOWN: f64 = 209.0 / 9.0;
 /// The most a row that is a share `b` of the new weight multiplies the
 /// variance by, however far out it is.
 fn growth(b: f64) -> f64 {
-    (1.0 - b) * (1.0 + (KNOWN * b).max(1.0))
+    growth_at(KNOWN, b)
+}
+
+/// [`growth`] at a threshold of square `n`.
+fn growth_at(n: f64, b: f64) -> f64 {
+    (1.0 - b) * (1.0 + (n * b).max(1.0))
 }
 
 /// The accumulator the module docs define, from the raw rows alone: the
@@ -60,11 +70,16 @@ fn growth(b: f64) -> f64 {
 /// row at most as far out, squared, as the larger of `W'/w` and [`KNOWN`]
 /// variances.
 fn capped(rows: impl IntoIterator<Item = (f64, f64)>, free: f64) -> (f64, f64) {
+    capped_at(KNOWN, rows, free)
+}
+
+/// [`capped`] at a threshold of square `n`.
+fn capped_at(n: f64, rows: impl IntoIterator<Item = (f64, f64)>, free: f64) -> (f64, f64) {
     let (mut w, mut m, mut s) = (0.0, 0.0, 0.0);
     for (y, wi) in rows {
         let w1 = w + wi;
         let mut d: f64 = y - m;
-        let most = s / w * (w1 / wi).max(KNOWN);
+        let most = s / w * (w1 / wi).max(n);
         if w >= free && s > 0.0 && d * d > most {
             d = most.sqrt().copysign(d);
         }
@@ -393,31 +408,31 @@ fn a_count_that_ends_short_settles_when_the_pairs_are_full() {
     }
 }
 
-/// A new stream past its 24th row and a saved memory that came with no young
-/// rows follow one rule at a short half-life: a wild row counts for what `n*`
-/// rows of its weight would in both, and both forget it alike.
+/// Past its 24th row a spread follows one rule at a short half-life, whether
+/// its memory began with the young rows' second reading or as the plain
+/// recursion's: a wild row counts for what `n*` rows of its weight would in
+/// both, and both forget it alike.
 #[test]
-fn a_short_half_life_holds_a_wild_row_on_a_new_stream_as_on_an_old_state() {
+fn a_short_half_life_holds_a_wild_row_however_its_memory_began() {
     for half_life in [1.1, 1.4, 1.5, 3.0, 5.0, 8.0] {
         let lam = 0.5f64.powf(1.0 / half_life);
-        let (mut new, mut old, mut s) = (Both::new(), Both::new(), 62);
+        let (mut read, mut plain, mut s) = (Both::new(), Both::new(), 62);
         for i in 0..1_000 {
             if i == 200 {
-                // What a state of an earlier schema holds: the memory alone.
-                old.tube = old.plain.clone();
-                old.young = YoungSpreads::default();
+                plain.tube = plain.plain.clone();
+                plain.young = YoungSpreads::default();
             }
             let y = if i == 250 { 1e6 } else { normal(&mut s) };
-            let before = [new.tube.var(0), old.tube.var(0)];
-            new.row(Some(y), lam, 1.0);
-            old.row(Some(y), lam, 1.0);
-            let after = [new.tube.var(0), old.tube.var(0)];
+            let before = [read.tube.var(0), plain.tube.var(0)];
+            read.row(Some(y), lam, 1.0);
+            plain.row(Some(y), lam, 1.0);
+            let after = [read.tube.var(0), plain.tube.var(0)];
             if i == 250 {
                 for (a, b) in after.iter().zip(before) {
                     let want = growth(1.0 - lam) * b;
                     assert!((a - want).abs() <= 1e-9 * want, "{half_life}: {a} {b}");
                 }
-                assert!(new.plain.var(0) > 1e10);
+                assert!(read.plain.var(0) > 1e10);
             }
             // The clamp holds a clean row now and then over so few, so the
             // plain memory differs from the held one until it is forgotten.
@@ -461,8 +476,7 @@ fn the_clamp_stands_no_nearer_than_a_known_spread_needs() {
                 Some(m + d),
                 lam,
                 1.0,
-                &mut YoungSpreads::default(),
-                &mut Repeats::default(),
+                Hold::usual(&mut YoungSpreads::default(), &mut Repeats::default()),
             );
             whole.update(0, Some(m + d), lam, 1.0);
             assert_eq!(tube != whole, held, "{half_life}: {d}");
@@ -473,6 +487,92 @@ fn the_clamp_stands_no_nearer_than_a_known_spread_needs() {
             );
         }
     }
+}
+
+/// The least distance is the threshold's: `t` standard deviations while that is
+/// past `√(W'/w)`, on rows just inside and just outside it, and none at `inf`.
+#[test]
+fn the_clamp_stands_where_the_threshold_puts_it() {
+    for half_life in [1.5, 10.0, 100.0, f64::INFINITY] {
+        let lam = 0.5f64.powf(1.0 / half_life);
+        let (mut b, mut s) = (Both::new(), 62);
+        for _ in 0..400 {
+            b.row(Some(normal(&mut s)), lam, 1.0);
+        }
+        let (w, v, m) = (b.tube.0[0].n_eff(), b.tube.var(0), b.tube.0[0].mean(0));
+        let w1 = lam * w + 1.0;
+        let learn = |y: f64, threshold: f64| {
+            let (mut tube, mut whole) = (b.tube.clone(), b.tube.clone());
+            let (young, repeats) = (&mut b.young.clone(), &mut b.repeats.clone());
+            let hold = Hold {
+                threshold,
+                young,
+                repeats,
+            };
+            tube.learn(0, Some(y), lam, 1.0, hold);
+            whole.update(0, Some(y), lam, 1.0);
+            (tube != whole, tube.var(0))
+        };
+        for t in [0.5, 1.0, 4.0, 6.3, 10.0, 30.0] {
+            let at = (v * w1.max(t * t)).sqrt();
+            let most = growth_at(t * t, 1.0 / w1) * v;
+            for (d, held) in [(at * (1.0 - 1e-9), false), (at * (1.0 + 1e-6), true)] {
+                for side in [1.0, -1.0] {
+                    let (got, var) = learn(m + side * d, t);
+                    assert_eq!(got, held, "{half_life}, {t}: {d}");
+                    assert!((var - most).abs() <= 1e-5 * most, "{half_life}, {t}");
+                }
+            }
+        }
+        for far in [1e3, 1e100] {
+            assert!(!learn(far, f64::INFINITY).0 && learn(far, 30.0).0);
+        }
+    }
+}
+
+/// The young rows are read again at the threshold: the wild one among them
+/// comes last, and is held to `t` of the standard deviations before it. At
+/// `inf` nothing is read, nothing is kept, and the spread is the plain one to
+/// the bit, over nulls, rows of weight 0 and heavy ones.
+#[test]
+fn the_young_rows_are_read_again_at_the_threshold() {
+    let fed = |threshold: f64, rows: &[(Option<f64>, f64)]| {
+        let (mut tube, mut plain) = (TargetSpread::new(1), TargetSpread::new(1));
+        let (mut young, mut repeats) = (YoungSpreads::default(), Repeats::default());
+        for &(y, w) in rows {
+            let hold = Hold {
+                threshold,
+                young: &mut young,
+                repeats: &mut repeats,
+            };
+            tube.learn(0, y, 1.0, w, hold);
+            plain.update(0, y, 1.0, w);
+        }
+        (tube, plain, young.is_empty(), repeats.is_empty())
+    };
+    let mut s = 3;
+    let mut rows: Vec<_> = (0..25).map(|_| (Some(normal(&mut s)), 1.0)).collect();
+    rows[7].0 = Some(1e6);
+    // The second row, as heavy as the first, starts the rows over.
+    let mut ys: Vec<f64> = rows[1..].iter().map(|r| r.0.unwrap()).collect();
+    ys.sort_by(f64::total_cmp);
+    let m = 0.5 * (ys[11] + ys[12]);
+    ys.sort_by(|a, b| (a - m).abs().total_cmp(&(b - m).abs()));
+    let mut last = 0.0;
+    for t in [1.0, 5.0, 10.0, 100.0] {
+        let (tube, _, young, _) = fed(t, &rows);
+        let (_, v) = capped_at(t * t, ys.iter().map(|&y| (y, 1.0)), 12.0);
+        assert!(young && (tube.var(0) - v).abs() <= 1e-10 * v, "{t}");
+        assert!(v > last, "{t}");
+        last = v;
+    }
+    for i in 0..200 {
+        let y = (i % 9 != 4).then(|| if i % 5 < 3 { 2.0 } else { normal(&mut s) });
+        let w = [1.0, 0.0, 0.5, 300.0][usize::from(i % 13 == 6) + 2 * usize::from(i % 31 == 9)];
+        rows.push((y, w));
+    }
+    let (tube, plain, young, repeats) = fed(f64::INFINITY, &rows);
+    assert!(tube == plain && young && repeats);
 }
 
 /// On a clean stream the spread is the plain one in the median at every
@@ -878,8 +978,14 @@ fn each_target_is_young_on_its_own() {
     for i in 0..100 {
         let late = (i >= 40).then(|| normal(&mut s));
         let early = if i == 50 { 1e6 } else { normal(&mut s) };
-        tube.learn(0, Some(early), 1.0, 1.0, &mut young, &mut repeats);
-        tube.learn(1, late, 1.0, 1.0, &mut young, &mut repeats);
+        tube.learn(
+            0,
+            Some(early),
+            1.0,
+            1.0,
+            Hold::usual(&mut young, &mut repeats),
+        );
+        tube.learn(1, late, 1.0, 1.0, Hold::usual(&mut young, &mut repeats));
         let held = i < 24 || (40..64).contains(&i);
         assert_eq!(!young.is_empty(), held, "row {i}");
         assert!(young.fits(2) && (young.is_empty() || !young.fits(1)));

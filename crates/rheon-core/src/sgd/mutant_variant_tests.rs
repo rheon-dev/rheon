@@ -38,6 +38,7 @@ fn base(fit_intercept: bool) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     }
 }
 

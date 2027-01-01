@@ -44,11 +44,11 @@ functions or window operators, outside the `Moves:` grammar.
 ### Fixed
 
 - **`sgd` under `loss="quantile"` and `loss="epsilon_insensitive"` starts at the
-  median of its first rows** (PLAN 985). The intercept took their running mean, over about
-  23 rows of equal weight, and every step after that is at most the learning
-  rate. So one wild target among them stayed in the fit for good. The intercept
-  is now the weighted median of the same rows, at every `quantile`, and up to
-  11 wild rows of the 23 leave it in place.
+  median of its first rows** (PLAN 985). The intercept took their running mean,
+  over about 23 rows of equal weight, and every step after that is at most the
+  learning rate. So one wild target among them stayed in the fit for good. The
+  intercept is now the weighted median of the same rows, at every `quantile`, and
+  up to 11 wild rows of the 23 leave it in place.
   - *Measured* with three features, the fifth target `1e6` off, the root mean
     square error over rows 3,000 to 4,000, 4 streams: about 43,440 before, and
     now 0.16 to 0.24 at `half_life=30` and 0.08 to 0.17 without a half-life
@@ -70,30 +70,39 @@ functions or window operators, outside the `Moves:` grammar.
     after them the same.
   - *A saved group part way through its first rows* holds their mean and not the
     rows, so it goes on under the mean, to the bit. One that has learned no row
-    takes the median, and one past its first rows goes on to the bit, but for
-    the tube of the next entry.
-    Moves: `sgd.*`, under these two losses alone.
+    takes the median, and one past its first rows goes on to the bit. Moves: `sgd.*`, under these two losses alone.
 
 - **One far target no longer stops `pa`, or `sgd` under
-  `loss="epsilon_insensitive"`** (PLAN 985, the tube). Both learn nothing from
-  a residual inside a tube drawn in the target's own standard deviation, and
-  one target `1e6` off made that thousands of times too wide: without a
-  half-life, for good. A row's squared distance from the target's mean now
-  counts for at most what the rows before it add up to, or what 23.2 rows of its
-  own weight would where that is more. So under a long memory one row at most
-  doubles the sum of squares. The first rows, about 23 of equal weight, are too
-  few to judge by: they count as they come and are kept, and are read again
-  from their median outward once there are enough, or once 24 are kept where a
-  half-life of 8 rows or less, or very uneven weights, never give enough. That
-  24 is the limit of what is stored, not a sign that the spread is known.
+  `loss="epsilon_insensitive"`** (PLAN 985, the tube). Both learn nothing from a
+  residual inside a tube drawn in the target's own standard deviation, and one
+  target `1e6` off made that thousands of times too wide: without a half-life,
+  for good. A row's squared distance from the target's mean now counts for at
+  most what the rows before it add up to, or the square of
+  `eps_outlier_threshold` standard deviations where that is more. So under a long
+  memory one row at most doubles the sum of squares. The first rows, about 23 of
+  equal weight, are too few to judge by: they count as they come and are kept,
+  and are read again from their median outward once there are enough, or once 24
+  are kept where a half-life of 8 rows or less, or very uneven weights, never
+  give enough. That 24 is the limit of what is stored, not a sign that the spread
+  is known.
+  - *A new setting of both, `eps_outlier_threshold`*, is the least distance the
+    bound may stand at, in the target's running standard deviations. The default
+    is 4.8, exactly `sqrt(1 + 2 / 0.3**2)`. `inf` holds nothing and is 2.4.0's
+    spread to the bit, and its state keeps nothing more. Raise it for a target
+    that rests near one value without repeating it: at 30 such a target keeps
+    its tube at half-lives of 10 and 30 rows, where the default takes it toward
+    0. One target `1e6` off then leaves the tube over twice as wide for 44 and
+    92 rows, where it is none at the default and 341 and 981 at `inf`. From 4.0
+    to 6.3 the fits err alike. It is refused at 0 and below, and on `sgd` under
+    any other loss.
   - *Measured* without a half-life, with three features, the truth moving after
-    the far target and `eps=0.1`, the root mean square error at the end, one target
-    `1e6` off on row 1,500: `pa` 1.60 before and 0.44 now, where it is 0.44 with
-    no far target; `sgd` 1.48 before and 0.15 now, where it is 0.15. On row 4 or
-    15 it is the same. At a half-life of 5 rows, with the truth moving 10 rows
-    after the far target, the error over rows 40 to 140 after the move was 5.4
-    for both. It is now 0.88 for `sgd` and 1.21 for `pa`, and 0.87 and 1.19
-    with no far target.
+    the far target and `eps=0.1`, the root mean square error at the end, one
+    target `1e6` off on row 1,500: `pa` 1.60 before and 0.44 now, where it is
+    0.44 with no far target; `sgd` 1.48 before and 0.15 now, where it is 0.15. On
+    row 4 or 15 it is the same. At a half-life of 5 rows, with the truth moving
+    10 rows after the far target, the error over rows 40 to 140 after the move
+    was 5.4 for both. It is now 0.88 for `sgd` and 1.21 for `pa`, and 0.87 and
+    1.19 with no far target.
   - *It covers a number of far targets, not a rate.* Without decay each one's
     doubling stays. At `eps=0.1` both still learn after 6, spread over the
     stream or in a row, and have stopped by 14. On lognormal noise 7 in a row
@@ -121,26 +130,41 @@ functions or window operators, outside the `Moves:` grammar.
     rows, at a half-life of 30, no row outweighs the memory: the error of `pa`
     over rows 140 to 400 after a move of the truth, with one far target 10 rows
     before it, was 5.5 and is 0.46 and 1.1, as with no far target.
-  - *A target that mostly repeats one value is not held at all*, zeros with a
-    few sales among them. While the rows that repeat the value before them
-    exactly weigh more than the rest, every row counts whole, as in 2.4.0, and a
-    far target among them still widens the tube. Held, the rows off the value
-    would bring back less spread than the repeats take away, and the tube would
-    fall toward 0. Over 200 streams a case, with zeros on 30% to 99.5% of the
-    rows at random or in runs, values held over from the row before, coarse
-    ticks and 0/1 targets, at equal weights and half-lives from 1.02 rows to
-    none, the error is at most 1.008 times what it was.
+  - *A target that mostly repeats one value is not held at all*, zeros with a few
+    sales among them. While the rows that repeat the value before them exactly
+    weigh more than the rest, every row counts whole, as in 2.4.0, and a far
+    target among them still widens the tube. At random that is a value on about
+    71% of the rows. Held, the rows off the value would bring back less spread
+    than the repeats take away, and the tube would fall toward 0. Over 200
+    streams a case, with zeros on 30% to 99.5% of the rows at random or in runs,
+    values held over from the row before, coarse ticks and 0/1 targets, at equal
+    weights and half-lives from 1.02 rows to none, the error is at most 1.008
+    times what it was, and 1.02 over the first 150 rows at `eps=1`.
+  - *So is any target just after a run of exact repeats*, such as a feed that
+    stands still. About one half-life of them turns the bound off: 2 rows at a
+    half-life of 1.5, 11 at 10, 30 at 30, 99 at 100, and without decay more than
+    all the rows before. It stays off for almost a half-life after they end: 9,
+    29 and 82 rows after a run of 300. A far target there counts whole, as in
+    2.4.0.
   - *Uneven weights can hide that it repeats*: one heavy row off the value
     outweighs the repeats, and the bound is back until they outweigh it again.
     With zeros on 50% to 95% of the rows and log-normal weights of spread 0.5 to
-    3, the error is up to 1.08 times what it was at `eps=1` over 800 streams a
-    case, and 1.16 in one sample of 400. It is up to 1.007 times at `eps=0.1` and
-    1.002 at the default `eps` of 0.01.
+    3, the error is about 1.1 times what it was at `eps=1`, where samples of 400
+    streams run from 0.97 to 1.2. At `eps=0.1` it is up to 1.007 times for `pa`
+    and 1.03 for `sgd`, and at the default `eps` of 0.01 it is 1.001.
   - *A target that stays near one value and never repeats it exactly* is held,
-    and its tube falls toward 0 where few rows are off the value. With most rows
-    within 0.1 noise standard deviations or less of 0 or of a coarse tick, the
-    error is up to 1.7 times what it was at `eps=1`, 1.20 at `eps=0.1` and 1.02
-    at the default. Rounded, such a target repeats, and is not held.
+    and its tube falls toward 0 where few rows are off the value, so every row
+    teaches, as at `eps=0`. With 80% to 99.9% of the rows within a tenth of a
+    noise standard deviation of 0, or nearer, the error is up to 1.7 times what
+    it was at `eps=1`, 1.5 at `eps=0.1` and 1.08 at the default. The last two are
+    largest with 99% of the rows or more near 0 and a half-life of 100 rows or
+    more, or none. Without decay it recovers once about 35 rows off the
+    value have come. Rounding cures it at a step of about three times the jitter
+    or more, where most rows do repeat, and not at one of the jitter's own size.
+  - *On ETC's quotes*, over all 2,123 starts, the error is 0.92 times what it
+    was, from 0.70 to 1.22. It has a heavy tail, in 2.4.0 too: at half-lives of
+    1.02 to 1.5 rows a feature that was constant takes a new value, and its
+    standardized size explodes.
   - *On streams with no far target* the bound stands `sqrt(W / w)` standard
     deviations out, and never nearer than `sqrt(23.2)`, 4.8: 5 on the 25th
     row, up to 38 at a half-life of 1,000 rows, and 4.8 at 16 or less. 23.2
@@ -164,11 +188,11 @@ functions or window operators, outside the `Moves:` grammar.
     | 100 | 1.000 | 1.000 to 1.002 | 0.992 to 1.001 |
 
     At 1 row and below, at equal weights, each row outweighs all before it,
-    nothing is held and the fit is as it was, so one far target there still holds it back, for 49
-    to 155 rows. Above 1 it holds it back for none, where it did for 51 to over
-    238 at half-lives up to 30. That far target takes the variance to more than
-    twice itself under 16 rows, up to 6.3 times, and the tube stands over twice
-    as wide for about 3 rows at half-lives up to 3.
+    nothing is held and the fit is as it was, so one far target there still holds
+    it back, for 49 to 155 rows. Above 1 it holds it back for none, where it did
+    for 51 to over 238 at half-lives up to 30. That far target takes the variance
+    to more than twice itself under 16 rows, up to 6.3 times, and the tube stands
+    over twice as wide for about 3 rows at half-lives up to 3.
   - *At uneven weights*, log-normal of spread 1 to 3 at a half-life of 30 rows,
     the error is 0.996 to 1.002 times over 400 paired streams a case. At spread
     1 and a half-life of 5 or 10 rows it is at most 1.003 times, over 3,000. At
@@ -182,8 +206,12 @@ functions or window operators, outside the `Moves:` grammar.
     figures those are. A larger `eps` buys the quieter fit on purpose.
   - *State*: at most 24 pairs of numbers a target, held until the spread is
     known, and none after; and for good the last value of each target, with the
-    weight of its rows that repeat where there are any. Bytes of a group in a saved file, at one feature and
-    one target:
+    weight of its rows that repeat where there are any. That value is written
+    whether or not the stream repeats, since whether the next row does turns on
+    it. A state whose `eps_outlier_threshold` is not the default says so in 31
+    bytes more, and at `inf` that is all it adds. A bank's file records the
+    setting once a spec besides, as it does its other defaults.
+    Bytes of a group in a saved file, at one feature and one target:
 
     | rows of the group | `sgd` | `pa` |
     |---|---|---|
@@ -193,59 +221,31 @@ functions or window operators, outside the `Moves:` grammar.
     | 25 and on, with repeats | 30 more | 28 more |
 
     Each further target adds 10 bytes, or 19 with repeats, once its first rows
-    are gone. A group that never learns 25 rows keeps them, and so does one whose weights
-    keep growing without a half-life, or where a row keeps outweighing the
-    memory. At a half-life of 1.02 rows they go on row 28. At 1 row or less a
-    target keeps one pair, 67 bytes, for good.
+    are gone. That is 1.2% to 4.5% of the state. A group that never learns 25
+    rows keeps its first ones, and so does one whose weights keep growing without
+    a half-life, or where a row keeps outweighing the memory. At a half-life of
+    1.02 rows they go on row 28. At 1 row or less a target keeps one pair, 67
+    bytes, for good.
   - *Time*: a row past the first ones takes up to 2% more instructions and
     the same time, at a half-life of 5 rows as at 1,000. At a half-life of 1
     row, where every row starts the spread over, it takes 4% to 5% more
     instructions. Groups of 20 rows, all of them first rows, take 5% to 6% more
     instructions and about 10% longer at three features.
-  - *A saved state* goes on with the spread it holds and takes the bound from
-    its next row, so one a far target had widened narrows only as its half-life
-    forgets it. Its first rows were not kept, so they are not read again, and
-    nor was whether they repeat, so half their weight is taken to.
-    Its next prediction is the one it would have made before, and it goes on to
-    the bit until one of two rows. One is the first target past the bound: at
-    equal weights 4.8 of its running standard deviations at a half-life of 16
-    rows or less, 6.6 at 30 and 12 at 100. The other is a row that weighs as
-    much as all the rows before it, as decayed, after which the rows are kept
-    and read again as a new stream's are. At equal weights and a half-life of 1
-    row or less it goes on as before for good.
-    From there it is a second fit of the same stream. Saved at row 100 and
-    continued for 1,000 rows, 600 streams each of normal, t and lognormal noise
-    at equal weights, 1 and 3 features and `eps` of 0.01, 0.1 and 1, the moves
-    in units of the fit's own root mean square error, and its error against the
-    truth over the first one's:
-
-    | `half_life` | streams that move, normal noise | t and lognormal | root mean square move, `sgd` / `pa`, at most | largest seen | error, times |
-    |---|---|---|---|---|---|
-    | 1.02 | 12% to 100% | 20% to 100% | 0.83 / 0.25 | 23 | 0.987 to 1.005 |
-    | 1.5 | 4% to 100% | 11% to 100% | 0.67 / 0.13 | 13 | 0.989 to 1.005 |
-    | 3 | 1% to 75% | 7% to 99% | 0.41 / 0.09 | 7.9 | 0.995 to 1.003 |
-    | 10 | 0% to 5% | 10% to 90% | 0.19 / 0.09 | 5.1 | 0.997 to 1.003 |
-    | 30 | none | 5% to 48% | 0.07 / 0.08 | 4.0 | 0.995 to 1.003 |
-    | 100 | none | 1% to 8% | 0.04 / 0.07 | 5.2 | 0.995 to 1.001 |
-
-    The largest moves are mostly on rows with large features, and neither fit is
-    the nearer one on them as a rule. At log-normal weights of spread 1 and 2 the
-    moves are smaller. At spread 3 and a half-life of 30 they are 0.25 for `sgd`
-    with one of 39, and the error is the same to 0.1%. On a target that is 0 on
-    50% to 98% of its rows, at equal weights, the moves are up to 0.81 for `sgd`
-    and 0.18 for `pa` with one of 15, and the error is 0.998 to 1.006 times. At
-    log-normal weights of spread 2 it is up to 1.09 times at `eps=1` and 1.006 at
-    `eps=0.1`. On one that stays near 0 without repeating it the moves are up to
-    1.4 with one of 19, and the error is up to 1.14 times. A new stream parts from
-    the old version's by about as much.
-    Moves: `pa.*`, `sgd.*`, the second under this loss alone.
+  - *A file saved by 2.4.0 or earlier goes on exactly as before*, a bank's groups
+    first met after the load too, and a wrapper's members. It held no far target,
+    so it loads with `eps_outlier_threshold=inf` and says so, and it keeps that
+    when it is saved again. A spec that asks for another value is refused at the
+    load. To get the fix, fit a new bank. Only the start of an `sgd` group that
+    has learned no row is new, by the entry above. Moves: `pa.*`, `sgd.*`, the
+    second under this loss alone.
 
 - **`outlier_threshold` judges the targets of `sgd` under
   `loss="epsilon_insensitive"`**, as it does `pa`'s. It judged only their
   features, and refused `outlier_features=False`, on the ground that the loss
   bounds a far target. It bounds the step and not the tube, which a far target
-  widens until nothing is learned. A saved bank with the option set on such a
-  spec starts judging targets from its next row. Moves: `sgd.*`, under this loss
+  widens until nothing is learned. A bank saved by 2.4.0 with the option set on
+  such a spec goes on judging the features alone, and says so at the load.
+  Moves: `sgd.*`, under this loss
   with the option set.
 
 ### Performance

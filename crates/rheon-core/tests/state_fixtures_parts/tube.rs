@@ -94,3 +94,107 @@ fn the_repeats_of_a_tubes_target_are_written() {
     }
     assert!(of("sgd_spread").is_none() && of("sgd_start").is_none());
 }
+
+/// A state says `eps_outlier_threshold` where it is not the default and only
+/// there; at a wider one it holds its first rows and its repeats as at the
+/// default, and at `inf` neither.
+#[test]
+fn a_tubes_threshold_is_written_where_it_is_not_the_default() {
+    if regenerating() {
+        return;
+    }
+    for (name, variant, threshold, holds) in [
+        ("pa_tube_young", "Pa", None, true),
+        ("sgd_start_tube", "Sgd", None, true),
+        ("pa_tube_threshold", "Pa", Some(12.0), true),
+        ("sgd_tube_threshold", "Sgd", Some(12.0), true),
+        ("pa_tube_unheld", "Pa", Some(f64::INFINITY), false),
+        ("sgd_tube_unheld", "Sgd", Some(f64::INFINITY), false),
+        ("pa", "Pa", Some(f64::INFINITY), false),
+        ("sgd_eps", "Sgd", Some(f64::INFINITY), false),
+    ] {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let says = at(&v, &["model", variant, "cfg", "eps_outlier_threshold"]);
+        assert_eq!(says.and_then(rmpv::Value::as_f64), threshold, "{name}");
+        for field in ["young_spread", "repeats"] {
+            let held = at(&v, &["model", variant, field]).is_some();
+            assert_eq!(held, holds, "{name}: {field}");
+        }
+    }
+}
+
+/// Every map under `v` that holds the spread of a tube's targets: the model's
+/// own, or its wrapper's template and members.
+fn tubes<'a>(v: &'a rmpv::Value, out: &mut Vec<&'a rmpv::Value>) {
+    match v {
+        rmpv::Value::Map(fields) => {
+            let eps = at(v, &["cfg", "eps"]).is_some()
+                || at(v, &["cfg", "loss", "epsilon_insensitive"]).is_some();
+            if eps && at(v, &["spread"]).is_some() {
+                out.push(v);
+            }
+            fields.iter().for_each(|(_, x)| tubes(x, out));
+        }
+        rmpv::Value::Array(items) => items.iter().for_each(|x| tubes(x, out)),
+        _ => {}
+    }
+}
+
+/// A state saved before schema 78 held no far target and says nothing of
+/// `eps_outlier_threshold`. It goes on so: every kept state of a tube, and of
+/// a wrapper's members that draw one, gives its own frozen rows, says `inf`
+/// when it is saved again, and never holds a first row or a repeat.
+#[test]
+fn a_kept_tube_goes_on_with_no_target_held() {
+    if regenerating() {
+        return;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (schema, set) in frozen::PREVIOUS_SETS {
+        for f in set.iter().filter(|_| *schema < 78) {
+            let what = format!("v{schema}/{}", f.name);
+            let kept = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+            let mut held = Vec::new();
+            tubes(&kept, &mut held);
+            if held.is_empty() {
+                continue;
+            }
+            seen.insert((*schema, f.name));
+            let says = |v: &rmpv::Value| at(v, &["cfg", "eps_outlier_threshold"]).cloned();
+            assert!(held.iter().all(|t| says(t).is_none()), "{what}");
+            let mut m = load(&case_of(f), &f.bytes()).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let tol = if f.writer == writer() { 0.0 } else { TOL };
+            let unheld = |m: &dyn cases::Run, when: &str| {
+                let saved = named(&m.state());
+                let saved = rmpv::decode::read_value(&mut saved.as_slice()).unwrap();
+                let mut now = Vec::new();
+                tubes(&saved, &mut now);
+                assert_eq!(now.len(), held.len(), "{what}, {when}");
+                for t in now {
+                    let threshold = says(t).and_then(|t| t.as_f64());
+                    assert_eq!(threshold, Some(f64::INFINITY), "{what}, {when}");
+                    for name in ["young_spread", "repeats"] {
+                        assert!(at(t, &[name]).is_none(), "{what}, {when}: {name}");
+                    }
+                }
+            };
+            unheld(&*m, "loaded");
+            for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
+                same_out(&format!("{what}, row {i}"), &m.step(row), &want, tol);
+            }
+            unheld(&*m, "after its rows");
+        }
+    }
+    for (schema, names) in [
+        (61, &["pa", "pa_warming", "sgd_eps"][..]),
+        (
+            77,
+            &["pa_average", "pa_kish", "online_bagging_regressor_kish"][..],
+        ),
+    ] {
+        for name in names {
+            assert!(seen.contains(&(schema, *name)), "v{schema}/{name}: {seen:?}");
+        }
+    }
+}

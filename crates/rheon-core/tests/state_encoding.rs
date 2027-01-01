@@ -1290,6 +1290,7 @@ fn regression_variants_round_trip_by_name() {
                 constraint: None,
                 standardize,
                 average,
+                eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
             };
             let mut m = rheon_core::Pa::new(cfg).unwrap();
             for i in 0..15 {
@@ -1349,6 +1350,7 @@ fn regression_variants_round_trip_by_name() {
                 l1,
                 average,
                 invariant,
+                eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
             };
             let mut m = rheon_core::Sgd::new(cfg).unwrap();
             // Past the scaler's switch, so a held variant state is saved

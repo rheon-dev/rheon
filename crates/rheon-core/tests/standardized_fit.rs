@@ -59,6 +59,7 @@ fn sgd(loss: SgdLoss, fit_intercept: bool, constraint: Option<Constraint>) -> Sg
         average: false,
         invariant: false,
         l1: 0.0,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -75,6 +76,7 @@ fn pa(mode: PaMode, fit_intercept: bool, constraint: Option<Constraint>) -> PaCf
         constraint,
         standardize: true,
         average: false,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 

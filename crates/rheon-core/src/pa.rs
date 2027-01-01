@@ -150,7 +150,7 @@ use crate::sgd::{
     scales_of, standardize_row, standardize_row_learning, standardized, unscale_in_place, unscaled,
 };
 use crate::solve::{dot_aug, dot_aug_inline};
-use crate::spread::{Repeats, TargetSpread, YoungSpreads};
+use crate::spread::{Hold, Repeats, TargetSpread, YoungSpreads};
 use crate::{Constraint, Decay, EwDiag, Warmup};
 
 /// The intercept's slot of the row `[1, x]`, read in place of a copy.
@@ -229,6 +229,20 @@ pub struct PaCfg {
     /// its own predictions.
     #[serde(default, skip_serializing_if = "is_false")]
     pub average: bool,
+    /// The least distance from its running mean, in the target's running
+    /// standard deviations, at which a far target is held in the spread `eps`
+    /// is a multiple of: `max(√(W'/w), t)` of them, `W'/w` the memory's
+    /// weight in rows of this one's ([`crate::spread`], *The tube's spread*).
+    /// Above 0; `inf` holds none, and the state then keeps nothing for it.
+    /// Written where it is not the default. A state of schema 78 without it is
+    /// at the default; one saved earlier held no target and goes on at `inf`
+    /// ([`Pa::restore`]).
+    #[serde(
+        default = "crate::spread::threshold_default",
+        with = "crate::humanfloat::f64_or_tag",
+        skip_serializing_if = "crate::spread::is_threshold_default"
+    )]
+    pub eps_outlier_threshold: f64,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -265,6 +279,10 @@ impl PaCfg {
                 self.eps
             ));
         }
+        no.take(crate::spread::check_threshold(
+            "pa",
+            self.eps_outlier_threshold,
+        ));
         if let Some(c) = &self.constraint {
             no.take(c.validate(self.n_features, "pa"));
         }
@@ -296,13 +314,12 @@ pub struct Pa {
     spread: TargetSpread,
     /// Per target, the first rows of `spread`, held until it is known
     /// ([`crate::spread`], *The tube's spread*): none once every target's
-    /// is, and then not written, and none in a state saved before schema
-    /// 78, whose spread is taken as known.
+    /// is, and then not written, and none where no far target is held.
     #[serde(default, skip_serializing_if = "YoungSpreads::is_empty")]
     young_spread: YoungSpreads,
     /// Per target, its last value and the weight of its rows that repeat
-    /// ([`crate::spread`]): none before a first row, nor in a state saved
-    /// before schema 78 until its next.
+    /// ([`crate::spread`]): none before a first row, and where no far target
+    /// is held.
     #[serde(default, skip_serializing_if = "Repeats::is_empty")]
     repeats: Repeats,
     /// Decay-weighted Polyak–Ruppert average of the live iterates when
@@ -621,23 +638,26 @@ impl Pa {
 impl OnlineModel for Pa {
     /// The scaler's warm-up, the weights' own sizes and a young spread's
     /// rows, each written from the first row that gives it something to
-    /// hold.
+    /// hold: a spread that holds no far target keeps none.
     fn unsolved_fit_bytes(&self) -> u64 {
         let warmup = if self.cfg.standardize {
             self.warmup.unwritten_bytes(self.cfg.n_features)
         } else {
             0
         };
+        let tube = if self.cfg.eps_outlier_threshold == f64::INFINITY {
+            0
+        } else {
+            self.spread
+                .unheld_young_bytes(&self.young_spread, "young_spread")
+                .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, "repeats"))
+        };
         warmup
             .saturating_add(crate::own_size::unwritten_bytes(
                 &self.own_size,
                 self.cfg.n_targets,
             ))
-            .saturating_add(
-                self.spread
-                    .unheld_young_bytes(&self.young_spread, "young_spread"),
-            )
-            .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, "repeats"))
+            .saturating_add(tube)
     }
 
     /// A young spread's rows ([`crate::spread`]).
@@ -820,8 +840,11 @@ impl OnlineModel for Pa {
                 y[j],
                 lam,
                 weight,
-                &mut self.young_spread,
-                &mut self.repeats,
+                Hold {
+                    threshold: self.cfg.eps_outlier_threshold,
+                    young: &mut self.young_spread,
+                    repeats: &mut self.repeats,
+                },
             );
             // The weights' own size with the row in, over the rows that
             // carry the target, as `w_target` ages them below.
@@ -1042,6 +1065,9 @@ impl OnlineModel for Pa {
         match &s.model {
             ModelState::Pa(m) => {
                 let mut m = (**m).clone();
+                if s.schema_version < crate::spread::HELD_FROM_SCHEMA {
+                    m.cfg.eps_outlier_threshold = f64::INFINITY;
+                }
                 crate::model::check_cfg("pa", m.cfg.validate())?;
                 let (n, k) = (m.cfg.n_targets, m.cfg.k_total());
                 // One coefficient row per target at the cfg's width; a
@@ -1065,13 +1091,19 @@ impl OnlineModel for Pa {
                         "pa: its saved target spreads have the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input.".into(),
                     ));
                 }
-                if !m.young_spread.fits(n) {
+                // A spread that holds no far target keeps nothing for it.
+                let held = if m.cfg.eps_outlier_threshold == f64::INFINITY {
+                    0
+                } else {
+                    n
+                };
+                if !m.young_spread.fits(held) {
                     return Err(crate::model::damaged(
                         "pa",
                         "the first rows it holds for a target's spread are ones no stream writes",
                     ));
                 }
-                if !m.repeats.fits(n) {
+                if !m.repeats.fits(held) {
                     return Err(crate::model::damaged(
                         "pa",
                         "its count of a target's repeated values is one no stream writes",
@@ -1223,6 +1255,7 @@ mod tests {
             constraint: None,
             standardize: false,
             average: false,
+            eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
         }
     }
 
@@ -1980,6 +2013,7 @@ mod tests {
                     constraint: None,
                     standardize: true,
                     average: false,
+                    eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
                 })
                 .unwrap();
                 let rows = level_stream(level, 20_000, 2);

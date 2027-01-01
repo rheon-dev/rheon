@@ -233,6 +233,7 @@ fn cfg(k: usize, loss: SgdLoss) -> SgdCfg {
         l1: 0.0,
         average: false,
         invariant: false,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     }
 }
 

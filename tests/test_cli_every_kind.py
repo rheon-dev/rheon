@@ -624,7 +624,13 @@ CASES: list[Case] = [
     Case(
         "sgd_eps",
         "sgd",
-        full(**CLOSE, loss="epsilon_insensitive", eps=0.1, learning_rate=0.01),
+        full(
+            **CLOSE,
+            loss="epsilon_insensitive",
+            eps=0.1,
+            eps_outlier_threshold=10.0,
+            learning_rate=0.01,
+        ),
     ),
     Case(
         "sgd_logistic",
@@ -709,7 +715,11 @@ CASES: list[Case] = [
         ),
     ),
     Case("pa2", "pa", full2(mode="pa", max_state_bytes=512 * 1024)),
-    Case("pa_average", "pa", full(mode="pa1", c=0.5, eps=0.1, average=True)),
+    Case(
+        "pa_average",
+        "pa",
+        full(mode="pa1", c=0.5, eps=0.1, eps_outlier_threshold=INF, average=True),
+    ),
     Case(
         "tobit",
         "tobit",

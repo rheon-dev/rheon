@@ -91,11 +91,12 @@ impl TryFrom<EwDiagWire> for EwDiag {
 }
 
 /// The far row of [`EwDiag::update_one_capped`]: its deviation `d` held to
-/// `√(r·v / b)`, with `v = ci` the variance and `mi`, `lo` the mean.
+/// `√(r·v / b)`, with `v = ci` the variance, `mi`, `lo` the mean and `n` the
+/// `t²` of `r`.
 #[cold]
 #[inline(never)]
-fn learn_held(ci: &mut f64, mi: &mut f64, lo: &mut f64, d: f64, a: f64, b: f64) {
-    let room = (crate::warmup::SPREAD_KNOWN * b).max(1.0);
+fn learn_held(ci: &mut f64, mi: &mut f64, lo: &mut f64, d: f64, a: f64, b: f64, n: f64) {
+    let room = (n * b).max(1.0);
     // `r·v / b` can pass the largest double where `d²` does too; the
     // deviation itself is then the smaller.
     let held = (room * *ci / b).sqrt().min(d.abs()).copysign(d);
@@ -424,16 +425,16 @@ impl EwDiag {
     /// [`crate::spread`]).
     #[inline]
     pub(crate) fn update_one(&mut self, x: f64, lam: f64, w: f64) {
-        self.update_one_by::<false>(x, lam, w, 0.0);
+        self.update_one_by::<false>(x, lam, w, 0.0, f64::INFINITY);
     }
 
     /// [`Self::update_one`] with the row's deviation held to what the rows
-    /// before it add up to, or to `n*` rows of its own weight where that is
-    /// more ([`crate::spread`], *The tube's spread*): with `v` the variance
-    /// before the row, above 0, and `n*` [`crate::warmup::SPREAD_KNOWN`],
+    /// before it add up to, or to `t` standard deviations where that is more
+    /// ([`crate::spread`], *The tube's spread*): with `v` the variance before
+    /// the row, above 0, and `t` above 0,
     ///
     /// ```text
-    /// r  = max(1, n*·b)               d* = clamp(d, ±√(r·v / b))
+    /// r  = max(1, t²·b)               d* = clamp(d, ±√(r·v / b))
     /// v' = a·v + a·b·d*²  ≤  a·(1 + r)·v                          m' = m + b·d*
     /// ```
     ///
@@ -441,12 +442,19 @@ impl EwDiag {
     /// where the rows before it mostly repeat, `repeats` being the weight of
     /// those that do ([`crate::spread::mostly_repeat`]).
     #[inline]
-    pub(crate) fn update_one_capped(&mut self, x: f64, lam: f64, w: f64, repeats: f64) {
-        self.update_one_by::<true>(x, lam, w, repeats);
+    pub(crate) fn update_one_capped(&mut self, x: f64, lam: f64, w: f64, repeats: f64, t: f64) {
+        self.update_one_by::<true>(x, lam, w, repeats, t);
     }
 
     #[inline]
-    fn update_one_by<const CAPPED: bool>(&mut self, x: f64, lam: f64, w: f64, repeats: f64) {
+    fn update_one_by<const CAPPED: bool>(
+        &mut self,
+        x: f64,
+        lam: f64,
+        w: f64,
+        repeats: f64,
+        t: f64,
+    ) {
         debug_assert_eq!(self.k, 1);
         debug_assert!(
             w >= 0.0,
@@ -479,10 +487,10 @@ impl EwDiag {
             if CAPPED
                 && part > *ci
                 && *ci > 0.0
-                && part > crate::warmup::SPREAD_KNOWN * b * *ci
+                && part > t * t * b * *ci
                 && !crate::spread::mostly_repeat(repeats, self.w_sum)
             {
-                learn_held(ci, mi, lo, d, a, b);
+                learn_held(ci, mi, lo, d, a, b, t * t);
             } else {
                 *ci = a * *ci + a * b * r * r;
                 crate::comp::step_toward(mi, lo, x, d, a, b);

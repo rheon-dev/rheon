@@ -20,11 +20,11 @@
 //! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior` and
 //! `prior_level`, `ew_cov`'s and `ew_class`'s `shrinkage_target`,
 //! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, `rls`'s
-//! `delta` (`rls_delta`), and
+//! `delta` (`rls_delta`), `pa`'s and `sgd`'s `eps_outlier_threshold`, and
 //! `hoeffding_tree_classifier`'s `split_test`),
 //! and internal defaults that have no spec keyword (`bandit_scale`,
 //! `refit_rule`, `conformal_p_window_span`, `memory_multiples`,
-//! `window_lags_origin`). Left to the code, each for its reason: a setting of the run, not
+//! `window_lags_origin`, `outlier_parts`). Left to the code, each for its reason: a setting of the run, not
 //! of the fit (`max_state_bytes`, the window and refit budgets, `shards`,
 //! `gram_threads`, `max_held_rows`), which the load already takes from the
 //! caller; a setting whose absence is a form of its own, not a value
@@ -520,10 +520,24 @@ pub struct Pinned {
     /// load ([`pin_released`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rls_delta: Option<Num>,
+    /// `pa`'s and, under `"epsilon_insensitive"`, `sgd`'s
+    /// `eps_outlier_threshold` where the spec gives none. Schema 78's: the
+    /// releases before it held no far target in the spread, so a state of 77
+    /// or earlier is given `inf` at its load ([`pin_released`]), for the
+    /// groups it has not met. Those it holds say it themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eps_outlier_threshold: Option<Num>,
+    /// `"features"` where `outlier_threshold` judges a row's features alone
+    /// under a model whose targets a new bank judges too
+    /// ([`ModelKind::target_part_since_78`]), as 2.4.0 did. A new bank writes
+    /// no key; a state of 77 is given this one at its load
+    /// ([`pin_released`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlier_parts: Option<String>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 40] = [
+pub const PINNED_KEYS: [&str; 42] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -564,6 +578,8 @@ pub const PINNED_KEYS: [&str; 40] = [
     "leaf_prediction",
     "window_lags_origin",
     "rls_delta",
+    "eps_outlier_threshold",
+    "outlier_parts",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -690,6 +706,13 @@ macro_rules! plain_keys {
         );
         $m!(window_lags_origin, ex_none, put_none, d_window_lags_origin);
         $m!(rls_delta, ex_rls_delta, put_rls_delta, d_rls_delta);
+        $m!(
+            eps_outlier_threshold,
+            ex_eps_outlier_threshold,
+            put_eps_outlier_threshold,
+            d_eps_outlier_threshold
+        );
+        $m!(outlier_parts, ex_none, put_none, d_outlier_parts);
     };
 }
 
@@ -916,6 +939,13 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
                 s.pin_rls_delta(Era::Released);
             }
         }
+        // Nor held a far target in a tube's spread, nor judged such a model's
+        // targets under `outlier_threshold`.
+        if schema < TUBE_PINNED_FROM_SCHEMA {
+            for s in specs.iter_mut() {
+                s.pin_tube(Era::Released);
+            }
+        }
         return;
     }
     for s in specs {
@@ -978,6 +1008,14 @@ const _: () = assert!(rheon_core::SCHEMA_VERSION >= WINDOW_LAGS_ORIGIN_PINNED_FR
 pub(crate) const RLS_DELTA_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= RLS_DELTA_PINNED_FROM_SCHEMA);
+
+/// The schema from which a bank writes the `eps_outlier_threshold` pin, and
+/// from which `outlier_threshold` judges the targets of `sgd` under
+/// `"epsilon_insensitive"`: 77 (2.4.0) and the schemas before it held no far
+/// target and judged the features alone.
+pub(crate) const TUBE_PINNED_FROM_SCHEMA: u32 = 78;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= TUBE_PINNED_FROM_SCHEMA);
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
@@ -1049,6 +1087,30 @@ impl Spec {
             self.pinned.get_or_insert_default().rls_delta = Some(v);
         }
     }
+
+    /// Pin `eps_outlier_threshold` and `outlier_parts` at `era`'s values on a
+    /// spec whose model draws a tube, each where the spec leaves it out and
+    /// holds no pin of it.
+    pub(crate) fn pin_tube(&mut self, era: Era) {
+        if self.ex_eps_outlier_threshold().is_none()
+            && self
+                .pins()
+                .is_none_or(|p| p.eps_outlier_threshold.is_none())
+            && let Some(v) = self.d_eps_outlier_threshold(era)
+        {
+            self.pinned.get_or_insert_default().eps_outlier_threshold = Some(v);
+        }
+        if let Some(v) = self.d_outlier_parts(era) {
+            self.pinned.get_or_insert_default().outlier_parts = Some(v);
+        }
+    }
+
+    /// Whether `outlier_threshold` judges the features alone by this spec's
+    /// pin, as where its state was saved.
+    pub(crate) fn outlier_features_only(&self) -> bool {
+        self.pins().is_some_and(|p| p.outlier_parts.is_some())
+    }
+
     /// Whether the spec's default refit of the first rows is the fixed
     /// count the releases before 2.2.0 resolved (its `refit_rule` pin), not the
     /// adaptive rule.
@@ -1181,11 +1243,20 @@ impl Spec {
         let (Some(held), Some(now)) = (held.as_object(), now.as_object()) else {
             return Vec::new();
         };
+        // A key a new bank writes none of has no value to compare with.
+        let narrower = self.outlier_features_only().then(|| {
+            format!(
+                "spec {:?}: outlier_threshold goes on judging the features alone, as where its \
+                 state was saved; a new bank of this spec judges the targets too.",
+                self.name
+            )
+        });
         held.iter()
             .filter_map(|(k, v)| {
                 let n = now.get(k)?;
                 (n != v).then(|| self.moved_default_note(k, v, n))
             })
+            .chain(narrower)
             .collect()
     }
 
@@ -1207,6 +1278,7 @@ impl Spec {
             "bandit_scale" => Some("the bandit's prior and width scaling"),
             "refit_rule" => Some("the initial refit rule"),
             "window_lags_origin" => Some("the windowed-lags state-cap accounting"),
+            "outlier_parts" => Some("what outlier_threshold judges"),
             _ => None,
         };
         if let Some(what) = internal {
@@ -1219,6 +1291,7 @@ impl Spec {
         let (setting, where_) = match key {
             "rls_delta" if matches!(self.model, ModelKind::Rls { .. }) => ("delta", "the spec"),
             "rls_delta" => ("delta", "the base rls spec"),
+            "eps_outlier_threshold" if self.base_spec().is_some() => (key, "the base spec"),
             _ => (key, "the spec"),
         };
         format!(
@@ -1533,6 +1606,35 @@ impl Spec {
         match &mut self.model {
             ModelKind::Rls { delta, .. } => *delta = Some(v.0),
             ModelKind::OnlineBaggingRegressor(w) => w.base.put_rls_delta(v.0),
+            _ => {}
+        }
+    }
+
+    fn ex_eps_outlier_threshold(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Pa {
+                eps_outlier_threshold,
+                ..
+            }
+            | ModelKind::Sgd {
+                eps_outlier_threshold,
+                ..
+            } => *eps_outlier_threshold,
+            _ => self.base_spec()?.ok()?.ex_eps_outlier_threshold(),
+        }
+    }
+
+    fn put_eps_outlier_threshold(&mut self, v: Num) {
+        match &mut self.model {
+            ModelKind::Pa {
+                eps_outlier_threshold,
+                ..
+            }
+            | ModelKind::Sgd {
+                eps_outlier_threshold,
+                ..
+            } => *eps_outlier_threshold = Some(v),
+            ModelKind::OnlineBaggingRegressor(w) => w.base.put_eps_outlier_threshold(v),
             _ => {}
         }
     }
@@ -2097,6 +2199,32 @@ impl Spec {
         }
     }
 
+    /// 4.8 standard deviations now ([`rheon_core::EPS_OUTLIER_THRESHOLD`]),
+    /// where the model draws a tube; none held before schema 78.
+    fn d_eps_outlier_threshold(&self, era: Era) -> Option<Num> {
+        let tube = match &self.model {
+            ModelKind::Pa { .. } => true,
+            ModelKind::Sgd { .. } => self.model.target_part_since_78(),
+            // A wrapper's members are built with its pins (`base_spec`).
+            _ => return self.base_spec()?.ok()?.d_eps_outlier_threshold(era),
+        };
+        tube.then(|| {
+            Num(match era {
+                Era::Current => {
+                    code("eps_outlier_threshold", rheon_core::EPS_OUTLIER_THRESHOLD)
+                }
+                Era::Released => f64::INFINITY,
+            })
+        })
+    }
+
+    fn d_outlier_parts(&self, era: Era) -> Option<String> {
+        let narrower = era == Era::Released
+            && self.outlier_threshold.is_some()
+            && self.model.target_part_since_78();
+        narrower.then(|| "features".into())
+    }
+
     fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
         matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
             Num(match era {
@@ -2447,6 +2575,15 @@ impl Spec {
             .map_or(0.0, |v| v.0)
     }
 
+    /// `pa`'s and `sgd`'s `eps_outlier_threshold`: given, pinned, or this
+    /// release's default, which a loss that draws no tube does not read.
+    pub(crate) fn eps_outlier_threshold_or_default(&self) -> f64 {
+        self.ex_eps_outlier_threshold()
+            .or_else(|| self.pins().and_then(|p| p.eps_outlier_threshold))
+            .or_else(|| self.d_eps_outlier_threshold(Era::Current))
+            .map_or(rheon_core::EPS_OUTLIER_THRESHOLD, |v| v.0)
+    }
+
     /// `rcov`'s optional IV positivity floor under automatic kernel bandwidth:
     /// given, pinned fixed floor, or `None` for the 2-step Parzen pilot.
     pub(crate) fn rcov_iv_floor_or_default(&self) -> Option<f64> {
@@ -2469,7 +2606,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 20] = [
+    const SPECS: [&str; 22] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -2490,6 +2627,8 @@ mod tests {
         r#"{"name": "r", "model": {"type": "rcov", "block_rows": 40}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
         r#"{"name": "s", "model": {"type": "huber"}, "targets": ["y"], "features": ["x0"], "half_life": 40.0}"#,
         r#"{"name": "t", "model": {"type": "marginal", "lags": [1], "window_size": 50.0, "window_lags": true}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": "inf", "max_state_bytes": 4096}"#,
+        r#"{"name": "u", "model": {"type": "pa"}, "targets": ["y"], "features": ["x0"], "half_life": 40.0}"#,
+        r#"{"name": "v", "model": {"type": "sgd", "loss": "epsilon_insensitive", "learning_rate": 0.02, "schedule": "constant"}, "targets": ["y"], "features": ["x0"], "half_life": 40.0, "outlier_threshold": 5.0}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -2568,12 +2707,15 @@ mod tests {
     /// - `leaf_prediction`: `hoeffding_tree_regressor` from `"mean"` to `"adaptive"` (the user, 2026-12-19).
     /// - `window_lags_origin`: `marginal`'s cap counts the origin of its windowed lags, and a new spec holds no key (PLAN 1062).
     /// - `rls_delta`: from a prior of one row to none (PLAN 906).
-    const MOVED: [&str; 29] = [
+    /// - `eps_outlier_threshold`: `pa` and `sgd(loss="epsilon_insensitive")` hold a far target in their tube's spread, from holding none (PLAN 985).
+    /// - `outlier_parts`: `outlier_threshold` judges the targets of `sgd(loss="epsilon_insensitive")` too, and a new spec holds no key (PLAN 985).
+    const MOVED: [&str; 31] = [
         "alpha",
         "average_eta",
         "bandit_scale",
         "drift_options",
         "drift_threshold",
+        "eps_outlier_threshold",
         "error_inflation_form",
         "gamma",
         "hac_kernel",
@@ -2585,6 +2727,7 @@ mod tests {
         "max_error_inflation",
         "mean_precision_prior",
         "measures",
+        "outlier_parts",
         "power",
         "prior_level",
         "radius",
@@ -2621,6 +2764,8 @@ q: {"leaf_prediction":"mean","max_error_inflation":"inf","min_settled_frac":0.0,
 r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
 s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","ridge":1e-6}
 t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"uncounted"}
+u: {"eps_outlier_threshold":"inf","max_error_inflation":"inf","min_settled_frac":0.0}
+v: {"eps_outlier_threshold":"inf","max_error_inflation":"inf","min_settled_frac":0.0,"outlier_parts":"features"}
 "#;
 
     /// A state of schema 74 (a build before 2.2.0) holds every pin but `refit_rule`, and is
@@ -2750,6 +2895,129 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
         }
     }
 
+    /// A state of 2.4.0 (schema 77) holds neither pin of a tube, and is given
+    /// both at its load: no far target held, and the features alone judged
+    /// under `outlier_threshold`. One of 78 holds its own. A spec that gives
+    /// the threshold is pinned to none, and still judges what it did; and a
+    /// loss that draws no tube is pinned to neither.
+    #[test]
+    fn a_schema_77_tube_holds_no_far_target() {
+        let usual = rheon_core::EPS_OUTLIER_THRESHOLD;
+        let pins = |s: &Spec| {
+            let p = s.pins().cloned().unwrap_or_default();
+            (p.eps_outlier_threshold.map(|t| t.0), p.outlier_parts)
+        };
+        let judged = |s: &Spec| s.outlier_rule().map(|r| (r.features, r.target));
+        let features = || Some("features".to_owned());
+        for (text, parts, before, now) in [
+            (SPECS[20], None, None, None),
+            (
+                SPECS[21],
+                features(),
+                Some((true, false)),
+                Some((true, true)),
+            ),
+        ] {
+            let mut s: Spec = serde_json::from_str(text).unwrap();
+            assert_eq!(s.eps_outlier_threshold_or_default(), usual, "unpinned");
+            s.pin(Era::Current);
+            assert_eq!(pins(&s), (Some(usual), None), "a new bank");
+            assert_eq!(judged(&s), now);
+            let mut old = s.clone();
+            old.pinned.as_mut().unwrap().eps_outlier_threshold = None;
+            for schema in [67, 72, 75, 76, 77] {
+                let mut specs = [old.clone()];
+                pin_released(&mut specs, schema);
+                let want = (Some(f64::INFINITY), parts.clone());
+                assert_eq!(pins(&specs[0]), want, "schema {schema}");
+                let held = specs[0].eps_outlier_threshold_or_default();
+                assert_eq!(held, f64::INFINITY, "schema {schema}");
+                assert_eq!(judged(&specs[0]), before, "schema {schema}");
+                // The caller's own spec goes on so, whether it leaves the
+                // threshold out or gives the file's.
+                let mut given: Spec = serde_json::from_str(text).unwrap();
+                for _ in 0..2 {
+                    let run = given.aligned(&specs[0]);
+                    assert_eq!(run.eps_outlier_threshold_or_default(), f64::INFINITY);
+                    assert_eq!(judged(&run), before, "schema {schema}");
+                    assert_eq!(canonical(run).model, canonical(specs[0].clone()).model);
+                    given.put_eps_outlier_threshold(Num(f64::INFINITY));
+                }
+                // Another is not the file's.
+                given.put_eps_outlier_threshold(Num(usual));
+                let run = given.aligned(&specs[0]);
+                assert!(canonical(run).model != canonical(specs[0].clone()).model);
+            }
+            let mut specs = [s.clone()];
+            pin_released(&mut specs, TUBE_PINNED_FROM_SCHEMA);
+            assert_eq!(pins(&specs[0]), (Some(usual), None));
+            // A new bank told `inf` holds none, and judges what it says.
+            let mut given: Spec = serde_json::from_str(text).unwrap();
+            given.put_eps_outlier_threshold(Num(f64::INFINITY));
+            given.pin(Era::Current);
+            assert_eq!(pins(&given), (None, None));
+            assert_eq!(judged(&given), now);
+        }
+        for loss in ["squared", "huber", "quantile"] {
+            let text = SPECS[21].replace("epsilon_insensitive", loss);
+            let mut s: Spec = serde_json::from_str(&text).unwrap();
+            s.pin(Era::Released);
+            assert_eq!(pins(&s), (None, None), "{loss}");
+        }
+    }
+
+    /// A bagging wrapper pins the threshold of its base, `pa` or `sgd` under
+    /// `"epsilon_insensitive"`, and its members are built with the pin, those
+    /// of a group first met after the load too. A base that gives the
+    /// threshold, or draws no tube, is pinned to none.
+    #[test]
+    fn a_wrapper_pins_its_bases_threshold() {
+        let wrapper = |base: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "bag", "model": {{"type": "online_bagging_regressor",
+                "base": {{{base}}}}}, "targets": ["y"], "features": ["x"], "half_life": 9.0}}"#
+            ))
+            .unwrap()
+        };
+        let pin = |s: &Spec| s.pins().and_then(|p| p.eps_outlier_threshold);
+        let usual = rheon_core::EPS_OUTLIER_THRESHOLD;
+        for base in [
+            r#""type": "pa""#,
+            r#""type": "sgd", "loss": "epsilon_insensitive", "learning_rate": 0.02"#,
+        ] {
+            for (era, want, written) in [
+                (Era::Current, usual, format!("{usual:?}")),
+                (Era::Released, f64::INFINITY, r#""inf""#.to_owned()),
+            ] {
+                let mut s = wrapper(base);
+                s.pin(era);
+                assert_eq!(pin(&s), Some(Num(want)), "{base}");
+                let of = s.base_spec().unwrap().unwrap();
+                assert_eq!(of.eps_outlier_threshold_or_default(), want, "{base}");
+                // Compared at a load, the pin is the setting it stands for.
+                let given = wrapper(&format!(r#"{base}, "eps_outlier_threshold": {written}"#));
+                assert_eq!(canonical(s).model, canonical(given).model, "{base}");
+            }
+            let mut s = wrapper(base);
+            s.pin(Era::Released);
+            let notes = s.moved_defaults();
+            assert!(
+                notes.iter().any(|n| n
+                    .contains("eps_outlier_threshold goes on at \"inf\"")
+                    && n.contains("Give eps_outlier_threshold in the base spec")),
+                "{notes:#?}"
+            );
+        }
+        for base in [
+            r#""type": "pa", "eps_outlier_threshold": 9.0"#,
+            r#""type": "ewridge""#,
+        ] {
+            let mut s = wrapper(base);
+            s.pin(Era::Released);
+            assert_eq!(pin(&s), None, "{base}");
+        }
+    }
+
     #[test]
     fn every_key_is_listed() {
         let all = Pinned {
@@ -2793,6 +3061,8 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
             leaf_prediction: Some(String::new()),
             window_lags_origin: Some(String::new()),
             rls_delta: Some(Num(1.0)),
+            eps_outlier_threshold: Some(Num(1.0)),
+            outlier_parts: Some(String::new()),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
@@ -2828,6 +3098,7 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
                 "window_lags_origin",
                 "the windowed-lags state-cap accounting",
             ),
+            ("outlier_parts", "what outlier_threshold judges"),
         ];
         for (key, desc) in internal {
             let note = rls.moved_default_note(key, &v_old, &v_new);

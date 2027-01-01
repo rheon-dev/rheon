@@ -298,7 +298,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::huber_refit::{self, RefitBuf, Rows};
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
-use crate::spread::{Repeats, TargetSpread, YoungSpreads};
+use crate::spread::{Hold, Repeats, TargetSpread, YoungSpreads};
 use crate::warmup::level_unsettled;
 use crate::{Constraint, Decay, EwDiag, Warmup};
 use start::{Start, StartRow};
@@ -542,6 +542,20 @@ pub struct SgdCfg {
     /// invariant squared-loss step. Squared loss with a shared rate only.
     #[serde(default)]
     pub invariant: bool,
+    /// The least distance from its running mean, in the target's running
+    /// standard deviations, at which a far target is held in the spread `eps`
+    /// is a multiple of: `max(√(W'/w), t)` of them, `W'/w` the memory's
+    /// weight in rows of this one's ([`crate::spread`], *The tube's spread*).
+    /// Above 0; `inf` holds none, and the state then keeps nothing for it.
+    /// Every other loss keeps the default, which it does not read. Written
+    /// where it is not the default. A state of schema 78 without it is at the
+    /// default; one saved earlier held no target and goes on at `inf`
+    /// ([`Sgd::restore`]).
+    #[serde(
+        default = "crate::spread::threshold_default",
+        with = "crate::humanfloat::f64_or_tag"
+    )]
+    pub eps_outlier_threshold: f64,
 }
 
 impl Serialize for SgdCfg {
@@ -553,10 +567,15 @@ impl Serialize for SgdCfg {
                 crate::humanfloat::f64_or_tag::serialize(&self.0, s)
             }
         }
-        let has_new = self.l1 != 0.0 || self.average || self.invariant;
+        let has_held = !crate::spread::is_threshold_default(&self.eps_outlier_threshold);
+        let has_new = has_held || self.l1 != 0.0 || self.average || self.invariant;
         let has_cap = has_new || self.max_state_bytes.is_some();
         let has_clock = has_cap || self.refit_clock.is_some();
-        let len = 19 + usize::from(has_clock) + usize::from(has_cap) + 3 * usize::from(has_new);
+        let len = 19
+            + usize::from(has_clock)
+            + usize::from(has_cap)
+            + 3 * usize::from(has_new)
+            + usize::from(has_held);
         let mut st = serializer.serialize_struct("SgdCfg", len)?;
         st.serialize_field("n_features", &self.n_features)?;
         st.serialize_field("n_targets", &self.n_targets)?;
@@ -587,6 +606,12 @@ impl Serialize for SgdCfg {
             st.serialize_field("l1", &self.l1)?;
             st.serialize_field("average", &self.average)?;
             st.serialize_field("invariant", &self.invariant)?;
+        }
+        if has_held {
+            st.serialize_field(
+                "eps_outlier_threshold",
+                &HumanF64(self.eps_outlier_threshold),
+            )?;
         }
         st.end()
     }
@@ -1007,6 +1032,18 @@ impl SgdCfg {
                  \"{loss}\". Set loss=\"logistic\", or leave strict_binary out."
             ));
         }
+        let t = self.eps_outlier_threshold;
+        if let Err(e) = crate::spread::check_threshold("sgd", t) {
+            no.refuse(e);
+        } else if !crate::spread::is_threshold_default(&t)
+            && !matches!(self.loss, SgdLoss::EpsilonInsensitive { .. })
+        {
+            no.refuse(format!(
+                "sgd: eps_outlier_threshold applies only under loss=\"epsilon_insensitive\", but \
+                 loss is \"{loss}\". Set loss=\"epsilon_insensitive\", or leave \
+                 eps_outlier_threshold out."
+            ));
+        }
         // The Huber cut's scale and its memory are the Huber loss's
         // (docs/PLAN.md task 271).
         if let SgdLoss::Huber { delta } = self.loss {
@@ -1150,8 +1187,7 @@ pub struct Sgd {
     young_spread: YoungSpreads,
     /// Per target, its last value and the weight of its rows that repeat
     /// ([`crate::spread`]), under the loss that draws a tube: none under
-    /// another, none before a first row, nor in a state saved before schema 78
-    /// until its next.
+    /// another, before a first row, and where no far target is held.
     repeats: Repeats,
     /// Per target, the refit's buffer ([`SgdCfg::refit_rows`]): none when
     /// it is off, and in a state written before schema 64.
@@ -1391,14 +1427,12 @@ struct SgdV3 {
     #[serde(default)]
     start: Vec<Start>,
     /// The first rows of a tube's spread ([`Sgd::young_spread`]); absent
-    /// while no target holds one, and in a state saved before schema 78,
-    /// whose spread is taken as known.
+    /// while no target holds one, and where no far target is held.
     #[serde(default)]
     young_spread: YoungSpreads,
     /// Per target, its last value and the weight of its rows that repeat
     /// ([`crate::spread`]), under the loss that draws a tube: none under
-    /// another, none before a first row, nor in a state saved before schema 78
-    /// until its next.
+    /// another, before a first row, and where no far target is held.
     #[serde(default)]
     repeats: Repeats,
 }
@@ -2004,10 +2038,11 @@ impl Sgd {
                 "the first rows it holds for a target's level are ones no stream writes",
             ));
         }
-        // Under the loss that draws a tube alone.
-        let tubes = match self.cfg.loss {
-            SgdLoss::EpsilonInsensitive { .. } => self.cfg.n_targets,
-            _ => 0,
+        // Under the loss that draws a tube alone, where it holds far targets.
+        let tubes = if holds_far_targets(&self.cfg) {
+            self.cfg.n_targets
+        } else {
+            0
         };
         if !self.young_spread.fits(tubes) {
             return Err(crate::model::damaged(
@@ -2671,6 +2706,12 @@ fn starts_at_median(cfg: &SgdCfg) -> bool {
             cfg.loss,
             SgdLoss::Quantile { .. } | SgdLoss::EpsilonInsensitive { .. }
         )
+}
+
+/// Whether `cfg` draws a tube in a spread that holds far targets, and so
+/// keeps the young rows and the repeats ([`crate::spread`]).
+fn holds_far_targets(cfg: &SgdCfg) -> bool {
+    matches!(cfg.loss, SgdLoss::EpsilonInsensitive { .. }) && cfg.eps_outlier_threshold.is_finite()
 }
 
 /// AdaGrad's step for a slot, `lr / (√G + eps) · g`, `G` its sum of
@@ -4297,7 +4338,7 @@ impl OnlineModel for Sgd {
             ))
             .saturating_add(self.unheld_start_bytes())
             .saturating_add(
-                if matches!(self.cfg.loss, SgdLoss::EpsilonInsensitive { .. }) {
+                if holds_far_targets(&self.cfg) {
                     self.spread
                         .unheld_young_bytes(&self.young_spread, YOUNG_SPREAD)
                         .saturating_add(self.repeats.unheld_bytes(self.cfg.n_targets, REPEATS))
@@ -4660,8 +4701,11 @@ impl OnlineModel for Sgd {
                         y[j],
                         lam,
                         weight,
-                        &mut self.young_spread,
-                        &mut self.repeats,
+                        Hold {
+                            threshold: self.cfg.eps_outlier_threshold,
+                            young: &mut self.young_spread,
+                            repeats: &mut self.repeats,
+                        },
                     );
                 } else {
                     self.spread.update(j, y[j], lam, weight);
@@ -5092,6 +5136,12 @@ impl OnlineModel for Sgd {
         match &s.model {
             ModelState::Sgd(m) => {
                 let mut m = (**m).clone();
+                // The loss that draws a tube held no far target before.
+                if s.schema_version < crate::spread::HELD_FROM_SCHEMA
+                    && matches!(m.cfg.loss, SgdLoss::EpsilonInsensitive { .. })
+                {
+                    m.cfg.eps_outlier_threshold = f64::INFINITY;
+                }
                 // The shapes are checked as the state is read (`SgdV3`).
                 crate::model::check_cfg("sgd", m.cfg.validate())?;
                 m.check_loaded()?;

@@ -297,9 +297,10 @@ impl ModelKind {
 }
 
 impl ModelKind {
-    /// Whether a state saved before schema 78 kept no scale of this kind's
-    /// residuals under the option: `sgd` under `epsilon_insensitive`, which
-    /// took the feature part alone, and a wrapper of it.
+    /// Whether a build before schema 78 judged this kind's features alone
+    /// under the option: `sgd` under `epsilon_insensitive`, whose states then
+    /// hold no scale of their targets, and a wrapper of it. A state saved so
+    /// goes on so (the pin `outlier_parts`).
     pub(crate) fn target_part_since_78(&self) -> bool {
         match self {
             ModelKind::Sgd { loss, .. } => loss.as_deref() == Some(EPSILON_INSENSITIVE),
@@ -317,7 +318,7 @@ impl Spec {
     pub fn outlier_rule(&self) -> Option<OutlierRule> {
         let threshold = Threshold::new(self.outlier_threshold?)?;
         let (features, target) = match self.model.outlier_parts() {
-            OutlierParts::Both => (true, true),
+            OutlierParts::Both => (true, !self.outlier_features_only()),
             OutlierParts::Features(_) => (true, false),
             OutlierParts::Neither(_) | OutlierParts::Form(_) => return None,
         };

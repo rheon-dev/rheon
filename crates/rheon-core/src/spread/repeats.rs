@@ -30,15 +30,10 @@
 //! for whether the next one repeats it turns on it, and no other number of
 //! the state says what it was; and `R` only where it is above 0, so a target
 //! that never repeats writes the one number.
-//!
-//! A state saved before schema 78 has neither. At its next row that teaches,
-//! the rows before it are taken to repeat by half, which is a tie, and the
-//! rows from there on decide.
 
 use serde::{Deserialize, Serialize};
 
 use super::TIE;
-use crate::EwDiag;
 
 /// One target's last value learned, NaN before one, and `R` (the module docs).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -62,7 +57,7 @@ impl From<Vec<Option<f64>>> for Repeat {
         let (last, weight) = match saved[..] {
             [] => (None, 0.0),
             [Some(last)] => (Some(last), 0.0),
-            [last, Some(weight)] if weight > 0.0 => (last, weight),
+            [Some(last), Some(weight)] if weight > 0.0 => (Some(last), weight),
             _ => (None, f64::NAN),
         };
         let finite = last.is_none_or(f64::is_finite);
@@ -132,21 +127,19 @@ pub(crate) fn mostly_repeat(repeats: f64, memory: f64) -> bool {
 }
 
 /// [`Repeat`] per target of a model that draws a tube: none before its first
-/// row, nor in a state saved before schema 78 until its next, and none under
-/// another loss.
+/// row, where no far target is held, and under another loss.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct Repeats(Vec<Repeat>);
 
 impl Repeats {
-    /// The count's start, each target's from the rows its spread holds: none
-    /// in a new stream, and otherwise a tie (the module docs).
-    pub(super) fn start(spreads: &[EwDiag]) -> Self {
-        let of = |s: &EwDiag| Repeat {
+    /// The count's start, at the first row that teaches any of `n_targets`.
+    pub(super) fn start(n_targets: usize) -> Self {
+        let none = Repeat {
             last: f64::NAN,
-            weight: 0.5 * s.n_eff(),
+            weight: 0.0,
         };
-        Self(spreads.iter().map(of).collect())
+        Self(vec![none; n_targets])
     }
 
     pub(crate) fn is_empty(&self) -> bool {

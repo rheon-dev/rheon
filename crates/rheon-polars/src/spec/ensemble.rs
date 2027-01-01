@@ -67,6 +67,25 @@ impl BaseTable {
             self.table.insert("delta".into(), v.into());
         }
     }
+
+    /// `pa`'s or `sgd`'s `eps_outlier_threshold` given in the table, as
+    /// [`Self::put_rls_delta`]; `inf` is written as a spec writes it.
+    pub(super) fn put_eps_outlier_threshold(&mut self, v: Num) {
+        if let Ok(m) = &mut self.model
+            && let ModelKind::Pa {
+                eps_outlier_threshold,
+                ..
+            }
+            | ModelKind::Sgd {
+                eps_outlier_threshold,
+                ..
+            } = &mut **m
+            && let Ok(written) = serde_json::to_value(v)
+        {
+            *eps_outlier_threshold = Some(v);
+            self.table.insert("eps_outlier_threshold".into(), written);
+        }
+    }
 }
 
 impl std::ops::Deref for BaseTable {

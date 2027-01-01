@@ -26,6 +26,7 @@ fn cfg(k: usize, m: usize) -> PaCfg {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -316,7 +317,13 @@ fn a_damaged_state_is_refused() {
     let plain_damage: [(&str, Damage); 15] = [
         ("young rows for three targets", |m| {
             let (mut spread, mut young) = (TargetSpread::new(3), YoungSpreads::default());
-            spread.learn(0, Some(1.0), 1.0, 1.0, &mut young, &mut Repeats::default());
+            spread.learn(
+                0,
+                Some(1.0),
+                1.0,
+                1.0,
+                Hold::usual(&mut young, &mut Repeats::default()),
+            );
             m.young_spread = young;
         }),
         ("repeats for one target", |m| m.repeats = repeats("[[1.0]]")),

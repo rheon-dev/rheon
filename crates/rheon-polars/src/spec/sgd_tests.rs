@@ -33,6 +33,10 @@ fn a_parameter_its_loss_or_schedule_does_not_read_is_refused() {
             r#"eps applies only under loss="epsilon_insensitive", but loss is "huber", which does not use it"#,
         ),
         (
+            r#", "loss": "quantile", "quantile": 0.3, "eps_outlier_threshold": "inf""#,
+            r#"eps_outlier_threshold applies only under loss="epsilon_insensitive", but loss is "quantile", which does not use it"#,
+        ),
+        (
             r#", "learning_rate": 0.01, "power": 0.9"#,
             r#"power applies only under schedule="inv_scaling", but schedule is "constant", which does not use it"#,
         ),
@@ -71,6 +75,8 @@ fn a_parameter_its_loss_or_schedule_does_not_read_is_refused() {
         r#", "loss": "huber", "huber_delta": 0.5"#,
         r#", "loss": "quantile", "quantile": 0.3"#,
         r#", "loss": "epsilon_insensitive", "eps": 0.2"#,
+        r#", "loss": "epsilon_insensitive", "eps_outlier_threshold": 0.5"#,
+        r#", "loss": "epsilon_insensitive", "eps_outlier_threshold": "inf""#,
         r#", "power": 0.9"#,
         r#", "schedule": "inv_scaling", "power": 0.9"#,
         r#", "huber_delta": null, "quantile": null, "eps": null, "power": null"#,
@@ -84,4 +90,35 @@ fn a_parameter_its_loss_or_schedule_does_not_read_is_refused() {
         err.ends_with("but it is \"nope\". Use one of those words."),
         "{err}"
     );
+}
+
+/// `eps_outlier_threshold` of `sgd` and of `pa` is above 0, `inf` among them.
+/// A null is refused as no number, where it might be read as "off", which is
+/// `inf`.
+#[test]
+fn the_tubes_threshold_is_above_0() {
+    let spec = |model: &str, t: &str| {
+        serde_json::from_str::<Spec>(&format!(
+            r#"{{"name": "m", "model": {{{model}, "eps_outlier_threshold": {t}}},
+                "targets": ["y"], "features": ["x"], "half_life": 10}}"#
+        ))
+    };
+    for model in [
+        r#""type": "pa""#,
+        r#""type": "sgd", "loss": "epsilon_insensitive""#,
+    ] {
+        for good in ["1e-3", "4.8", "100", r#""inf""#] {
+            spec(model, good).unwrap().check().unwrap();
+        }
+        for (bad, said) in [("0", "0"), ("-1.5", "-1.5"), (r#""nan""#, "NaN")] {
+            let err = spec(model, bad).unwrap().check().unwrap_err();
+            let want = format!("eps_outlier_threshold must be above 0, but it is {said}. ");
+            assert!(err.contains(&want), "{err}");
+        }
+        let err = spec(model, "null").unwrap_err().to_string();
+        assert!(
+            err.contains("invalid type: null, expected a number"),
+            "{err}"
+        );
+    }
 }

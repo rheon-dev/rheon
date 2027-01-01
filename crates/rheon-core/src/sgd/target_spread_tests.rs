@@ -47,6 +47,7 @@ fn cfg(loss: SgdLoss, schedule: LearningRate, learning_rate: f64) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     }
 }
 
@@ -662,7 +663,13 @@ fn young_rows_are_loaded_only_where_a_tube_is_drawn() {
     }
     let mut m = good;
     let (mut spread, mut young) = (TargetSpread::new(2), YoungSpreads::default());
-    spread.learn(0, Some(1.0), 1.0, 1.0, &mut young, &mut Repeats::default());
+    spread.learn(
+        0,
+        Some(1.0),
+        1.0,
+        1.0,
+        Hold::usual(&mut young, &mut Repeats::default()),
+    );
     m.young_spread = young;
     refused(&m);
 }

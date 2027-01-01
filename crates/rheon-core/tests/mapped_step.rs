@@ -385,6 +385,7 @@ fn pa_past_the_switch_steps_and_projects_as_written() {
                     constraint: constraint.clone(),
                     standardize: true,
                     average: false,
+                    eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
                 })
                 .unwrap();
                 let what = format!("pa {mode:?}, intercept {fit_intercept}, {name}");
@@ -456,6 +457,7 @@ fn sgd_past_the_switch_steps_and_projects_as_written() {
                 average: false,
                 invariant: false,
                 l1: 0.0,
+                eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
             })
             .unwrap();
             let what = format!("sgd, intercept {fit_intercept}, {name}");

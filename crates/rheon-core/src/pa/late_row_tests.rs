@@ -23,6 +23,7 @@ fn a_late_row_counts_as_its_age_of_a_row_in_the_mean_weight() {
         constraint: None,
         standardize: false,
         average: false,
+        eps_outlier_threshold: crate::EPS_OUTLIER_THRESHOLD,
     })
     .unwrap();
     for i in 0..10 {

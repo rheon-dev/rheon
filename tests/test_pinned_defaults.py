@@ -279,6 +279,7 @@ def test_load_notes_never_name_nonexistent_settings() -> None:
         "refit_rule",
         "window_lags_origin",
         "rls_delta",
+        "outlier_parts",
     )
     cases = [
         (
@@ -296,6 +297,10 @@ def test_load_notes_never_name_nonexistent_settings() -> None:
         (
             "crates/rheon-polars/tests/state_fixtures/v75/bank_window_lags_origin.rs",
             {"t": [1000.0], "x0": [0.1], "x1": [0.2], "y": [0.3]},
+        ),
+        (
+            "crates/rheon-polars/tests/state_fixtures/v77/bank_tube.rs",
+            {"g": ["a"], "x0": [0.1], "x1": [0.2], "y": [0.3], "z": [0.4], "w": [1.0]},
         ),
     ]
     all_notes: list[str] = []
@@ -318,8 +323,17 @@ def test_load_notes_never_name_nonexistent_settings() -> None:
         all_notes
     )
     assert any("bytes that lags keep under window_size" in n for n in all_notes), all_notes
+    for where in ("the spec", "the base spec"):
+        assert any(
+            'eps_outlier_threshold goes on at "inf"' in n
+            and f"Give eps_outlier_threshold in {where}" in n
+            for n in all_notes
+        ), all_notes
+    assert any("outlier_threshold goes on judging the features alone" in n for n in all_notes), (
+        all_notes
+    )
     for note in all_notes:
         for bad in forbidden:
             assert bad not in note, f"nonexistent setting {bad!r} named in load note: {note}"
-        for m in re.finditer(r"Give ([a-z0-9_]+) in the (?:base rls )?spec", note):
+        for m in re.finditer(r"Give ([a-z0-9_]+) in the (?:base (?:rls )?)?spec", note):
             assert m.group(1) in valid_kw, f"unknown keyword {m.group(1)!r} in note: {note}"

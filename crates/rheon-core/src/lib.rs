@@ -458,6 +458,7 @@ pub use power_variation::{
     PowerVariation, PowerVariationCfg, PvKernel, PvTerm, PvTermKind,
     outputs_per_target as power_variation_outputs,
 };
+pub use spread::EPS_OUTLIER_THRESHOLD;
 pub use sqsum::kish_meets;
 pub use tree_drift::{AlternateCfg, DEFAULT_DRIFT_DELTA, DEFAULT_SWITCH_SIGNIFICANCE};
 // No spec reaches P²; the wheel's river comparison alone reads it.
@@ -1552,18 +1553,23 @@ pub use window::{
 ///   spread their tube is drawn in until it is known, or until 24 are held
 ///   where it never would be (`young_spread`: at most 24 pairs of a target
 ///   and its weight, the sum of the squared weights, and the decay since the
-///   first, a target), written only while a target holds one. A state
-///   without them that has learned a row takes its spread as known, and its
-///   next row is held to it (`spread.rs`). Both also keep, for each target,
-///   its last value, and the weight of the rows that repeat the value before
-///   them where there are any (`repeats`: 1 or 2 numbers a target, none before
-///   its first row). A state without them counts from its next row. The forms
+///   first, a target), written only while a target holds one. Both also keep,
+///   for each target, its last value, and the weight of the rows that repeat
+///   the value before them where there are any (`repeats`: 1 or 2 numbers a
+///   target, none before its first row) (`spread.rs`). The forms
 ///   are `sgd_start_tube`, `sgd_tube_joined`, `pa_tube_young` and
 ///   `pa_tube_merged`, `sgd_tube_known` with no first rows held, and
-///   `pa_tube_repeats` where most rows repeat. A bank's stream of `sgd` under
-///   `epsilon_insensitive` and `outlier_threshold` keeps its targets' scales
-///   in `outliers`, which it left empty before; one that has none starts on
-///   them.
+///   `pa_tube_repeats` where most rows repeat, and
+///   `online_bagging_regressor_tube` in a wrapper's members. Both
+///   configurations say `eps_outlier_threshold` only where it is not the
+///   default: `pa_tube_threshold` and `sgd_tube_threshold` at a wider one,
+///   and `pa_tube_unheld` and `sgd_tube_unheld` at `inf`, which keeps neither
+///   the first rows nor the repeats. A state of 77 or earlier without it held
+///   no far target and goes on at `inf`, to the bit; a bank pins that for the
+///   groups its file has not met, and pins that `outlier_threshold` judges
+///   the features alone of an `sgd` under `epsilon_insensitive` saved with
+///   it, whose targets' scales a new bank keeps in `outliers` (the bank case
+///   `bank_tube`, 2.4.0's file of which `v77/` holds).
 pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

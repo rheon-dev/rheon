@@ -107,6 +107,11 @@ impl<'de> Deserialize<'de> for Num {
     }
 }
 
+/// An optional number whose null is refused, not read as left out.
+pub(super) fn a_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Num>, D::Error> {
+    Num::deserialize(d).map(Some)
+}
+
 /// A float or a list of floats (grids; `half_life` lists mean one accumulator
 /// per value, docs/PLAN.md §4.1).
 #[derive(Debug, Clone, PartialEq, Serialize)]

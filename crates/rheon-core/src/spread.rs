@@ -49,31 +49,38 @@
 //! spreads, the band 2,600 at `eps = 0.1`, and without decay it was still
 //! 650 at row 24,000, every row inside it. The two losses that draw a band
 //! ([`TargetSpread::learn`]) therefore hold a row to what the rows before
-//! it add up to, or to what `n*` rows of its own weight would where that is
-//! more, once there are enough of them to say:
+//! it add up to, or to `t` of their standard deviations where that is more,
+//! once there are enough of them to say. `t` is the setting
+//! `eps_outlier_threshold`:
 //!
 //! ```text
-//! r  = max(1, n*·b)               d* = clamp(d, ±√(r·v / b))
+//! r  = max(1, t²·b)               d* = clamp(d, ±√(r·v / b))
 //! v' = a·v + a·b·d*²              m' = m + b·d*
 //! ```
 //!
 //! `b·d²` is the row's part of the new sum of squares and `v` is theirs,
 //! each over `W'`, so a row at most doubles the sum where the memory holds
-//! `n*` rows of its weight, `v' ≤ a·(1 + r)·v` in general, however far out
-//! it is. The clamp binds only where `|d|` is past `√max(W'/w, n*)` standard
-//! deviations: 5 on the 25th row at equal weights, 38 at a half-life of
-//! 1,000 rows once the memory is full, and `√n* = 4.8` at one of 16 or less.
+//! `t²` rows of its weight, `v' ≤ a·(1 + r)·v` in general, however far out
+//! it is. The clamp binds only where `|d|` is past `max(√(W'/w), t)` standard
+//! deviations: at the default `t` of 4.8, 5 on the 25th row at equal weights,
+//! 38 at a half-life of 1,000 rows once the memory is full, and `t` itself at
+//! one of 16 or less. So `t` is the least distance a row is held at, and a
+//! `t` of 1 or less is no bound of its own, `W'/w` being at least 1. At
+//! `t = inf` nothing is held: the spread is the recursion above, no row is
+//! read again, and the state keeps neither the young rows nor the repeats
+//! below.
 //! A real change of scale or level is believed as fast as it doubles the
 //! sum, a factor of `1e6` in the spread in some 40 rows. While `v` is 0
 //! nothing is held: the first row to differ from a target that held one
 //! value is believed whole.
 //!
-//! **Why `n*`.** It is the count at which a normal variance has a relative
-//! standard error of 0.3, `1 + 2 / 0.3² = 23.2`
-//! ([`crate::warmup::SPREAD_KNOWN`]): the one this clamp comes on at, and the
-//! precision every warm-up here asks of a scale, not one chosen for the
-//! clamp. Over equal weights without decay the clamp comes on at `√n*`
-//! standard deviations and only moves out from there. Under a half-life of 16
+//! **Why `t` is 4.8 by default** ([`EPS_OUTLIER_THRESHOLD`]). Its square is
+//! the count at which a normal variance has a relative standard error of 0.3,
+//! `n* = 1 + 2 / 0.3² = 23.2` ([`crate::warmup::SPREAD_KNOWN`]): the one this
+//! clamp comes on at, and the precision every warm-up here asks of a scale,
+//! not one chosen for the clamp. Over equal weights without decay the clamp
+//! comes on at `√n*` standard deviations and only moves out from there. Under
+//! a half-life of 16
 //! rows the memory weighs less than `n*` rows, and `√(W'/w)` alone stood
 //! nearer than a known spread's first bound, 1.65 standard deviations at 1.5
 //! rows, where one normal row in ten lies. Ordinary rows were held, and the
@@ -96,12 +103,20 @@
 //! at half-lives up to 3 and for none from 5 up, in the median, where the
 //! plain one stood so for 40 rows at 1, 111 at 3 and 282 at 8.
 //!
+//! **What another `t` does.** From 4.0 to 6.3 the numbers above hardly move. A
+//! larger one lets a target that rests near one value keep its spread (below),
+//! and takes longer over a wild row: after one `1e6` off, the spread stood over
+//! twice the clean one for 0, 8, 44 and 76 rows at `t` of 4.8, 10, 30 and 100
+//! at a half-life of 10, and for 341 unheld; at a half-life of 30 for 0, 0, 92
+//! and 188, and for 981; at one of 100 for 0, 0, 121 and 444.
+//!
 //! **What it covers: a number of wild rows, not a rate.** Each multiplies
 //! the sum once and nothing takes that back but decay. Without decay `k` of
 //! them, at any spacing, widen the band by up to `2^(k/2)`. With a half-life
 //! of `h` rows, and `λ` its decay, they compound where they come closer than
-//! `h·log₂(1 + max(1, n*(1 − λ)))` rows apart: `h` rows from 16 up, and 13.5,
-//! 10, 7.6 and 3.7 rows at half-lives of 10, 5, 3 and 1.02. Just past that the
+//! `h·log₂(1 + max(1, t²(1 − λ)))` rows apart: at the default, `h` rows from
+//! 16 up, and 13.5, 10, 7.6 and 3.7 rows at half-lives of 10, 5, 3 and 1.02.
+//! Just past that the
 //! spread still stands wide most of the time. At `eps = 0.1` the fits were close
 //! to a clean stream's from 16, 12, 10 and 6 rows apart, and at 12, 10, 8 and 4
 //! nearly as far off as with no clamp. A stream whose wild rows keep coming
@@ -126,9 +141,7 @@
 //! moved in the gap would have to double its way back. Half the weight is
 //! also where a median breaks down: such a row is the median of the memory
 //! and itself, so nothing held can call it wild. A spread already young
-//! starts its rows over there, by the same comparison, so a state saved
-//! before schema 78, which holds no young rows and has a memory, goes on by
-//! the rule of a new stream.
+//! starts its rows over there, by the same comparison.
 //!
 //! A tie counts as outweighing, which is what a half-life of one row comes
 //! to: the memory of equal rows is then `1 − 2⁻ⁿ` of the next, short of it on
@@ -155,22 +168,39 @@
 //! far rows aside reads 0, and nothing says what the spread is but the rows off
 //! the value. So while the rows that repeat the value before them exactly
 //! weigh more than those that do not, every row is taken whole and the young
-//! rows are not read again. The price is that a wild row among them is believed
-//! whole too, as it is by the plain recursion, and so it is among values held
-//! over from the row before.
+//! rows are not read again. For rows at random that is some 71% of them at the
+//! value, a share whose square is over a half. The price is that a wild row
+//! among them is believed whole too, as it is by the plain recursion.
+//!
+//! So it is on any target whose last rows repeat, such as a feed that stands
+//! still. The run that outweighs the rows before it is one half-life long: 2
+//! rows at a half-life of 1.5, 11 at 10, 30 at 30, 99 at 100, and as many as
+//! came before it without decay. The clamp is back once the rows after the run
+//! outweigh it, at most a half-life of them: 9, 29 and 82 rows after a run of
+//! 300 at half-lives of 10, 30 and 100.
 //!
 //! **Not covered: uneven weights that hide the repeats, and a target near one
 //! value.** One heavy row off the value outweighs the rows that repeat, and the
 //! clamp is back until they outweigh it again: at log-normal weights the fit's
-//! error was up to 1.08 times that of the plain recursion at `eps = 1`, 1.007 at
-//! 0.1. And a target that is nearly at one value on most of its rows, and never
-//! exactly at it, is clamped: its spread does fall toward 0, where less than one
-//! row in `h·log₂(1 + r)` is off the value, and the error was up to 1.7 times
-//! as large at `eps = 1`, 1.2 at 0.1 and 1.02 at 0.01.
+//! error was about 1.1 times that of the plain recursion at `eps = 1`, up to
+//! 1.03 at 0.1 and 1.001 at 0.01. And a target that is nearly at one value on
+//! most of its rows, and never exactly at it, is clamped: its spread does fall
+//! toward 0, where less than one row in `h·log₂(1 + r)` is off the value. The
+//! error was up to 1.7 times as large at `eps = 1` (98% of the rows near it,
+//! log-normal weights, a half-life of 30), and 1.5 at 0.1 and 1.08 at 0.01
+//! (99.5% near it, no decay). Rounded to a step of some three times its jitter such a
+//! target does repeat; rounded to a step of the jitter's own size it does not.
+//! A larger `t` keeps its spread: at a half-life of 10 and 95% near, 0.05 of
+//! the plain one at 4.8, 0.67 at 10 and all of it at 30; at 30 and 98%, 0.06,
+//! 0.20 and all; at 100 and 99.5%, 0.11, 0.12 and 0.48, and all at 100.
 //!
 //! **Nor a wild row that outweighs the memory**, believed whole as above. The
 //! rows after it are young, and read again without it once they outweigh it
 //! and there are enough.
+//!
+//! **A state saved before schema 78** was learned with no row held, and holds
+//! neither the young rows nor the repeats this rule reads. It goes on so, at
+//! a `t` of `inf` ([`HELD_FROM_SCHEMA`]), which it then says when it is saved.
 //!
 //! The unit of the squared and Huber losses' clip is the plain recursion
 //! ([`TargetSpread::update`]): a gradient outside a clip still teaches.
@@ -184,6 +214,71 @@ mod young;
 
 pub(crate) use repeats::{Repeats, mostly_repeat};
 use young::Young;
+
+/// The default of `eps_outlier_threshold`, its one definition: the builders'
+/// is read from it. `√n*`, `n*` being [`crate::warmup::SPREAD_KNOWN`], the
+/// square root of `1 + 2 / 0.3²` (the module docs, *Why `t` is 4.8*).
+///
+/// A state of schema 78 leaves the setting out where it is this. So once a
+/// release has written states of 78, a default that moves needs a second
+/// constant: a state without the field goes on at the value it was written
+/// under.
+pub const EPS_OUTLIER_THRESHOLD: f64 = 4.818_944_098_266_987;
+
+// Its square is the count, to the bit: `sqrt` is not a constant function.
+const _: () = assert!(EPS_OUTLIER_THRESHOLD * EPS_OUTLIER_THRESHOLD == crate::warmup::SPREAD_KNOWN);
+
+/// The schema from which a tube's spread holds a far target. A state saved
+/// before it says nothing of `eps_outlier_threshold`, and its model's restore
+/// reads that as `inf`: no row was held, and none will be.
+pub(crate) const HELD_FROM_SCHEMA: u32 = 78;
+
+const _: () = assert!(crate::SCHEMA_VERSION >= HELD_FROM_SCHEMA);
+
+/// [`EPS_OUTLIER_THRESHOLD`], for a configuration saved without the setting
+/// at [`HELD_FROM_SCHEMA`] or later.
+pub(crate) fn threshold_default() -> f64 {
+    EPS_OUTLIER_THRESHOLD
+}
+
+/// Whether `t` is the default, which a saved configuration leaves out.
+pub(crate) fn is_threshold_default(t: &f64) -> bool {
+    *t == EPS_OUTLIER_THRESHOLD
+}
+
+/// What is wrong with `t` as `model`'s `eps_outlier_threshold`.
+pub(crate) fn check_threshold(model: &str, t: f64) -> Result<(), String> {
+    if t > 0.0 {
+        return Ok(());
+    }
+    Err(format!(
+        "{model}: eps_outlier_threshold must be above 0, but it is {t}. Set \
+         eps_outlier_threshold to a positive number of standard deviations, or to inf to hold \
+         no target."
+    ))
+}
+
+/// How a tube's spread holds a far row, and what it keeps of the rows for it
+/// (the module docs, *The tube's spread*).
+pub(crate) struct Hold<'a> {
+    /// `t`, `eps_outlier_threshold`: above 0. At `inf` no row is held and
+    /// nothing is kept.
+    pub(crate) threshold: f64,
+    pub(crate) young: &'a mut YoungSpreads,
+    pub(crate) repeats: &'a mut Repeats,
+}
+
+#[cfg(test)]
+impl<'a> Hold<'a> {
+    /// At the default threshold.
+    pub(crate) fn usual(young: &'a mut YoungSpreads, repeats: &'a mut Repeats) -> Self {
+        Self {
+            threshold: EPS_OUTLIER_THRESHOLD,
+            young,
+            repeats,
+        }
+    }
+}
 
 /// Whether a row of weight `w` is as heavy as all the memory before it, which
 /// makes a spread young and starts its young rows over (the module docs).
@@ -290,8 +385,8 @@ impl TargetSpread {
     }
 
     /// [`Self::update`] for the unit of a tube: the row held to what the
-    /// rows before it add up to, `young` the rows held until they are enough
-    /// (the module docs, *The tube's spread*).
+    /// rows before it add up to, as `hold` says (the module docs, *The tube's
+    /// spread*).
     #[inline]
     pub(crate) fn learn(
         &mut self,
@@ -299,40 +394,40 @@ impl TargetSpread {
         y: Option<f64>,
         lam: f64,
         weight: f64,
-        young: &mut YoungSpreads,
-        repeats: &mut Repeats,
+        hold: Hold<'_>,
     ) {
         // The settled row's path alone, each thing asked once: null targets
         // and the rest go by [`Self::learn_other`].
         if let Some(v) = y
             && v.is_finite()
             && weight > 0.0
-            && young.is_empty()
-            && let (Some(spread), Some(r)) = (self.0.get_mut(j), repeats.of(j))
+            && hold.young.is_empty()
+            && let (Some(spread), Some(r)) = (self.0.get_mut(j), hold.repeats.of(j))
             && !outweighs(weight, lam, spread)
         {
             let repeating = r.learn(v, lam, weight);
-            return spread.update_one_capped(v, lam, weight, repeating);
+            return spread.update_one_capped(v, lam, weight, repeating, hold.threshold);
         }
-        self.learn_other(j, y, lam, weight, young, repeats);
+        self.learn_other(j, y, lam, weight, hold);
     }
 
     /// [`Self::learn`] of a row that teaches nothing, or while a target holds
-    /// young rows or takes its first. The first row that teaches any target
-    /// starts the count of repeats, for all of them.
+    /// young rows or takes its first, and of every row where none is held,
+    /// whose repeats are never counted. The first row that teaches any target
+    /// starts that count, for all of them.
     #[inline(never)]
-    fn learn_other(
-        &mut self,
-        j: usize,
-        y: Option<f64>,
-        lam: f64,
-        weight: f64,
-        young: &mut YoungSpreads,
-        repeats: &mut Repeats,
-    ) {
+    fn learn_other(&mut self, j: usize, y: Option<f64>, lam: f64, weight: f64, hold: Hold<'_>) {
+        let Hold {
+            threshold: t,
+            young,
+            repeats,
+        } = hold;
+        if t == f64::INFINITY {
+            return self.update(j, y, lam, weight);
+        }
         let y = y.filter(|v| v.is_finite() && weight > 0.0);
         if repeats.is_empty() && y.is_some() {
-            *repeats = Repeats::start(&self.0);
+            *repeats = Repeats::start(self.0.len());
         }
         let repeating = match (repeats.of(j), y) {
             (Some(r), Some(v)) => r.learn(v, lam, weight),
@@ -342,9 +437,9 @@ impl TargetSpread {
         match y {
             None if young.is_empty() => self.0[j].update_one(0.0, lam, 0.0),
             Some(v) if young.is_empty() && !outweighs(weight, lam, &self.0[j]) => {
-                self.0[j].update_one_capped(v, lam, weight, repeating);
+                self.0[j].update_one_capped(v, lam, weight, repeating, t);
             }
-            _ => self.learn_young(j, y, lam, weight, young, repeating),
+            _ => self.learn_young(j, y, (lam, weight), t, young, repeating),
         }
     }
 
@@ -355,8 +450,8 @@ impl TargetSpread {
         &mut self,
         j: usize,
         y: Option<f64>,
-        lam: f64,
-        weight: f64,
+        (lam, weight): (f64, f64),
+        t: f64,
         young: &mut YoungSpreads,
         repeating: f64,
     ) {
@@ -370,12 +465,12 @@ impl TargetSpread {
             }
             Some(v) => {
                 let over = outweighs(weight, lam, spread);
-                let repeat = mostly_repeat(repeating, spread.n_eff());
+                let again = (!mostly_repeat(repeating, spread.n_eff())).then_some(t);
                 if rows.is_empty() && !over {
-                    spread.update_one_capped(v, lam, weight, repeating);
+                    spread.update_one_capped(v, lam, weight, repeating, t);
                 } else {
                     spread.update_one(v, lam, weight);
-                    rows.learn(v, lam, weight, over, spread, repeat);
+                    rows.learn(v, lam, weight, over, spread, again);
                 }
             }
         }

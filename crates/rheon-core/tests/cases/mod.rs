@@ -1276,9 +1276,13 @@ fn sgd_cfg(loss: SgdLoss, n_targets: usize) -> SgdCfg {
         average: false,
         invariant: false,
         l1: 0.0,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     }
 }
 
+/// At no `eps_outlier_threshold`, which is what a state saved before schema
+/// 78 goes on at: each kept state of these cases then saves the current
+/// one's bytes. The cases at the default are [`tube`]'s.
 fn pa_cfg() -> PaCfg {
     PaCfg {
         n_features: K,
@@ -1292,6 +1296,7 @@ fn pa_cfg() -> PaCfg {
         constraint: None,
         standardize: true,
         average: false,
+        eps_outlier_threshold: f64::INFINITY,
     }
 }
 
@@ -3016,7 +3021,12 @@ pub fn all() -> Vec<Case> {
             "sgd_eps",
             "Sgd",
             Sgd,
-            Sgd::new(sgd_cfg(SgdLoss::EpsilonInsensitive { eps: 0.5 }, 2)).unwrap(),
+            Sgd::new(SgdCfg {
+                // As `pa_cfg`'s.
+                eps_outlier_threshold: f64::INFINITY,
+                ..sgd_cfg(SgdLoss::EpsilonInsensitive { eps: 0.5 }, 2)
+            })
+            .unwrap(),
             K,
             Targets::Linear(2),
             40
@@ -6755,6 +6765,8 @@ pub fn all() -> Vec<Case> {
                 constraint: None,
                 standardize: true,
                 average: true,
+                // As `pa_cfg`'s.
+                eps_outlier_threshold: f64::INFINITY,
             })
             .unwrap(),
             K,

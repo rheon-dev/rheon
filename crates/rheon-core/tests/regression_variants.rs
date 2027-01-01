@@ -209,6 +209,7 @@ fn pa_and_sgd_averaging_zero_weight_and_save_restore() {
         constraint: None,
         standardize: true,
         average: true,
+        eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
     };
     save_restore_identical(Pa::new(pa_cfg.clone()).unwrap(), &rows, 60, "pa_average");
     let mut pa_a = Pa::new(pa_cfg.clone()).unwrap();
@@ -255,6 +256,7 @@ fn pa_and_sgd_averaging_zero_weight_and_save_restore() {
             l1,
             average,
             invariant,
+            eps_outlier_threshold: rheon_core::EPS_OUTLIER_THRESHOLD,
         };
         save_restore_identical(
             Sgd::new(sgd_cfg.clone()).unwrap(),

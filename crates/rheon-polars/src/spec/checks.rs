@@ -88,6 +88,17 @@ pub(super) fn non_negative(v: f64) -> bool {
     v >= 0.0
 }
 
+/// The refusal of a spec's `eps_outlier_threshold` that is not above 0,
+/// `pa`'s and `sgd`'s alike.
+pub(super) fn eps_threshold_refusal(name: &str, t: Num) -> String {
+    format!(
+        "spec {name:?}: eps_outlier_threshold must be above 0, but it is {}. Set \
+         eps_outlier_threshold to a positive number of standard deviations, such as 10, or to \
+         inf to hold no target.",
+        super::num_label(t.0)
+    )
+}
+
 /// Which values a range refusal reports: the parameter's one value, or
 /// every bad value of a list, each as the spec gave it. A list whose values
 /// must differ from each other, a grid's, says so in its remedy.
