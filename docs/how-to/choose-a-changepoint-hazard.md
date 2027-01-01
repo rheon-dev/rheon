@@ -107,7 +107,7 @@ regimes: 195 rows on average, the shortest 97
  k_1: loglik -1.4697 a row, rank 3
  k_4: loglik -1.4676 a row, rank 2
 k_16: loglik -1.4675 a row, rank 1
-k_64: loglik -1.4753 a row, rank 4
+k_64: loglik -1.4737 a row, rank 4
 ```
 
 The planted shape (`16`) ranks first. A shape four times tighter (`64`) trails the constant hazard because it penalizes shorter regimes heavily.
@@ -265,6 +265,7 @@ Tune expected regime length, conjugate priors, and outlier resistance with these
 | `mean_precision_prior` / `degrees_of_freedom_prior` | `0.01` / `d + 2` | Prior strength on the regime mean (in rows) and variance degrees of freedom. |
 | `obs_var` | `None` | Known observation noise variance per feature; switches to an exact normal-normal conjugate model and refuses `degrees_of_freedom_prior` and `robust_beta`. |
 | `robust_beta` | `None` | Tempering power on `"diag"` predictive densities (start near `0.1` on standardized features) so single spikes do not trigger false breaks. |
+| `max_break_date_error` | `0.5` | The most a break's date may be off by, as a share of how long ago the break was. Its main use is not to miss breaks: it keeps the runs a new regime needs, which `prune_below` alone would drop. Smaller is more exact and holds more runs. |
 
 ## Check that it worked
 

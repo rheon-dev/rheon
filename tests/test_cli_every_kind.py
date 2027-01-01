@@ -3216,6 +3216,7 @@ CASES: list[Case] = [
             "degrees_of_freedom_prior": 4.0,
             "covariance_prior": [1.0, 0.0, 0.0, 1.0],
             "prune_below": 1e-6,
+            "max_break_date_error": 0.3,
             "max_run": 300,
         },
     ),
@@ -3231,6 +3232,7 @@ CASES: list[Case] = [
             "robust_beta": 0.1,
             "covariance_prior": [1.0],
             "warm_rows": 20,
+            "max_break_date_error": INF,
         },
     ),
     # The column's fallback is the per-row count (task 547).

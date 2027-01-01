@@ -8,15 +8,6 @@ the entries are finite (refused just above otherwise), so `|a − a| = 0` \
 passes the tolerance"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "Bocpd::prune"
-mutation = "replace > with >="
-line_has = "if self.cfg.prune_below > 0.0 {"
-why = """at `prune_below = 0` every run passes `exp(l − z) >= 0` (the log \
-joint is finite or `−∞`, and `z` is finite here), so the retain keeps \
-them all"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"
 function = "LengthTerms::find"
 mutation = "replace ^ with |"

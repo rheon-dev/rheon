@@ -263,8 +263,9 @@ fn without_shrinkage_every_output_and_state_byte_is_as_before() {
         // the noise gate's bound on rls and kalman), the version alone; was
         // 63d2ff88eebed921.
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
-        // alone; was c6df250b6f0b9c49.
-        "1c6fdeca2c15f5ed",
+        // alone; was c6df250b6f0b9c49. Then by schema 78 (PLAN 987, bocpd's
+        // runs kept), the version alone; was 1c6fdeca2c15f5ed.
+        "73c86d1616e3fa2d",
         "ew_cov without shrinkage moved"
     );
 }
@@ -367,8 +368,9 @@ fn without_shrinkage_every_classifier_state_byte_is_as_before() {
         // e169ad8a56c430be. Then by schema 76, as above; was
         // 6feb9c5689499aac.
         // Then by schema 77 (PLAN 976, a stream's outlier ranges), the version
-        // alone; was f150721a1b318882.
-        "5f9cca26399371fc",
+        // alone; was f150721a1b318882. Then by schema 78, as above; was
+        // 5f9cca26399371fc.
+        "0d96fd75f6213486",
         "ew_class without shrinkage moved"
     );
 }

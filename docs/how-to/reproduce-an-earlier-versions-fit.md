@@ -21,6 +21,7 @@ Only changes that the CHANGELOG explicitly pairs with a restoration setting can 
 
    | target release | model / feature | setting to pass | what it restores |
    |---|---|---|---|
+   | 2.4.0 and earlier | `bocpd` | `max_break_date_error=float("inf")` | pruning by `prune_below` alone, instead of also keeping light runs at most half their age apart |
    | 2.1.0 | `ewridge`, `huber`, `quantile` (`standardize=False`, `ridge_scale="mean"`) | `ridge=1e-6` | 2.1.0's absolute `1e-6` ridge instead of variance-relative `ridge_factor=1e-6` |
    | 2.1.0 | `ftrl` | `standardize=False`, `l2=1.0` | 2.1.0's unstandardized features and `l2=1.0` defaults (2.2.0 defaults to `standardize=True`, `l2=0.0`) |
    | 2.1.0 | `sgd` with finite decay (`half_life` or `lam < 1`) | `schedule="constant"`, `learning_rate=0.01` | 2.1.0's constant step rate instead of decay-matched `inv_scaling` (`learning_rate=1.0`, `power=1.0`) |

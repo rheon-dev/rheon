@@ -1,3 +1,4 @@
+mod bocpd_breaks;
 pub(crate) mod close_ops;
 pub(crate) mod ftrl_sgd_defaults;
 pub(crate) mod kalman_discount;
@@ -71,6 +72,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             first: window_lags_origin::first,
             run: window_lags_origin::run,
         },
+        Kind {
+            name: "bank_bocpd_breaks",
+            first: bocpd_breaks::first,
+            run: bocpd_breaks::run,
+        },
     ]
 }
 
@@ -104,7 +110,10 @@ pub(super) fn pinned_specs() -> Vec<Spec> {
 
 pub(super) fn pinned_first() -> (Vec<u8>, DataFrame) {
     let df = bandit_anomaly_frame();
-    let mut bank = Bank::new(pinned_specs()).unwrap();
+    // `bocpd`'s runs as the kept schemas hold them: `bank_bocpd_breaks`
+    // freezes the default since.
+    let specs = pinned_specs().into_iter().map(bocpd_breaks::released);
+    let mut bank = Bank::new(specs.collect()).unwrap();
     bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
     (bank.save_bytes().unwrap(), df.slice(SPLIT as i64, 24))
 }

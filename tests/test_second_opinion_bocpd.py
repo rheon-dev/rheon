@@ -3,18 +3,20 @@
 
 Every other ``bocpd`` oracle turns pruning off (``prune_below = 0``,
 ``max_run`` past the stream), but a user runs the defaults, ``prune_below =
-1e-6`` and ``max_run = 10,000``. Here the model runs at them, and the
-package -- Adams and MacKay's recursion with nothing pruned, at the
+1e-6``, ``max_break_date_error = 0.5`` and ``max_run = 10,000``. Here the model
+runs at them, and with ``max_break_date_error = inf``, which drops runs by
+``prune_below`` alone, and the package -- Adams and MacKay's recursion with nothing pruned, at the
 normal-inverse-gamma prior ``"diag"`` is at one feature -- gives the
 posterior that pruning approximates.
 
-Pruning drops whole runs, so what it keeps is the package's posterior up to
-one known factor. Write ``L_c(r)`` for the model's joint over run length
-``r`` after ``c`` rows (its state keeps it unnormalised, as the log joint
-``P(r_c = r, x_1..c)``), ``J_c(r)`` for the package's, and ``Z_c`` for the
-package's evidence ``P(x_1..c)``. A run of ``r >= 1`` rows grows from the
-empty run of ``c - r`` rows before by the same factors on both sides, so a
-kept run is the package's run scaled by what its birth kept:
+**By ``prune_below`` alone** (``inf``), pruning drops whole runs, so what it
+keeps is the package's posterior up to one known factor. Write ``L_c(r)`` for
+the model's joint over run length ``r`` after ``c`` rows (its state keeps it
+unnormalised, as the log joint ``P(r_c = r, x_1..c)``), ``J_c(r)`` for the
+package's, and ``Z_c`` for the package's evidence ``P(x_1..c)``. A run of
+``r >= 1`` rows grows from the empty run of ``c - r`` rows before by the same
+factors on both sides, so a kept run is the package's run scaled by what its
+birth kept:
 
     L_c(r) / J_c(r) = L_{c-r}(0) / J_{c-r}(0)
 
@@ -44,6 +46,18 @@ keeps much of its mass on lineages the prune cut (it reaches 1 on one of
 the fifty streams, whose ``p_change`` moved 2.5e-5); it is a bound, not an
 estimate.
 
+**At a tolerance** a dropped run's mass goes to the next younger run kept, and
+grows from there by that run's predictive. So a kept run's joint is the sum
+over the rows it stands for: of each such birth, its mass grown under its own
+run until that was dropped and under the runs that took it in after. That sum
+is taken here with the package's densities alone, row by row (``replay``),
+from the model's kept lengths and nothing else of it. Of it, the part that was
+never handed on is the package's posterior with lineages cut, as above, and
+the rest is what the folds added, ``E_c``. So the distance to the package's
+posterior is at most ``|E_c| / |L_c|`` and the bound above of the first part,
+together. The lengths kept are held to the rule: those dropped are under
+``prune_below`` of the mass and their neighbours within the tolerance.
+
 ``max_run`` is not a truncation: the runs that reach ``max_run - 1`` rows
 fold into one, which then forgets as an exponentially weighted run, so its
 predictive is no run's in the package and no bound from dropped mass holds
@@ -68,6 +82,8 @@ from __future__ import annotations
 
 import functools
 import json
+import math
+import sys
 from typing import Any
 
 import bayesian_changepoint_detection.online_changepoint_detection as bcd
@@ -150,6 +166,18 @@ def model_run(x: np.ndarray, **kw: Any) -> tuple[pl.DataFrame, list[dict[int, fl
 
 ledger.guard(
     "bocpd_pruning",
+    lambda: [
+        rp.ModelBank([spec(max_break_date_error=math.inf)]).fit_predict(
+            pl.DataFrame({"x": stream(s)})
+        )
+        for s in range(10)
+    ],
+    oracles=["bayesian-changepoint-detection"],
+    bits=52,
+)
+
+ledger.guard(
+    "bocpd_spaced",
     lambda: [rp.ModelBank([spec()]).fit_predict(pl.DataFrame({"x": stream(s)})) for s in range(10)],
     oracles=["bayesian-changepoint-detection"],
     bits=52,
@@ -230,12 +258,13 @@ def dropped_shares(
 
 
 def pruning_check(seed: int) -> dict[str, float]:
-    """The model at its default pruning against the package on one stream:
+    """The model pruning by ``prune_below`` alone against the package on one
+    stream:
     the identity's error, the dropped shares against the rule, ``p_change``
     beyond the bound, and ``run_mode`` where the bound decides it."""
     x = stream(seed)
     n = len(x)
-    out, joints = model_run(x)
+    out, joints = model_run(x, max_break_date_error=math.inf)
     r, log_z, loglik_pkg = package_run(x)
     delta, dropped = dropped_shares(out, joints)
     whole, rho = kept_shares(delta, out["loglik"].to_numpy(), loglik_pkg)
@@ -279,8 +308,9 @@ def assert_pruning(m: dict[str, float]) -> None:
     assert m["decided"] >= 0.5 and m["mode_misses"] == 0, m
 
 
-class TestDefaultPruningIsThePackagesPosterior:
-    """At the default ``prune_below`` and ``max_run``, the kept runs are the
+class TestPruningByMassAloneIsThePackagesPosterior:
+    """At the default ``prune_below`` and ``max_run``, and no tolerance, the
+    kept runs are the
     package's up to their births' kept shares, and ``p_change`` and
     ``run_mode`` are within the bound the dropped mass gives."""
 
@@ -301,13 +331,134 @@ class TestDefaultPruningIsThePackagesPosterior:
             assert_pruning(m)
 
 
+#: The default ``max_break_date_error``.
+TOL = 0.5
+
+
+def replay(
+    joints: list[dict[int, float]], r: np.ndarray, densities: list[np.ndarray], tol: float
+) -> tuple[list[dict[int, float]], np.ndarray, np.ndarray, int]:
+    """The model's joint after each row by its definition, from the package's
+    densities and the lengths the model kept: the log joint, the log mass of
+    the lineages never cut, their largest kept share against the package's
+    (``kappa``), and the runs dropped. Each row's kept lengths are held to the
+    rule as they are read."""
+    h = 1.0 / HAZARD
+    whole, uncut = {0: 0.0}, {0: 0.0}
+    out, kept_mass, kappas, dropped = [], [], [], 0
+    log_z = 0.0
+    for c, joint in enumerate(joints):
+        density = np.log(densities[c])
+        z_before = log_z
+        log_z += float(logsumexp(density, b=r[: c + 1, c]))
+
+        def grown(m: dict[int, float], density: np.ndarray = density) -> dict[int, float]:
+            on = {k: v + density[k] for k, v in m.items()}
+            new = {k + 1: v + math.log1p(-h) for k, v in on.items()}
+            new[0] = math.log(h) + float(logsumexp(list(on.values())))
+            return new
+
+        whole, uncut = grown(whole), grown(uncut)
+        total = float(logsumexp(list(whole.values())))
+        lengths = sorted(whole)
+        oldest, leader = lengths[-1], max(whole, key=lambda k: whole[k])
+        younger = 0
+        for at, length in enumerate(lengths):
+            share = math.exp(whole[length] - total)
+            if length in joint:
+                if not (length in (0, oldest, leader) or share >= PRUNE_BELOW * (1 - 1e-9)):
+                    # Light, so kept only for the gap it would leave.
+                    assert lengths[at + 1] - younger > tol * length, (c, length)
+                younger = length
+                continue
+            assert share < PRUNE_BELOW * (1 + 1e-9), (c, length)
+            assert lengths[at + 1] - younger <= tol * length, (c, length)
+            whole[younger] = float(np.logaddexp(whole[younger], whole.pop(length)))
+            del uncut[length]
+            dropped += 1
+        out.append(dict(whole))
+        kept_mass.append(float(logsumexp(list(uncut.values()))))
+        # Against the package's joint, ``R[:, c + 1]`` of its evidence. A run
+        # the package holds under the least normal double has lost its digits
+        # there, and can move no probability by more than that.
+        ours = ((v, r[k, c + 1]) for k, v in uncut.items())
+        kappas.append(max(v - math.log(p) - log_z for v, p in ours if p >= sys.float_info.min))
+        assert log_z != z_before
+    return out, np.array(kept_mass), np.array(kappas), dropped
+
+
+def spaced_check(seed: int) -> dict[str, float]:
+    """The model at its defaults against the package on one stream."""
+    x = stream(seed)
+    n = len(x)
+    out, joints = model_run(x)
+    model = Recording(NU0 / 2.0, PSI0 / 2.0, KAPPA0, 0.0)
+    r, _ = bcd.online_changepoint_detection(
+        x, functools.partial(bcd.constant_hazard, HAZARD), model
+    )
+    loglik_pkg = np.log([r[: c + 1, c] @ model.densities[c] for c in range(n)])
+    log_z = np.cumsum(loglik_pkg)
+    want, uncut, kappa, dropped = replay(joints, r, model.densities, TOL)
+    identity = max(
+        abs(lj - w[length]) for j, w in zip(joints, want, strict=True) for length, lj in j.items()
+    )
+    total = np.array([logsumexp(list(w.values())) for w in want])
+    handed_on = -np.expm1(uncut - total)
+    bound = np.clip(handed_on, 0.0, 1.0) + np.maximum(-np.expm1(uncut - kappa - log_z), 0.0)
+    p_pkg = r[0, 1:] + r[1, 1:]
+    p_model = out["p_change"].to_numpy()
+    top2 = np.sort(r[:, :n], axis=0)[-2:]
+    before = np.concatenate([[0.0], bound[:-1]])
+    decided = top2[1] - top2[0] > 2.0 * before + 2.0 * P_TOL
+    modes = r[:, :n].argmax(axis=0)
+    return {
+        "identity": identity,
+        "dropped": float(dropped),
+        "p_excess": float(np.max(np.abs(p_model - p_pkg) - bound)),
+        "p_moved": float(np.abs(p_model - p_pkg).max()),
+        "evidence_moved": float(np.abs(out["loglik"].to_numpy().sum() - log_z[-1])),
+        "decided": float(decided.sum() / n),
+        "mode_misses": float((out["run_mode"].to_numpy()[decided] != modes[decided]).sum()),
+    }
+
+
+def assert_spaced(m: dict[str, float]) -> None:
+    assert m["dropped"] > 100 and m["p_moved"] > 1e-8, m
+    assert m["identity"] <= IDENTITY_TOL, m
+    assert m["p_excess"] <= P_TOL, m
+    assert m["decided"] >= 0.5 and m["mode_misses"] == 0, m
+
+
+class TestDefaultPruningIsThePackagesPosteriorByCells:
+    """At the defaults a kept run's joint is the sum, under the package's
+    densities, over the rows it stands for, the runs dropped are those the
+    rule lets go, and ``p_change`` and ``run_mode`` are within the bound the
+    mass handed on gives."""
+
+    def test_one_seed(self):
+        m = spaced_check(0)
+        print({k: f"{v:.3g}" for k, v in m.items()})
+        assert_spaced(m)
+
+    @pytest.mark.oracle_grid(reason="50 seeds of 600 rows, the state read after every row")
+    def test_fifty_seeds(self):
+        rows = [spaced_check(s) for s in SEEDS]
+        for key in rows[0]:
+            values = [r[key] for r in rows]
+            print(f"{key}: worst {max(values):.3g}, least {min(values):.3g}")
+        ledger.record("bocpd_spaced", "identity_nats", [r["identity"] for r in rows], floor=2e-11)
+        ledger.record("bocpd_spaced", "mode_misses", [r["mode_misses"] for r in rows], exact=True)
+        for m in rows:
+            assert_spaced(m)
+
+
 def test_the_fold_leaves_every_run_below_the_cap_the_packages():
     """At ``max_run = 30`` the fold acts on every row of a regime past 29
     rows. Every run below the cap is still the package's up to its birth's
     kept share; the folded run is not, and ``p_change`` moves by far more
     than any pruning bound, which is why only the runs below it are held."""
     x = stream(0)
-    out, joints = model_run(x, max_run=30)
+    out, joints = model_run(x, max_run=30, max_break_date_error=math.inf)
     r, log_z, loglik_pkg = package_run(x)
     delta, _ = dropped_shares(out, joints)
     _, rho = kept_shares(delta, out["loglik"].to_numpy(), loglik_pkg)

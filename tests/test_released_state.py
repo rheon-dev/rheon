@@ -43,6 +43,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import warnings
+from importlib import metadata
 from pathlib import Path
 
 import numpy as np
@@ -538,6 +539,11 @@ DECLARED: dict[tuple[str, str], str] = {
     "their refit buffers in O(1) via one running decay factor (1.8e-16 here)",
     ("full_expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
     "their refit buffers in O(1) via one running decay factor (3.3e-13 here)",
+    # PLAN 987 (the next release's Fixed): `bocpd` keeps the light runs that
+    # could date a break within `max_break_date_error`, 0.5, where a release's
+    # file goes on dropping a run by `prune_below` alone (7.9e-5 here). 2.4.0
+    # is the last to do so by default.
+    ("bocpd", "2.4.0"): "the next release, Fixed: `bocpd` keeps the runs a break needs",
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's
@@ -2021,6 +2027,10 @@ def _in_sample(specs: list[dict]) -> list[dict]:
                 patched["prior_level"] = "fixed"
             if patched.get("mean_precision_prior") is None:
                 patched["mean_precision_prior"] = 1.0
+            # Every release to 2.4.0 dropped runs by `prune_below` alone
+            # (PLAN 987, schema 78).
+            if patched.get("max_break_date_error") is None:
+                patched["max_break_date_error"] = float("inf")
             if patched != model:
                 extra["model"] = patched
         if model.get("type") == "gmm" and model.get("reg_covar") is None:
@@ -3005,7 +3015,10 @@ def test_every_declared_move_names_a_spec_and_a_release():
     names = {name for name, *_ in probe.WORKLOAD}
     for (name, since), why in DECLARED.items():
         # Offline the 1.x releases are not listed; a declared move is of one.
+        # A move made after this tree's own version was cut, and before PyPI
+        # has it, is since that version.
         listed = since in RELEASES if PUBLISHED is not None else _major(since) >= 1
+        listed = listed or since == metadata.version("rheon")
         assert name in names and listed and why, (name, since, why)
     # A tolerance excuses only a declared move, of the same releases' files,
     # and only within rounding (1e-9), but rule 5's twenty-third exception's:

@@ -1361,6 +1361,9 @@ def switched_signature() -> dict[str, float | str | None]:
 #: fit, and whose band has a new width (the largest 4.6e-2 of ``1 + |v|``).
 #: ``tests/test_second_opinion_quantile_warmup.py`` holds the held rows' level to
 #: numpy's weighted quantiles and the served line to exact quantile fits.
+#: PLAN 987 moved 10, ``bocpd``'s at rows 60 and 119: a run too light for
+#: ``prune_below`` is kept where a break could need it, and the mass of one
+#: dropped is its neighbour's (the largest 1.4e-8 of ``1 + |v|``).
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -2194,23 +2197,23 @@ GOLDEN: dict[str, float | str | None] = {
     "deco.withheld_reason@60": None,
     "deco.withheld_reason@119": None,
     "bocpd.p_change@25": 0.03707272856665589,
-    "bocpd.p_change@60": 0.09063583795723869,
-    "bocpd.p_change@119": 0.027410827207328358,
+    "bocpd.p_change@60": 0.0906358377610898,
+    "bocpd.p_change@119": 0.027410827201788446,
     "bocpd.run_mode@25": 11,
     "bocpd.run_mode@60": 29,
     "bocpd.run_mode@119": 49,
     "bocpd.run_mean@25": 10.358081360556547,
-    "bocpd.run_mean@60": 27.483221882004244,
-    "bocpd.run_mean@119": 47.26475783005607,
+    "bocpd.run_mean@60": 27.483221772307957,
+    "bocpd.run_mean@119": 47.264757179041844,
     "bocpd.pred_x0@25": 0.11090251788688246,
-    "bocpd.pred_x0@60": 0.4867653203102495,
-    "bocpd.pred_x0@119": -0.04024986511230799,
+    "bocpd.pred_x0@60": 0.4867653211236507,
+    "bocpd.pred_x0@119": -0.040249864223424844,
     "bocpd.pred_x1@25": 1.338581542074567,
-    "bocpd.pred_x1@60": 1.888459658512061,
-    "bocpd.pred_x1@119": 2.1939058754056373,
+    "bocpd.pred_x1@60": 1.8884596552407262,
+    "bocpd.pred_x1@119": 2.1939058638744124,
     "bocpd.loglik@25": -5.553973254299365,
-    "bocpd.loglik@60": -6.962567824607436,
-    "bocpd.loglik@119": -3.3125655160164627,
+    "bocpd.loglik@60": -6.962567821200987,
+    "bocpd.loglik@119": -3.3125655127138716,
     "bocpd.weight_sum@25": 11.0,
     "bocpd.weight_sum@60": 28.5,
     "bocpd.weight_sum@119": 57.0,
@@ -3045,6 +3048,9 @@ GOLDEN: dict[str, float | str | None] = {
 #: rows 60 and 119 by at most 6.8e-6 of ``1 + |v|``: ``rls``'s prior is
 #: ``delta`` rows of the learned rows' decayed mean weight, as `GOLDEN`'s
 #: ``rls`` took.
+#: PLAN 987 moved 10, ``hazard``'s at rows 60 and 119: a run too light for
+#: ``prune_below`` is kept where a break could need it, and the mass of one
+#: dropped is its neighbour's (the largest 2.9e-6 of ``1 + |v|``).
 SWITCHED_GOLDEN: dict[str, float | str | None] = {
     "window.pred_y0@25": None,
     "window.pred_y0@60": -0.2683503986014042,
@@ -3287,23 +3293,23 @@ SWITCHED_GOLDEN: dict[str, float | str | None] = {
     "formula.withheld_reason@60": None,
     "formula.withheld_reason@119": None,
     "hazard.p_change@25": 0.03141518064293893,
-    "hazard.p_change@60": 0.12377148847339049,
-    "hazard.p_change@119": 0.016973914019935962,
+    "hazard.p_change@60": 0.12377138424832297,
+    "hazard.p_change@119": 0.016973907943899712,
     "hazard.run_mode@25": 9,
     "hazard.run_mode@60": 26,
     "hazard.run_mode@119": 48,
     "hazard.run_mean@25": 7.780599319688058,
-    "hazard.run_mean@60": 21.709962116135955,
-    "hazard.run_mean@119": 39.44043733146592,
+    "hazard.run_mean@60": 21.70992098850018,
+    "hazard.run_mean@119": 39.44032151283339,
     "hazard.pred_x0@25": -0.04419794750218359,
-    "hazard.pred_x0@60": 0.4047544124350702,
-    "hazard.pred_x0@119": -0.010100349563389115,
+    "hazard.pred_x0@60": 0.40475494310992255,
+    "hazard.pred_x0@119": -0.010099483150850998,
     "hazard.pred_x1@25": 2.4603001974039573,
-    "hazard.pred_x1@60": 1.6946407167278756,
-    "hazard.pred_x1@119": 2.432945307063085,
+    "hazard.pred_x1@60": 1.6946381749503467,
+    "hazard.pred_x1@119": 2.4329424914857425,
     "hazard.loglik@25": -5.622173535763782,
-    "hazard.loglik@60": -6.8684314044756665,
-    "hazard.loglik@119": -3.543645202856997,
+    "hazard.loglik@60": -6.868430238926734,
+    "hazard.loglik@119": -3.543644586080645,
     "hazard.weight_sum@25": 9.0,
     "hazard.weight_sum@60": 26.0,
     "hazard.weight_sum@119": 48.0,

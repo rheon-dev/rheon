@@ -1462,6 +1462,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 321),
     (75, 394),
     (76, 518),
+    (77, 528),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -2746,6 +2747,8 @@ mod layouts;
 #[path = "state_fixtures_parts/tree_leaves.rs"]
 mod tree_leaves;
 
+#[path = "state_fixtures_parts/bocpd_spaced.rs"]
+mod bocpd_spaced;
 #[path = "state_fixtures_parts/brier.rs"]
 mod brier;
 #[path = "state_fixtures_parts/faded.rs"]

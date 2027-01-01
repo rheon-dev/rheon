@@ -21,7 +21,7 @@
   spec
   target(column: 'str | None' = None, *, name: 'str | None' = None, lower_bound: 'str | None' = None, upper_bound: 'str | None' = None) -> 'Target | BracketTarget'
   thread_pool_size(*, threads: 'int | None' = None) -> 'int'
-  schema_version = 77
+  schema_version = 78
 
 [rheon.polars]  # what `rheon.polars` adds to the names above, which it re-exports
   ConsumedSourceWarning
@@ -283,6 +283,7 @@
     obs_var = None
     robust_beta = None
     prune_below = None
+    max_break_date_error = None
     max_run = None
     warm_rows = None
     warm_span = None
@@ -1496,6 +1497,7 @@
     derived.mean_prior = "data"
     derived.warm_rows = "scale_rel_se_0.5"
     model.emission = "diag"
+    model.extras.max_break_date_error = 0.5
     model.extras.max_state_bytes = null
     model.extras.nb_hazard = null
     model.extras.obs_var = null
@@ -3384,6 +3386,7 @@
     n_replaced: Int64
     n_dropped: Int64
     n_passed_over: Int64
+    n_recovered: Int64
     outlier_rows_feature: Int64
     outlier_weight_feature: Float64
     outlier_rows_target: Int64
@@ -5785,7 +5788,7 @@
     arf_regressor: adwin_delta, aggregation, delta, emit_n_replaced, grace_period, lambda_value, leaf_l2, leaf_learning_rate, leaf_model, leaf_prediction, leaf_ridge, leaf_selector_decay, leaf_standardize, max_depth, max_features, max_slots, max_state_bytes, merit_preprune, min_child_weight, n_models, radius, seed, tau, warning_delta, weighted_vote
     audit: closed, distinct_cap, distinct_precision, distinct_window_rows, distinct_window_size, max_state_bytes, pairs
     bandit: alpha, arms, confidence, epsilon, max_state_bytes, policy, ridge, seed
-    bocpd: covariance_prior, covariance_type, degrees_of_freedom_prior, hazard, hazard_col, hazard_k, hazard_kind, hazard_p, hazard_rows, max_run, max_state_bytes, mean_precision_prior, mean_prior, obs_var, prior_level, prune_below, robust_beta, warm_rows, warm_span
+    bocpd: covariance_prior, covariance_type, degrees_of_freedom_prior, hazard, hazard_col, hazard_k, hazard_kind, hazard_p, hazard_rows, max_break_date_error, max_run, max_state_bytes, mean_precision_prior, mean_prior, obs_var, prior_level, prune_below, robust_beta, warm_rows, warm_span
     corrchange: alpha, alpha_adjust, bandwidth, boundary_gamma, change_action, crit, emit_n_flagged, kind, max_state_bytes, monitor_rows, monitor_span, n_perm, norm, perm_block, permute_every, permute_every_rows, scalar, seed, window_rows, window_size
     dcc: alpha, asymmetric, beta, dist, gamma, margin_warm_rows, margin_warm_span, margins, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
     ddsketch: closed, max_state_bytes, quantiles, relative_accuracy, window_rows, window_size

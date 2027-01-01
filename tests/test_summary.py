@@ -74,6 +74,7 @@ SUMMARY_SCHEMA = {
     # The rows `fm` predicted and did not learn, a feature past its bound;
     # null elsewhere (PLAN 983).
     "n_passed_over": pl.Int64,
+    "n_recovered": pl.Int64,
     "outlier_rows_feature": pl.Int64,
     "outlier_weight_feature": pl.Float64,
     "outlier_rows_target": pl.Int64,

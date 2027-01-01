@@ -835,6 +835,11 @@ pub struct SummaryRow<'a> {
     /// bound, summed over the stream's instances
     /// (`Stream::rows_passed_over`); `None` on every other model.
     pub passed_over: Option<u64>,
+    /// The times `bocpd`'s likeliest run became one that `prune_below` alone
+    /// would have dropped, summed over the stream's instances
+    /// (`Stream::n_recovered`); `None` on every other model, and where
+    /// `max_break_date_error` is off.
+    pub recovered: Option<u64>,
     /// The rows learned at less than their weight for a feature, and for a
     /// target, past `outlier_threshold`, and the weight taken from them,
     /// summed over the stream's instances (`Stream::outliers_reduced`); each
@@ -890,7 +895,7 @@ pub fn counts(name: &str, values: impl IntoIterator<Item = Option<u64>>) -> Colu
 /// `clock_backwards`, `resets`, `solve_failures`, `refit_given_up`, `refit_at_room`,
 /// `labels_missing`, `labels_dropped`, `labels_outside_window`, `label_max_age`,
 /// `label_window_inherited`, `groups_closed_idle`, `groups_closed_flag`,
-/// `close_flags_ignored`, `n_replaced`, `n_dropped`, `n_passed_over`,
+/// `close_flags_ignored`, `n_replaced`, `n_dropped`, `n_passed_over`, `n_recovered`,
 /// `outlier_rows_feature`, `outlier_weight_feature`, `outlier_rows_target`,
 /// `outlier_weight_target`, and the readiness statistics (docs/WARMUP-AND-CONVERGENCE.md §3): `settled_frac`,
 /// `weight_sum_settled`, `error_inflation`, `support_coef_min`,
@@ -976,6 +981,7 @@ pub fn summary_frame(
         counts("n_replaced", rows.iter().map(|r| r.drift_changes.0)),
         counts("n_dropped", rows.iter().map(|r| r.drift_changes.1)),
         counts("n_passed_over", rows.iter().map(|r| r.passed_over)),
+        counts("n_recovered", rows.iter().map(|r| r.recovered)),
         counts(
             "outlier_rows_feature",
             rows.iter().map(|r| r.outliers.0.map(|o| o.rows)),

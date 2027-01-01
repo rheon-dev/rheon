@@ -45,10 +45,10 @@ use model_cfgs::read_floor;
 mod dist_fit_rows;
 pub use dist_fit_rows::{DistFitRows, dist_withheld};
 pub use model_cfgs::{
-    BOCPD_HAZARD_ROWS, ar_cfg, audit_cfg, bocpd_cfg, corrchange_cfg, dcc_cfg, ddsketch_cfg,
-    deco_block_names, deco_cfg, dist_fit_cfg, expectile_cfg, garch_cfg, glm_cfg, gmm_cfg,
-    hawkes_cfg, hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model,
-    rcov_cfg, realized_cfg, sarima_cfg, sgd_model, spectral_cfg, tdigest_cfg,
+    BOCPD_HAZARD_ROWS, BOCPD_MAX_BREAK_DATE_ERROR, ar_cfg, audit_cfg, bocpd_cfg, corrchange_cfg,
+    dcc_cfg, ddsketch_cfg, deco_block_names, deco_cfg, dist_fit_cfg, expectile_cfg, garch_cfg,
+    glm_cfg, gmm_cfg, hawkes_cfg, hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg,
+    quantile_model, rcov_cfg, realized_cfg, sarima_cfg, sgd_model, spectral_cfg, tdigest_cfg,
 };
 pub(crate) use model_cfgs::{
     GLM_SE_GATES, default_refit_has_room, huber_ridge_scale_sum, solve_every_of,
@@ -696,6 +696,14 @@ impl Stream {
         self.models
             .iter()
             .filter_map(|(_, m)| m.rows_passed_over())
+            .reduce(u64::saturating_add)
+    }
+
+    /// [`AnyModel::n_recovered`], summed over the stream's instances.
+    pub fn n_recovered(&self) -> Option<u64> {
+        self.models
+            .iter()
+            .filter_map(|(_, m)| m.n_recovered())
             .reduce(u64::saturating_add)
     }
 

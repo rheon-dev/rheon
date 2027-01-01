@@ -210,7 +210,7 @@ Bayesian online changepoint detection maintaining a full posterior distribution 
 |---|---|
 | **Use when** | You track the full posterior over current regime age (`run_mode`) and date abrupt level or spread breaks without fixing a finite set of states; use [`hmm`](#hmm--which-regime-are-we-in) for recurring regimes. |
 | **Inputs & outputs** | `features` (no `targets`) → `p_change`, `run_mode`, `run_mean`, `pred_<f>`, `loglik`. |
-| **Cost & state** | $O(R d)$ (`"diag"`) or $O(R d^3)$ (`"full"`) across $R$ live runs; $R$ bounded by `prune_below`, `max_run`, and `max_state_bytes`. |
+| **Cost & state** | $O(R d)$ (`"diag"`) or $O(R d^3)$ (`"full"`) across $R$ live runs; $R$ bounded by `prune_below` with `max_break_date_error`, by `max_run`, and by `max_state_bytes`. |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (forgetting is governed by `hazard_rows`, clock `hazard`, or `neg_binomial`). |
 | **Warm-up & gates** | Default `min_weight=1`; omits priors → withholds `below_warm_rows` until Kish count hits 9 (or 2 with known `obs_var`). |
 
@@ -237,7 +237,7 @@ Setting `hazard_kind="neg_binomial"` models run length as negative binomial on `
 
 **Known variance (`obs_var`) and warm-up.** Supplying `obs_var` (scalar or per-feature known variance) selects a per-feature normal-normal conjugate model using `mean_prior` and `covariance_prior` as the unknown mean's prior. When priors are omitted, `warm_rows` defaults to `2` regardless of dimension `d`. Without `obs_var`, unknown-covariance warm-up defaults to Kish count `9` (variance relative standard error `1/2`), plus more than `d + 1` rows under `covariance_type="full"` for positive definiteness. Mean-only warm-up defaults to `d + 2` rows.
 
-**Memory cap (`max_state_bytes`).** Active runs are bounded by `max_state_bytes` (default `256 KiB`, at most `max_total_bytes`) per group, sizing runs at `8 (3 + 4d)` bytes under `"diag"` with `prior_level="birth"` and `8 (3 + 3d)` under `"fixed"`. Whenever pruning and folding leave more runs than the cap allows, lowest-mass runs are dropped (preserving run `0` and the heaviest run), matching the `prune_below` approximation.
+**Memory cap (`max_state_bytes`).** Active runs are bounded by `max_state_bytes` (default `256 KiB`, at most `max_total_bytes`) per group, sizing runs at `8 (3 + 4d)` bytes under `"diag"` with `prior_level="birth"` and `8 (3 + 3d)` under `"fixed"`. Whenever pruning and folding leave more runs than the cap allows, runs are dropped until they fit, preserving run `0` and the heaviest of the others. The cap comes before `max_break_date_error`: first go the runs whose neighbours are within the tolerance, lightest first, and then those that leave the smallest gap for their age, so a cap too small for the tolerance makes break dates coarser. Under `max_break_date_error=float("inf")` the lowest-mass runs go.
 
 #### Example
 
@@ -287,23 +287,44 @@ Guides and related models:
 
 #### Notes
 
-**Reference parity.** At default `prune_below=1e-6` and `max_run=10,000`, the pruned run-length posterior and `p_change` match the unpruned `bayesian_changepoint_detection` package within the pruned-mass bound. That bound covers what one row drops. A run dropped just after a break is missing on every later row, as the next note describes.
+**Reference parity.** With `max_break_date_error=0` no run is dropped for its probability, and the posterior is the one `bayesian_changepoint_detection` computes. At the defaults each run kept holds the probability of every break it stands for, so `p_change` and `run_mode` match the package's within the probability that was moved between runs.
 
-**Missed breaks with five or more features, or after one value far outside the data.** `bocpd` keeps one run for each row the current regime may have begun on, and drops a run once it holds less than `prune_below` of the probability. A new run predicts its first rows from the prior, which is wide, so it starts well behind the run in progress and catches up only as rows of the new regime arrive. Each feature puts it further behind. With five or six features a new run usually falls under the default `1e-6` within its first three rows, and with seven or more on its first row, so it is dropped before it can catch up. The break is then found only if its first rows are themselves far outside the old regime.
+**Breaks are not missed for being dropped early (`max_break_date_error`).** `bocpd` keeps one run for each row the current regime may have begun on. A new run predicts its first rows from the prior, which is wide, so after a break it starts well behind the run in progress and catches up only as rows of the new regime arrive. Each feature puts it further behind. If every run under `prune_below` were dropped, the run that fits the new regime would be gone before it could catch up, and no later run is as old as the break.
 
-This table counts the breaks found on 8 streams of normal data, each with a break at row `1,200`, under `covariance_type="diag"`. A break counts as found when `run_mode` dates it to within 20 rows, inside 400 rows:
+`max_break_date_error` is the most a break's date may be off by, as a share of how long ago the break was. A run under `prune_below` is dropped only where the runs kept on either side of it are within that share of its age. At the default `0.5`, a break 100 rows ago has a run that began on it or fewer than 50 rows after it. The runs kept thin out with age, so their number grows with the logarithm of the regime's length. A smaller value is more exact and holds more runs, `0` holds them all, and `inf` has no limit: runs are then dropped by `prune_below` alone, as in 2.4.0 and earlier.
 
-| features | every spread halves | one level moves by 2 standard deviations | every spread doubles |
+This table counts the breaks found on 8 streams of normal data, each with a break at row `1,200`, under `covariance_type="diag"`. A break counts as found when `run_mode` dates it to within 20 rows, inside 400 rows. In brackets is the median number of rows after the break at which that first happens:
+
+| features | every spread halves: `inf`, `0.5` | one level moves by 2 standard deviations: `inf`, `0.5` | every spread doubles: `inf`, `0.5` |
 |---:|---:|---:|---:|
-| 4 | 8 | 8 | 8 |
-| 5 | 6 | 8 | 8 |
-| 6 | 1 | 8 | 8 |
-| 8 | 0 | 2 | 8 |
-| 10 or 20 | 0 | 0 | 8 |
+| 4 | 8 (14), 8 (14) | 8 (12), 8 (12) | 8 (11), 8 (11) |
+| 5 | 2 (17), 8 (14) | 8 (15), 8 (15) | 8 (6), 8 (6) |
+| 6 | 1 (18), 8 (16) | 7 (17), 8 (16) | 8 (5), 8 (5) |
+| 8 | 0, 8 (16) | 1 (20), 8 (27) | 8 (3), 8 (3) |
+| 10 | 0, 8 (15) | 1 (7), 8 (27) | 8 (5), 8 (5) |
+| 20 | 0, 8 (14) | 0, 8 (71) | 8 (2), 8 (2) |
 
-To find these breaks, set `prune_below` to `10 ** -(2 * d + 4)` for `d` features: `1e-14` at 5 features, `1e-20` at 8 and `1e-44` at 20. That setting found every break in the table on 4 streams of 4, at 5, 6, 8, 12, 20 and 30 features. A row then takes 4 to 12 microseconds where it took 0.5 to 0.9 (one thread, arm64), because the model holds a few dozen runs where it held two to four. The formula was measured on independent normal rows only, so treat it as a starting point for other data. To check it, run a sample of your own stream with `prune_below=0`, which drops no run for its probability, and lower `prune_below` until `run_mode` agrees with that run. Set `max_state_bytes` high enough on the sample that the memory cap drops no runs either.
+At `0`, which keeps every run, the median delays are the same to one row. So the default gives up little here: most breaks are found while they are recent, when half their age is a few rows.
 
-One value far outside the data has the same effect at any number of features. The run that takes the value in becomes very wide and leads from then on, while each new run starts centered on that run's mean, far from the data, and is dropped on its first row. After a value `1e9` standard deviations out, a shift of 3 standard deviations 1,500 rows later was missed on 4 streams of 4, with one feature and with three. `prior_level="fixed"` found it on all 4 within 4 rows at no cost in time, since a new run then starts from the first rows' mean. Use it where the level stays within about 25 standard deviations of its first rows. Otherwise set `prune_below=1e-24`, which takes about 50 microseconds a row.
+A value far outside the data has the same effect at any number of features. The run that takes it in becomes very wide and leads from then on, and each new run is centered on that run's mean, far from the data. After a value `1e9` standard deviations out, a shift of 3 standard deviations 1,500 rows later was missed under `inf` on 4 streams of 4 at 1, 3 and 4 features. At the default it was found on all 4 within 4 rows.
+
+Three limits remain. The share is of what dropping runs adds to a date, and what the rows themselves leave uncertain comes on top. `max_state_bytes` comes first, so a cap too small for the runs asked for can move a date by more. And the share counts learned rows, not their weight. [`summary()`](../how-to/inspect-a-bank.md) counts in `n_recovered` how often the likeliest run became one that `prune_below` alone would have dropped. To see what a setting costs in dates on your data, run a sample beside `max_break_date_error=0` and compare `run_mode`. The sum of `loglik` compares two settings as predictors, and says nothing about their dates.
+
+What it costs, on 20,000 rows of normal data with no break, in microseconds a row and bytes of state a group (Apple M4 Pro, one thread, load average 12, best of five; the first row 6,000 rows, best of three; `"full"` on 2,400 to 8,000 rows):
+
+| features | `covariance_type` | `inf` | `0.5` | `0.2` |
+|---:|---|---:|---:|---:|
+| 1 | `"diag"` | 15 µs, 17 KB | 31 µs, 39 KB | 31 µs, 39 KB |
+| 3 | `"diag"` | 0.59 µs, 1.1 KB | 2.2 µs, 3.9 KB | 4.5 µs, 7.7 KB |
+| 8 | `"diag"` | 0.46 µs, 1.6 KB | 2.5 µs, 8.7 KB | 5.2 µs, 18 KB |
+| 20 | `"diag"` | 0.62 µs, 3.5 KB | 4.0 µs, 20 KB | 8.4 µs, 42 KB |
+| 3 | `"full"` | 1.6 µs, 2.2 KB | 4.5 µs, 5.9 KB | |
+| 8 | `"full"` | 1.5 µs, 4.5 KB | 7.5 µs, 20 KB | |
+| 20 | `"full"` | 2.3 µs, 13 KB | 24 µs, 95 KB | |
+
+`0` holds every run up to `max_run` and `max_state_bytes`, which at 8 features allows about 900 runs under `"diag"`, so it is for checking a sample, not for long streams.
+
+A bank saved by 2.4.0 or earlier goes on without the limit, as it was fitted. A saved bank's settings do not change, so to take the limit, fit a new bank on recent rows.
 
 **Block-log optimization under `covariance_type="diag"`.** For two or more features, Student's t scale (`ln ψₙ`) and distance (`ln(1 + z²/νₙ)`) logarithms group into `8`-feature products, falling back per feature near overflow while caching `ln(π(κₙ+1)/κₙ)`. Output differs from elementwise sums only by floating-point rounding, within `8·2⁻⁵²·(1 + Σ|terms|)` of the log density. Single-feature and `"full"` specs are unaffected.
 

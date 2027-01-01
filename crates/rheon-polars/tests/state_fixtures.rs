@@ -3531,6 +3531,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (72, 78),
     (75, 93),
     (76, 104),
+    (77, 105),
 ];
 
 /// The places a set lacks a case of the set before it. The first: the window
@@ -4405,8 +4406,8 @@ const COV_FIELDS: &[&str] = &["corr_", "cov_"];
 /// label counts (task 341, PLAN 670), `label_max_age` (672),
 /// `label_window_inherited` (670), close counts (707), the trees' and the
 /// rules' changes on a drift (819), `refit_at_room` (815),
-/// `n_passed_over` (983) and the counts of `outlier_threshold` (976). A kept frame
-/// takes each from the current fixture's frame of the same name.
+/// `n_passed_over` (983), the counts of `outlier_threshold` (976) and
+/// `n_recovered` (987). A kept frame takes each from the current fixture's frame of the same name.
 const ADDED_SINCE: &[&str] = &[
     "refit_at_room",
     "labels_missing",
@@ -4420,6 +4421,7 @@ const ADDED_SINCE: &[&str] = &[
     "n_replaced",
     "n_dropped",
     "n_passed_over",
+    "n_recovered",
     "outlier_rows_feature",
     "outlier_weight_feature",
     "outlier_rows_target",

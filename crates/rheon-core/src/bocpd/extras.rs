@@ -34,6 +34,11 @@ pub struct BocpdCfgExtras {
     /// Skipped when `Fixed` so pre-existing fixtures keep their bytes.
     #[serde(default, skip_serializing_if = "BocpdPriorLevel::is_fixed")]
     pub prior_level: BocpdPriorLevel,
+    /// How far from a break, as a share of its age, the nearest run kept may
+    /// have begun ([`super::spaced`]); `None` or `inf` for `prune_below`
+    /// alone. Skipped when `None` so pre-existing fixtures keep their bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_break_date_error: Option<f64>,
 }
 
 impl BocpdCfgExtras {
@@ -42,6 +47,7 @@ impl BocpdCfgExtras {
             && self.obs_var.is_none()
             && self.max_state_bytes.is_none()
             && self.prior_level.is_fixed()
+            && self.max_break_date_error.is_none()
     }
 }
 
@@ -104,6 +110,8 @@ impl BocpdCfg {
                 );
             }
         }
+
+        self.check_max_break_date_error(no);
 
         if self.is_birth() && self.prior_mean.is_some() {
             no.refuse(
@@ -347,6 +355,10 @@ impl Bocpd {
         if self.runs.len() <= n {
             return;
         }
+        if let Some(tol) = self.cfg.max_break_date_error() {
+            self.cap_spaced(n, tol);
+            return;
+        }
         let len = self.runs.len();
         // The runs past the first, heaviest first, the older first among
         // equals: a total order, so the same runs go on every platform.
@@ -359,6 +371,12 @@ impl Bocpd {
         for &i in &order[..n - 1] {
             keep[i] = true;
         }
+        self.keep_runs(&keep);
+    }
+
+    /// The runs `keep` marks moved to the front in their order, the rest to
+    /// the working space.
+    pub(super) fn keep_runs(&mut self, keep: &[bool]) {
         let mut at = 0;
         for (i, &k) in keep.iter().enumerate() {
             if k {

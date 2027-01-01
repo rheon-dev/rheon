@@ -33,6 +33,7 @@ def bocpd(
     obs_var: float | list[float] | None = None,
     robust_beta: float | None = None,
     prune_below: float | None = None,
+    max_break_date_error: float | None = None,
     max_run: int | None = None,
     warm_rows: int | None = None,
     warm_span: float | Duration | None = None,
@@ -134,11 +135,24 @@ def bocpd(
         tempering depends on feature units, standardize features beforehand.
     ``prune_below``, ``max_run``
         Approximation bounds on active runs. ``prune_below`` (default ``1e-6``,
-        in ``[0, 1)``) drops runs carrying smaller posterior mass. With five or
-        more features that can drop a new regime's run before it catches up, and
-        miss its break: set ``10 ** -(2 * d + 4)`` there. ``max_run``
+        in ``[0, 1)``) is the posterior mass under which a run may be dropped,
+        where ``max_break_date_error`` lets it go. ``max_run``
         (default ``10_000``, at least ``2``) caps run length by folding runs
         reaching ``max_run - 1`` into the heaviest tail run.
+    ``max_break_date_error``
+        The most a break's date may be off by, as a share of how long ago the
+        break was: at least ``0`` and below ``1``, or ``inf`` for no limit. Its
+        main use is not to miss breaks: a run that could date one that closely
+        is kept, though ``prune_below`` alone would drop it. At the default
+        ``0.5``, a break ``100`` rows ago has a run that began on it or fewer
+        than ``50`` rows after it. Smaller is more exact and holds more runs,
+        about in proportion to its inverse. ``0`` keeps every run, up to
+        ``max_run`` and ``max_state_bytes``. ``inf`` drops a run by
+        ``prune_below`` alone, as 2.4.0 did, which misses many breaks from
+        five features up (*Runs kept for a break* below). The limit is on what
+        dropping runs adds to a date. What the rows themselves leave uncertain
+        comes on top, and ``max_state_bytes`` comes first: under a cap too
+        small for the runs this asks for, a date may be off by more.
     ``warm_rows``
         Learned rows held to estimate omitted priors (at least ``2``; refused
         when both ``mean_prior`` and ``covariance_prior`` are given, or beside
@@ -156,9 +170,9 @@ def bocpd(
     ``max_state_bytes``
         Maximum bytes per group for live runs and any ``warm_span`` buffer
         (default ``262_144``, at most the bank's ``max_total_bytes``). Converted
-        to a run-count ceiling; after pruning and folding, lowest-mass runs are
-        dropped while keeping run ``0`` and the heaviest run. Refused if too
-        small to hold two runs.
+        to a run-count ceiling; after pruning and folding, the lowest-mass runs
+        ``max_break_date_error`` can spare are dropped first, while keeping run
+        ``0`` and the heaviest run. Refused if too small to hold two runs.
 
     .. rubric:: Output
 
@@ -176,6 +190,9 @@ def bocpd(
     ``run_mode``
         Most probable run length before the row, so ``t - run_mode`` dates the
         start of the current regime. Dates breaks more reliably than ``p_change``.
+        It is the length of a run kept, so it can date a break late by up to
+        ``max_break_date_error`` of the rows since it, as well as by what the
+        rows leave uncertain.
     ``run_mean``
         Posterior mean run length before the row.
     ``pred_<f>``
@@ -215,7 +232,8 @@ def bocpd(
       ``degrees_of_freedom_prior``, ``robust_beta``, or both
       ``covariance_prior`` and ``mean_precision_prior``;
     - ``robust_beta <= 0`` or beside ``covariance_type="full"``;
-    - ``prune_below`` outside ``[0, 1)``, ``max_run < 2``, ``warm_rows < 2``,
+    - ``prune_below`` outside ``[0, 1)``, ``max_break_date_error`` outside
+      ``[0, 1)`` and not ``inf``, ``max_run < 2``, ``warm_rows < 2``,
       ``warm_span <= 0``, both ``warm_rows`` and ``warm_span``, warm-up arguments
       when both priors are supplied, or ``max_state_bytes`` too small for two
       runs;
@@ -245,6 +263,20 @@ def bocpd(
     weight ``w`` enters at normalized weight ``w / w_bar`` (where ``w_bar`` is
     the running mean learned weight) in both conjugate statistics and log
     likelihood, making results invariant to constant weight scaling.
+
+    After each learned row, with ``tol = max_break_date_error``, the runs are
+    gone through from the youngest to the oldest. A run of length ``a`` and
+    posterior mass under ``prune_below`` is dropped only if the runs beside it
+    are close together for its age:
+
+    .. code-block:: text
+
+        drop a  if  P(r = a) / sum_r P(r) < prune_below  and  o - y <= tol * a
+                then  P(r = y) += P(r = a)
+
+    Here ``y`` is the length of the last run kept and ``o`` that of the next
+    older run. A kept run so stands for every break from its own first row back
+    to the next older run's. The likeliest run and the oldest are always kept.
 
     .. rubric:: Examples
 
@@ -366,6 +398,27 @@ def bocpd(
     ``covariance_prior = [2 * b]`` (their finance example ``a=1, b=1e-4`` maps to
     ``degrees_of_freedom_prior=2.0, covariance_prior=[2e-4]``).
 
+    **Runs kept for a break.** A new run predicts its first rows from the prior,
+    which is wide, so after a break it first falls behind the run in progress,
+    by more with each feature, and catches up as rows arrive. Dropped by
+    ``prune_below`` before that, it cannot come back, and no later run is as old
+    as the break. ``max_break_date_error`` keeps enough of the light runs that one
+    of them began on the break or soon after. If a break is found by a run that
+    began late, it is found up to ``1 / (1 - tol)`` times as many rows after it
+    as the run begun on the break would take, twice as many at ``0.5``.
+    :meth:`~rheon.polars.ModelBank.summary` counts in ``n_recovered`` how
+    often the likeliest run became one that ``prune_below`` alone would have
+    dropped. To see what a setting costs in dates, run a sample of your stream
+    at ``max_break_date_error=0`` beside it and compare ``run_mode``.
+
+    ``loglik`` is the log density of each row given the rows before it under
+    any setting, so two settings on the same rows can be compared by its sum,
+    the larger predicting better. That says which predicts better, not which
+    dates breaks better. Where the data are not normal within a regime, a
+    coarser setting can have the larger sum. Under ``robust_beta`` the sum is
+    not comparable, since the runs are weighted by a tempered density, so
+    compare ``run_mode`` alone.
+
     **Pruning, run folding, and state bytes.** Each row costs ``O(runs * d)``
     under ``"diag"`` and ``O(runs * d**3)`` under ``"full"``. Per-run memory is
     ``8 * (3 + 4 * d)`` bytes under ``"diag"`` with ``prior_level="birth"`` and
@@ -379,10 +432,12 @@ def bocpd(
 
     **One feature is the slowest case.** With one feature, individual rows carry
     less run-length information, keeping many runs above ``prune_below``. On
-    60,000 standard normal rows (single thread, Apple M4 Pro, defaults), per-row
-    time was ~120 us for 1 feature, 3.5 us for 2, and 1.4 us for 4. Raising
-    ``prune_below`` (4 us at ``1e-4``, 0.4 us at ``1e-3``) or lowering
-    ``max_run`` speeds up one-feature streams at the cost of approximation error.
+    20,000 to 60,000 standard normal rows (single thread, Apple M4 Pro,
+    defaults), per-row time was 25 us for 1 feature, 2.3 us for 2, and 2.2 us
+    for 4. Raising ``prune_below`` (2.1 us at ``1e-4``) or lowering ``max_run``
+    speeds up one-feature streams at the cost of approximation error. From two
+    features up most of the time goes to the runs ``max_break_date_error``
+    keeps: at ``inf`` 4 features take 0.5 us.
     """
     model: dict[str, Any] = {
         "type": "bocpd",
@@ -408,6 +463,7 @@ def bocpd(
         ("hazard_k", hazard_k),
         ("hazard_p", hazard_p),
         ("obs_var", obs_var),
+        ("max_break_date_error", max_break_date_error),
     ):
         if val is not None:
             model[key] = val

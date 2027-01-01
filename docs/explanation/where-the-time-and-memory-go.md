@@ -167,7 +167,7 @@ Match each unexpected speed or memory observation to its underlying cause and tu
 | hard-window memory runs high | snapshot ring buffer size (per-ring cap) and bank cap | tune `snapshot_every`, `max_rows_between_snapshots`, `window_budget`, and `max_total_bytes` |
 | delay buffer memory grows | rows held in flight for `embargo` or `label_clock` | set `max_held_rows` (with `held_overflow`) and `max_total_bytes` |
 | wide `marginal` runs slow or large | quadratic pairs across all targets | trim `cross_lags` and `bins`, set `feature_moments="shared"`, increase `shards` |
-| `bocpd` slows down over long runs | active run-length distribution grows with stream age | cap `max_run`, increase `prune_below`, or use `covariance_type="diag"` |
+| `bocpd` slows down over long runs | active run-length distribution grows with stream age | cap `max_run`, increase `prune_below`, use `covariance_type="diag"`, or keep `max_break_date_error` away from `0`, which holds every run |
 | `glm` or `expectile` slows down at higher `k` | default settings solve an $`O(k^3)`$ system on every row | set `solve_every` and `max_rows_between_solves` (plus `refit_rows=0` on clean streams) |
 | `ew_class` lags behind other classifiers | `"full"` predictive Student-t factors every class's covariance per row | switch to `"tied"`, `"diag"`, or discrete `likelihood=`, or set `reg_param=0.0` to cache plug-in Gaussian factors |
 | `kalman`, `knn_*`, `rcov`, `dependence`, or `dist_fit` runs heavy | per-row UKF sigma points, RBF solves, spot PSD checks, rank scans, or lattice quadrature | use `ukf_rule="scalar_index"` / `share_p=True`, explicit `scale` / `aggregation="mean"`, `spot_kind="plain"` / `psd=False`, fewer `measures` / wider `rank_every_rows`, or continuous `dist_fit` |

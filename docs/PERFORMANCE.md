@@ -146,34 +146,28 @@ Throughput in rows per second for the twenty-two models benchmarked in `scripts/
 | `seqtest` | sign of one column | 12,776,457 | handful of scalar operations per row |
 | `corrchange` | 4 features, monitor, `window_rows=500` | 6,438,062 | |
 | `corrchange` | 4 features, window 100, permute every 500 | 2,355,692 | permutation null redraws |
-| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 2,079,981 | number of active run lengths |
-| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0` (default, `d + 2`), `max_run=200` | 1,239,959 | number of active run lengths |
+| `bocpd` | 4 features, `covariance_type="diag"`, `degrees_of_freedom_prior` 3 (default), `max_run=200` | 733,647 (2027-01-01, load average 10) | number of active run lengths; 1,986,281 beside it at `max_break_date_error=inf` |
+| `bocpd` | 4 features, `covariance_type="full"`, `degrees_of_freedom_prior=6.0` (default, `d + 2`), `max_run=200` | 339,403 (2027-01-01, load average 10) | number of active run lengths; 1,081,590 beside it at `max_break_date_error=inf` |
 | `hmm` | 4 features, K=2 | 2,319,822 | factors one `k × k` covariance per hidden state per row (like `ew_class`, with latent states) |
 | `hmm` | k=20, K=2 | 525,209 | |
 
 **`corrchange(kind="window")` runs at a little over one-third the speed of `kind="monitor"` because its permutation null redraws `n_perm` statistics every `permute_every_rows` rows.** Supplying a numeric `crit` fixes the threshold and skips all permutation redraws.
 
-**`bocpd` scales directly with the number of live run lengths, so a larger `prune_below` speeds it up.** Per-row work is `O(runs · d)` for `d` features under `covariance_type="diag"`, and `O(runs · d³)` under `"full"` (which factors each run's `d × d` scale matrix every row). `prune_below` drops run lengths holding less than that probability share, while `max_run` (default 10,000) sets a hard cap. Without either cap, active runs grow by one per row, making a stream `O(rows²)`.
+**`bocpd` scales directly with the number of live run lengths, so a larger `max_break_date_error` or `prune_below` speeds it up.** Per-row work is `O(runs · d)` for `d` features under `covariance_type="diag"`, and `O(runs · d³)` under `"full"` (which factors each run's `d × d` scale matrix every row). `prune_below` drops run lengths holding less than that probability share, except those `max_break_date_error` keeps so that a break is not missed, about 20 to 30 of them at the default `0.5`. `max_run` (default 10,000) sets a hard cap. Without any of them, active runs grow by one per row, making a stream `O(rows²)`.
 
-Changepoints collapse the posterior to a few dozen run lengths, so `bocpd` runs faster on streams that break. Stationary streams spread mass over thousands of run lengths until `max_run` binds. On 20,000 i.i.d. Gaussian rows with no `max_run` (measured on 2026-09-06, single process, best of two or three runs):
+Changepoints collapse the posterior to a few dozen run lengths, so `bocpd` runs faster on streams that break. Stationary streams of one feature spread mass over hundreds or thousands of run lengths.
 
-| `prune_below` | rows/sec |
-|---|---:|
-| `1e-8` | 204,000 |
-| `1e-6`, the default | 324,000 |
-| `1e-4` | 687,000 |
+**Single-feature `bocpd` is the slowest regime: one feature takes roughly 10× longer per row than two features.** A single column carries weak evidence about run length, leaving posterior mass spread across many active runs above `prune_below`. By contrast, four features concentrate mass onto a few runs, and almost all of the cost is the runs `max_break_date_error` keeps. On i.i.d. standard-normal rows, in µs a row (60,000 rows, 20,000 for one feature at `1e-6`; one Apple M4 Pro thread, default `max_run` 10,000, measured on 2027-01-01 at load average 10 to 11, best of two or three):
 
-**Single-feature `bocpd` is the slowest regime: one feature takes roughly 30× longer per row than two features.** A single column carries weak evidence about run length, leaving posterior mass spread across many active runs above `prune_below`. By contrast, four features concentrate mass onto a few dozen runs, and per-row time tracks live run count directly. On 60,000 i.i.d. standard-normal rows (one Apple M4 Pro thread, default `max_run` 10,000, measured on 2026-11-18 at load average 4-5, best of three):
+| features | `prune_below` | `max_break_date_error=0.5`, the default | `max_break_date_error=inf` |
+|---:|---|---:|---:|
+| 1 | `1e-6`, the default | 25 | 12 |
+| 2 | `1e-6`, the default | 2.3 | 0.89 |
+| 4 | `1e-6`, the default | 2.2 | 0.50 |
+| 1 | `1e-4` | 2.1 | 0.61 |
+| 1 | `1e-3` | 1.9 | 0.42 |
 
-| features | `prune_below` | µs a row |
-|---:|---|---:|
-| 1 | `1e-6`, the default | 118 |
-| 2 | `1e-6`, the default | 3.5 |
-| 4 | `1e-6`, the default | 1.4 |
-| 1 | `1e-4` | 3.9 |
-| 1 | `1e-3` | 0.37 |
-
-`prune_below` does not change automatically with feature count. For higher throughput on a single-feature stream, increase `prune_below` or lower `max_run`. Both trim active run lengths and can shift `p_change` and `run_mode`. With five or more features the default already drops the runs that some breaks need, so [lower `prune_below` there](models/regimes.md#bocpd--how-long-has-this-regime-lasted) instead of increasing it.
+For higher throughput on a single-feature stream, increase `prune_below` or lower `max_run`. Both trim active run lengths and can shift `p_change` and `run_mode`. With two features or more, `prune_below` changes little. `max_break_date_error=inf` is the faster setting there, and from five features up it [misses many breaks](models/regimes.md#bocpd--how-long-has-this-regime-lasted).
 
 ### The bank's work around a row
 

@@ -250,6 +250,9 @@ mod product_tests;
 mod review_tests;
 #[cfg(test)]
 mod setting_tests;
+mod spaced;
+#[cfg(test)]
+mod spaced_tests;
 mod span;
 #[cfg(test)]
 mod tests_523;
@@ -885,6 +888,10 @@ struct Run {
     /// Birth-level prior mean `mu_{0,r}` (length `d` under `Birth`, empty under `Fixed`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     prior_mean: Vec<f64>,
+    /// Kept by its place alone since it was last the likeliest
+    /// ([`spaced::keep_spaced`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    was_light: bool,
 }
 
 fn m2_len(d: usize, emission: BocpdEmission) -> usize {
@@ -917,6 +924,7 @@ impl Run {
             m2: vec![0.0; m2_len(d, emission)],
             mean_lo: vec![0.0; d],
             prior_mean: if birth { vec![0.0; d] } else { Vec::new() },
+            was_light: false,
         }
     }
 
@@ -926,6 +934,7 @@ impl Run {
     fn reset_for(&mut self, d: usize, emission: BocpdEmission, birth: bool) {
         self.len = 0.0;
         self.n = 0.0;
+        self.was_light = false;
         let m2 = m2_len(d, emission);
         let pm = if birth { d } else { 0 };
         if self.mean.len() == d
@@ -1403,6 +1412,10 @@ pub struct Bocpd {
     /// written, while the floor reads the weight (schema 75).
     #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
     kish: crate::sqsum::Squares,
+    /// The times the likeliest run became one `prune_below` alone would have
+    /// dropped ([`spaced::keep_spaced`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    n_recovered: u64,
 }
 
 impl Bocpd {
@@ -1426,6 +1439,7 @@ impl Bocpd {
             warm: Vec::new(),
             warm_gap: 0.0,
             kish: Default::default(),
+            n_recovered: 0,
             place: cfg.warm_clock.map(|_| Place::default()),
             warm_first: None,
             over: None,
@@ -2332,9 +2346,14 @@ impl Bocpd {
             }
             let band = work.prune_band.1;
             keep.extend(self.logjoint.iter().map(|l| prune_keeps(l - z, pb, band)));
+            let tol = self.cfg.max_break_date_error();
+            if let Some(tol) = tol {
+                let back = spaced::keep_spaced(tol, &mut self.runs, &mut self.logjoint, keep);
+                self.n_recovered += u64::from(back);
+            }
             // Never drop everything, and never drop `r = 0`: it is the
             // branch a changepoint arrives on.
-            if keep.iter().any(|k| *k) {
+            if tol.is_some() || keep.iter().any(|k| *k) {
                 // The kept runs moved to the front in their order, as
                 // `retain` keeps them, and the rest dropped from the end.
                 let mut at = 0;
@@ -6005,6 +6024,11 @@ mod tests {
                 from_the_data(3, BocpdEmission::Gaussian),
             ),
             ("diag, on the clock", on_clock(2, 40.0)),
+            ("diag, spaced", spaced_tests::with_tol(cfg(2), 0.5)),
+            (
+                "gaussian, data prior, spaced",
+                spaced_tests::with_tol(from_the_data(3, BocpdEmission::Gaussian), 0.3),
+            ),
         ];
         for (name, c) in legs {
             let c = BocpdCfg {
@@ -6057,7 +6081,13 @@ mod tests {
                     let capped = fast.runs.last().unwrap().len == cap;
                     folded += usize::from(capped);
                     folded_many += usize::from(capped && at_cap > 1);
-                    pruned += usize::from(!capped && fast.runs.len() < grew);
+                    // A tolerance keeps the oldest run, so there a run pruned
+                    // is a length missing below it.
+                    pruned += usize::from(if name.ends_with("spaced") {
+                        capped && (fast.runs.len() as f64) < cap + 1.0
+                    } else {
+                        !capped && fast.runs.len() < grew
+                    });
                 }
                 if t % 100 == 0 {
                     assert_eq!(

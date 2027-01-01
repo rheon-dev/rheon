@@ -32,6 +32,63 @@ functions or window operators, outside the `Moves:` grammar.
 
 ## [Unreleased]
 
+### Added
+
+- **`bocpd` takes `max_break_date_error`** (PLAN 987): the most a break's date
+  may be off by, as a share of how long ago the break was, at least 0 and
+  below 1. Its main use is not to miss breaks (see *Fixed*). The default is
+  0.5. A smaller value is more exact and holds more runs, 0 holds every run up
+  to `max_run` and `max_state_bytes`, and `inf` is 2.4.0's rule to the bit.
+- **`summary()` has a column `n_recovered`** (PLAN 987): how often a `bocpd`'s
+  likeliest run became one that `prune_below` alone would have dropped. It is
+  null under `max_break_date_error=inf` and for every other model.
+
+### Changed
+
+- **State files are schema 78**, which holds `bocpd`'s `max_break_date_error`
+  and which of its runs are kept for it. Files of every released schema load.
+  An earlier version refuses a schema 78 file by its number.
+
+### Fixed
+
+- **`bocpd` no longer misses breaks it had dropped the run for** (PLAN 987; in
+  2.2.0). A new run predicts its first rows from the prior, which is wide, so
+  after a break it falls behind the run in progress before it catches up. From
+  about five features up its probability went under `prune_below` on the way,
+  the run was dropped, and no later run is as old as the break. One value far
+  outside the data did the same at any number of features. A run under
+  `prune_below` is now dropped only where the runs kept on either side of it
+  are within `max_break_date_error` of its age, and its probability goes to the
+  younger of them.
+  - *Breaks found*, on 8 streams of normal data under `covariance_type="diag"`,
+    dated to within 20 rows inside 400: where every spread halves, 2, 0 and 0
+    of 8 at 5, 8 and 20 features before, and 8 of 8 now; where one level moves
+    by 2 standard deviations, 8, 1 and 0 before, and 8 of 8 now. A shift of 3
+    standard deviations 1,500 rows after a value `1e9` out was missed on 4
+    streams of 4 at 1, 3 and 4 features, and is found on all 4 now.
+  - *A break in correlation alone* at three features under `"full"` is found on
+    20 streams of 20, in a median of 112 rows, where it was 10 of 20 and 208.
+  - *`p_change`, `run_mode` and the predictions of a stream without a missed
+    break* move by little: by `1.4e-8` of their size at most on a stream of
+    two features, after 120 rows. `run_mode` is now the age of a run kept, so
+    on an old break it may be later than the break by up to half its age.
+  - *A bank saved by 2.4.0 or earlier* goes on under its own rule to the bit,
+    the groups it first meets after the load included. To take the new rule,
+    fit a new bank on recent rows.
+
+  Moves: `bocpd.*`.
+
+### Performance
+
+- **`bocpd` keeps more run lengths, and a row costs more**: the price of the
+  breaks it no longer misses. On an Apple M4 Pro, in microseconds a row on
+  normal data without a break, before and now under `covariance_type="diag"`:
+  15 and 31 at 1 feature, 0.59 and 2.2 at 3, 0.46 and 2.5 at 8, 0.62 and 4.0 at
+  20; under `"full"` 1.6 and 4.5 at 3, 1.5 and 7.5 at 8, 2.3 and 24 at 20. State
+  a group, before and now: 1.1 and 3.9 KB at 3 features, 1.6 and 8.7 KB at 8, 3.5
+  and 20 KB at 20, and under `"full"` 4.5 and 20 KB at 8, 13 and 95 KB at 20, held
+  to `max_state_bytes` as before. `max_break_date_error=inf` has the old cost.
+
 ## [2.4.0] — 2027-01-01
 
 ### Added

@@ -3071,6 +3071,7 @@ impl Bank {
                     closes: self.summary_closes(spec),
                     drift_changes: stream.drift_changes(),
                     passed_over: stream.rows_passed_over(),
+                    recovered: stream.n_recovered(),
                     outliers: stream.outliers_reduced(),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),

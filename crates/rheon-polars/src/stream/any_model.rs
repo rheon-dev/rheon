@@ -1206,6 +1206,16 @@ impl AnyModel {
         }
     }
 
+    /// The times `bocpd`'s likeliest run became one that `prune_below` alone
+    /// would have dropped ([`rheon_core::Bocpd::n_recovered`]), for
+    /// `summary()`; `None` for every other model.
+    pub fn n_recovered(&self) -> Option<u64> {
+        match self {
+            AnyModel::Bocpd(m) => m.n_recovered(),
+            _ => None,
+        }
+    }
+
     /// `tobit`'s rows per target by kind ([`rheon_core::Tobit::row_kinds`]),
     /// for `check()`; `None` for every other model.
     pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {

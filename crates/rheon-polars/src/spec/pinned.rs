@@ -17,8 +17,8 @@
 //! models' own defaults that this release changes (`ridge`, `ftrl`'s `l2`
 //! and `standardize`, `sgd`'s `schedule`, `learning_rate` and `power`,
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
-//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior` and
-//! `prior_level`, `ew_cov`'s and `ew_class`'s `shrinkage_target`,
+//! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
+//! `prior_level` and `max_break_date_error`, `ew_cov`'s and `ew_class`'s `shrinkage_target`,
 //! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, `rls`'s
 //! `delta` (`rls_delta`), and
 //! `hoeffding_tree_classifier`'s `split_test`),
@@ -520,10 +520,16 @@ pub struct Pinned {
     /// load ([`pin_released`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rls_delta: Option<Num>,
+    /// How far from a break `bocpd`'s nearest run kept may have begun, as a
+    /// share of its age: 0.5; every release to 2.4.0 read `"inf"`, the runs
+    /// dropped by `prune_below` alone. Schema 78's: a state of 74 to 77 holds
+    /// every other pin and is given this one at its load ([`pin_released`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_break_date_error: Option<Num>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 40] = [
+pub const PINNED_KEYS: [&str; 41] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -564,6 +570,7 @@ pub const PINNED_KEYS: [&str; 40] = [
     "leaf_prediction",
     "window_lags_origin",
     "rls_delta",
+    "max_break_date_error",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -690,6 +697,12 @@ macro_rules! plain_keys {
         );
         $m!(window_lags_origin, ex_none, put_none, d_window_lags_origin);
         $m!(rls_delta, ex_rls_delta, put_rls_delta, d_rls_delta);
+        $m!(
+            max_break_date_error,
+            ex_max_break_date_error,
+            put_max_break_date_error,
+            d_max_break_date_error
+        );
     };
 }
 
@@ -916,6 +929,12 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
                 s.pin_rls_delta(Era::Released);
             }
         }
+        // Nor `bocpd`'s runs kept too light for `prune_below`: it kept none.
+        if schema < BREAK_DATE_PINNED_FROM_SCHEMA {
+            for s in specs.iter_mut() {
+                s.pin_max_break_date_error(Era::Released);
+            }
+        }
         return;
     }
     for s in specs {
@@ -978,6 +997,12 @@ const _: () = assert!(rheon_core::SCHEMA_VERSION >= WINDOW_LAGS_ORIGIN_PINNED_FR
 pub(crate) const RLS_DELTA_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= RLS_DELTA_PINNED_FROM_SCHEMA);
+
+/// The schema from which a saved `bocpd` spec holds its `max_break_date_error`
+/// pin: one of 74 to 77 (2.2.0 to 2.4.0) dropped runs by `prune_below` alone.
+pub(crate) const BREAK_DATE_PINNED_FROM_SCHEMA: u32 = 78;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= BREAK_DATE_PINNED_FROM_SCHEMA);
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
@@ -1049,6 +1074,18 @@ impl Spec {
             self.pinned.get_or_insert_default().rls_delta = Some(v);
         }
     }
+
+    /// Pin `max_break_date_error` at `era`'s value on a `bocpd` spec that
+    /// leaves it out and holds no pin of it.
+    fn pin_max_break_date_error(&mut self, era: Era) {
+        if self.ex_max_break_date_error().is_none()
+            && self.pins().is_none_or(|p| p.max_break_date_error.is_none())
+            && let Some(v) = self.d_max_break_date_error(era)
+        {
+            self.pinned.get_or_insert_default().max_break_date_error = Some(v);
+        }
+    }
+
     /// Whether the spec's default refit of the first rows is the fixed
     /// count the releases before 2.2.0 resolved (its `refit_rule` pin), not the
     /// adaptive rule.
@@ -1560,6 +1597,26 @@ impl Spec {
         } = &mut self.model
         {
             *mean_precision_prior = Some(v.0);
+        }
+    }
+
+    fn ex_max_break_date_error(&self) -> Option<Num> {
+        match &self.model {
+            ModelKind::Bocpd {
+                max_break_date_error,
+                ..
+            } => *max_break_date_error,
+            _ => None,
+        }
+    }
+
+    fn put_max_break_date_error(&mut self, v: Num) {
+        if let ModelKind::Bocpd {
+            max_break_date_error,
+            ..
+        } = &mut self.model
+        {
+            *max_break_date_error = Some(v);
         }
     }
 
@@ -2106,6 +2163,18 @@ impl Spec {
         })
     }
 
+    fn d_max_break_date_error(&self, era: Era) -> Option<Num> {
+        matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
+            Num(match era {
+                Era::Current => code(
+                    "max_break_date_error",
+                    crate::stream::BOCPD_MAX_BREAK_DATE_ERROR,
+                ),
+                Era::Released => f64::INFINITY,
+            })
+        })
+    }
+
     fn d_prior_level(&self, era: Era) -> Option<String> {
         match &self.model {
             ModelKind::Bocpd { mean_prior, .. } => {
@@ -2568,7 +2637,8 @@ mod tests {
     /// - `leaf_prediction`: `hoeffding_tree_regressor` from `"mean"` to `"adaptive"` (the user, 2026-12-19).
     /// - `window_lags_origin`: `marginal`'s cap counts the origin of its windowed lags, and a new spec holds no key (PLAN 1062).
     /// - `rls_delta`: from a prior of one row to none (PLAN 906).
-    const MOVED: [&str; 29] = [
+    /// - `max_break_date_error`: `bocpd` from `inf`, runs dropped by `prune_below` alone, to 0.5 (PLAN 987).
+    const MOVED: [&str; 30] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2582,6 +2652,7 @@ mod tests {
         "leaf_prediction",
         "learning_rate",
         "limits",
+        "max_break_date_error",
         "max_error_inflation",
         "mean_precision_prior",
         "measures",
@@ -2611,7 +2682,7 @@ g: {"gamma":0.3333333333333333,"max_error_inflation":"inf","min_settled_frac":0.
 h: {"drift_options":{"drift_sigmas":3.0,"warm_start":30},"max_error_inflation":"inf","min_settled_frac":0.0,"reg_covar":1e-6}
 i: {"alpha":1.0,"bandit_scale":"absolute","max_error_inflation":"inf","min_settled_frac":0.0}
 j: {"limits":{"x1":[0.0,1.0]},"max_error_inflation":"inf","min_settled_frac":0.0}
-k: {"max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed"}
+k: {"max_break_date_error":"inf","max_error_inflation":"inf","mean_precision_prior":1.0,"min_settled_frac":0.0,"prior_level":"fixed"}
 l: {"max_error_inflation":"inf","min_settled_frac":0.0,"split_test":"hoeffding"}
 m: {"max_error_inflation":"inf","min_settled_frac":0.0,"shrinkage_target":"identity"}
 n: {"learning_rate":0.01,"max_error_inflation":"inf","min_settled_frac":0.0,"schedule":"constant"}
@@ -2720,6 +2791,47 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
         }
     }
 
+    /// A state of 2.4.0 (schema 77) holds every pin but `max_break_date_error`
+    /// and is given `inf`, `prune_below` alone, which its model's
+    /// configuration then says nothing of; one of 78 holds its own; and a
+    /// spec that gives it is pinned to none.
+    #[test]
+    fn a_schema_77_bocpd_goes_on_pruning_by_mass_alone() {
+        let text = SPECS[10];
+        let mut s: Spec = serde_json::from_str(text).unwrap();
+        let tol = |s: &Spec| crate::stream::bocpd_cfg(s).unwrap().max_break_date_error();
+        assert_eq!(tol(&s), Some(0.5), "unpinned");
+        s.pin(Era::Current);
+        assert_eq!(tol(&s), Some(0.5), "a new bank");
+        let mut old = s.clone();
+        old.pinned.as_mut().unwrap().max_break_date_error = None;
+        for (schema, want) in [
+            (74, None),
+            (77, None),
+            (BREAK_DATE_PINNED_FROM_SCHEMA, Some(0.5)),
+        ] {
+            let mut specs = [old.clone()];
+            pin_released(&mut specs, schema);
+            assert_eq!(tol(&specs[0]), want, "schema {schema}");
+        }
+        for (given, want) in [("0.25", Some(0.25)), ("0", Some(0.0)), (r#""inf""#, None)] {
+            let mut given: Spec = serde_json::from_str(&text.replace(
+                r#""bocpd""#,
+                &format!(r#""bocpd", "max_break_date_error": {given}"#),
+            ))
+            .unwrap();
+            given.pin(Era::Released);
+            assert_eq!(tol(&given), want);
+            assert!(given.pins().unwrap().max_break_date_error.is_none());
+        }
+        let null = text.replace(r#""bocpd""#, r#""bocpd", "max_break_date_error": null"#);
+        let err = serde_json::from_str::<Spec>(&null).unwrap_err().to_string();
+        assert!(
+            err.contains("invalid type: null, expected a number"),
+            "{err}"
+        );
+    }
+
     /// A bagging wrapper pins its `rls` base's `delta`, and its members are
     /// built with the pin; a base that gives `delta`, or that is another
     /// kind, is pinned to none.
@@ -2793,6 +2905,7 @@ t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"unc
             leaf_prediction: Some(String::new()),
             window_lags_origin: Some(String::new()),
             rls_delta: Some(Num(1.0)),
+            max_break_date_error: Some(Num(0.5)),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

@@ -651,6 +651,11 @@ fn bocpd_birth_and_gmm_scale_defaults_resolve_as_documented() {
     let d = bocpd("");
     assert_eq!(d["model"]["prior_kappa"], 0.01);
     assert_eq!(d["model"]["extras"]["prior_level"], "birth");
+    assert_eq!(d["model"]["extras"]["max_break_date_error"], 0.5);
+    let finer = bocpd("max_break_date_error = 0.1");
+    assert_eq!(finer["model"]["extras"]["max_break_date_error"], 0.1);
+    let off = bocpd("max_break_date_error = inf");
+    assert!(off["model"]["extras"].get("max_break_date_error").is_none());
     let given_mean = bocpd("mean_prior = [0.0, 0.0]");
     assert_eq!(given_mean["model"]["prior_kappa"], 0.01);
     assert!(

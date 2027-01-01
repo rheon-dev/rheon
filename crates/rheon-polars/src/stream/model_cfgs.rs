@@ -930,6 +930,11 @@ pub fn dcc_cfg(spec: &Spec, decay: Decay) -> Result<rheon_core::DccCfg, String> 
 /// neither `hazard_rows` nor `hazard`.
 pub const BOCPD_HAZARD_ROWS: f64 = 250.0;
 
+/// How far from a break, as a share of the rows since it, `bocpd` lets the
+/// nearest run it keeps have begun, where a spec leaves `max_break_date_error`
+/// out. It is a cost setting: the runs kept grow as its inverse.
+pub const BOCPD_MAX_BREAK_DATE_ERROR: f64 = 0.5;
+
 /// A `bocpd` spec's [`BocpdCfg`]; every parameter check is the model's.
 pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
     let ModelKind::Bocpd {
@@ -952,6 +957,7 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
         hazard_p,
         obs_var,
         max_state_bytes: _,
+        max_break_date_error,
     } = &spec.model
     else {
         return Err(not_a(spec, "bocpd_cfg", "bocpd"));
@@ -1123,6 +1129,13 @@ pub fn bocpd_cfg(spec: &Spec) -> Result<BocpdCfg, String> {
         obs_var: obs_var.as_ref().map(FloatOrList::to_vec),
         max_state_bytes: spec.model_state_cap(),
         prior_level: resolved_prior_level,
+        // `inf` is off, and a configuration says nothing of it, so one from
+        // before the setting keeps its bytes.
+        max_break_date_error: max_break_date_error
+            .map(|n| n.0)
+            .or_else(|| spec.pinned_num(|p| p.max_break_date_error))
+            .or(Some(BOCPD_MAX_BREAK_DATE_ERROR))
+            .filter(|t| *t != f64::INFINITY),
     };
     let extras = (!extras.is_empty()).then(|| Box::new(extras));
     Ok(BocpdCfg {

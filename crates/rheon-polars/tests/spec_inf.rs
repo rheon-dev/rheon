@@ -29,7 +29,7 @@ fn spec(top: &str, model: &str) -> Spec {
 
 /// Where `inf` is a limit with a name: least squares, the whole history, no
 /// forgetting, the argmin.
-const MEANS_SOMETHING: [(&str, &str); 9] = [
+const MEANS_SOMETHING: [(&str, &str); 10] = [
     // The noise gate at `inf` is off: no ratio is ever above it.
     ("max_error_inflation = inf", "type = \"ewridge\""),
     ("", "type = \"huber\"\nhuber_delta = inf"),
@@ -50,6 +50,11 @@ const MEANS_SOMETHING: [(&str, &str); 9] = [
     ),
     // No bound on the bins' memory (docs/PLAN.md task 131).
     ("", "type = \"marginal\"\nbins = 4\nbin_budget = inf"),
+    // No run is kept for its place: `prune_below` alone drops.
+    (
+        "features = [\"x0\"]\ntargets = []",
+        "type = \"bocpd\"\nmax_break_date_error = inf",
+    ),
 ];
 
 /// Where it is no setting: a step, a penalty, a tube or a threshold at `inf`.
@@ -152,7 +157,12 @@ fn inf_is_refused_by_name_where_it_means_nothing() {
 /// layer leaves the check to the core: the fields whose core `validate`
 /// tested `v <= 0.0` / `v < 0.0`, which a NaN passes (review 2026-09-18,
 /// B4). Each is refused, by the spec or by the bank, with its name.
-const NAN_IS_NO_SETTING: [(&str, &str, &str); 9] = [
+const NAN_IS_NO_SETTING: [(&str, &str, &str); 10] = [
+    (
+        "features = [\"x0\"]\ntargets = []",
+        "type = \"bocpd\"\nmax_break_date_error = nan",
+        "max_break_date_error",
+    ),
     ("", "type = \"sgd\"\nclip_gradient = nan", "clip_gradient"),
     ("", "type = \"sgd\"\nl2 = nan", "l2"),
     (

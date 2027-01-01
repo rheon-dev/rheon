@@ -27,6 +27,30 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::None,
             40
         ),
+        // Runs kept too light for `prune_below` by `max_break_date_error`
+        // (PLAN 987; schema 78), at 8 features that step every 12 rows: runs
+        // marked as light at the save, and the times one became the likeliest.
+        case!(
+            "bocpd_spaced",
+            "Bocpd",
+            Bocpd,
+            Bocpd::new(BocpdCfg {
+                n_features: 8,
+                prior_kappa: 0.001,
+                prior_scale: Some(vec![10.0]),
+                hazard_on_clock: false,
+                extras: Some(Box::new(rheon_core::BocpdCfgExtras {
+                    prior_level: rheon_core::BocpdPriorLevel::Birth,
+                    max_break_date_error: Some(0.3),
+                    ..Default::default()
+                })),
+                ..bocpd_cfg()
+            })
+            .unwrap(),
+            8,
+            Targets::None,
+            42
+        ),
         // A mixture of one full component, started within the rows: its
         // components' weight, means and co-moments.
         case!(

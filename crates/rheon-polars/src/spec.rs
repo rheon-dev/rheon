@@ -1780,6 +1780,17 @@ pub enum ModelKind {
         /// Per-group byte cap for live runs (default 256 KB, at most the run's max_total_bytes).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_state_bytes: Option<u64>,
+        /// The most a break's date may be off by, as a share of how long ago
+        /// the break was, so that breaks are not missed (default
+        /// [`crate::stream::BOCPD_MAX_BREAK_DATE_ERROR`]): at least 0 and below
+        /// 1, or `"inf"` to drop a run by `prune_below` alone. A null is
+        /// refused, where it might be read as "off". Skipped when absent.
+        #[serde(
+            default,
+            deserialize_with = "values::a_number",
+            skip_serializing_if = "Option::is_none"
+        )]
+        max_break_date_error: Option<Num>,
     },
     /// What a stream's columns hold, read in one pass (docs/PLAN.md task
     /// 223 (b)): per column the nulls, NaNs, infinities and values past

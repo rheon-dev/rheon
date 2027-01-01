@@ -115,6 +115,7 @@ pub(crate) fn kept_bank(specs: Vec<Spec>) -> Result<Bank, String> {
                 {
                     pinned.insert("prior_level".into(), "fixed".into());
                 }
+                pinned.insert("max_break_date_error".into(), "inf".into());
                 if model
                     .get("mean_precision_prior")
                     .is_none_or(serde_json::Value::is_null)

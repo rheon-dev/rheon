@@ -2530,6 +2530,12 @@ class ModelBank:
             began, a feature being past its bound or a target going on a run
             of rows past its own (:func:`rheon.spec.fm`).
             Null on other specs.
+        ``n_recovered``
+            The times a ``bocpd``'s likeliest run became one that
+            ``prune_below`` alone would have dropped, since the group began:
+            breaks found, or dates moved, by a run ``max_break_date_error`` kept
+            (:func:`rheon.spec.bocpd`). Null under
+            ``max_break_date_error=inf`` and on other specs.
         ``outlier_rows_feature``, ``outlier_weight_feature``
             Under ``outlier_threshold``: the rows learned at less than their
             weight because a feature was far out, and the weight taken from

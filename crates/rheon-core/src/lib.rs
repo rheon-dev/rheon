@@ -1539,7 +1539,16 @@ pub use window::{
 ///   state moved. A state of 76 or earlier has none, its spec being one
 ///   without the option, and goes on to the bit. The forms are the bank case
 ///   `bank_outliers`; 76's fixtures are kept (`tests/state_fixtures/v76/`).
-pub const SCHEMA_VERSION: u32 = 77;
+/// - 78 (2027-01-01, PLAN 987): `bocpd` keeps a run too light for
+///   `prune_below` where its neighbours do not cover it
+///   (`max_break_date_error`): the setting in the configuration, a mark on each
+///   run kept so (`was_light`), and the count of the times one became the
+///   likeliest (`n_recovered`), each written only where it is set. A state of
+///   77 or earlier has none, goes on dropping runs by `prune_below` alone, to
+///   the bit, and its bank's spec is pinned to that
+///   (`max_break_date_error = inf`). The form is `bocpd_spaced`; 77's fixtures
+///   are kept (`tests/state_fixtures/v77/`).
+pub const SCHEMA_VERSION: u32 = 78;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
 /// (docs/PLAN.md task 115 (b)): a solve once the weight learned since the last

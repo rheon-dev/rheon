@@ -383,6 +383,18 @@ fn cases() -> Vec<Case> {
             ),
             key: "prior_level",
         },
+        Case {
+            base: r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40}, "targets": ["x0"], "features": ["x0", "x1"]}"#,
+            spelled: (
+                r#""max_run": 40}"#,
+                r#""max_run": 40, "max_break_date_error": 0.5}"#,
+            ),
+            other: (
+                r#""max_run": 40}"#,
+                r#""max_run": 40, "max_break_date_error": "inf"}"#,
+            ),
+            key: "max_break_date_error",
+        },
     ]
 }
 
@@ -1075,7 +1087,7 @@ fn schema_72_bocpd_and_gmm_keep_released_defaults_on_load() {
         r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
     );
     let bocpd_210 = spec(
-        r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40, "prior_level": "fixed", "mean_precision_prior": 1.0}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
+        r#"{"name": "c", "model": {"type": "bocpd", "max_run": 40, "prior_level": "fixed", "mean_precision_prior": 1.0, "max_break_date_error": "inf"}, "targets": ["x0"], "features": ["x0", "x1"], "group": "g"}"#,
     );
     let (bbytes_210, bwent_210) = saved(&[bocpd_210]);
     let old_bocpd = {
@@ -1097,7 +1109,9 @@ fn schema_72_bocpd_and_gmm_keep_released_defaults_on_load() {
                         mm.retain(|(mk, _)| {
                             !matches!(
                                 mk.as_str(),
-                                Some("prior_level") | Some("mean_precision_prior")
+                                Some("prior_level")
+                                    | Some("mean_precision_prior")
+                                    | Some("max_break_date_error")
                             )
                         });
                     }

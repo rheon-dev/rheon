@@ -5589,7 +5589,14 @@ p95 = 0.796488
 
 [group."second_opinion_bocpd.bocpd_pruning"]
 tests = [
-    "tests/test_second_opinion_bocpd.py::TestDefaultPruningIsThePackagesPosterior::test_fifty_seeds",
+    "tests/test_second_opinion_bocpd.py::TestPruningByMassAloneIsThePackagesPosterior::test_fifty_seeds",
+]
+oracles = { "bayesian-changepoint-detection" = "0.2.dev1" }
+dataset = ""
+
+[group."second_opinion_bocpd.bocpd_spaced"]
+tests = [
+    "tests/test_second_opinion_bocpd.py::TestDefaultPruningIsThePackagesPosteriorByCells::test_fifty_seeds",
 ]
 oracles = { "bayesian-changepoint-detection" = "0.2.dev1" }
 dataset = ""
@@ -10030,6 +10037,16 @@ worst = 5.0
 p95 = 4.0
 n = 50
 floor = 16.0
+
+[case."second_opinion_bocpd.bocpd_spaced.identity_nats"]
+ideal = 0.0
+n = 50
+floor = 2e-11
+
+[case."second_opinion_bocpd.bocpd_spaced.mode_misses"]
+ideal = 0.0
+n = 50
+tolerance = 0.0
 
 # --- raises
 
