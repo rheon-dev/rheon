@@ -20,8 +20,10 @@ file = "crates/rheon-core/src/spread.rs"
 function = "TargetSpread::learn"
 mutation = "replace > with <"
 line_has = "&& v.is_finite()\n            && weight > 0.0"
-why = """no weight below 0 arrives (`step` refuses one), so the mutant sends every \
-row by `learn_other`. For a row the short way takes -- a finite target of weight \
+why = """no weight below 0 arrives: a model's `step` is to be given one of at least 0 \
+and does not check it, and the bank refuses a column that holds a negative one \
+(`weight_column`). So the mutant sends every row by `learn_other`. For a row the \
+short way takes -- a finite target of weight \
 above 0, no young row, a repeat kept and the row no heavier than the memory -- \
 that function does the same two calls with the same arguments, `Repeat::learn` \
 and then `update_one_capped`. It asks for a threshold of `inf` first, under which \

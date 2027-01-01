@@ -221,9 +221,11 @@ function = "keep_spaced"
 mutation = "replace > with >="
 line_has = "if younger > 0 && i != top && i < oldest {"
 why = """the two part where the next younger run kept is the empty one, of length 0: \
-the gap is then the length of a run older than run `i`, and lengths rise with the \
-index, so it is over `runs[i].len * tol` at any `tol` under 1, and the run is kept \
-and marked as it is without the test"""
+the gap is then the length of a run older than run `i`, over `runs[i].len * tol` at any \
+`tol` under 1, and the run is kept and marked as it is without the test. It rests on \
+lengths that rise with the index: a row adds 1 to each run and puts the empty one \
+first, a merge keeps the order, and so every state written has them so; a load does \
+not check it"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/spaced.rs"
@@ -274,4 +276,5 @@ mutation = "replace > with >="
 line_has = "if !sd.iter().all(|s| *s > 0.0) {"
 why = """a feature with an `sd` of 0 has the correlation 0/0 with every other, or \
 an infinite one where its squares underflowed, so `definite` refuses the matrix and \
-the caller keeps the diagonal, as it does for `None`"""
+the caller keeps the diagonal, as it does for `None`. A lone feature has no other: \
+`definite` may accept, and the matrix it accepts is the diagonal unchanged"""

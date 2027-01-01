@@ -609,6 +609,19 @@ fn a_spread_of_zero_leaves_nothing_out() {
     assert_eq!(kept_of(&x, &[1.0; 5], 4.0), [true, true, true, true, false]);
 }
 
+/// Values so small that their squares are 0 are judged as the same values in
+/// any other unit are: none of these is far, and none is left out.
+#[test]
+fn values_whose_squares_underflow_are_not_far() {
+    let x = [28.0, 26.0, 23.0, 13.0, 4.0, 1.0, 19.0, 4.0];
+    let want = kept_by_definition(&x, &[1.0; 8], 4.0);
+    assert_eq!(want, [true; 8]);
+    for unit in [1.0, 1e-150, 1e-163] {
+        let small = x.map(|x| x * unit);
+        assert_eq!(kept_of(&small, &[1.0; 8], 4.0), want, "{unit}");
+    }
+}
+
 /// Half the weight is half however many rows make it: 240 rows of weights 1
 /// and 3, the value 0 holding half of them, keep the values the definition
 /// does at those weights, whose sums are exact. Over the largest they are
