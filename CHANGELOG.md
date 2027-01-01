@@ -269,9 +269,9 @@ functions or window operators, outside the `Moves:` grammar.
     whether or not the stream repeats, since whether the next row does turns on
     it. A state whose `eps_outlier_threshold` is not the default says so in 31
     bytes more on `pa`. On `sgd` it takes 126 and `start_outlier_threshold`
-    alone 95, the older settings written before them among those. At `inf`
-    that is all it adds. A bank's file records the
-    setting once a spec besides, as it does its other defaults.
+    alone 95, the older settings written before them among those. At `inf` that
+    is all it adds. A bank's file records the setting once a spec besides, as it
+    does its other defaults.
     Bytes of a group in a saved file, at one feature and one target, against
     2.4.0. Of `sgd`'s first rows 449 bytes are the start's and 485 the tube's:
 
@@ -288,11 +288,11 @@ functions or window operators, outside the `Moves:` grammar.
     a half-life, or where a row keeps outweighing the memory. At a half-life of
     1.02 rows they go on row 28. At 1 row or less a target keeps one pair, 67
     bytes, for good.
-  - *Time*: a row past the first ones takes up to 2% more instructions and
-    the same time, at a half-life of 5 rows as at 1,000. At a half-life of 1
-    row, where every row starts the spread over, it takes 4% to 5% more
-    instructions. Groups of 20 rows, all of them first rows, take 5% to 6% more
-    instructions and about 10% longer at three features.
+  - *Time*: a row past the first ones takes up to 2% more instructions and the
+    same time, at a half-life of 5 rows as at 1,000. At a half-life of 1 row,
+    where every row starts the spread over, it takes 4% to 7% more instructions.
+    Groups of 20 rows, all of them first rows, take 5% to 7% more instructions
+    and about 10% longer at three features.
   - *A file saved by 2.4.0 or earlier goes on exactly as before*, a bank's groups
     first met after the load too, and a wrapper's members. It held no far target,
     so it loads with `eps_outlier_threshold=inf` and says so, and it keeps that
