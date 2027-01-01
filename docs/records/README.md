@@ -8,7 +8,7 @@ A comment or a test may carry a label such as `review 584, X1-10`, `T-D4` or `PE
 | document | what it records |
 |---|---|
 | **The plan** | |
-| [PLAN.md](PLAN.md) | what is in force: the design (§1–§10, §12, §13), every open task whole (§11, §25–§27), the decisions that bind new work and the proposals measured and left out (§11a, §11b), and where each closed section's result is |
+| [PLAN.md](PLAN.md) | what is in force: the design (§1–§10, §12, §13), every open task (§11, §26–§27) and those put off (§28), the decisions that bind new work and the proposals measured and left out (§11a, §11b), and where each closed section's result is |
 | [PLAN-INDEX.md](PLAN-INDEX.md) | one line for each finished task, its number and title, so that "task 143" in code, a test or the CHANGELOG still says what it was |
 | [ENHANCEMENTS.md](ENHANCEMENTS.md) | every model and feature after the first seven (E1–E75): what was proposed, what was measured, what was built and what was declined |
 | **Designs, as built** | |
