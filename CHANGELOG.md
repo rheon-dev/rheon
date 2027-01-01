@@ -127,7 +127,8 @@ functions or window operators, outside the `Moves:` grammar.
   - *`ew_class` with `covariance_type="diag"` under `label_clock`*, saved by
     2.3.0 or 2.4.0. Those releases misread such a window (the entry above), and
     would go on misreading it. This version reads it right from the first row
-    after the load, within `2e-12` of a stream begun on it, and so differs from
+    after the load, within `2e-12` of a stream begun on it (`1e-6` for a
+    feature at `1e8`, where the file's sums are rounded), and so differs from
     what 2.4.0 would have printed by as much as new streams do, for as long as
     the stream runs and not for one window: in 311 of 420 files of those
     streams, on 2% of their rows.
