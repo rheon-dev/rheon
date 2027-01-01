@@ -180,7 +180,7 @@ An unseen row leans further because its features were not used to estimate $\hat
 \text{support\_coef}_j = \bigl[S (S + \lambda I)^{-1}\bigr]_{jj} \in [0, 1], \qquad \text{edf} = 1 + \sum_j \text{support\_coef}_j
 ```
 
-`huber` and `quantile` at their default ridge refine the solve, so that the ridge holds back its shrinkage's square. Their share is $1 - \lambda^2 [(S + \lambda I)^{-2}]_{jj}$, never below the one above.
+`huber` and `quantile` at their default ridge refine the solve, so that the ridge holds back its shrinkage's square. Their share is $`1 - \lambda^2 [(S + \lambda I)^{-2}]_{jj}`$, never below the one above.
 
 Two identical features score `0.5` each, and a frozen feature decays smoothly toward `0` as its spread fades. The intercept has no data share, and summing all slope shares (plus 1 when an intercept is present) equals $\text{edf}$ — breaking the noise gate down parameter by parameter.
 

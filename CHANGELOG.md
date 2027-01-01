@@ -35,8 +35,8 @@ functions or window operators, outside the `Moves:` grammar.
 ### Changed
 
 - **State files are schema 78**, which holds two flags and a size a target for the
-  fixes below. Files of every released schema load. A `quantile` or `huber` saved by 2.4.0 or
-  before goes on with the rule it was saved under, to the bit, and so does a
+  fixes below. Files of every released schema load. A `quantile` or `huber` saved
+  by 2.4.0 or before goes on with the rule it was saved under, to the bit, and so does a
   group its bank meets after the load: to take the fix, build the bank new and
   feed it the rows again. The spec a bank reports says which rule a model is on:
   the default ridge reads `{"curvature": 1e-06}` in a new bank and `{"relative":
