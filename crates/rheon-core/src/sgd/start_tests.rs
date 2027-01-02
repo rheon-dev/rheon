@@ -107,12 +107,13 @@ fn at_equal_weights_the_median_is_the_usual_one() {
 }
 
 /// The distances come out as a sort of them would, whatever side of the rows
-/// the median is on, each with its own row's weight.
+/// the median is on, each with its own row's weight, and then end.
 #[test]
 fn the_distances_are_in_order() {
     let rows = [(-3.0, 1.0), (-1.0, 2.0), (0.0, 3.0), (0.5, 4.0), (6.0, 5.0)];
     for m in [-4.0, -3.0, -1.5, 0.0, 0.25, 2.0, 6.0, 7.0] {
-        let got: Vec<_> = by_distance(&rows, m).collect();
+        // One more than there are, so a walk that does not end is seen.
+        let got: Vec<_> = by_distance(&rows, m).take(rows.len() + 1).collect();
         let want = sorted(rows.iter().map(|r| ((r.0 - m).abs(), r.1)).collect());
         assert_eq!(got.len(), rows.len());
         assert!(got.iter().zip(&want).all(|(g, w)| g.0 == w.0), "{m}");

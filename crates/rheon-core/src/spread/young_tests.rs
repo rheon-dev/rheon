@@ -405,24 +405,27 @@ fn the_young_rows_take_their_memory_once() {
 
 /// The rows nearest the median give the variance that holds the others from
 /// the row at which they have half the weight, that row not among them: of 12
-/// clean rows and 6 wild on either side, the 13th is held.
+/// clean rows and 6 wild on either side, the 13th is held. Near is near the
+/// median, whatever the target's level.
 #[test]
 fn the_rows_past_half_the_weight_are_held() {
-    let clean = (0..12).map(|i| 0.3 * f64::from(i) - 1.6);
-    let wild = (0..6).flat_map(|i| [-1e6 - f64::from(i), 1e6 + 0.5 + f64::from(i)]);
-    let mut rows: Vec<(f64, f64)> = clean.chain(wild).map(|y| (y, 1.0)).collect();
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let y = Young {
-        rows: rows.clone(),
-        ..Young::default()
-    };
-    let m = median(&rows);
-    rows.sort_by(|a, b| (a.0 - m).abs().total_cmp(&(b.0 - m).abs()));
-    let (mean, v) = capped(rows, 12.0);
-    let read = y.read_outward(24.0, KNOWN.sqrt());
-    assert!((read.var(0) - v).abs() <= 1e-10 * v, "{} {v}", read.var(0));
-    assert!((read.mean(0) - mean).abs() <= 1e-9, "{mean}");
-    assert!(v < 1e5, "{v}");
+    for level in [0.0, 1_000.0, -1_000.0] {
+        let clean = (0..12).map(|i| 0.3 * f64::from(i) - 1.6);
+        let wild = (0..6).flat_map(|i| [-1e6 - f64::from(i), 1e6 + 0.5 + f64::from(i)]);
+        let mut rows: Vec<(f64, f64)> = clean.chain(wild).map(|y| (level + y, 1.0)).collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let y = Young {
+            rows: rows.clone(),
+            ..Young::default()
+        };
+        let m = median(&rows);
+        rows.sort_by(|a, b| (a.0 - m).abs().total_cmp(&(b.0 - m).abs()));
+        let (mean, v) = capped(rows, 12.0);
+        let read = y.read_outward(24.0, KNOWN.sqrt());
+        assert!((read.var(0) - v).abs() <= 1e-10 * v, "{} {v}", read.var(0));
+        assert!((read.mean(0) - mean).abs() <= 1e-9, "{mean}");
+        assert!(v < 1e5, "{level}: {v}");
+    }
 }
 
 /// The rows read again take the spread's place where it is over twice their
@@ -936,6 +939,15 @@ fn the_lightest_pair_goes_to_its_nearer_neighbour() {
     y.rows = vec![(0.0, 2.0), (1.0, 1.0), (1.5, 2.0)];
     y.merge_lightest();
     assert_eq!(y.rows, [(0.0, 2.0), (1.5, 3.0)]);
+    // Near is by distance, whatever the target's level.
+    for level in [100.0, -100.0] {
+        y.rows = vec![(level, 2.0), (level + 1.0, 1.0), (level + 3.0, 2.0)];
+        y.merge_lightest();
+        assert_eq!(y.rows, [(level, 3.0), (level + 3.0, 2.0)]);
+        y.rows = vec![(level, 2.0), (level + 2.0, 1.0), (level + 3.0, 2.0)];
+        y.merge_lightest();
+        assert_eq!(y.rows, [(level, 2.0), (level + 3.0, 3.0)]);
+    }
     // As near to either: the one below.
     y.rows = vec![(0.0, 2.0), (1.0, 1.0), (2.0, 2.0)];
     y.merge_lightest();

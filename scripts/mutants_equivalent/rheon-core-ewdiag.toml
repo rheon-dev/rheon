@@ -28,3 +28,13 @@ below `FORGOTTEN`, `2^-52`, and a row held has a history of about half the weigh
 or more: every caller of `update_one_capped` asks first that the row does not \
 outweigh the memory (`a > 1/2`), or learns into at least half the weight of the \
 rows it reads (`read_outward`, `a >= 1/2`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "EwDiag::update_one_by"
+mutation = "delete !"
+line_has = "if !CAPPED && w_new <= 0.0 {"
+why = """the early return only leaves out a 0/0. A capped row has a weight above 0, \
+so its `w_new` is above 0 and neither form returns. In the plain form `w_new`, a sum of two \
+terms of 0 or more, is at most 0 only where both are 0: `b = 0/0` is NaN, `b > 0` is false, no \
+moment moves, and the last line stores the same `w_new`"""

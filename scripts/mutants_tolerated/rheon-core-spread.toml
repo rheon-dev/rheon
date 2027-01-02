@@ -1,0 +1,17 @@
+[[tolerated]]
+file = "crates/rheon-core/src/spread/young.rs"
+function = "Young::read_outward"
+mutation = "replace -= with /="
+line_has = "below -= 1;"
+kind = "loop"
+why = """`below` starts at 1 or more, the median being no less than the first value, and \
+`below / 1` is `below`: `while below > 0` never ends, on any call"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spread/young.rs"
+function = "Young::read_outward"
+mutation = "replace += with *="
+line_has = "above += 1;"
+kind = "loop"
+why = """`above * 1` is `above`, which stays under the number of rows wherever one is past the \
+median: the loop never ends. Where none is, `above` is never stepped and the reading is the same"""
