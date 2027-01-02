@@ -682,32 +682,32 @@ n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_1000"]
 ideal = 0.0
-worst = 0.038734
-p95 = 0.0278227
+worst = 0.037631
+p95 = 0.0239888
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_10000"]
 ideal = 0.0
-worst = 0.00163477
+worst = 0.0013143
 p95 = 0.00125729
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_0p9_inv_scaling_at_100000"]
 ideal = 0.0
-worst = 0.000508657
+worst = 0.000481486
 p95 = 0.00034068
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_1000"]
 ideal = 0.0
-worst = 0.0129842
-p95 = 0.0103876
+worst = 0.0116647
+p95 = 0.0108067
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_10000"]
 ideal = 0.0
-worst = 0.00436383
-p95 = 0.00349422
+worst = 0.00399786
+p95 = 0.00329263
 n = 50
 
 [case."learning_rate.schedules.sgd_quantile_inv_scaling_at_100000"]
@@ -2990,13 +2990,13 @@ n = 50
 [case."convergence.pa.cauchy_inf_at_2000"]
 ideal = 0.0
 worst = 85.0156
-p95 = 2.9301
+p95 = 2.54502
 n = 50
 
 [case."convergence.pa.cauchy_inf_at_8000"]
 ideal = 0.0
-worst = 21.2706
-p95 = 0.864824
+worst = 20.1724
+p95 = 0.90095
 n = 50
 
 [case."convergence.pa.large_level_at_8000"]
@@ -3085,14 +3085,14 @@ n = 50
 
 [case."convergence.pa.wild_500_at_8000"]
 ideal = 0.0
-worst = 0.880135
-p95 = 0.863054
+worst = 0.890042
+p95 = 0.881228
 n = 50
 
 [case."convergence.pa.wild_inf_at_2000"]
 ideal = 0.0
 worst = 24.3079
-p95 = 21.6793
+p95 = 22.2785
 n = 50
 
 [case."convergence.pa.wild_inf_at_8000"]
@@ -3559,20 +3559,20 @@ floor = 3.5e-13
 
 [case."convergence.sgd_epsilon_insensitive.break_level_at_8"]
 ideal = 0.0
-worst = 0.0699528
-p95 = 0.0657814
+worst = 0.0651864
+p95 = 0.0635948
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_regime_at_12"]
 ideal = 0.0
-worst = 0.0860884
-p95 = 0.0720438
+worst = 0.0838166
+p95 = 0.0753804
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_slope_at_8"]
 ideal = 0.0
-worst = 0.074638
-p95 = 0.06603
+worst = 0.0719039
+p95 = 0.0679291
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.break_variance_at_12"]
@@ -3595,7 +3595,7 @@ n = 50
 
 [case."convergence.sgd_epsilon_insensitive.consistency_at_500"]
 ideal = 0.0
-worst = 0.0873278
+worst = 0.0855528
 p95 = 0.0692414
 n = 50
 
@@ -3619,8 +3619,8 @@ n = 50
 
 [case."convergence.sgd_epsilon_insensitive.start_200_at_3200"]
 ideal = 0.0
-worst = 0.0791356
-p95 = 0.0693964
+worst = 0.0772017
+p95 = 0.0712383
 n = 50
 
 [case."convergence.sgd_epsilon_insensitive.start_inf_truth_at_2000"]
@@ -3992,7 +3992,7 @@ n = 50
 [case."convergence.sgd_quantile.break_level_at_12"]
 ideal = 0.0
 worst = 0.0423292
-p95 = 0.0362264
+p95 = 0.0347174
 n = 50
 
 [case."convergence.sgd_quantile.break_regime_at_12"]
@@ -4010,13 +4010,13 @@ n = 50
 [case."convergence.sgd_quantile.break_variance_at_12"]
 ideal = 0.0
 worst = 0.200683
-p95 = 0.185356
+p95 = 0.180984
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_2000"]
 ideal = 0.0
 worst = 0.228453
-p95 = 0.105827
+p95 = 0.102809
 n = 50
 
 [case."convergence.sgd_quantile.consistency_at_32000"]
@@ -4034,19 +4034,19 @@ n = 50
 [case."convergence.sgd_quantile.consistency_at_8000"]
 ideal = 0.0
 worst = 0.0695597
-p95 = 0.0383461
+p95 = 0.032257
 n = 50
 
 [case."convergence.sgd_quantile.large_level_at_8000"]
 ideal = 0.0
 worst = 0.0351637
-p95 = 0.026569
+p95 = 0.0259779
 n = 50
 
 [case."convergence.sgd_quantile.level_zero_at_8000"]
 ideal = 0.0
 worst = 0.0351637
-p95 = 0.026569
+p95 = 0.0259779
 n = 50
 
 [case."convergence.sgd_quantile.start_200_at_3200"]
@@ -4117,8 +4117,8 @@ n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_2000"]
 ideal = 0.0
-worst = 0.13471
-p95 = 0.092902
+worst = 0.126098
+p95 = 0.0884488
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_32000"]
@@ -4129,13 +4129,13 @@ n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_500"]
 ideal = 0.0
-worst = 0.142297
+worst = 0.148093
 p95 = 0.137511
 n = 50
 
 [case."convergence.sgd_rates.quantile_power_0_5_at_8000"]
 ideal = 0.0
-worst = 0.0774109
+worst = 0.0727511
 p95 = 0.0616824
 n = 50
 
@@ -8757,13 +8757,13 @@ p95 = 1.20171
 [case."convergence.pa.cauchy_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
-worst = 1.4939
-p95 = 1.24453
+worst = 1.24453
+p95 = 0.889599
 
 [case."convergence.pa.cauchy_inf_truth_at_8000"]
 ideal = 0.0
 n = 50
-worst = 1.4939
+worst = 0.885575
 p95 = 0.866074
 
 [case."convergence.pa.outliers_inf_truth_at_2000"]
@@ -8805,8 +8805,8 @@ p95 = 0.866728
 [case."convergence.pa.wild_inf_truth_at_2000"]
 ideal = 0.0
 n = 50
-worst = 2.35122
-p95 = 1.94575
+worst = 1.24685
+p95 = 0.913032
 
 [case."convergence.pa.wild_inf_truth_at_8000"]
 ideal = 0.0
@@ -10042,11 +10042,15 @@ floor = 16.0
 ideal = 0.0
 n = 50
 floor = 2e-11
+worst = 2.95586e-12
+p95 = 2.50111e-12
 
 [case."second_opinion_bocpd.bocpd_spaced.mode_misses"]
 ideal = 0.0
 n = 50
 tolerance = 0.0
+worst = 0.0
+p95 = 0.0
 
 # --- raises
 
@@ -16327,6 +16331,78 @@ to = 0.866623
 date = 2026-12-31
 reason = "PLAN 985, the tube: a far target no longer widens pa's tube; a tube three far targets had widened passed over noise once it had narrowed, so the old fit erred less than on a clean stream by row 8,000, and more at 2,000 (95th percentile to the truth 1.95 before, 0.91 now); the fit now errs as on the clean stream (measured on darwin-arm64)"
 changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.cauchy_inf_at_8000.p95"
+from = 0.864824
+to = 0.90095
+date = 2027-01-01
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube, and a tube that one had widened passed over noise once it had narrowed, so the old fit read nearer to its oracle than a clean stream's does. Over 5,000 fresh seeds the 95th percentile is 0.926 before and 0.981 now (the change's standard error 0.009) and the mean 5.78 and 5.80; to the truth it is 0.788 and 0.794 (0.005) (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_500_at_8000.worst"
+from = 0.880135
+to = 0.890042
+date = 2027-01-01
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube, and a tube that one had widened passed over noise once it had narrowed, so the old fit read nearer to its oracle than a clean stream's does. Over 5,000 fresh seeds the 95th percentile is 0.791 before and 0.801 now (the change's standard error 0.002), and the mean 0.424 and 0.431 (this number measured on darwin-arm64, whose largest values of the neighbouring cases are CI's to six digits)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_500_at_8000.p95"
+from = 0.863054
+to = 0.881228
+date = 2027-01-01
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube, and a tube that one had widened passed over noise once it had narrowed, so the old fit read nearer to its oracle than a clean stream's does. Over 5,000 fresh seeds the 95th percentile is 0.791 before and 0.801 now (the change's standard error 0.002), and the mean 0.424 and 0.431 (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.pa.wild_inf_at_2000.p95"
+from = 21.6793
+to = 22.2785
+date = 2027-01-01
+reason = "PLAN 985, the tube: a far target no longer widens pa's tube; least squares on the same rows takes in the three far targets, which put about 3e4/n in its intercept, so a fit nearer the truth reads farther from it. Over 5,000 fresh seeds the 95th percentile to least squares is 22.1 before and 22.3 now (the change's standard error 0.13), and to the truth 2.00 and 0.80 (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "a tube too wide also passes over noise"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.break_regime_at_12.p95"
+from = 0.0720438
+to = 0.0753804
+date = 2027-01-01
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and 2 to 3% in the 95th percentile. Here, over 1,000 fresh seeds, the mean is 0.1% lower (standard error 0.4%) and the 95th percentile 2.2% higher (1.7%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.break_slope_at_8.p95"
+from = 0.06603
+to = 0.0679291
+date = 2027-01-01
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and 2 to 3% in the 95th percentile. Here, over 1,000 fresh seeds, the mean is 0.2% lower (standard error 0.4%) and the 95th percentile 1.6% higher (1.6%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "convergence.sgd_epsilon_insensitive.start_200_at_3200.p95"
+from = 0.0693964
+to = 0.0712383
+date = 2027-01-01
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and 2 to 3% in the 95th percentile. Here, over 1,000 fresh seeds, the mean is 0.3% higher (standard error 0.4%) and the 95th percentile 2.8% higher (1.9%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "convergence.sgd_rates.quantile_power_0_5_at_500.worst"
+from = 0.142297
+to = 0.148093
+date = 2027-01-01
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and 2 to 3% in the 95th percentile. Here, over 4,000 fresh seeds, the mean is 0.2% higher (standard error 0.3%) and the 95th percentile 1.1% higher (0.8%). The rest of the move is the fixed seeds: the number is the largest of fifty, and another start puts another seed there (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
+
+[[raised]]
+key = "learning_rate.schedules.sgd_quantile_inv_scaling_at_1000.p95"
+from = 0.0103876
+to = 0.0108067
+date = 2027-01-01
+reason = "PLAN 985: the level's start leaves far targets out, which costs a clean stream up to about 1% in the mean and 2 to 3% in the 95th percentile. Here, over 4,000 fresh seeds, the mean is 0.2% higher (standard error 0.3%) and the 95th percentile 2.3% higher (1.2%). The rest of the move is the fixed seeds: the number is the third largest of fifty, and another start puts another seed there (measured on CI's Linux; the fresh seeds on darwin-arm64)"
+changelog = "mean error is at most 1.1% higher (standard error 0.3%)"
 
 [[signoff]]
 key = "convergence.pa.wild_inf_truth_at_8000.p95"

@@ -258,10 +258,10 @@ functions or window operators, outside the `Moves:` grammar.
     mean start's at row 1,000 is 1.5% and 1.2% higher (standard error 0.2%) at
     quantiles 0.1 and 0.9, at most 1.0% higher at rows 100, 500 and 2,000, and the
     same at the median from row 500. The plain median as the start costs 20% there.
-    Student t noise and autocorrelated noise cost no more, within 2%. On five
-    of the oracle ledger's convergence cases, over 2,000 fresh seeds each, the
+    Student t noise and autocorrelated noise cost no more, within 2%. On ten
+    of the oracle ledger's cases, over 1,000 to 4,000 fresh seeds each, the
     mean error is at most 1.1% higher (standard error 0.3%) and the 95th
-    percentile at most 1.7% (1.3%).
+    percentile at most 2.8% (1.9%).
   - *On a skewed target* the start lies nearer the bulk of the rows than the
     mean does. A quantile in the long tail starts farther off and learns more
     slowly at first, and the others faster. That is an upper quantile of a
