@@ -3074,6 +3074,32 @@ x: {"max_error_inflation":"inf","min_settled_frac":0.0,"start_outlier_threshold"
         assert!(given.pins().is_none_or(|p| p.refit_rule.is_none()));
     }
 
+    /// `bocpd_start` is the rule for a covariance between features: a full
+    /// model of two features or more that leaves out its `covariance_prior`
+    /// or its `degrees_of_freedom_prior` holds it, and one of a single
+    /// feature, which has no covariance to shrink, does not.
+    #[test]
+    fn only_a_full_bocpd_of_two_features_or_more_holds_its_start() {
+        let held = |kind: &str, features: &str, given: &str| {
+            let mut s: Spec = serde_json::from_str(&format!(
+                r#"{{"name": "b", "model": {{"type": "bocpd", "covariance_type": "{kind}"{given}}},
+                    "features": [{features}]}}"#
+            ))
+            .unwrap();
+            s.pin(Era::Current);
+            s.pins().and_then(|p| p.bocpd_start.clone())
+        };
+        let two = r#""x0", "x1""#;
+        let cov = r#", "covariance_prior": [1.0, 0.0, 0.0, 1.0]"#;
+        let dof = r#", "degrees_of_freedom_prior": 4.0"#;
+        for given in ["", cov, dof] {
+            assert_eq!(held("full", two, given).as_deref(), Some("shrunk"));
+        }
+        assert_eq!(held("full", two, &format!("{cov}{dof}")), None);
+        assert_eq!(held("diag", two, ""), None);
+        assert_eq!(held("full", r#""x0""#, ""), None);
+    }
+
     /// A state of 75, 2.2.0's, goes on without the origin counted; one of 76
     /// is as it was written; and a `marginal` with no window, no lags or no
     /// cap takes no pin.
