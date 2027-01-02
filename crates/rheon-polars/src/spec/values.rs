@@ -471,3 +471,25 @@ pub(super) fn model_edge(closed: ModelClosed) -> rheon_core::WindowClosed {
         ModelClosed::Both => rheon_core::WindowClosed::Both,
     }
 }
+
+#[cfg(test)]
+mod num_tests {
+    use super::Num;
+
+    /// JSON has no infinity and no NaN: each is written as a word of its
+    /// own, by the encoder and without one, and reads back as it was.
+    #[test]
+    fn a_value_json_has_no_number_for_is_written_as_its_word() {
+        for (v, text) in [
+            (f64::INFINITY, r#""inf""#),
+            (f64::NEG_INFINITY, r#""-inf""#),
+            (f64::NAN, r#""nan""#),
+            (-2.5, "-2.5"),
+        ] {
+            assert_eq!(serde_json::to_string(&Num(v)).unwrap(), text);
+            assert_eq!(Num(v).written().to_string(), text);
+            let back: Num = serde_json::from_str(text).unwrap();
+            assert!(back.0 == v || (back.0.is_nan() && v.is_nan()), "{text}");
+        }
+    }
+}

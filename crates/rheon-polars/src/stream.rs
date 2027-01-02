@@ -5545,6 +5545,9 @@ mod footprint_tests;
 mod passed_over_tests;
 
 #[cfg(test)]
+mod break_counts_tests;
+
+#[cfg(test)]
 mod weightless_row_tests;
 
 #[cfg(test)]
