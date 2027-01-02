@@ -5,7 +5,7 @@ mutation = "replace -= with /="
 line_has = "below -= 1;"
 kind = "loop"
 why = """`below` starts at 1 or more, the median being no less than the first value, and \
-`below / 1` is `below`: `while below > 0` never ends, on any call"""
+`below / 1` is `below`: `while below > 0` never ends, or panics past the end where the median is the last value"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/spread/young.rs"
