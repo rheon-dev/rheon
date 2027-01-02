@@ -814,6 +814,44 @@ fn the_correlations_are_drawn_by_the_weights_own_count() {
     assert!(got[1] < -0.5 && got[1] > -0.99, "{got:?}");
 }
 
+/// The level the features stand at is in no variance and no correlation: at
+/// a million and at a billion the prior is the one the same rows give about
+/// 0, which is the definition's, to four roundings of the level: a mean
+/// there is known no closer. The rows are in 64ths, so a level added to them
+/// is exact.
+#[test]
+fn a_level_changes_no_correlation() {
+    let d = 3;
+    let at = |level: f64| -> Vec<WarmRow> {
+        normal_rows(31, 24, d)
+            .iter()
+            .enumerate()
+            .map(|(t, e)| {
+                let x = [e[0], 0.8 * e[0] + 0.6 * e[1], e[2] - 0.7 * e[0]];
+                let x = x.map(|x| (64.0 * x).round() / 64.0 + level);
+                row(&x, 1.0 + (t % 3) as f64)
+            })
+            .collect()
+    };
+    let cfg = defaults(d, BocpdEmission::Gaussian, Some(4.0));
+    let scale = |level: f64| DataPrior::set(&at(level), &cfg).scale;
+    let (got, want) = (
+        prior_correlations(&at(0.0), d),
+        shrunk_by_definition(&at(0.0), d),
+    );
+    for (g, w) in got.iter().zip(&want) {
+        assert!((g - w).abs() < 1e-13, "{got:?} {want:?}");
+    }
+    assert!(want[1] > 0.5 && want[2] < -0.3, "{want:?}");
+    let about_0 = scale(0.0);
+    for level in [1e6_f64, -1e6, 1e9] {
+        let close = 4.0 * f64::EPSILON * level.abs();
+        for (g, w) in scale(level).iter().zip(&about_0) {
+            assert!((g - w).abs() < close, "{level} {g} {w}");
+        }
+    }
+}
+
 /// When the warm-up ends, by its own condition: the scale of every row, and
 /// that of the rows kept, each known to a relative error of 0.5, which is a
 /// Kish's size of 9, or twice the rows the first was reached at.
