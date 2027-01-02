@@ -21,3 +21,12 @@ to `√(t² v)`, which is `|d|`: `a (1 + t² b) v` against `a v + a b d²`, \
 the same number to 4 ulps, and the same step of the mean to 2. Where the variance \
 is subnormal the step differs by up to 21%, under 1e-162. The bound on the deviation \
 is continuous where it starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "EwDiag::update_one_by"
+mutation = "delete !"
+line_has = "if !CAPPED && w < 0.0 {"
+kind = "test-build"
+why = """the two forms differ only at a weight under 0, which the `debug_assert` above \
+stops in a test build. No caller passes one: each passes 0 or a weight it has asked to be above 0"""

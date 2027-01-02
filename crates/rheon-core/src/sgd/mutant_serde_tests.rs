@@ -103,3 +103,29 @@ fn a_level_reads_back_as_written_whichever_optional_field_is_set() {
     // A two-element array: its header and two 9-byte doubles.
     assert_eq!(rmp_serde::to_vec(&idle).unwrap().len(), 1 + 2 * 9);
 }
+
+/// A tube's state is written and read back before its first row, while its
+/// spread holds its young rows, and after: from then on it keeps its count of
+/// repeated values alone, in a field of its own.
+#[test]
+fn a_tubes_state_reads_back_as_written_at_every_age() {
+    let mut m = Sgd::new(SgdCfg {
+        loss: SgdLoss::EpsilonInsensitive { eps: 0.1 },
+        target_spread: true,
+        ..plain()
+    })
+    .unwrap();
+    for i in 0..40 {
+        let holds = (!m.young_spread.is_empty(), !m.repeats.is_empty());
+        // The 25th row settles the spread.
+        assert_eq!(holds, (i > 0 && i < 25, i > 0), "row {i}");
+        let bytes = rmp_serde::to_vec_named(&(&m, 7u8)).unwrap();
+        let (back, sentinel): (Sgd, u8) =
+            rmp_serde::from_slice(&bytes).unwrap_or_else(|e| panic!("row {i}: {e}"));
+        // The bytes say it: what is worked out again at a load differs.
+        assert_eq!(sentinel, 7, "row {i}");
+        assert_eq!(rmp_serde::to_vec_named(&(&back, 7u8)).unwrap(), bytes);
+        let y = f64::from(i * 7 % 11);
+        m.step(&[y, 1.0], &[Some(y)], 1.0, 1.0);
+    }
+}
